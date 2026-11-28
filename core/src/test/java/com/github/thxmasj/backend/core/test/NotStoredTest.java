@@ -79,7 +79,7 @@ public class NotStoredTest {
   static EntityType Views = EntityType.of("Views", UUID.fromString("b6e2a8d4-0c5f-4e17-9a3b-f1d7c9e5a283"), NotStoredTest::viewTransitions);
   static EntityType SignIn = EntityType.of("SignIn", UUID.fromString("f3a7c1e5-9d2b-4f68-8c0a-b4e6d8f0a159"), NotStoredTest::signInTransitions);
   /// A model which is not stored
-  static EntityType Session = EntityType.notStored("Session", UUID.fromString("0d6b2f8e-4a1c-4b73-95e7-c3a9f5d1b724"), NotStoredTest::sessionTransitions);
+  static EntityType.NotStored Session = EntityType.notStored("Session", UUID.fromString("0d6b2f8e-4a1c-4b73-95e7-c3a9f5d1b724"), NotStoredTest::sessionTransitions);
 
   enum VisitStates implements State { Open, Closed }
   enum DeliveryStates implements State { Dispatched, Delivered }
@@ -98,7 +98,7 @@ public class NotStoredTest {
   };
 
   /// A visit, which is not stored, waits for a delivery, which is
-  static EntityType Visit = EntityType.notStored("Visit", UUID.fromString("a0c2e4a6-8d9f-4ab1-9f13-c5e7a9cbd30a"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
+  static EntityType.NotStored Visit = EntityType.notStored("Visit", UUID.fromString("a0c2e4a6-8d9f-4ab1-9f13-c5e7a9cbd30a"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
       Begin, List.of(
           onEvent(VisitStarted).to(VisitStates.Open)
               .trigger(DeliveryRequested).on(NotStoredTest.Delivery).identifiedBy(newEntityId())

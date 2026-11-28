@@ -88,7 +88,7 @@ class ReplayTest {
   ));
 
   /// Routes what arrives to a submission, like the routing of an inbox, and isn't stored
-  static final EntityType Router = EntityType.notStored("Router", UUID.randomUUID(), () -> Map.of(
+  static final EntityType.NotStored Router = EntityType.notStored("Router", UUID.randomUUID(), () -> Map.of(
       Begin, List.<TransitionModel<?, ?>>of(
           onEvent(Arrived).to(RoutedStates.Routed).assembleInput()
               .when(_ -> false).then(onEvent(Accepted).to(RoutedStates.Routed).output())
