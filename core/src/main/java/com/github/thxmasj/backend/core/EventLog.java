@@ -4,6 +4,8 @@ import static com.github.thxmasj.backend.core.Event.join;
 import static java.util.Collections.unmodifiableList;
 import static java.util.stream.Collectors.joining;
 
+import com.github.thxmasj.backend.core.internal.EntityTypes;
+import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -137,8 +139,8 @@ public record EventLog(
     int skipTo = Integer.MAX_VALUE;
     for (Event<?> event : events.reversed()) {
       if (skipTo >= event.eventNumber()) {
-        if (event.type() instanceof EventType.Rollback) {
-          int toNumber = ((EventType.Rollback.Data) event.data()).toNumber();
+        if (event.type() instanceof EventType.Rollback rollbackType) {
+          int toNumber = Event.unmarshal(rollbackType, event.data()).toNumber();
           skipTo = toNumber >= 0 ? toNumber : event.eventNumber() - 1 + toNumber ;
         } else {
           effectiveEventsReversed.add(event);
@@ -161,8 +163,8 @@ public record EventLog(
     );
   }
 
-  public static EventLog empty(UUID id, EntityType entityType) {
-    return new EventLog(entityType, id, List.of());
+  public static EventLog empty(UUID id, EntityType model) {
+    return new EventLog(model, id, List.of());
   }
 
 
@@ -172,7 +174,7 @@ public record EventLog(
   @SuppressWarnings("unchecked")
   private static <T> T copy(Event<?> event) {
     Event<T> typed = (Event<T>) event;
-    byte[] data = typed.isMasked() ? Event.marshal(typed.type(), typed.data()) : typed.storedData();
+    byte[] data = typed.isMasked() ? Event.marshal(typed.type(), typed.getUnmarshalledData()) : typed.data();
     return Event.unmarshal(typed.type(), data);
   }
 
@@ -180,19 +182,19 @@ public record EventLog(
   /// transaction gives its whole data, which only the transaction has.
   @SuppressWarnings("unchecked")
   private static <T> T cached(Event<?> event) {
-    return ((Event<T>) event).data();
+    return ((Event<T>) event).getUnmarshalledData();
   }
 
   /// Whether the entity is one of the session only, whose events are not stored: of a model which is not stored, or
   /// created by an event which is not stored
   boolean isSessionOnly() {
-    return entityType instanceof EntityType.NotStored || (!events.isEmpty() && events.getFirst().type() instanceof EventType.NotStored);
+    return !EntityTypes.stored(entityType) || (!events.isEmpty() && !EventTypes.stored(events.getFirst().type()));
   }
 
   /// Whether the entity would be one of the session only with the event as its next, see [#isSessionOnly()]
   boolean isSessionOnlyWith(Event<?> next) {
     Event<?> first = events.isEmpty() ? next : events.getFirst();
-    return entityType instanceof EntityType.NotStored || first.type() instanceof EventType.NotStored;
+    return !EntityTypes.stored(entityType) || !EventTypes.stored(first.type());
   }
 
 

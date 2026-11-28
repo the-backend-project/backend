@@ -43,7 +43,7 @@ public abstract class ChangeState {
     if (event != null) {
       spec.bind("eventNumber", event.eventNumber())
           .bind("type", event.type().id())
-          .bindNullable("data", byte[].class, event.storedData());
+          .bindNullable("data", byte[].class, event.getMarshalledData());
     }
     if (change.firedTrigger() != null) {
       if (change.firedTrigger().type() == TriggerType.CONDITIONAL)

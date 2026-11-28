@@ -26,13 +26,13 @@ public class MaskedEventTest {
   /// The transitions of the session read the log of the entity with the whole data of a masked event, by every accessor
   @Test
   public void theLogOfTheSessionHasTheWholeDataOfAMaskedEvent() {
-    var event = Event.masked(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2", _ -> "***");
+    var event = new Event<>(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2", _ -> "***");
     var log = new EventLog(Account, event.entityId(), List.of(event));
     assertEquals("hunter2", log.one(PasswordSet));
     assertEquals("hunter2", log.oneIfExists(PasswordSet).orElseThrow());
     assertEquals("hunter2", log.one(DataType.string()));
     assertEquals("hunter2", log.number(1, PasswordSet));
-    assertEquals("***", new String(event.storedData()));
+    assertEquals("***", new String(event.getMarshalledData()));
   }
 
   /// The transition creating an account, from `Begin`, from which every entity is created
@@ -78,7 +78,7 @@ public class MaskedEventTest {
   /// one changing it doesn't change what the next one reads
   @Test
   public void eachReaderOfAMaskedEventGetsACopyOfItsWholeData() {
-    var event = Event.masked(UUID.randomUUID(), 1, CodesSet, ZonedDateTime.now(), new Codes(new ArrayList<>(List.of("c0de"))), _ -> new Codes(List.of("***")));
+    var event = new Event<>(UUID.randomUUID(), 1, CodesSet, ZonedDateTime.now(), new Codes(new ArrayList<>(List.of("c0de"))), _ -> new Codes(List.of("***")));
     var log = new EventLog(Account, event.entityId(), List.of(event));
     log.one(CodesSet).values().add("changed");
     assertEquals(List.of("c0de"), log.one(CodesSet).values());
@@ -87,10 +87,10 @@ public class MaskedEventTest {
 
   @Test
   public void aMaskGivingNullIsRefused() {
-    var event = Event.masked(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2", _ -> null);
-    var e = assertThrows(IllegalStateException.class, event::storedData);
+    var event = new Event<>(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2", _ -> null);
+    var e = assertThrows(IllegalStateException.class, event::getMarshalledData);
     assertTrue(e.getMessage().contains("The mask of Password set gives null"), e.getMessage());
-    assertEquals("hunter2", event.data());
+    assertEquals("hunter2", event.getUnmarshalledData());
   }
 
   /// An event of a type with data has data, so a transition on it can't end in output() without a data adapter
@@ -104,14 +104,14 @@ public class MaskedEventTest {
   @Test
   public void aMaskIsAppliedOnlyWhenTheDataStoredIsAskedFor() {
     var masked = new java.util.concurrent.atomic.AtomicInteger();
-    var event = Event.masked(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2", _ -> {
+    var event = new Event<>(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2", _ -> {
       masked.incrementAndGet();
       return "***";
     });
-    assertEquals("hunter2", event.data());
+    assertEquals("hunter2", event.getUnmarshalledData());
     assertEquals(0, masked.get());
-    assertEquals("***", new String(event.storedData()));
-    assertEquals("***", new String(event.storedData()));
+    assertEquals("***", new String(event.getMarshalledData()));
+    assertEquals("***", new String(event.data()));
     assertEquals(1, masked.get());
   }
 
@@ -122,11 +122,11 @@ public class MaskedEventTest {
   /// whose whole data it gets
   @Test
   public void eachReaderOfTheLogGetsTheDataOfItsOwn() {
-    var event = Event.of(UUID.randomUUID(), 1, Scanned, ZonedDateTime.now(), new ArrayList<>(List.of("a")));
+    var event = new Event<>(UUID.randomUUID(), 1, Scanned, ZonedDateTime.now(), new ArrayList<>(List.of("a")));
     var log = new EventLog(Account, event.entityId(), List.of(event));
     log.one(Scanned).add("b");
     assertEquals(List.of("a"), log.one(Scanned));
-    var masked = Event.masked(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2", _ -> "***");
+    var masked = new Event<>(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2", _ -> "***");
     assertEquals("hunter2", new EventLog(Account, masked.entityId(), List.of(masked)).one(PasswordSet));
   }
 

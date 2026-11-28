@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.InputEvent;
+import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.Event;
@@ -243,7 +244,7 @@ public class NotStoredTest {
     Event<?> viewed = machine.onEvent(trigger(PageViewed, Account, account), null)
         .filter(e -> e.type().equals(PageViewed))
         .blockFirst(Duration.ofSeconds(10));
-    assertEquals("<html>" + account + "</html>", viewed.data());
+    assertEquals("<html>" + account + "</html>", viewed.getUnmarshalledData());
     machine.onEvent(trigger(AccountTouched, Account, account), null).blockFirst();
 
     assertEquals(List.of("1:Account opened", "2:Account touched"), events(log(Account, List.of(AccountOpened, AccountTouched, PageViewed), account)));
@@ -255,7 +256,7 @@ public class NotStoredTest {
   public void anEntityCreatedByAnEventNotStoredIsOneOfTheSessionOnly() {
     UUID view = UUID.randomUUID();
     Event<?> started = machine.onEvent(trigger(SignInStarted, SignIn), view).blockFirst(Duration.ofSeconds(10));
-    assertEquals(List.of("1:View recorded"), events(log(Views, List.of(ViewRecorded), (UUID) started.data())));
+    assertEquals(List.of("1:View recorded"), events(log(Views, List.of(ViewRecorded), (UUID) started.getUnmarshalledData())));
     var e = assertThrows(Exception.class, () -> log(SignIn, List.of(SignInStarted, SignedIn), started.entityId()));
     assertTrue(e instanceof UnknownEntity || e.getCause() instanceof UnknownEntity, e.toString());
     // After the session, the entity is not found
@@ -265,7 +266,7 @@ public class NotStoredTest {
   @Test
   public void theEventsOfAModelNotStoredAreNotStoredButThoseTheyTriggerAre() {
     Event<?> issued = machine.onEvent(trigger(SecretIssued, Session), "s3cret").blockFirst(Duration.ofSeconds(10));
-    assertEquals("s3cret", issued.data());
+    assertEquals("s3cret", issued.getUnmarshalledData());
 
     var e = assertThrows(Exception.class, () -> log(Session, List.of(SecretIssued), issued.entityId()));
     assertTrue(e instanceof UnknownEntity || e.getCause() instanceof UnknownEntity, e.toString());
@@ -277,11 +278,11 @@ public class NotStoredTest {
     UUID account = machine.onEvent(trigger(AccountOpened, Account), "a").blockFirst().entityId();
 
     Event<?> set = machine.onEvent(trigger(PasswordSet, Account, account), "hunter2").blockFirst(Duration.ofSeconds(10));
-    assertEquals("hunter2", set.data());
+    assertEquals("hunter2", set.getUnmarshalledData());
 
     EventLog log = log(Account, List.of(AccountOpened, PasswordSet), account);
     assertEquals(List.of("1:Account opened", "2:Password set"), events(log));
-    assertEquals("***", log.events().getLast().data());
+    assertEquals("***", log.events().getLast().getUnmarshalledData());
   }
 
   /// The delayed event fires unless another event is stored first, so it has the number of the event not stored,

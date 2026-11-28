@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EntitySelector;
@@ -162,7 +163,7 @@ public class IdEventTest {
 
     Event<?> second = machine.onEvent(trigger(AccountOpened, Account), "789").blockFirst();
 
-    assertEquals("Duplicate of " + first.entityId(), second.data());
+    assertEquals("Duplicate of " + first.entityId(), second.getUnmarshalledData());
     // Neither of the existing ids is stored again
     var eventsByEntityId = Init.storage(schema, entityTypes()).eventsByEntityId();
     assertEquals(
@@ -205,7 +206,7 @@ public class IdEventTest {
   private static String read(StateMachine machine, EntitySelector selector) {
     return (String) machine.onEvent(new EventTrigger.Immediate<Void, Void, String>(StatementLookedUp, d -> d, _ -> selector, Statement))
         .blockFirst()
-        .data();
+        .getUnmarshalledData();
   }
 
 }

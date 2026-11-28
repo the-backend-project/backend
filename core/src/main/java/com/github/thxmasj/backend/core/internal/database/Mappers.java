@@ -11,7 +11,6 @@ import com.github.thxmasj.backend.core.database.MappingFailure;
 import com.github.thxmasj.backend.core.database.Row;
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -40,11 +39,12 @@ public class Mappers {
             eventTypes.stream().map(t -> t.id() + " -> " + t.name()).collect(joining("\n"))
         ));
       try {
-        return Event.stored(
+        return new Event<>(
             entityId,
             value(row, "EventNumber", Integer.class),
             eventType,
-            ZonedDateTime.of(value(row, "Timestamp", LocalDateTime.class), clock.getZone()),
+            value(row, "Timestamp", LocalDateTime.class),
+            clock,
             row.get("Data", byte[].class)
         );
       } catch (Exception e) {

@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.EventType.Rollback.Data;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.DelaySpecification;
@@ -55,6 +56,7 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.net.URI;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -366,7 +368,7 @@ public class HttpOutboxTest {
         .assertNext(event -> {
           assertEquals(processSucceeded, event.type());
           // The process is given the whole response
-          assertEquals("{\"id_token\":\"t0ken\"}", event.data());
+          assertEquals("{\"id_token\":\"t0ken\"}", event.getUnmarshalledData());
         })
         .thenCancel().verify();
 
@@ -428,7 +430,7 @@ public class HttpOutboxTest {
         .assertNext(event -> assertEquals(processStarted, event.type()))
         .assertNext(event -> {
           assertEquals(processSucceeded, event.type());
-          assertArrayEquals("hello:200".getBytes(), event.storedData());
+          assertArrayEquals("hello:200".getBytes(), event.data());
         })
         .thenCancel().verify();
   }
@@ -461,7 +463,7 @@ public class HttpOutboxTest {
         .assertNext(event -> assertEquals(model.processStarted(), event.type()))
         .assertNext(event -> {
           assertEquals(InvalidResponseReceived, event.type());
-          assertArrayEquals("Invalid response".getBytes(), event.storedData());
+          assertArrayEquals("Invalid response".getBytes(), event.data());
         })
         .thenCancel().verify();
   }
@@ -474,7 +476,7 @@ public class HttpOutboxTest {
         .assertNext(event -> assertEquals(model.processStarted(), event.type()))
         .assertNext(event -> {
           assertEquals(InvalidResponseReceived, event.type());
-          assertArrayEquals("Invalid response".getBytes(), event.storedData());
+          assertArrayEquals("Invalid response".getBytes(), event.data());
         })
         .thenCancel().verify();
   }
@@ -496,11 +498,11 @@ public class HttpOutboxTest {
     UUID processEntityId = UUID.randomUUID();
     @SuppressWarnings("unchecked")
     EventType<HttpRequest<Void>, Tuple2<HttpRequest<Void>, UUID>> reqDispatchedType = (EventType<HttpRequest<Void>, Tuple2<HttpRequest<Void>, UUID>>) (Object) model.exchange().requestDispatched();
-    var reqDispatchedEvent = Event.of(
+    var reqDispatchedEvent = new Event<>(
         UUID.randomUUID(),
         1,
         reqDispatchedType,
-        ZonedDateTime.now(),
+        Clock.systemUTC(),
         tuple(new HttpRequest<>(POST, URI.create("http://localhost/test"), Headers.of(), null), processEntityId)
     );
     var log = new EventLog(model.exchange(), UUID.randomUUID(), List.of(reqDispatchedEvent));
@@ -533,7 +535,7 @@ public class HttpOutboxTest {
     assertTrue(occ.stepOutput().isAccepted());
     var acceptedEvent = occ.stepOutput().accepted().event();
     assertEquals(model.exchange().requestDispatched(), acceptedEvent.type());
-    var outputData = acceptedEvent.data();
+    var outputData = acceptedEvent.getUnmarshalledData();
     assertNotNull(outputData);
     assertNotNull(outputData.t1());
     assertEquals(triggerEntityId, outputData.t2());
@@ -574,11 +576,11 @@ public class HttpOutboxTest {
     UUID processEntityId = UUID.randomUUID();
     @SuppressWarnings("unchecked")
     EventType<HttpRequest<Void>, Tuple2<HttpRequest<Void>, UUID>> reqDispatchedType = (EventType<HttpRequest<Void>, Tuple2<HttpRequest<Void>, UUID>>) (Object) alo.requestDispatched();
-    var reqDispatchedEvent = Event.of(
+    var reqDispatchedEvent = new Event<>(
         UUID.randomUUID(),
         1,
         reqDispatchedType,
-        ZonedDateTime.now(),
+        Clock.systemUTC(),
         tuple(new HttpRequest<>(POST, URI.create("http://localhost/test"), Headers.of(), null), processEntityId)
     );
     var log = new EventLog(alo, UUID.randomUUID(), List.of(reqDispatchedEvent));
@@ -638,7 +640,7 @@ public class HttpOutboxTest {
     assertTrue(occ.stepOutput().isAccepted());
     var acceptedEvent = occ.stepOutput().accepted().event();
     assertEquals(alo.requestDispatched(), acceptedEvent.type());
-    var outputData = acceptedEvent.data();
+    var outputData = acceptedEvent.getUnmarshalledData();
     assertNotNull(outputData);
     assertNotNull(outputData.t1());
     assertEquals(triggerEntityId, outputData.t2());
@@ -674,11 +676,11 @@ public class HttpOutboxTest {
 
     @SuppressWarnings("unchecked")
     EventType<HttpRequest<Void>, Tuple2<HttpRequest<Void>, UUID>> reqDispatchedType = (EventType<HttpRequest<Void>, Tuple2<HttpRequest<Void>, UUID>>) (Object) alo.requestDispatched();
-    var reqDispatchedEvent = Event.of(
+    var reqDispatchedEvent = new Event<>(
         UUID.randomUUID(),
         1,
         reqDispatchedType,
-        ZonedDateTime.now(),
+        Clock.systemUTC(),
         tuple(new HttpRequest<>(POST, URI.create("http://localhost/test"), Headers.of(), null), UUID.randomUUID())
     );
     UUID requestId = UUID.randomUUID();

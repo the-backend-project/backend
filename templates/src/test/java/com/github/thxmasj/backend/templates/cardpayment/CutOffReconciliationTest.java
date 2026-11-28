@@ -158,7 +158,7 @@ public class CutOffReconciliationTest {
   }
 
   private static HttpResponse<byte[]> responseTo(Event<?> event) {
-    return HttpResponse.raw(event.data());
+    return HttpResponse.raw(event.getUnmarshalledData());
   }
 
   private static String authorisationPath() {

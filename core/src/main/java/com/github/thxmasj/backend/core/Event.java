@@ -2,6 +2,8 @@ package com.github.thxmasj.backend.core;
 
 import static java.util.Objects.requireNonNull;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -11,54 +13,80 @@ import java.util.stream.Stream;
 public final class Event<T> {
 
   private final UUID entityId;
-  private final int eventNumber;
+  private final Integer eventNumber;
   private final EventType<?, T> type;
   private final ZonedDateTime timestamp;
-  /// Gives the data as it is stored, e.g. masked, from the data, or null to store it as it is
-  private final UnaryOperator<T> storedForm;
-  // The data, as stored and unmarshalled, of which one is made from the other when it is first asked for. They are
-  // guarded by the event, as an event may be read by other threads than the one which created it.
   private byte[] data;
   private T unmarshalledData;
+  /// Gives the data as it is stored, e.g. masked, from the data, or null to store it as it is
+  private UnaryOperator<T> storedForm;
   /// Whether the stored form has been marshalled, which may give no data
   private boolean marshalled;
 
-  private Event(UUID entityId, int eventNumber, EventType<?, T> type, ZonedDateTime timestamp, byte[] data, T unmarshalledData, UnaryOperator<T> storedForm) {
+  public Event(UUID entityId, Integer eventNumber, EventType<?, T> type, Clock clock) {
+    this(entityId, eventNumber, type, LocalDateTime.ofInstant(clock.instant(), clock.getZone()), clock, null);
+  }
+
+  public Event(UUID entityId, Integer eventNumber, EventType<?, T> type, Clock clock, T data) {
+    this(entityId, eventNumber, type, LocalDateTime.ofInstant(clock.instant(), clock.getZone()), clock, marshal(type, data));
+    this.unmarshalledData = data;
+  }
+
+  public Event(UUID entityId, int eventNumber, EventType<?, T> type, ZonedDateTime timestamp) {
+    requireNonNull(type, "type is null");
     this.entityId = entityId;
     this.eventNumber = eventNumber;
-    this.type = requireNonNull(type, "type is null");
+    this.type = type;
     this.timestamp = timestamp;
-    this.data = data;
-    this.unmarshalledData = unmarshalledData;
-    this.storedForm = storedForm;
   }
 
-  /// An event with the data, or none if it is null, e.g. of a transition. The data is marshalled when it is first asked
-  /// for, e.g. when the event is stored.
-  public static <T> Event<T> of(UUID entityId, int eventNumber, EventType<?, T> type, ZonedDateTime timestamp, T data) {
-    return new Event<>(entityId, eventNumber, type, timestamp, null, data, null);
+  public Event(UUID entityId, int eventNumber, EventType<?, T> type, ZonedDateTime timestamp, T data) {
+    requireNonNull(type, "type is null");
+    this.entityId = entityId;
+    this.eventNumber = eventNumber;
+    this.type = type;
+    this.timestamp = timestamp;
+    this.data = type.outputDataType().marshal(data);
+    this.unmarshalledData = data;
   }
 
-  /// An event whose data in the session differs from the data stored, e.g. masked. [#data()] gives the data, while
-  /// [#storedData()], which is what is stored, has the stored form of the data, which is made when it is first asked
-  /// for, as an event which is not stored never is.
+  /// An event with the data, which is marshalled when it is first asked for, e.g. when the event is stored
+  public static <T> Event<T> marshalledWhenAskedFor(UUID entityId, int eventNumber, EventType<?, T> type, ZonedDateTime timestamp, T data) {
+    var event = new Event<>(entityId, eventNumber, type, timestamp);
+    event.unmarshalledData = data;
+    return event;
+  }
+
+  /// An event whose data in the session differs from the data stored, e.g. masked. [#getUnmarshalledData()] gives the
+  /// data, while [#getMarshalledData()], which is what is stored, has the stored form of the data, which is made when
+  /// it is first asked for, as an event which is not stored never is.
   ///
   /// @param storedForm gives the data as it is stored, which must not be null
-  public static <T> Event<T> masked(UUID entityId, int eventNumber, EventType<?, T> type, ZonedDateTime timestamp, T data, UnaryOperator<T> storedForm) {
-    return new Event<>(entityId, eventNumber, type, timestamp, null, data, requireNonNull(storedForm, "storedForm is null"));
+  public Event(UUID entityId, int eventNumber, EventType<?, T> type, ZonedDateTime timestamp, T data, UnaryOperator<T> storedForm) {
+    requireNonNull(type, "type is null");
+    this.entityId = entityId;
+    this.eventNumber = eventNumber;
+    this.type = type;
+    this.timestamp = timestamp;
+    this.unmarshalledData = data;
+    this.storedForm = requireNonNull(storedForm, "storedForm is null");
   }
 
-  /// An event as it is stored, with its data marshalled, or null if it has none, e.g. read from the event log. The
-  /// data is unmarshalled when it is first asked for.
-  public static <T> Event<T> stored(UUID entityId, int eventNumber, EventType<?, T> type, ZonedDateTime timestamp, byte[] data) {
-    return new Event<>(entityId, eventNumber, type, timestamp, data, null, null);
+  public Event(UUID entityId, Integer eventNumber, EventType<?, T> type, LocalDateTime timestamp, Clock clock, byte[] data) {
+    this.entityId = entityId;
+    requireNonNull(eventNumber, "eventNumber is null");
+    requireNonNull(type, "type is null");
+    this.eventNumber = eventNumber;
+    this.type = type;
+    this.timestamp = ZonedDateTime.of(timestamp, clock.getZone());
+    this.data = data;
   }
 
   public UUID entityId() {
     return entityId;
   }
 
-  public int eventNumber() {
+  public Integer eventNumber() {
     return eventNumber;
   }
 
@@ -83,7 +111,14 @@ public final class Event<T> {
   public Event<T> asStored() {
     if (storedForm == null)
       return this;
-    return stored(entityId, eventNumber, type, timestamp, storedData());
+    var stored = new Event<>(entityId, eventNumber, type, timestamp);
+    stored.data = getMarshalledData();
+    return stored;
+  }
+
+  /// The data as it is stored, see [#getMarshalledData()]
+  public byte[] data() {
+    return getMarshalledData();
   }
 
   @Override
@@ -95,25 +130,18 @@ public final class Event<T> {
         ", typeInput=" + type.inputDataType().name() +
         ", typeOutput=" + type.outputDataType().name() +
         ", timestamp=" + timestamp +
-        ", data#=" + dataLength() +
+        ", data#=" + (data != null ? data.length : 0) +
         '}';
   }
 
-  private synchronized int dataLength() {
-    return data != null ? data.length : 0;
-  }
-
-  /// The data of the event, unmarshalled when it is first asked for, or null if it has none. A masked event of the
-  /// transaction gives its whole data, which only the transaction has.
-  public synchronized T data() {
+  public T getUnmarshalledData() {
     if (unmarshalledData == null && data != null) {
       unmarshalledData = unmarshal(type, data);
     }
     return unmarshalledData;
   }
 
-  /// The data as it is stored, e.g. masked, marshalled when it is first asked for, or null if the event has none
-  public synchronized byte[] storedData() {
+  public byte[] getMarshalledData() {
     if (data == null && unmarshalledData != null && !marshalled) {
       T stored = storedForm != null ? storedForm.apply(unmarshalledData) : unmarshalledData;
       if (stored == null)
@@ -136,11 +164,11 @@ public final class Event<T> {
     return Stream.concat(list1.stream(), list2.stream()).toList();
   }
 
-  static <T> byte[] marshal(EventType<?, T> eventType, T data) {
+  public static <T> byte[] marshal(EventType<?, T> eventType, T data) {
     return eventType.outputDataType().marshal(data);
   }
 
-  static <T> T unmarshal(EventType<?, T> eventType, byte[] data) {
+  public static <T> T unmarshal(EventType<?, T> eventType, byte[] data) {
     return eventType.outputDataType().unmarshal(data);
   }
 

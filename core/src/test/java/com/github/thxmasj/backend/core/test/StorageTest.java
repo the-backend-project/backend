@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.Event;
@@ -71,8 +72,8 @@ public class StorageTest {
   /// A person with a name, i.e. its first event and its name's id event
   private static Change[] person(UUID entityId, String name) {
     return new Change[] {
-        change(Person, Event.of(entityId, 1, PersonCreated, ZonedDateTime.now(clock), null)),
-        change(Names, Event.of(entityId, 1, NameClaimed, ZonedDateTime.now(clock), name))
+        change(Person, new Event<>(entityId, 1, PersonCreated, clock)),
+        change(Names, new Event<>(entityId, 1, NameClaimed, clock, name))
     };
   }
 
@@ -106,7 +107,7 @@ public class StorageTest {
 
     var e = assertThrows(IdEventAlreadyExists.class, () -> store(storage, person(UUID.randomUUID(), "Alice")));
 
-    assertEquals("Alice", e.idEvent().data());
+    assertEquals("Alice", e.idEvent().getUnmarshalledData());
   }
 
   @Test

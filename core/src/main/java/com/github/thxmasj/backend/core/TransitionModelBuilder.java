@@ -129,7 +129,7 @@ public class TransitionModelBuilder<I, T, O> {
         inputStep -> inputStep.flatMap(i -> step(i, () -> Mono.just(new OutputStep<>(
             i,
             ProcessResult.accepted(
-                Event.of(
+                new Event<>(
                     i.log().entityId(),
                     i.log().lastEventNumber() + 1,
                     BuiltinEventTypes.StatusLookedUp,
@@ -212,7 +212,7 @@ public class TransitionModelBuilder<I, T, O> {
           return currentContext.flatMap(c -> step(c, () -> Mono.just(new OutputStep<>(
               c,
               ProcessResult.accepted(
-                  Event.of(
+                  new Event<>(
                       i.log().entityId(),
                       i.log().lastEventNumber() + 1,
                       eventType,
@@ -910,8 +910,8 @@ public class TransitionModelBuilder<I, T, O> {
     int number = inputStep.log().lastEventNumber() + 1;
     // Marshalled when the transition is calculated, after its mask, see TransitionModel#calculate
     return mask == null ?
-        Event.of(entityId, number, modelContext.eventType(), inputStep.timestamp(), output) :
-        Event.masked(entityId, number, modelContext.eventType(), inputStep.timestamp(), output, mask);
+        Event.marshalledWhenAskedFor(entityId, number, modelContext.eventType(), inputStep.timestamp(), output) :
+        new Event<>(entityId, number, modelContext.eventType(), inputStep.timestamp(), output, mask);
   }
 
 
@@ -947,12 +947,11 @@ public class TransitionModelBuilder<I, T, O> {
         builderFunction.andThen(a -> a.flatMap(b -> step(b, () -> Mono.just(new OutputStep<>(
             b,
             ProcessResult.accepted(
-                Event.of(
+                new Event<>(
                     b.inputStep().log().entityId(),
                     b.inputStep().log().lastEventNumber() + 1,
                     modelContext.eventType(),
-                    b.inputStep().timestamp(),
-                    null
+                    b.inputStep().timestamp()
                 ),
                 b.inputStep().log().entityType(),
                 modelContext.severity()

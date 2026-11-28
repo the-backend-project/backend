@@ -682,7 +682,7 @@ public class StateMachine implements AutoCloseable {
         })
         .onErrorResume(
             IdEventAlreadyExists.class,
-            e -> storage.eventsByIdEvent().execute(e.idEvent().type(), e.idEvent().storedData())
+            e -> storage.eventsByIdEvent().execute(e.idEvent().type(), e.idEvent().getMarshalledData())
                 .switchIfEmpty(Mono.error(e))
                 .doOnNext(_ -> Debug.log("onEvent " + transitionModel.eventType().name() + ": " + e.getMessage()))
                 .flatMap(log -> initial.transaction().recomputeWith(ProcessResult.idExists(e.idEvent().type(), e.idEvent(), log)) ?
@@ -700,7 +700,7 @@ public class StateMachine implements AutoCloseable {
     EventType<I, O> type = eventTrigger.eventType();
     return tail.inputStep().transaction().existingIds().stream()
         .filter(existing -> existing.idEvent().type().id().equals(type.id())
-            && Arrays.equals(existing.idEvent().storedData(), type.inputDataType().marshal(data)))
+            && Arrays.equals(existing.idEvent().getMarshalledData(), type.inputDataType().marshal(data)))
         .findFirst()
         .map(existing -> new IdExistsStep<>(tail, ProcessResult.idExists(type, existing.idEvent(), existing.log())))
         .orElse(null);

@@ -239,7 +239,7 @@ public interface Authorizations {
   }
 
   private static Registration registration(ProcessResult<Registration> result) {
-    return result.accepted().event().data();
+    return result.accepted().event().getUnmarshalledData();
   }
 
   /// The request with the scope granted: the scopes of OpenID Connect requested, in the order requested

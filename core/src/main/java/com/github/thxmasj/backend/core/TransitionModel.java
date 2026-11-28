@@ -162,7 +162,7 @@ public class TransitionModel<I, O> {
         && step.stepOutput() instanceof Accepted<O>(Event<O> event, _, _)
         && EventTypes.stored(event.type())
         && !step.inputStep().log().isSessionOnlyWith(event))
-      event.storedData();
+      event.getMarshalledData();
     return step;
   }
 

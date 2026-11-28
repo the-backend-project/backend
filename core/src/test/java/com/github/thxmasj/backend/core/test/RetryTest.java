@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.thxmasj.backend.core.Action;
+import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.Event;
@@ -122,9 +123,9 @@ public class RetryTest {
         .blockFirst(Duration.ofSeconds(20));
 
     assertTrue(appended.get());
-    assertEquals("this", event.data());
+    assertEquals("this", event.getUnmarshalledData());
     // After the counter's first event and the one the other instance appended
-    assertEquals(3, event.eventNumber());
+    assertEquals(3, event.eventNumber().intValue());
   }
 
   /// The numbers of the events of the type stored by the transactions of the correlation id
