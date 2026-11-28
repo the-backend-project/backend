@@ -41,7 +41,7 @@ public class ConditionalTriggerTest {
   static EntityType Batch = EntityType.of("Batch", UUID.fromString("c1a8a3e0-0f0b-4b0e-9b0e-2f6d1f1c2b02"), ConditionalTriggerTest::batchTransitions);
   /// A check of a batch, which is not stored, so it is an entity of the session only. Its conditional trigger is on the
   /// batch, which is stored, and must be deleted as it fires.
-  static EntityType Check = EntityType.notStored("Check", UUID.fromString("c1a8a3e0-0f0b-4b0e-9b0e-2f6d1f1c2b10"), ConditionalTriggerTest::checkTransitions);
+  static EntityType.NotStored Check = EntityType.notStored("Check", UUID.fromString("c1a8a3e0-0f0b-4b0e-9b0e-2f6d1f1c2b10"), ConditionalTriggerTest::checkTransitions);
   static EventType<UUID, UUID> orderReferenced = IndexEntityType.referenceEventType(
       "Order referenced",
       UUID.fromString("c1a8a3e0-0f0b-4b0e-9b0e-2f6d1f1c2b03")

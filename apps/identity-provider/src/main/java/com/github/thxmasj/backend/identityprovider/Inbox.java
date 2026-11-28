@@ -99,7 +99,7 @@ public interface Inbox {
   enum AnswerStates implements State {Answered}
 
   /// The answers of the requests answered at once, which are entities of the session only
-  EntityType Answers = EntityType.notStored("Answers", UUID.fromString("5d0a8e2c-7f4b-4c19-9e63-b1f8d4a2c705"), () -> Map.of(
+  EntityType.NotStored Answers = EntityType.notStored("Answers", UUID.fromString("5d0a8e2c-7f4b-4c19-9e63-b1f8d4a2c705"), () -> Map.of(
       EntityType.Begin, List.of(
           onEvent(AnswerRequested).to(AnswerStates.Answered)
               .assembleInput()

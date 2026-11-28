@@ -39,7 +39,7 @@ public class SessionTest {
   static EntityType Request = EntityType.of("Request", id(1), SessionTest::requestTransitions);
   static EntityType Worker = EntityType.of("Worker", id(2), SessionTest::workerTransitions);
   /// An entity of the session only, never stored
-  static EntityType Note = EntityType.notStored("Note", id(3), SessionTest::noteTransitions);
+  static EntityType.NotStored Note = EntityType.notStored("Note", id(3), SessionTest::noteTransitions);
   /// Stands for the request without naming its model, as `HttpInbox.Request` does for the inbox requests
   static EntityTypeGroup Requests = EntityTypeGroup.of("Requests", id(4), Request::equals);
 

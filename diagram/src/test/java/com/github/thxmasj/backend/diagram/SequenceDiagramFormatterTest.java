@@ -73,7 +73,7 @@ class SequenceDiagramFormatterTest {
   static final EntityTypeGroup Requests = EntityTypeGroup.of("Requests", UUID.randomUUID(), Request::equals);
 
   /// Routes what arrives to a new request and gets its response, like the routing of an inbox, and isn't stored
-  static final EntityType Router = EntityType.notStored("Router", UUID.randomUUID(), () -> Map.of(
+  static final EntityType.NotStored Router = EntityType.notStored("Router", UUID.randomUUID(), () -> Map.of(
       Begin, List.<TransitionModel<?, ?>>of(
           onEvent(Arrived).to(States.Waiting).trigger(Received).on(Request).identifiedBy(newEntityId()).output()
       ),
