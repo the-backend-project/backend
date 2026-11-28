@@ -11,7 +11,7 @@ import static com.github.thxmasj.backend.templates.cardpayment.DummyTransitions.
 import static com.github.thxmasj.backend.templates.cardpayment.DummyTransitions.reversibleDispatcher;
 
 import com.github.thxmasj.backend.core.DataType;
-import com.github.thxmasj.backend.core.EntityModel;
+import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.Identifiable;
 import com.github.thxmasj.backend.http.HttpClient;
@@ -60,7 +60,7 @@ final class DocExamples {
 
   record Order(String item) {}
 
-  static final EntityModel Orders = EntityModel.of("Orders", UUID.fromString("6f0a6c55-2a3e-4a0b-9d3c-1c4f6d2b7e10"), Map::of);
+  static final EntityType Orders = EntityType.of("Orders", UUID.fromString("6f0a6c55-2a3e-4a0b-9d3c-1c4f6d2b7e10"), Map::of);
 
   static final EventType<Order, Void> OrderPlaced = EventType.of(
       "Order placed",
@@ -94,7 +94,7 @@ final class DocExamples {
 
   record EnrolmentResult(String messageId, EnrolmentStatus status, UUID tokenReference) {}
 
-  static final EntityModel PaymentToken = EntityModel.of("PaymentToken", UUID.fromString("9a2e5c71-3b8d-4f04-a6e9-2d7c1b5f8e33"), Map::of);
+  static final EntityType PaymentToken = EntityType.of("PaymentToken", UUID.fromString("9a2e5c71-3b8d-4f04-a6e9-2d7c1b5f8e33"), Map::of);
 
   static final EventType<EnrolmentResult, Void> Activate = EventType.of(
       "Activate",
@@ -152,7 +152,7 @@ final class DocExamples {
   );
 
   /// An outbox request of the template which triggers the event on the payment with its response when it is accepted
-  private static <R> AtMostOnce<DummyTransitions.Request, Void> callingBack(Identifiable id, EntityModel payment, Class<R> response, EventType<R, ?> onSuccess) {
+  private static <R> AtMostOnce<DummyTransitions.Request, Void> callingBack(Identifiable id, EntityType payment, Class<R> response, EventType<R, ?> onSuccess) {
     return HttpOutboxRequest.atMostOnce()
         .requestPayloadType(DataType.json(DummyTransitions.Request.class))
         .responsePayloadType(DataType.json(response))
@@ -171,7 +171,7 @@ final class DocExamples {
       Identifiable id,
       Identifiable rollbackOnAcceptedId,
       Identifiable rollbackOnUnknownId,
-      EntityModel payment
+      EntityType payment
   ) {
     return HttpOutboxRequest.atMostOnce()
         .requestPayloadType(DataType.json(DummyTransitions.Request.class))
@@ -224,7 +224,7 @@ final class DocExamples {
 
   record ReversalRequest(String authorisation) {}
 
-  static final EntityModel Payment = EntityModel.of("Payment", UUID.fromString("c3a7e1f9-4b2d-4d68-a0e5-9b1f7c3d6a28"), Map::of);
+  static final EntityType Payment = EntityType.of("Payment", UUID.fromString("c3a7e1f9-4b2d-4d68-a0e5-9b1f7c3d6a28"), Map::of);
 
   static final EventType<Void, Void> AuthorisationUnknown = EventType.of(
       "Authorisation unknown",

@@ -1,10 +1,10 @@
 package com.github.thxmasj.backend.diagram;
 
-import static com.github.thxmasj.backend.core.EntityModel.Begin;
+import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.github.thxmasj.backend.core.EntityModel;
+import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.Severity;
 import com.github.thxmasj.backend.core.State;
@@ -30,7 +30,7 @@ class StateDiagramFormatterTest {
 
   /// A formatter of a request model with the transitions
   private static StateDiagramFormatter formatter(Map<State, List<TransitionModel<?, ?>>> transitions) {
-    return new StateDiagramFormatter(EntityModel.of("Request", UUID.randomUUID(), () -> transitions));
+    return new StateDiagramFormatter(EntityType.of("Request", UUID.randomUUID(), () -> transitions));
   }
 
   @Test
@@ -52,7 +52,7 @@ class StateDiagramFormatterTest {
     assertThat(diagram).contains("Choice1 --> " + refusedId + ": Refused\\nWithdrawn\n");
   }
 
-  /// Like the main path of an entity model too large to show in full
+  /// Like the main path of an entity type too large to show in full
   @Test
   void onlyTheStatesGivenAndTheTransitionsAndAlternativesToThemAreShown() {
     Map<State, List<TransitionModel<?, ?>>> transitions = Map.of(

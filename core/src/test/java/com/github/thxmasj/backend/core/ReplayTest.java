@@ -1,6 +1,6 @@
 package com.github.thxmasj.backend.core;
 
-import static com.github.thxmasj.backend.core.EntityModel.Begin;
+import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.EntitySelector.entityIdFromSession;
 import static com.github.thxmasj.backend.core.EntitySelector.newEntityId;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
@@ -27,14 +27,14 @@ class ReplayTest {
   static final EventType<Void, Void> Answered = BasicEventType.of("Answered", UUID.randomUUID());
   static final EventType<Void, Void> Placed = BasicEventType.of("Placed", UUID.randomUUID());
 
-  static final EntityModel Order = EntityModel.of("Order", UUID.randomUUID(), () -> Map.of(
+  static final EntityType Order = EntityType.of("Order", UUID.randomUUID(), () -> Map.of(
       Begin, List.<TransitionModel<?, ?>>of(
           onEvent(Placed).to(States.Placed).trigger(Answered).on(ReplayTest.Requests).identifiedBy(entityIdFromSession()).output()
       ),
       States.Placed, List.of()
   ));
 
-  static final EntityModel Request = EntityModel.of("Request", UUID.randomUUID(), () -> Map.of(
+  static final EntityType Request = EntityType.of("Request", UUID.randomUUID(), () -> Map.of(
       Begin, List.<TransitionModel<?, ?>>of(
           onEvent(Received).to(States.Waiting).trigger(Placed).on(Order).identifiedBy(newEntityId()).output()
       ),
@@ -42,11 +42,11 @@ class ReplayTest {
       States.Answered, List.of()
   ));
 
-  static final EntityModelGroup Requests = EntityModelGroup.of("Requests", UUID.randomUUID(), Request::equals);
+  static final EntityTypeGroup Requests = EntityTypeGroup.of("Requests", UUID.randomUUID(), Request::equals);
 
   private static final ZonedDateTime time = ZonedDateTime.of(2026, 11, 26, 12, 0, 0, 0, ZoneOffset.UTC);
 
-  private static EventLog log(EntityModel model, UUID id, ZonedDateTime... timestamps) {
+  private static EventLog log(EntityType model, UUID id, ZonedDateTime... timestamps) {
     List<EventType<Void, Void>> types = model == Order ? List.of(Placed) : List.of(Received, Answered);
     List<Event<?>> events = new ArrayList<>();
     for (int i = 0; i < timestamps.length; i++)
@@ -78,7 +78,7 @@ class ReplayTest {
   static final EventType<Void, Void> Accepted = BasicEventType.of("Accepted", UUID.randomUUID());
 
   /// A request stored as accepted when it is submitted, which is triggered with the type starting its choice
-  static final EntityModel Submission = EntityModel.of("Submission", UUID.randomUUID(), () -> Map.of(
+  static final EntityType Submission = EntityType.of("Submission", UUID.randomUUID(), () -> Map.of(
       Begin, List.<TransitionModel<?, ?>>of(
           onEvent(Submitted).to(RoutedStates.Accepted).assembleInput()
               .when(_ -> false).then(onEvent(Routed).to(RoutedStates.Accepted).output())
@@ -88,7 +88,7 @@ class ReplayTest {
   ));
 
   /// Routes what arrives to a submission, like the routing of an inbox, and isn't stored
-  static final EntityModel Router = EntityModel.notStored("Router", UUID.randomUUID(), () -> Map.of(
+  static final EntityType Router = EntityType.notStored("Router", UUID.randomUUID(), () -> Map.of(
       Begin, List.<TransitionModel<?, ?>>of(
           onEvent(Arrived).to(RoutedStates.Routed).assembleInput()
               .when(_ -> false).then(onEvent(Accepted).to(RoutedStates.Routed).output())
@@ -107,13 +107,13 @@ class ReplayTest {
     Step routed = replay.roots().getFirst();
     assertTrue(routed.isDeduced());
     assertEquals(Routed, routed.event().type());
-    assertSame(Router, routed.log().entityModel());
+    assertSame(Router, routed.log().entityType());
     // The trigger of Submitted takes the choice storing Accepted
     assertSame(submission, routed.triggered().getFirst().step().orElseThrow().log());
   }
 
   @Test
-  void nothingIsDeducedWithoutTheEntityModels() {
+  void nothingIsDeducedWithoutTheEntityTypes() {
     UUID id = UUID.randomUUID();
     EventLog submission = new EventLog(Submission, id, List.of(new Event<>(id, 1, Accepted, time)));
     Step root = Replay.of(submission).roots().getFirst();
@@ -132,7 +132,7 @@ class ReplayTest {
   };
 
   /// Sends a request by an action, whose outcome is Replied, and expires by a delayed trigger, like an outbox request
-  static final EntityModel Outbox = EntityModel.of("Outbox", UUID.randomUUID(), () -> Map.of(
+  static final EntityType Outbox = EntityType.of("Outbox", UUID.randomUUID(), () -> Map.of(
       Begin, List.<TransitionModel<?, ?>>of(
           onEvent(Sent).to(OutboxStates.Waiting).assembleInput()
               .trigger(Expired).with(d -> d).after(_ -> Duration.ofSeconds(5))

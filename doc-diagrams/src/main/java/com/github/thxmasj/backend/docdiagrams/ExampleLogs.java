@@ -1,9 +1,9 @@
 package com.github.thxmasj.backend.docdiagrams;
 
-import static com.github.thxmasj.backend.core.EntityModel.Begin;
+import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static java.util.stream.Collectors.joining;
 
-import com.github.thxmasj.backend.core.EntityModel;
+import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
@@ -33,7 +33,7 @@ final class ExampleLogs {
     return new Entry(transaction, name);
   }
 
-  static EventLog log(EntityModel model, Entry... entries) {
+  static EventLog log(EntityType model, Entry... entries) {
     UUID entityId = UUID.nameUUIDFromBytes(model.name().getBytes());
     List<Event<?>> events = new ArrayList<>();
     State state = Begin;

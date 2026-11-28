@@ -1,6 +1,6 @@
 package com.github.thxmasj.backend.diagram;
 
-import static com.github.thxmasj.backend.core.EntityModel.Begin;
+import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.EntitySelector.entityIdFromSession;
 import static com.github.thxmasj.backend.core.EntitySelector.newEntityId;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
@@ -13,13 +13,13 @@ import com.github.thxmasj.backend.core.BasicEventType;
 import com.github.thxmasj.backend.core.BasicEventType.Rollback;
 import com.github.thxmasj.backend.core.BuiltinEventTypes;
 import com.github.thxmasj.backend.core.DataType;
-import com.github.thxmasj.backend.core.EntityModel;
-import com.github.thxmasj.backend.core.EntityModelGroup;
+import com.github.thxmasj.backend.core.EntityType;
+import com.github.thxmasj.backend.core.EntityTypeGroup;
 import com.github.thxmasj.backend.core.EntitySelector;
 import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
-import com.github.thxmasj.backend.core.IndexEntityModel;
+import com.github.thxmasj.backend.core.IndexEntityType;
 import com.github.thxmasj.backend.core.InputEvent;
 import com.github.thxmasj.backend.core.Severity;
 import com.github.thxmasj.backend.core.State;
@@ -57,23 +57,23 @@ class SequenceDiagramFormatterTest {
   static final EventType<Void, Void> Notified = BasicEventType.of("Notified", UUID.randomUUID());
   static final EventType<UUID, UUID> Indexed = BasicEventType.of("Indexed", UUID.randomUUID(), DataType.uuid());
 
-  static final EntityModel Stock = EntityModel.of("Stock", UUID.randomUUID(), Map::of);
-  static final EntityModel Audit = EntityModel.of("Audit", UUID.randomUUID(), Map::of);
+  static final EntityType Stock = EntityType.of("Stock", UUID.randomUUID(), Map::of);
+  static final EntityType Audit = EntityType.of("Audit", UUID.randomUUID(), Map::of);
 
   static final Action<String> Notify = new Action<>() {
     @Override public String name() {return "Notify customer";}
     @Override public Mono<InputEvent<?>> execute(String data) {return Mono.empty();}
   };
 
-  static final EntityModel Order = EntityModel.of("Order", UUID.randomUUID(), SequenceDiagramFormatterTest::orderTransitions);
+  static final EntityType Order = EntityType.of("Order", UUID.randomUUID(), SequenceDiagramFormatterTest::orderTransitions);
 
   /// A request placing an order, which the order answers through the group of requests, like an inbox request
-  static final EntityModel Request = EntityModel.of("Request", UUID.randomUUID(), SequenceDiagramFormatterTest::requestTransitions);
+  static final EntityType Request = EntityType.of("Request", UUID.randomUUID(), SequenceDiagramFormatterTest::requestTransitions);
 
-  static final EntityModelGroup Requests = EntityModelGroup.of("Requests", UUID.randomUUID(), Request::equals);
+  static final EntityTypeGroup Requests = EntityTypeGroup.of("Requests", UUID.randomUUID(), Request::equals);
 
   /// Routes what arrives to a new request and gets its response, like the routing of an inbox, and isn't stored
-  static final EntityModel Router = EntityModel.notStored("Router", UUID.randomUUID(), () -> Map.of(
+  static final EntityType Router = EntityType.notStored("Router", UUID.randomUUID(), () -> Map.of(
       Begin, List.<TransitionModel<?, ?>>of(
           onEvent(Arrived).to(States.Waiting).trigger(Received).on(Request).identifiedBy(newEntityId()).output()
       ),
@@ -81,7 +81,7 @@ class SequenceDiagramFormatterTest {
       States.Answered, List.of()
   ));
 
-  static final IndexEntityModel Index = IndexEntityModel.of("Index", UUID.randomUUID(), Indexed);
+  static final IndexEntityType Index = IndexEntityType.of("Index", UUID.randomUUID(), Indexed);
 
   private static Map<State, List<TransitionModel<?, ?>>> orderTransitions() {
     return Map.of(
@@ -254,7 +254,7 @@ class SequenceDiagramFormatterTest {
   /// Like the routing of an inbox, which isn't stored, so that an inbox request is accepted from and responds to the
   /// same lifeline
   @Test
-  void theStepOfAnEntityWhichIsNotStoredIsDeducedFromTheEntityModels() {
+  void theStepOfAnEntityWhichIsNotStoredIsDeducedFromTheEntityTypes() {
     UUID requestId = UUID.randomUUID();
     event(Placed);
     var request = new EventLog(Request, requestId, List.of(
