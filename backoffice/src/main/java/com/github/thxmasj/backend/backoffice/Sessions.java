@@ -396,7 +396,7 @@ final class Sessions {
     this.inbox = HttpInbox.of(List.of(callbackRequest, signOutRequest, viewRequest, resourceRequest));
   }
 
-  /// The model of the sessions
+  /// The entity type of the sessions
   EntityType session() {
     return session;
   }
