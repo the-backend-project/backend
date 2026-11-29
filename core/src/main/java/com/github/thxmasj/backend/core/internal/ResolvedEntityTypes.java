@@ -6,6 +6,7 @@ import static java.util.stream.Collectors.toMap;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EntityTypeGroup;
 import com.github.thxmasj.backend.core.EventType;
+import com.github.thxmasj.backend.core.database.MappingFailure;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -58,6 +59,27 @@ public record ResolvedEntityTypes(
       return null;
     Map<UUID, EventType<?, ?>> byId = eventTypesByIds.get(entityType);
     return byId != null ? byId.get(id) : null;
+  }
+
+  /// The entity type with the id, for something stored of it, e.g. a trigger read from its table
+  ///
+  /// @throws MappingFailure if the state machine doesn't run an entity type with the id, e.g. as the entity type was
+  ///                        removed, or the row is of another state machine on the same schema
+  public EntityType requireEntityType(UUID id) {
+    EntityType entityType = entityTypesById.get(id);
+    if (entityType == null)
+      throw new MappingFailure("No entity type for id " + id);
+    return entityType;
+  }
+
+  /// The event type of the entity type with the id, for something stored of it, e.g. the event of a trigger
+  ///
+  /// @throws MappingFailure if the entity type has no event type with the id
+  public EventType<?, ?> requireEventType(EntityType entityType, UUID id) {
+    EventType<?, ?> eventType = eventType(entityType, id);
+    if (eventType == null)
+      throw new MappingFailure("No event type for type id " + id + " in entity type " + entityType.name());
+    return eventType;
   }
 
   /// The event type with the id of any entity type, or null if none has it, for an event type whose entity type isn't

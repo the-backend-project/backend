@@ -28,7 +28,7 @@ public final class EventTypes {
   /// of event types of several entity types with the same id, the first one is given: for an event type whose entity
   /// type isn't known, which is only used for its id and name.
   public static Map<UUID, EventType<?, ?>> byId(List<EventType<?, ?>> eventTypes) {
-    return Map.copyOf(eventTypes.stream().collect(toMap(EventType::id, e -> e, (first, _) -> first)));
+    return Collections.unmodifiableMap(eventTypes.stream().collect(toMap(EventType::id, e -> e, (first, _) -> first)));
   }
 
   /// The event type of the transition and those of the alternatives of its filters

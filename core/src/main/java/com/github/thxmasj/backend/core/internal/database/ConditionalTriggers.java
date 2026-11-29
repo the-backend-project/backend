@@ -51,15 +51,13 @@ public class ConditionalTriggers {
 
   private ConditionalTrigger<?> map(Row row) {
     UUID entityTypeId = row.get("EntityTypeId", UUID.class);
-    EntityType entityType = resolved.entityTypesById().get(entityTypeId);
-    if (entityType == null)
-      throw new MappingFailure(format("No entity type for id %s", entityTypeId));
+    EntityType entityType = resolved.requireEntityType(entityTypeId);
     return create(
         row.get("Id", UUID.class),
         new EventReference(row.get("TriggerEntityId", UUID.class), row.get("TriggerEventNumber", Integer.class)),
         entityType,
         row.get("EntityId", UUID.class),
-        eventType(entityType, row.get("Type", UUID.class)),
+        resolved.requireEventType(entityType, row.get("Type", UUID.class)),
         row.get("Data", byte[].class),
         ZonedDateTime.of(row.get("Timestamp", LocalDateTime.class), clock.getZone()),
         anyEventType(row.get("ReferenceType", UUID.class)),
@@ -69,13 +67,6 @@ public class ConditionalTriggers {
         DataType.uuid().unmarshal(row.get("IndexKey", byte[].class)),
         row.get("CorrelationId", String.class)
     );
-  }
-
-  private EventType<?, ?> eventType(EntityType entityType, UUID eventTypeId) {
-    EventType<?, ?> eventType = resolved.eventType(entityType, eventTypeId);
-    if (eventType == null)
-      throw new MappingFailure(format("No event type for type id %s in entity type %s", eventTypeId, entityType.name()));
-    return eventType;
   }
 
   /**

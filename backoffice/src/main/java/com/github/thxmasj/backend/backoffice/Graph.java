@@ -220,7 +220,7 @@ final class Graph {
     return query.map(row -> new Listed(
             new Entity(row.get("EntityId", UUID.class), entityType.id(), entityType),
             row.get("Timestamp", LocalDateTime.class),
-            typeName(row.get("Type", UUID.class))
+            typeName(id -> resolved.eventType(entityType, id), row.get("Type", UUID.class))
         ))
         .all();
   }
@@ -370,10 +370,16 @@ final class Graph {
     return new Entity(entityId, entityTypeId, entityTypes.get(entityTypeId));
   }
 
+  /// The name of the event type with the id of any entity type, for one whose entity type isn't known
   private String typeName(UUID typeId) {
+    return typeName(eventTypeMapper, typeId);
+  }
+
+  /// The name of the event type with the id, or the id if there is none
+  private static String typeName(Function<UUID, EventType<?, ?>> eventTypes, UUID typeId) {
     if (typeId == null)
       return "";
-    EventType<?, ?> type = eventTypeMapper.apply(typeId);
+    EventType<?, ?> type = eventTypes.apply(typeId);
     return type != null ? type.name() : typeId.toString();
   }
 

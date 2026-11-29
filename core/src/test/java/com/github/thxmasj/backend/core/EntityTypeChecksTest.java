@@ -54,8 +54,9 @@ public class EntityTypeChecksTest {
         States.Accepted, List.of(onEvent(sent).toSelf().output())
     ));
     var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(orders)));
-    assertTrue(e.getMessage().contains("Event types Placed and Sent of entity type Orders have the same id " + id)
-        || e.getMessage().contains("Event types Sent and Placed of entity type Orders have the same id " + id), e.getMessage());
+    assertTrue(e.getMessage().startsWith("The transitions of entity type Orders are refused: "), e.getMessage());
+    assertTrue(e.getMessage().contains("Event types Placed and Sent have the same id " + id)
+        || e.getMessage().contains("Event types Sent and Placed have the same id " + id), e.getMessage());
     var letters = EntityType.of("Letters", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a12"), () -> Map.of(
         Begin, List.of(onEvent(placed).to(States.Accepted).output())
     ));
@@ -64,6 +65,17 @@ public class EntityTypeChecksTest {
         States.Accepted, List.of(onEvent(EventType.of("Sent", id)).toSelf().output())
     ));
     EntityTypeChecks.check(List.of(letters, parcels));
+  }
+
+  /// A failure in checking the ids of the event types, e.g. of a transition on an event type which is null, is reported
+  /// with the entity type and the other refusals, rather than escaping on its own
+  @Test
+  public void aFailureOfCheckingTheIdsOfEventTypesIsReportedWithItsEntityType() {
+    var broken = EntityType.of("Broken", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a17"), () -> Map.of(
+        Begin, List.of(onEvent((EventType<Void, Void>) null).to(States.Accepted).output())
+    ));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(broken)));
+    assertTrue(e.getMessage().startsWith("The transitions of entity type Broken can't be "), e.getMessage());
   }
 
   /// The events of the id and index entity types are found by their types alone, so two of them can't have event types

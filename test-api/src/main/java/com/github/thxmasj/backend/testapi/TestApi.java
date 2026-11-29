@@ -9,6 +9,7 @@ import com.github.thxmasj.backend.core.GroupedDataType;
 import com.github.thxmasj.backend.core.IdEntityType;
 import com.github.thxmasj.backend.core.IndexEntityType;
 import com.github.thxmasj.backend.core.database.Database;
+import com.github.thxmasj.backend.core.database.MappingFailure;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.UnknownEntity;
 import com.github.thxmasj.backend.core.internal.DelayedEvent;
@@ -184,7 +185,7 @@ public class TestApi {
             entityId,
             entityType(row.get("EntityTypeId", UUID.class)),
             row.get("EventNumber", Integer.class),
-            eventType(entityType(row.get("EntityTypeId", UUID.class)), row.get("Type", UUID.class)),
+            eventType(row.get("EntityTypeId", UUID.class), row.get("Type", UUID.class)),
             row.get("Deadline", LocalDateTime.class),
             row.get("Attempt", Integer.class)
         ))
@@ -224,7 +225,7 @@ public class TestApi {
             row.get("Id", UUID.class),
             entityId,
             entityType(row.get("EntityTypeId", UUID.class)),
-            eventType(entityType(row.get("EntityTypeId", UUID.class)), row.get("Type", UUID.class)),
+            eventType(row.get("EntityTypeId", UUID.class), row.get("Type", UUID.class)),
             // The last types and the reference type are of the entity the trigger refers to, whose type isn't stored
             Arrays.stream(row.get("LastTypes", String.class).split(","))
                 .map(UUID::fromString)
@@ -289,10 +290,11 @@ public class TestApi {
 
   /// The entity type with the id, e.g. of an event log read
   private EntityType entityType(UUID id) {
-    EntityType entityType = resolved.entityTypesById().get(id);
-    if (entityType == null)
-      throw new IllegalStateException("Unknown entity type " + id + ". Is it in the entity types given to the test API?");
-    return entityType;
+    try {
+      return resolved.requireEntityType(id);
+    } catch (MappingFailure e) {
+      throw new IllegalStateException(e.getMessage() + ". Is it in the entity types given to the test API?", e);
+    }
   }
 
   private List<EventType<?, ?>> eventTypes(EntityType entityType) {
@@ -309,12 +311,13 @@ public class TestApi {
     return eventType;
   }
 
-  /// The event type of the entity type with the id
-  private EventType<?, ?> eventType(EntityType entityType, UUID id) {
-    EventType<?, ?> eventType = resolved.eventType(entityType, id);
-    if (eventType == null)
-      throw new IllegalStateException("Unknown event type " + id + " of " + entityType.name() + ". Is it in the entity types given to the test API?");
-    return eventType;
+  /// The event type with the id of the entity type with the id
+  private EventType<?, ?> eventType(UUID entityTypeId, UUID id) {
+    try {
+      return resolved.requireEventType(resolved.requireEntityType(entityTypeId), id);
+    } catch (MappingFailure e) {
+      throw new IllegalStateException(e.getMessage() + ". Is it in the entity types given to the test API?", e);
+    }
   }
 
   private static Change change(EntityType entityType, UUID entityId, Event<?> event) {

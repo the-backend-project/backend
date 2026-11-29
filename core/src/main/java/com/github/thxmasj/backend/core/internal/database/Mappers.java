@@ -1,5 +1,7 @@
 package com.github.thxmasj.backend.core.internal.database;
 
+import static java.util.stream.Collectors.toMap;
+
 import static java.lang.String.format;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
@@ -8,19 +10,25 @@ import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.database.MappingFailure;
 import com.github.thxmasj.backend.core.database.Row;
-import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
 public class Mappers {
 
-  /// The event types by their ids, see [EventTypes#byId(List)]
+  /// The event types of an entity type by their ids, which are unique within it
+  ///
+  /// @throws IllegalStateException if two of the event types have the same id, which the state machine refuses when
+  ///                               it is created
   public static Function<UUID, EventType<?, ?>> eventTypeMapper(List<EventType<?, ?>> eventTypes) {
-    return EventTypes.byId(eventTypes)::get;
+    Map<UUID, EventType<?, ?>> byId = eventTypes.stream().collect(toMap(EventType::id, e -> e, (one, other) -> {
+      throw new IllegalStateException("Event types " + one.name() + " and " + other.name() + " have the same id " + one.id());
+    }));
+    return byId::get;
   }
 
   public static BiFunction<UUID, Row, Event<?>> eventMapper(

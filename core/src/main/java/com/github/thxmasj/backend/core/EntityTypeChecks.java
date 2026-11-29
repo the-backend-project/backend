@@ -52,7 +52,12 @@ final class EntityTypeChecks {
       refusals.add("The transitions of entity type " + entityType.name() + " can't be created: " + e);
       causes.add(e);
     });
-    refusals.addAll(eventTypesWithTheSameId(checked));
+    try {
+      refusals.addAll(idAndIndexEventTypesWithTheSameId(checked));
+    } catch (RuntimeException e) {
+      refusals.add("The event types of the id and index entity types can't be checked: " + e);
+      causes.add(e);
+    }
     for (var entityType : checked) {
       try {
         check(entityType);
@@ -71,29 +76,28 @@ final class EntityTypeChecks {
     return checked;
   }
 
-  /// A refusal of each two event types of an entity type, of its transitions or the builtin ones, which have the same
-  /// id but are different event types. The ids of event types are unique within an entity type, which its event log
-  /// and its transitions tell its event types apart by, but not across entity types: e.g. every outbox request has
-  /// event types with the same ids, of its own data types. The same event type made twice is not refused.
-  private static List<String> eventTypesWithTheSameId(List<EntityType> entityTypes) {
-    var refusals = new ArrayList<String>();
-    for (var entityType : entityTypes) {
-      var byId = new LinkedHashMap<UUID, EventType<?, ?>>();
-      var all = new ArrayList<EventType<?, ?>>(BuiltinEventTypes.ALL);
-      for (var transitions : entityType.transitions().values())
-        for (var transition : transitions)
-          all.addAll(EventTypes.eventTypesFor(transition));
-      for (var eventType : all) {
-        var other = byId.putIfAbsent(eventType.id(), eventType);
-        if (other != null && other != eventType && !isSame(other, eventType))
-          refusals.add(
-              "Event types " + other.name() + " and " + eventType.name() + " of entity type " + entityType.name() +
-                  " have the same id " + eventType.id()
-          );
-      }
+  /// Refuses each two event types of the entity type, of its transitions or the builtin ones, which have the same id
+  /// but are different event types. The ids of event types are unique within an entity type, which its event log and
+  /// its transitions tell its event types apart by, but not across entity types: e.g. every outbox request has event
+  /// types with the same ids, of its own data types. The same event type made twice is not refused.
+  private void requireUniqueEventTypeIds() {
+    var byId = new LinkedHashMap<UUID, EventType<?, ?>>();
+    var all = new ArrayList<EventType<?, ?>>(BuiltinEventTypes.ALL);
+    for (var fromState : transitions.values())
+      for (var transition : fromState)
+        all.addAll(EventTypes.eventTypesFor(transition));
+    for (var eventType : all) {
+      var other = byId.putIfAbsent(eventType.id(), eventType);
+      if (other != null && other != eventType && !isSame(other, eventType))
+        refuse("Event types " + other.name() + " and " + eventType.name() + " have the same id " + eventType.id());
     }
-    // The id and index events of all the id and index entity types are stored together and found by their types alone,
-    // e.g. an id by its type and data, so their ids are unique across those entity types
+  }
+
+  /// A refusal of each two id or index entity types with event types of the same id. The id and index events of all the
+  /// id and index entity types are stored together and found by their types alone, e.g. an id by its type and data, so
+  /// their ids are unique across those entity types.
+  private static List<String> idAndIndexEventTypesWithTheSameId(List<EntityType> entityTypes) {
+    var refusals = new ArrayList<String>();
     var idOrIndexTypes = new LinkedHashMap<UUID, EntityType>();
     for (var entityType : entityTypes) {
       if (!(entityType instanceof IdEntityType) && !(entityType instanceof IndexEntityType))
@@ -132,6 +136,7 @@ final class EntityTypeChecks {
 
   private void checkTransitions() {
     boolean stored = EntityTypes.stored(entityType);
+    requireUniqueEventTypeIds();
     transitions.forEach(this::requireUniquePaths);
     requireReachableFromBegin();
     requireLeavingBegin();
