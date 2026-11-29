@@ -9,9 +9,9 @@ import com.github.thxmasj.backend.helloworld.Greetings;
 /// Usage:
 ///
 /// - `hello-world-backoffice` serves the backoffice on `$PORT` until terminated.
-/// - `hello-world-backoffice migrate` creates the backoffice's schema and grants its role read access to the schema of the
-///   hello world, and exits. Run it as a one-off admin process before serving, after the migration of the
-///   hello world.
+/// - `hello-world-backoffice migrate` creates the backoffice's schema and grants its role read access to the schema of
+/// the hello world, and exits. Run it as a one-off admin process before serving, after the migration of the hello
+/// world.
 public final class HelloWorldBackoffice {
 
   private HelloWorldBackoffice() {}

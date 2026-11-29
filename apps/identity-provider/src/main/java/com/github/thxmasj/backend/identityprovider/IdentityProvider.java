@@ -31,7 +31,8 @@ import reactor.netty.DisposableServer;
 /// Usage:
 ///
 /// - `identity-provider` serves HTTP on `$PORT` until terminated.
-/// - `identity-provider migrate` creates the database schema and exits. Run it as a one-off admin process before serving.
+/// - `identity-provider migrate` creates the database schema and exits. Run it as a one-off admin process before
+/// serving.
 /// - `identity-provider generate-key` prints a JWK set with a new signing key, for `$SIGNING_KEYS`.
 ///
 /// A process which resolves the configuration otherwise, e.g. the signing keys from a key vault, runs the identity

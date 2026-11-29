@@ -159,8 +159,8 @@ final class Sessions {
 
   }
 
-  /// The code to redeem, with the secret its PKCE verifier is derived from, which the outbox request is created from and
-  /// which is not stored
+  /// The code to redeem, with the secret its PKCE verifier is derived from, which the outbox request is created from
+  /// and which is not stored
   record Redemption(String code, String secret) {}
 
   /// A user signed in
@@ -713,9 +713,9 @@ final class Sessions {
     return sessionCookie + "=" + token + "; Path=" + Path + "; Max-Age=" + maxAge.toSeconds() + "; HttpOnly; SameSite=Lax" + (config.secure() ? "; Secure" : "");
   }
 
-  /// The cookie with the secret of a sign-in, only sent to the callback. It is sent with the redirect from the provider,
-  /// which is a top-level navigation, with SameSite=Lax. It is removed when the user has signed in, and otherwise
-  /// expires.
+  /// The cookie with the secret of a sign-in, only sent to the callback. It is sent with the redirect from the
+  /// provider, which is a top-level navigation, with SameSite=Lax. It is removed when the user has signed in, and
+  /// otherwise expires.
   private String signInCookie(String session, String secret) {
     return signInCookie(session, secret, signInLifetime);
   }

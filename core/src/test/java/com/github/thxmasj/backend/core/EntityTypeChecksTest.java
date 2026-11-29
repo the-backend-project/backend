@@ -25,8 +25,8 @@ public class EntityTypeChecksTest {
       Accepted = EventType.of("Accepted", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a03")),
       Rejected = EventType.of("Rejected", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a04"));
 
-  /// The entity type whose transitions are checked, for a trigger on it. The one checked is created by [#check(Map)] with
-  /// its id.
+  /// The entity type whose transitions are checked, for a trigger on it. The one checked is created by [#check(Map)]
+  /// with its id.
   static final EntityType Self = EntityType.of("Self", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a00"), Map::of);
 
   /// Checks the transitions of a stored entity type with the id of [#Self]
@@ -203,8 +203,8 @@ public class EntityTypeChecksTest {
 
   static EventType.NotStored<Void, Void> QuietlyRetried = EventType.notStored("Quietly retried", UUID.fromString("6f8a0c2e-4b1d-4e7a-b9cb-dfe1f3a5c7e9"));
 
-  /// A transition with a delayed trigger which triggers an event not stored of the entity type with a delayed trigger too is
-  /// refused, as on the same entity the two would have the same number
+  /// A transition with a delayed trigger which triggers an event not stored of the entity type with a delayed trigger
+  /// too is refused, as on the same entity the two would have the same number
   @Test
   public void aDelayedTriggerWithAnotherOneNumberedAlikeIsRejected() {
     var delayedThenQuiet = onEvent(Retried).toSelf()
@@ -261,7 +261,8 @@ public class EntityTypeChecksTest {
     assertTrue(e.getMessage().startsWith("The transition on Retried triggers Quietly retried, which isn't stored"), e.getMessage());
   }
 
-  /// A transition is judged by the transition it chooses, whose event is stored, or not, and numbers its delayed trigger
+  /// A transition is judged by the transition it chooses, whose event is stored, or not, and numbers its delayed
+  /// trigger
   @Test
   public void aDelayedTriggerNumberedAlikeIsJudgedByTheTransitionChosen() {
     var delayedThenRetried = onEvent(Rejected).toSelf()
@@ -291,8 +292,8 @@ public class EntityTypeChecksTest {
     assertTrue(e.getMessage().startsWith("The transition on Accepted from Begin stays in Begin"), e.getMessage());
   }
 
-  /// Every entity is created from `Begin`, so an entity type without transitions from it, or with a state it doesn't lead to,
-  /// is refused
+  /// Every entity is created from `Begin`, so an entity type without transitions from it, or with a state it doesn't
+  /// lead to, is refused
   @Test
   public void aStateNotReachedFromBeginIsRejected() {
     var noBegin = assertThrows(IllegalArgumentException.class, () -> check(Map.of(
@@ -322,7 +323,8 @@ public class EntityTypeChecksTest {
     ), false));
   }
 
-  /// An entity type whose transitions supplier fails doesn't hide the refusals of another entity type, so both are fixed in one go
+  /// An entity type whose transitions supplier fails doesn't hide the refusals of another entity type, so both are
+  /// fixed in one go
   @Test
   public void aFailingSupplierAndARefusedEntityTypeAreBothReported() {
     var failure = new IllegalStateException("Not configured");

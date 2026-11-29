@@ -38,9 +38,9 @@ import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
 /// An event which fails on the event number, as another instance appended an event to the entity first, is calculated
-/// again from the new event log. The outcome of an action is the next event after the one which triggered the action, so
-/// it is dropped if another event was stored on its entity first, and calculated again only if the other event was on
-/// another entity.
+/// again from the new event log. The outcome of an action is the next event after the one which triggered the action,
+/// so it is dropped if another event was stored on its entity first, and calculated again only if the other event was
+/// on another entity.
 @Tag("database")
 public class RetryTest {
 

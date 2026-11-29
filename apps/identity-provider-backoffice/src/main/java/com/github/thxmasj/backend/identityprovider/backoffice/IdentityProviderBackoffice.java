@@ -10,9 +10,9 @@ import java.time.Duration;
 /// Usage:
 ///
 /// - `identity-provider-backoffice` serves the backoffice on `$PORT` until terminated.
-/// - `identity-provider-backoffice migrate` creates the backoffice's schema and grants its role read access to the schema of the
-///   identity provider, and exits. Run it as a one-off admin process before serving, after the migration of the
-///   identity provider.
+/// - `identity-provider-backoffice migrate` creates the backoffice's schema and grants its role read access to the
+/// schema of the identity provider, and exits. Run it as a one-off admin process before serving, after the migration of
+/// the identity provider.
 public final class IdentityProviderBackoffice {
 
   private IdentityProviderBackoffice() {}

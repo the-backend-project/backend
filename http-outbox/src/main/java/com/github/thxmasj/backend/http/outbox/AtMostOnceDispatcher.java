@@ -5,7 +5,8 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import reactor.core.publisher.Mono;
 
-/// A [Dispatcher] of requests to an [AtMostOnce] outbox request which can't be rolled back. See [AtMostOnceWithRollbackDispatcher] for one which can.
+/// A [Dispatcher] of requests to an [AtMostOnce] outbox request which can't be rolled back. See
+/// [AtMostOnceWithRollbackDispatcher] for one which can.
 public final class AtMostOnceDispatcher<X, RQ> extends BaseDispatcher<X, HttpRequest<RQ>, AtMostOnce<RQ, Void>> implements Dispatcher<X, HttpRequest<RQ>> {
 
   private AtMostOnceDispatcher(AtMostOnce<RQ, Void> outbox, BiFunction<DispatchContext, X, Mono<HttpRequest<RQ>>> inputCreator) {
