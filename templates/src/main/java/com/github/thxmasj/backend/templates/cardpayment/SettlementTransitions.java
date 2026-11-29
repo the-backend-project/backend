@@ -100,8 +100,8 @@ public class SettlementTransitions {
 
   /// The input types of the outbox requests are inferred from the dispatchers.
   ///
-  /// @param merchantModel   the model of the merchants
-  /// @param settlementModel the model of the settlements, whose transitions these are
+  /// @param merchantModel   the entity type of the merchants
+  /// @param settlementModel the entity type of the settlements, whose transitions these are
   <I1, I2> SettlementTransitions(
       EntityType merchantModel,
       EntityType settlementModel,
@@ -120,8 +120,8 @@ public class SettlementTransitions {
 
     this.transitions = Map.of(
         Begin, List.of(
-            // TODO: BatchNumberLookedUp, which is not stored, can't take this transition from Begin to Open: an event not
-            // stored creating an entity makes it one of the session only, so the batch would never be stored
+            // TODO: BatchNumberLookedUp, which is not stored, can't take this transition from Begin to Open: an event
+            // not stored creating an entity makes it one of the session only, so the batch would never be stored
 //            onEvent(BatchNumberLookedUp).to(Open)
 //                .assembleInput()
 //                .newIdentifier(AcquirerBatchNumber, d -> d)
@@ -136,7 +136,8 @@ public class SettlementTransitions {
                 .trigger(AcquirerBatchNumberClaimed).with(d -> d.t1().t1().acquirerBatchNumber()).on(Ids).identifiedBy(d -> entityId(d.t1().t2(), CreateIfNotExists))
                 .trigger(BatchIndexed).with(d -> d.t1().t1().t1().batchNumber()).on(Index).identifiedBy(d -> newEntityId(d.t1().t1().t2()))
                 .output(d -> d.t1().t1().t1().t1()),
-            // The first settlement of a merchant. The acquirer's batch number is assigned when it is first seen in a response.
+            // The first settlement of a merchant. The acquirer's batch number is assigned when it is first seen in a
+            // response.
             onEvent(InitialSettlementOpened).to(AwaitingAcquirerBatchNumber)
                 .assemble(c -> tuple(new BatchNumber(c.input().value(), 1), c.entityId()))
                 .trigger(BatchNumberClaimed).with(Tuple2::t1).on(Ids).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))

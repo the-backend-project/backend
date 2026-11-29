@@ -277,7 +277,7 @@ public class BackofficeTest {
     // The code was redeemed by an outbox request of the session
     assertThat(eventData(backofficeSchema, Sessions.CodeRedemptionRequested)).isNotEmpty();
     assertThat(eventData(schema, Sessions.PageViewed)).isEmpty();
-    // and the application's models are listed, not the backoffice's
+    // and the application's entity types are listed, not the backoffice's
     var home = get(server, "/backoffice/", cookie).body();
     assertThat(home).contains(">Order<").doesNotContain("BackofficeSession");
   }

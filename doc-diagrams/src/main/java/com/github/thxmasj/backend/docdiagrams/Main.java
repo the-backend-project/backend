@@ -122,7 +122,7 @@ public class Main {
   }
 
   private static void identityProvider() throws IOException {
-    // The token lifetime is configuration, and doesn't change the model
+    // The token lifetime is configuration, and doesn't change the entity type
     var tokenLifetime = Duration.ofMinutes(5);
     var name = "com.github.thxmasj.backend.identityprovider";
     stateDiagram(name + ".Client", Clients.Client);
@@ -140,7 +140,7 @@ public class Main {
   }
 
   private static void backoffice() throws IOException {
-    // The model doesn't depend on the configuration, which is only used when a request is handled
+    // The entity type doesn't depend on the configuration, which is only used when a request is handled
     var config = new Backoffice.Config(URI.create("https://backoffice.example.com"), URI.create("https://login.example.com"), "backoffice", null, "openid", "roles", Set.of("backoffice"), Duration.ofHours(8));
     var backoffice = new Backoffice("Example", config, null, "example", List.of());
     stateDiagram("com.github.thxmasj.backend.backoffice.BackofficeSession", backoffice.sessionModel());

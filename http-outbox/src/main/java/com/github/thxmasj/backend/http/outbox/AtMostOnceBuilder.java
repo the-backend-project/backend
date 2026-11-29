@@ -25,7 +25,7 @@ import java.util.function.Predicate;
 /// can be skipped, as it also offers the settings of the steps following it.
 ///
 /// The type of the request payload is introduced by [RequestPayloadTypeStep], the type of the response payload by
-/// [ResponsePayloadTypeStep], and the type of the request payload of the rollback models
+/// [ResponsePayloadTypeStep], and the type of the request payload of the rollback outboxes
 /// by [RollbackOnAcceptedModelStep] or [RollbackOnUnknownModelStep]. Neither the input nor the rollback input is
 /// created by the outbox request; see [Dispatcher].
 public final class AtMostOnceBuilder {
@@ -164,7 +164,7 @@ public final class AtMostOnceBuilder {
     );
   }
 
-  /// Optional: the masking defaults to [Masking#CREDENTIALS], and the rollback on accepted model to none.
+  /// Optional: the masking defaults to [Masking#CREDENTIALS], and the rollback on accepted entity type to none.
   public interface RollbackOnAcceptedModelStep<RQ> extends BuildStep<RQ, Void> {
 
     /// Masks what the masking gives of the request and the response in the event log, besides [Masking#CREDENTIALS],
@@ -181,7 +181,7 @@ public final class AtMostOnceBuilder {
 
   }
 
-  /// Optional: the rollback on unknown model defaults to none.
+  /// Optional: the rollback on unknown entity type defaults to none.
   public interface RollbackOnUnknownModelStep<RQ, RRQ> extends BuildStep<RQ, RRQ> {
 
     BuildStep<RQ, RRQ> rollbackOnUnknownModel(AtLeastOnce<RRQ> rollbackOnUnknownModel);

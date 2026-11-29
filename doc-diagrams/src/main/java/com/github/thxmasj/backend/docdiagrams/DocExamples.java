@@ -41,9 +41,10 @@ import java.util.UUID;
 import java.util.function.BiFunction;
 import reactor.core.publisher.Mono;
 
-/// The models of the code examples in the documentation, written as the examples show them, so that the diagram under
-/// an example is drawn from the model the example creates. What the examples take from their surroundings, such as an
-/// HTTP client or an authorizer verifying bearer tokens, is given here by something which draws the same diagram.
+/// The entity types of the code examples in the documentation, written as the examples show them, so that the diagram
+/// under an example is drawn from the entity type the example creates. What the examples take from their surroundings,
+/// such as an HTTP client or an authorizer verifying bearer tokens, is given here by something which draws the same
+/// diagram.
 final class DocExamples {
 
   private DocExamples() {}
@@ -195,7 +196,7 @@ final class DocExamples {
       .process(PaymentEvent.PaymentRequested, CardPayments.payment(), r -> tuple(r.body(), new byte[0]), newEntity())
       .build("PaymentRequest", UUID.fromString("6a1d4e8b-2c7f-4b93-a5e0-8f3c9d1b7e24"));
 
-  /// The inbox of the payment request, with the models of the card payment template
+  /// The inbox of the payment request, with the entity types of the card payment template
   static final HttpInbox PaymentInbox = HttpInbox.of(List.of(PaymentRequest));
 
   // docs/http-outbox.md

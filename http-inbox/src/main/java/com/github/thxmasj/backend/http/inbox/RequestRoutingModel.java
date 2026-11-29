@@ -11,7 +11,7 @@ import java.util.UUID;
 
 /// The `RequestRouting` entity type of an inbox, routing to its requests. Its entities are not stored, but are of the
 /// session of the request only (see [EntityType.NotStored]): the inbox requests store the requests and responses. The
-/// models of all inboxes have the same id, and are in the group [#RequestRouting].
+/// entity types of all inboxes have the same id, and are in the group [#RequestRouting].
 final class RequestRoutingModel implements EntityType.NotStored {
 
   /// The routing model of any inbox, which an inbox request responds to by triggering [HttpInbox#ResponseCreated] on

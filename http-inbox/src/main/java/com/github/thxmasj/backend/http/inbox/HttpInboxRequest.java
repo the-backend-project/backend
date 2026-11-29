@@ -45,13 +45,11 @@ import java.util.regex.Pattern;
 /// none is answered with 400 Bad Request:
 ///
 /// ```java
-/// HttpInboxRequest<Enrolment> EnrolmentResult = HttpInboxRequest
-///     .matching(m -> m.requestLine().matches("POST /enrolments"))
-///     .contentParser(HttpInbox.jsonParser(Enrolment.class))
-///     .deduplicateOn((_, enrolment) -> valid(enrolment.messageId()))
-///     .process(when("status == Accepted", e -> e.status() == ACCEPTED), Activate, Tokens, RoutedRequest::body, tokenOf())
-///     .process(when("status == Rejected", e -> e.status() == REJECTED), Reject, Tokens, RoutedRequest::body, tokenOf())
-///     .build("EnrolmentResult", UUID.fromString("..."));
+/// HttpInboxRequest<Enrolment> EnrolmentResult = HttpInboxRequest .matching(m -> m.requestLine().matches("POST
+/// /enrolments")) .contentParser(HttpInbox.jsonParser(Enrolment.class)) .deduplicateOn((_, enrolment) ->
+/// valid(enrolment.messageId())) .process(when("status == Accepted", e -> e.status() == ACCEPTED), Activate, Tokens,
+/// RoutedRequest::body, tokenOf()) .process(when("status == Rejected", e -> e.status() == REJECTED), Reject, Tokens,
+/// RoutedRequest::body, tokenOf()) .build("EnrolmentResult", UUID.fromString("..."));
 /// ```
 ///
 /// @param <T> the type of the body of the request
@@ -70,7 +68,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
   private final Masking masking;
   private final Map<State, List<TransitionModel<?, ?>>> transitions;
 
-  private HttpInboxRequest(Builder<T> builder, String name, UUID id) {
+  private HttpInboxRequest(Steps<T, ?> builder, String name, UUID id) {
     this.name = Objects.requireNonNull(name);
     this.id = Objects.requireNonNull(id);
     this.matcher = builder.matcher;
@@ -98,8 +96,6 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
       throw new IllegalArgumentException("The request " + name + " masks the body of its response, so it can't be deduplicated, as a retry gets the response of the first request as stored");
     if (deduplicateOn != null && masking.masksMoreOfRequestsThan(Masking.CREDENTIALS))
       throw new IllegalArgumentException("The request " + name + " masks more of its requests than their credentials, so it can't be deduplicated, as a request differing from the first one in what is masked couldn't be told from a retry");
-    if (!builder.stored && deduplicateOn != null)
-      throw new IllegalArgumentException("The request " + name + " is not stored, so it can't be deduplicated, as a retry is recognised by the request stored");
     this.transitions = TransitionModels.requestTransitions(this);
   }
 
@@ -128,13 +124,13 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
   /// events its process triggers on the application are stored if they are of stored types.
   public static final class NotStoredRequest<T> extends HttpInboxRequest<T> implements EntityType.NotStored {
 
-    private NotStoredRequest(Builder<T> builder, String name, UUID id) {
+    private NotStoredRequest(Steps<T, ?> builder, String name, UUID id) {
       super(builder, name, id);
     }
   }
 
   /// What of the requests and responses is masked in the event log, [Masking#CREDENTIALS] and what
-  /// [Builder#masking(Masking)] adds
+  /// [Steps#masking(Masking)] adds
   public Masking masking() {
     return masking;
   }
@@ -371,10 +367,13 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
 
   }
 
-  /// Builds an inbox request. A process is required, the rest is optional. An inbox request which can be rolled back
-  /// needs `deduplicateOn` first, which gives a [DeduplicatedBuilder], and one which is not stored `notStored()`, which
-  /// gives a [NotStoredBuilder].
-  public static sealed class Builder<T> permits DeduplicatedBuilder, NotStoredBuilder {
+  /// The steps of every builder of an inbox request, each of which returns the builder. A process is required, the rest
+  /// is optional. [Builder] starts building one, [DeduplicatedBuilder] builds one with `deduplicateOn`, which can be
+  /// rolled back, and [NotStoredBuilder] one whose requests are not stored, which can't be deduplicated.
+  ///
+  /// @param <B> the type of the builder, which every step returns
+  public abstract static sealed class Steps<T, B extends Steps<T, B>>
+      permits Builder, DeduplicatedBuilder, NotStoredBuilder {
 
     private final Predicate<HttpRequest<byte[]>> matcher;
     private final Function<HttpRequest<byte[]>, Validated<T>> contentParser;
@@ -385,14 +384,13 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     private final List<Response<?>> responses = new ArrayList<>();
     private Rollback<?> rollback;
     private Masking masking = Masking.NONE;
-    private boolean stored = true;
 
-    private Builder(Predicate<HttpRequest<byte[]>> matcher, Function<HttpRequest<byte[]>, Validated<T>> contentParser) {
+    private Steps(Predicate<HttpRequest<byte[]>> matcher, Function<HttpRequest<byte[]>, Validated<T>> contentParser) {
       this.matcher = matcher;
       this.contentParser = contentParser;
     }
 
-    private Builder(Builder<T> other) {
+    private Steps(Steps<T, ?> other) {
       this.matcher = other.matcher;
       this.contentParser = other.contentParser;
       this.deduplicateOn = other.deduplicateOn;
@@ -400,26 +398,20 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
       this.processes.addAll(other.processes);
       this.normalizer = other.normalizer;
       this.responses.addAll(other.responses);
+      this.rollback = other.rollback;
       this.masking = other.masking;
-      this.stored = other.stored;
     }
 
-    /// The message id of a request, e.g. from its path, by which a retried request is recognised and gets the response
-    /// of the first one, and by which a request is rolled back. Without it, requests are not deduplicated: each one is
-    /// dispatched to the application, and the request can't be rolled back.
-    ///
-    /// The message id is the authorized subject's, so with an [#authorizer(BiFunction)] two clients never share one. A
-    /// retry is compared with the first request without their credentials, which are masked, so without an authorizer
-    /// another client sending a request with the message id and the body of an earlier one gets its response.
-    public DeduplicatedBuilder<T> deduplicateOn(BiFunction<HttpRequest<byte[]>, T, Validated<String>> deduplicateOn) {
-      return new DeduplicatedBuilder<>(this, Objects.requireNonNull(deduplicateOn));
+    @SuppressWarnings("unchecked")
+    private B self() {
+      return (B) this;
     }
 
     /// Authorizes a request, e.g. with [HttpInbox#bearerToken(AccessTokenVerifier, String...)]. A refused request is
     /// answered as the [Authorization.Refused] says.
-    public Builder<T> authorizer(BiFunction<HttpRequest<byte[]>, T, Authorization> authorizer) {
+    public B authorizer(BiFunction<HttpRequest<byte[]>, T, Authorization> authorizer) {
       this.authorizer = authorizer;
-      return this;
+      return self();
     }
 
     /// The event a request triggers on the application, whatever its content. With processes chosen by the content
@@ -428,8 +420,9 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     /// @param eventType the event type triggered
     /// @param entityType the entity type of the entity the event is triggered on
     /// @param input creates the data of the event from the request
-    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String, int)]
-    public <U> Builder<T> process(
+    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String,
+    ///                 int)]
+    public <U> B process(
         EventType<U, ?> eventType,
         EntityType entityType,
         Function<RoutedRequest<T>, U> input,
@@ -442,12 +435,14 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     /// are given, the first one whose content matches is taken, and a request matching none is answered with 400 Bad
     /// Request. `deduplicateOn`, the authorizer and the normalizer are the same for all of them.
     ///
-    /// @param content the predicate on the parsed body choosing the process, see [HttpInboxRequest#when(String, Predicate)]
+    /// @param content the predicate on the parsed body choosing the process, see [HttpInboxRequest#when(String,
+    ///                Predicate)]
     /// @param eventType the event type triggered
     /// @param entityType the entity type of the entity the event is triggered on
     /// @param input creates the data of the event from the request
-    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String, int)]
-    public <U> Builder<T> process(
+    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String,
+    ///                 int)]
+    public <U> B process(
         Content<T> content,
         EventType<U, ?> eventType,
         EntityType entityType,
@@ -462,8 +457,9 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     ///
     /// @param eventType the event type triggered
     /// @param entityType the entity type of the entity the event is triggered on
-    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String, int)]
-    public Builder<T> process(
+    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String,
+    ///                 int)]
+    public B process(
         EventType<Void, ?> eventType,
         EntityType entityType,
         BiFunction<HttpRequest<byte[]>, T, ? extends Validated<? extends EntitySelector>> selector
@@ -474,11 +470,13 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     /// The event, without data, a request with the content triggers on the application. See
     /// [#process(Content, EventType, EntityType, Function, BiFunction)].
     ///
-    /// @param content the predicate on the parsed body choosing the process, see [HttpInboxRequest#when(String, Predicate)]
+    /// @param content the predicate on the parsed body choosing the process, see [HttpInboxRequest#when(String,
+    ///                Predicate)]
     /// @param eventType the event type triggered
     /// @param entityType the entity type of the entity the event is triggered on
-    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String, int)]
-    public Builder<T> process(
+    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String,
+    ///                 int)]
+    public B process(
         Content<T> content,
         EventType<Void, ?> eventType,
         EntityType entityType,
@@ -487,7 +485,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
       return addProcess(Objects.requireNonNull(content), eventType, entityType, _ -> null, selector);
     }
 
-    private <U> Builder<T> addProcess(
+    private <U> B addProcess(
         Content<T> content,
         EventType<U, ?> eventType,
         EntityType entityType,
@@ -501,24 +499,24 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
           Objects.requireNonNull(input),
           Objects.requireNonNull(selector)
       ));
-      return this;
+      return self();
     }
 
     /// A response of the application other than those of [HttpInbox#RequestCompleted] and the like, created by the
     /// message creator from the data of the event the application triggers on the request
-    public <I> Builder<T> response(
+    public <I> B response(
         ResponseEventType<I> eventType,
         Function<TransitionContext<I>, HttpResponse<byte[]>> messageCreator
     ) {
       responses.add(new Response<>(Objects.requireNonNull(eventType), Objects.requireNonNull(messageCreator)));
-      return this;
+      return self();
     }
 
     /// Normalizes a request before it is compared with the first request with the same message id, so that a retried
     /// request is recognised as one even if it differs in e.g. headers
-    public Builder<T> normalizer(Function<HttpRequest<byte[]>, HttpRequest<byte[]>> normalizer) {
+    public B normalizer(Function<HttpRequest<byte[]>, HttpRequest<byte[]>> normalizer) {
       this.normalizer = Objects.requireNonNull(normalizer);
-      return this;
+      return self();
     }
 
     /// Masks what the masking gives of the requests and responses in the event log, besides
@@ -531,9 +529,31 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     /// stored, so a request which masks the body of its response can't be deduplicated either, and a retry whose
     /// first response has a masked header, e.g. a `Set-Cookie`, is answered with 409 Conflict, as it can't be
     /// repeated.
-    public Builder<T> masking(Masking masking) {
+    public B masking(Masking masking) {
       this.masking = this.masking.and(Objects.requireNonNull(masking));
-      return this;
+      return self();
+    }
+
+  }
+
+  /// Starts building an inbox request, see [Steps]. An inbox request which can be rolled back needs `deduplicateOn`
+  /// first, which gives a [DeduplicatedBuilder], and one which is not stored `notStored()`, which gives a
+  /// [NotStoredBuilder].
+  public static final class Builder<T> extends Steps<T, Builder<T>> {
+
+    private Builder(Predicate<HttpRequest<byte[]>> matcher, Function<HttpRequest<byte[]>, Validated<T>> contentParser) {
+      super(matcher, contentParser);
+    }
+
+    /// The message id of a request, e.g. from its path, by which a retried request is recognised and gets the response
+    /// of the first one, and by which a request is rolled back. Without it, requests are not deduplicated: each one is
+    /// dispatched to the application, and the request can't be rolled back.
+    ///
+    /// The message id is the authorized subject's, so with an [#authorizer(BiFunction)] two clients never share one. A
+    /// retry is compared with the first request without their credentials, which are masked, so without an authorizer
+    /// another client sending a request with the message id and the body of an earlier one gets its response.
+    public DeduplicatedBuilder<T> deduplicateOn(BiFunction<HttpRequest<byte[]>, T, Validated<String>> deduplicateOn) {
+      return new DeduplicatedBuilder<>(this, Objects.requireNonNull(deduplicateOn));
     }
 
     /// The requests are not stored, e.g. requests for static files, health checks or pages rendered from other
@@ -552,91 +572,14 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
 
   }
 
-  /// Builds an inbox request whose requests are not stored, see [Builder#notStored()]
-  public static final class NotStoredBuilder<T> extends Builder<T> {
+  /// Builds an inbox request whose requests are not stored, see [Builder#notStored()], which can't be deduplicated nor
+  /// rolled back, as a retry or a rollback is recognised by the request stored
+  public static final class NotStoredBuilder<T> extends Steps<T, NotStoredBuilder<T>> {
 
     private NotStoredBuilder(Builder<T> builder) {
       super(builder);
-      ((Builder<T>) this).stored = false;
     }
 
-    @Override
-    public NotStoredBuilder<T> authorizer(BiFunction<HttpRequest<byte[]>, T, Authorization> authorizer) {
-      super.authorizer(authorizer);
-      return this;
-    }
-
-    @Override
-    public <U> NotStoredBuilder<T> process(
-        EventType<U, ?> eventType,
-        EntityType entityType,
-        Function<RoutedRequest<T>, U> input,
-        BiFunction<HttpRequest<byte[]>, T, ? extends Validated<? extends EntitySelector>> selector
-    ) {
-      super.process(eventType, entityType, input, selector);
-      return this;
-    }
-
-    @Override
-    public <U> NotStoredBuilder<T> process(
-        Content<T> content,
-        EventType<U, ?> eventType,
-        EntityType entityType,
-        Function<RoutedRequest<T>, U> input,
-        BiFunction<HttpRequest<byte[]>, T, ? extends Validated<? extends EntitySelector>> selector
-    ) {
-      super.process(content, eventType, entityType, input, selector);
-      return this;
-    }
-
-    @Override
-    public NotStoredBuilder<T> process(
-        EventType<Void, ?> eventType,
-        EntityType entityType,
-        BiFunction<HttpRequest<byte[]>, T, ? extends Validated<? extends EntitySelector>> selector
-    ) {
-      super.process(eventType, entityType, selector);
-      return this;
-    }
-
-    @Override
-    public NotStoredBuilder<T> process(
-        Content<T> content,
-        EventType<Void, ?> eventType,
-        EntityType entityType,
-        BiFunction<HttpRequest<byte[]>, T, ? extends Validated<? extends EntitySelector>> selector
-    ) {
-      super.process(content, eventType, entityType, selector);
-      return this;
-    }
-
-    @Override
-    public <I> NotStoredBuilder<T> response(
-        ResponseEventType<I> eventType,
-        Function<TransitionContext<I>, HttpResponse<byte[]>> messageCreator
-    ) {
-      super.response(eventType, messageCreator);
-      return this;
-    }
-
-    @Override
-    public NotStoredBuilder<T> normalizer(Function<HttpRequest<byte[]>, HttpRequest<byte[]>> normalizer) {
-      super.normalizer(normalizer);
-      return this;
-    }
-
-    @Override
-    public NotStoredBuilder<T> masking(Masking masking) {
-      super.masking(masking);
-      return this;
-    }
-
-    @Override
-    public NotStoredBuilder<T> notStored() {
-      return this;
-    }
-
-    @Override
     public NotStoredRequest<T> build(String name, UUID id) {
       return new NotStoredRequest<>(this, name, id);
     }
@@ -644,87 +587,16 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
   }
 
   /// Builds an inbox request with `deduplicateOn`, which can be rolled back by its message id
-  public static final class DeduplicatedBuilder<T> extends Builder<T> {
+  public static final class DeduplicatedBuilder<T> extends Steps<T, DeduplicatedBuilder<T>> {
 
     private DeduplicatedBuilder(Builder<T> builder, BiFunction<HttpRequest<byte[]>, T, Validated<String>> deduplicateOn) {
       super(builder);
-      ((Builder<T>) this).deduplicateOn = deduplicateOn;
+      ((Steps<T, ?>) this).deduplicateOn = deduplicateOn;
     }
 
-    @Override
+    /// The message id of a request, see [Builder#deduplicateOn(BiFunction)]
     public DeduplicatedBuilder<T> deduplicateOn(BiFunction<HttpRequest<byte[]>, T, Validated<String>> deduplicateOn) {
-      ((Builder<T>) this).deduplicateOn = Objects.requireNonNull(deduplicateOn);
-      return this;
-    }
-
-    @Override
-    public DeduplicatedBuilder<T> authorizer(BiFunction<HttpRequest<byte[]>, T, Authorization> authorizer) {
-      super.authorizer(authorizer);
-      return this;
-    }
-
-    @Override
-    public <U> DeduplicatedBuilder<T> process(
-        EventType<U, ?> eventType,
-        EntityType entityType,
-        Function<RoutedRequest<T>, U> input,
-        BiFunction<HttpRequest<byte[]>, T, ? extends Validated<? extends EntitySelector>> selector
-    ) {
-      super.process(eventType, entityType, input, selector);
-      return this;
-    }
-
-    @Override
-    public <U> DeduplicatedBuilder<T> process(
-        Content<T> content,
-        EventType<U, ?> eventType,
-        EntityType entityType,
-        Function<RoutedRequest<T>, U> input,
-        BiFunction<HttpRequest<byte[]>, T, ? extends Validated<? extends EntitySelector>> selector
-    ) {
-      super.process(content, eventType, entityType, input, selector);
-      return this;
-    }
-
-    @Override
-    public DeduplicatedBuilder<T> process(
-        EventType<Void, ?> eventType,
-        EntityType entityType,
-        BiFunction<HttpRequest<byte[]>, T, ? extends Validated<? extends EntitySelector>> selector
-    ) {
-      super.process(eventType, entityType, selector);
-      return this;
-    }
-
-    @Override
-    public DeduplicatedBuilder<T> process(
-        Content<T> content,
-        EventType<Void, ?> eventType,
-        EntityType entityType,
-        BiFunction<HttpRequest<byte[]>, T, ? extends Validated<? extends EntitySelector>> selector
-    ) {
-      super.process(content, eventType, entityType, selector);
-      return this;
-    }
-
-    @Override
-    public <I> DeduplicatedBuilder<T> response(
-        ResponseEventType<I> eventType,
-        Function<TransitionContext<I>, HttpResponse<byte[]>> messageCreator
-    ) {
-      super.response(eventType, messageCreator);
-      return this;
-    }
-
-    @Override
-    public DeduplicatedBuilder<T> normalizer(Function<HttpRequest<byte[]>, HttpRequest<byte[]>> normalizer) {
-      super.normalizer(normalizer);
-      return this;
-    }
-
-    @Override
-    public DeduplicatedBuilder<T> masking(Masking masking) {
-      super.masking(masking);
+      ((Steps<T, ?>) this).deduplicateOn = Objects.requireNonNull(deduplicateOn);
       return this;
     }
 
@@ -733,8 +605,12 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     /// request with the message id rejected. The processes of a request which can be rolled back must have the same
     /// entity type. See [Rollback].
     public DeduplicatedBuilder<T> rollback(Rollback.Builder<?> rollback) {
-      ((Builder<T>) this).rollback = new Rollback<>(Objects.requireNonNull(rollback));
+      ((Steps<T, ?>) this).rollback = new Rollback<>(Objects.requireNonNull(rollback));
       return this;
+    }
+
+    public HttpInboxRequest<T> build(String name, UUID id) {
+      return new HttpInboxRequest<>(this, name, id);
     }
 
   }

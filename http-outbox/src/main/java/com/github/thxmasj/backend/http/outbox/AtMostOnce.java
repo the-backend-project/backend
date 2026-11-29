@@ -44,7 +44,7 @@ import java.util.function.Predicate;
 import reactor.core.publisher.Mono;
 
 /// An outbox request which is dispatched at most once, with request payloads of type `RQ`. It can be rolled back by
-/// rollback models with request payloads of type `RRQ`. The rollback request message is created by a rollback message
+/// rollback outboxes with request payloads of type `RRQ`. The rollback request message is created by a rollback message
 /// creator, from the data the rollback is dispatched with and the request being rolled back. Like the creator of the
 /// request message, it is kept outside the outbox request; it is given to [#withRollback(BiFunction)] or
 /// [#withBatchedRollback(BiFunction)], e.g. by a [Dispatcher], which give a copy of the outbox request with the
@@ -56,11 +56,11 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
   private final AtLeastOnce<RRQ> rollbackOnAcceptedModel;
   private final AtLeastOnce<RRQ> rollbackOnUnknownModel;
   private final Shape<?, ?, ?, ?, ?, ?, ?, RQ, ?> shape;
-  /// The creators of the rollback models, given this, which a copy creates its own rollback models with
+  /// The creators of the rollback outboxes, given this, which a copy creates its own rollback outboxes with
   private final Function<AtMostOnce<RQ, RRQ>, AtLeastOnce<RRQ>> rollbackOnAcceptedModelSupplier;
   private final Function<AtMostOnce<RQ, RRQ>, AtLeastOnce<RRQ>> rollbackOnUnknownModelSupplier;
   private final Function<AtMostOnce<RQ, RRQ>, Map<State, List<TransitionModel<?, ?>>>> transitionsCreator;
-  /// The transitions, which are kept once the rollback models they trigger on are created, and so null until then
+  /// The transitions, which are kept once the rollback outboxes they trigger on are created, and so null until then
   private final Memoized<Map<State, List<TransitionModel<?, ?>>>> transitions;
   /// The copies with rollback message creators, see [#withRollback(BiFunction)]
   private final Map<CopyKey, AtMostOnce<RQ, RRQ>> copies = new HashMap<>();
@@ -198,7 +198,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
     EventType<Tuple2<HttpResponse<byte[]>, String>, HttpResponse<byte[]>> invalidResponseAndRejected() {
       return EventType.of(
           "Request rejected",
-          UUID.fromString("402f9bf4-855c-4383-ac54-3375f9d156d1"),
+          UUID.fromString("c8ac5f1f-f69b-4e4c-a97f-a9bdbdfe0b5c"),
           DataType.tuple(HttpDataType.forResponse(), DataType.string()),
           HttpDataType.forResponse()
       );
@@ -226,7 +226,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
   }
 
   /// Rolls this request back with data of type `RI`. The rollback request is dispatched by the rollback on accepted
-  /// model if this request was accepted, and by the rollback on unknown model if its outcome is unknown.
+  /// entity type if this request was accepted, and by the rollback on unknown entity type if its outcome is unknown.
   public <RI> EventType<RI, Void> rollbackDispatched() {
     return EventType.of(
         "Rollback dispatched",
@@ -270,7 +270,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
     return rollbackOnUnknownModel;
   }
 
-  /// An at-most-once request of the shape, which [AtMostOnceBuilder] builds, with the rollback models created by the
+  /// An at-most-once request of the shape, which [AtMostOnceBuilder] builds, with the rollback outboxes created by the
   /// suppliers, given the outbox request, or none if a supplier is null
   AtMostOnce(
       String name,
@@ -297,7 +297,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
   }
 
   /// A copy of the outbox request, with the same name and id, whose transitions are created by the given creator. Its
-  /// rollback models are created by the creators of the outbox request, given the copy, so that they are of the copy.
+  /// rollback outboxes are created by the creators of the outbox request, given the copy, so that they are of the copy.
   private AtMostOnce(
       AtMostOnce<RQ, RRQ> outbox,
       Function<AtMostOnce<RQ, RRQ>, Map<State, List<TransitionModel<?, ?>>>> transitionsCreator
@@ -531,7 +531,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
   @Override
   public Map<State, List<TransitionModel<?, ?>>> transitions() {
     var kept = transitions;
-    // Asked for by a creator of a rollback model, before the rollback models are there to trigger on
+    // Asked for by a creator of a rollback outbox, before the rollback outboxes are there to trigger on
     return kept != null ? kept.get() : createTransitions();
   }
 

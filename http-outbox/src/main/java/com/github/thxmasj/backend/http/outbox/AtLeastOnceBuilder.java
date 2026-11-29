@@ -92,7 +92,8 @@ public final class AtLeastOnceBuilder {
 
     IsFailureTransientStep<RQ, RS> isAccepted(Predicate<HttpResponse<RS>> isAccepted);
 
-    //IsFailureTransientStep<RQ, RS> isRollbackAccepted(Predicate<Tuple2<HttpResponse<RS>, Boolean>> isRollbackAccepted);
+    // IsFailureTransientStep<RQ, RS> isRollbackAccepted(Predicate<Tuple2<HttpResponse<RS>, Boolean>>
+    // isRollbackAccepted);
   }
 
   public interface IsFailureTransientStep<RQ, RS> {
@@ -124,7 +125,7 @@ public final class AtLeastOnceBuilder {
     BuildStep<RQ> backoffAlgorithm(Function<RetryContext, Duration> backoffAlgorithm);
   }
 
-  /// Optional: the super model defaults to none.
+  /// Optional: the super entity type defaults to none.
 //  public interface SuperModelStep<RQ> extends BuildStep<RQ> {
 //
 //    BuildStep<RQ> superModel(AtMostOnce<?, ?> superModel);
@@ -295,11 +296,8 @@ public final class AtLeastOnceBuilder {
       return this;
     }
 
-//    @Override
-//    public IsFailureTransientStep<RQ, RS> isRollbackAccepted(Predicate<Tuple2<HttpResponse<RS>, Boolean>> isRollbackAccepted) {
-//      this.isRollbackAccepted = isRollbackAccepted;
-//      return this;
-//    }
+// @Override public IsFailureTransientStep<RQ, RS> isRollbackAccepted(Predicate<Tuple2<HttpResponse<RS>, Boolean>>
+// isRollbackAccepted) { this.isRollbackAccepted = isRollbackAccepted; return this; }
 
     @Override
     public IsRejectedByInvalidResponseStep<RQ> isFailureTransient(

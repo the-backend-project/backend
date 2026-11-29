@@ -203,7 +203,7 @@ public class TestApiTest {
     assertEquals("1001", log.one(AccountOpened));
   }
 
-  /// A model created from configuration again is another instance, which may differ, e.g. be created from other
+  /// An entity type created from configuration again is another instance, which may differ, e.g. be created from other
   /// configuration, so it isn't taken for the one run
   @Test
   public void anotherInstanceOfAModelRunIsRejected() {
@@ -217,7 +217,7 @@ public class TestApiTest {
     assertEquals(AccountStates.Opened, machine.onStatus(entityId(account), Account).block());
   }
 
-  /// A model with an id no model run has is told apart from an entity which doesn't exist
+  /// An entity type with an id no entity type run has is told apart from an entity which doesn't exist
   @Test
   public void modelNotRunIsRejected() {
     var other = EntityType.of("Other", UUID.randomUUID(), Map::of);

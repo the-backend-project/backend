@@ -102,8 +102,9 @@ HttpInboxRequest<Void> GreetingRequest = HttpInboxRequest
 The [transitions](transition-models.md) say what happens on each event type in each state. A greeting starts in
 `Begin`, and `GreetingRequested` takes it to `Greeted`. On the way, the transition triggers the response on the request
 that is waiting for it, `HttpInbox.Request`, which stands for whichever inbox request the greeting was requested by.
-The model is given the method creating its transitions, `Greetings::transitions`, which is called when they are first
-asked for. The transitions can thereby refer to the model itself and to other models declared the same way (see
+The entity type is given the method creating its transitions, `Greetings::transitions`, which is called when they are
+first asked for. The transitions can thereby refer to the entity type itself and to other entity types declared the same
+way (see
 [Entities](entities.md)):
 
 ```java
@@ -134,8 +135,8 @@ HttpInbox Inbox = HttpInbox.of(List.of(GreetingRequest));
 
 Its `entityTypes()` are the inbox's own: the inbox requests, `RequestRouting`, which routes a request to the inbox
 request matching it and is not stored, `MessageIds` and `RequestIndex`, which indexes the requests by the entities they were processed
-on. The state machine is given them, and also runs the models their transitions trigger events on, here `Greeting`,
-and so on, so the models of the application are found from the inbox. The inbox also checks that the inbox
+on. The state machine is given them, and also runs the entity types their transitions trigger events on, here
+`Greeting`, and so on, so the entity types of the application are found from the inbox. The inbox also checks that the inbox
 request takes the response the greeting gives, `GreetingResponseCreated`, when the state machine asks for the entity
 types of the inbox. All of it is in `Greetings.java` in the demo.
 

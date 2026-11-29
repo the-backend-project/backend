@@ -196,8 +196,8 @@ public interface HttpInbox {
       ProcessReferenced
   );
 
-  /// The inbox of the requests. It asks for no transitions, so that it may be a constant declared before the models
-  /// the requests trigger events on and what their transitions refer to.
+  /// The inbox of the requests. It asks for no transitions, so that it may be a constant declared before the entity
+  /// types the requests trigger events on and what their transitions refer to.
   ///
   /// Every inbox request is checked to take the responses its own processes may give, when the entity types of the
   /// inbox are first asked for, e.g. by the state machine. From the event of each process,

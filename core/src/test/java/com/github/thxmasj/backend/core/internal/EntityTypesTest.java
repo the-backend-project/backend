@@ -29,8 +29,8 @@ public class EntityTypesTest {
   )));
   static final EntityTypeGroup Orders = EntityTypeGroup.of("Orders", UUID.randomUUID(), m -> m == Order);
 
-  /// A process triggering an event on the model, directly, in its reversal, in a transition it may choose, or in a
-  /// transition its reversal may choose
+  /// A process triggering an event on the entity type, directly, in its reversal, in a transition it may choose, or in
+  /// a transition its reversal may choose
   private static EntityType process(EntityType target, String how) {
     return EntityType.of("Process", UUID.randomUUID(), () -> Map.of(Begin, List.of(switch (how) {
       case "trigger" -> onEvent(Started).toSelf().trigger(Ordered).on(target).identifiedBy(newEntityId()).output();
@@ -70,7 +70,7 @@ public class EntityTypesTest {
         .hasMessage("Entity types Order and Copy have the same id " + Order.id());
   }
 
-  /// The models triggered on directly, in a reversal or in a transition chosen are run, after the ones given
+  /// The entity types triggered on directly, in a reversal or in a transition chosen are run, after the ones given
   @Test
   public void modelsTriggeredOnAreAdded() {
     for (String how : List.of("trigger", "reversal", "choice", "choice in reversal")) {
@@ -79,7 +79,7 @@ public class EntityTypesTest {
     }
   }
 
-  /// The models of a group are those run, so a group triggered on adds none
+  /// The entity types of a group are those run, so a group triggered on adds none
   @Test
   public void groupTriggeredOnIsNotAdded() {
     var responder = EntityType.of("Responder", UUID.randomUUID(), () -> Map.of(Begin, List.of(

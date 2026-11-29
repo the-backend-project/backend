@@ -41,6 +41,21 @@ public class EntityTypeChecksTest {
         : EntityType.notStored(Self.name(), Self.id(), () -> transitions));
   }
 
+  /// Two event types with the same id are refused, as event types are equal by their ids and would be taken for each
+  /// other, while the same event type of two entity types is not
+  @Test
+  public void eventTypesWithTheSameIdAreRefused() {
+    var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a10");
+    var placed = EventType.of("Placed", id);
+    var sent = EventType.of("Sent", id);
+    var orders = EntityType.of("Orders", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a11"), () -> Map.of(Begin, List.of(onEvent(placed).to(States.Accepted).output())));
+    var letters = EntityType.of("Letters", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a12"), () -> Map.of(Begin, List.of(onEvent(sent).to(States.Accepted).output())));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(orders, letters)));
+    assertTrue(e.getMessage().contains("Event types Placed and Sent have the same id " + id), e.getMessage());
+    var parcels = EntityType.of("Parcels", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a13"), () -> Map.of(Begin, List.of(onEvent(placed).to(States.Accepted).output())));
+    EntityTypeChecks.check(List.of(orders, parcels));
+  }
+
   /// Shared by the choices, as the same transition reached by more than one path
   private static final TransitionModel<Void, Void> acceptance = onEvent(Accepted).to(States.Accepted).assembleInput().output();
 

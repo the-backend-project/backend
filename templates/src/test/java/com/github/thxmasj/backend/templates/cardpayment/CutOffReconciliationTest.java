@@ -265,7 +265,7 @@ public class CutOffReconciliationTest {
     );
   }
 
-  /// The authentication of payments, made with the payment model
+  /// The authentication of payments, made with the payment entity type
   private static Dispatcher<AuthenticationData, HttpRequest<Request>> authenticationDispatcher(EntityType payment) {
     var authentication = HttpOutboxRequest.atMostOnce()
         .requestPayloadType(DataType.json(Request.class))
@@ -281,7 +281,7 @@ public class CutOffReconciliationTest {
     return AtMostOnceDispatcher.of(authentication, _ -> request(Authentication));
   }
 
-  /// The authorisation of payments by the acquirer, made with the payment model
+  /// The authorisation of payments by the acquirer, made with the payment entity type
   private static BatchedAtMostOnceWithRollbackDispatcher<Tuple6<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, UUID>, AcquirerAuthorisationRequest, Tuple4<ReversalData, Merchant, AcquirerBatchNumber, UUID>> acquirerAuthorisationDispatcher(
       EntityType payment
   ) {

@@ -15,6 +15,7 @@ import com.github.thxmasj.backend.core.database.DatabaseClient.Query.Builder;
 import com.github.thxmasj.backend.core.database.DatabaseClient.UniqueIndexConstraintViolation;
 import com.github.thxmasj.backend.core.database.TableType;
 import com.github.thxmasj.backend.core.internal.DelayedEvent;
+import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.time.Clock;
 import java.time.ZonedDateTime;
 import java.util.List;
@@ -205,7 +206,7 @@ public abstract class ChangeState {
               newEvent().typeName() + "]:" +
               // Without the data, which may be a secret, and which would be marshalled just for the debug output
               newEvent().eventNumber() +
-              (newEvent().type() instanceof EventType.NotStored ? " (not stored)" : "");
+              (!EventTypes.stored(newEvent().type()) ? " (not stored)" : "");
         }
 
       };
@@ -294,9 +295,9 @@ public abstract class ChangeState {
     };
   }
 
-  /// The event which exists, of the change storing the event of the entity id and number of the key, of an entity
-  /// type whose events are stored in a table of the type of the violation's. The id and index entities of an entity have its entity id,
-  /// so where it is tells them apart.
+  /// The event which exists, of the change storing the event of the entity id and number of the key, of an entity type
+  /// whose events are stored in a table of the type of the violation's. The id and index entities of an entity have its
+  /// entity id, so where it is tells them apart.
   private static EventAlreadyExists eventAlreadyExists(
       PrimaryKeyConstraintViolation violation,
       List<Change> changes

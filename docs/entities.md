@@ -24,25 +24,26 @@ onEvent(GreetingRequested).to(States.Greeted)
 ```
 
 An entity type carries its transitions, by the state they are taken from. `EntityType.of(name, id, transitions)`
-takes a method creating them, which is called when they are first asked for, so the transitions can refer to the model
-itself and to other models declared the same way, e.g. constants which refer to each other:
+takes a method creating them, which is called when they are first asked for, so the transitions can refer to the
+entity type itself and to other entity types declared the same way, e.g. constants which refer to each other:
 
 ```java
 EntityType Greeting = EntityType.of("Greeting", UUID.fromString("..."), Greetings::transitions);
 ```
 
 They are first asked for when the state machine is created, by which time the constants are all created. A trigger
-on a model which isn't created yet, and so is null, fails as the transitions are created. The state machine reports
-the refusals of every model it runs together, each once and named after its model, so that the models are fixed in one
-go. A model whose transitions can't be created, e.g. as such a trigger fails, is reported with them, and doesn't hide
-the refusals of the other models.
+on an entity type which isn't created yet, and so is null, fails as the transitions are created. The state machine
+reports the refusals of every entity type it runs together, each once and named after its entity type, so that they are
+fixed in one go. An entity type whose transitions can't be created, e.g. as such a trigger fails, is reported with
+them, and doesn't hide the refusals of the other entity types.
 
-The state machine takes the transitions of each entity type from the model. It is given the entity types nothing
-triggers events on, e.g. those of an [inbox](http-inbox.md), and runs them with the models their transitions trigger
-events on, and so on, each once. A group triggered on adds no models, as its models are those of the group which are
-run. When the state machine is created, it checks that every model it runs has an id of its own.
+The state machine takes the transitions of each entity type from the entity type itself. It is given the entity types
+nothing triggers events on, e.g. those of an [inbox](http-inbox.md), and runs them with the entity types their
+transitions trigger events on, and so on, each once. A group triggered on adds no entity types, as its entity types are
+those of the group which are run. When the state machine is created, it checks that every entity type it runs has an
+id of its own, and that no two event types of its transitions have the same id.
 
-A model whose transitions depend on configuration, e.g. a lifetime, or the [outbox requests](http-outbox.md) it sends,
+An entity type whose transitions depend on configuration, e.g. a lifetime, or the [outbox requests](http-outbox.md) it sends,
 is created from the configuration rather than declared as a constant. That instance is the one triggered on, and
 thereby run, so it is passed to the code triggering events on it, e.g. the inbox requests processing on it. Created
 again, it is another instance with the same id, which may differ, e.g. be created from other configuration. The state
@@ -76,8 +77,8 @@ The subject keeps an event type apart from the state it leads to, which is a bar
 |-------------------------------------|----------------------------------|-------------------------------------------|
 | A request, e.g. from the HTTP inbox | `<subject> requested`            | `Token requested`, `Greeting requested`   |
 | A request found to be invalid       | `<problem> detected`             | `Unknown merchant detected`               |
-| An id of an id entity type         | `<id> claimed`                   | `Client id claimed`, `Message id claimed` |
-| A key of an index entity type      | `<subject> referenced`/`indexed` | `Process referenced`, `Batch indexed`     |
+| An id of an id entity type          | `<id> claimed`                   | `Client id claimed`, `Message id claimed` |
+| A key of an index entity type       | `<subject> referenced`/`indexed` | `Process referenced`, `Batch indexed`     |
 | An entity read, not stored          | `<subject> looked up`            | `Merchant looked up`, `Status looked up`  |
 
 Event types are identified by their id, not by their name, so an event type can be renamed without migrating the
@@ -139,7 +140,7 @@ tested, drawn in the state diagrams and told the [monitoring](monitoring.md), wi
   events are stored, whatever their types, so its transitions may go to any state, also on events not stored. The
   [session](sessions.md#sessions) finds it among the events of its transactions, but no other session does, so it can't have
   delayed or conditional triggers, which fire in a session of their own: the change fails if it has one. Nor can its
-  transitions trigger events on an id or index model (`IdEntityType`, `IndexEntityType`), which would point to an
+  transitions trigger events on an id or index entity type (`IdEntityType`, `IndexEntityType`), which would point to an
   entity which doesn't exist, and claim an id for good. The state machine refuses both when it is created. An inbox
   request which is [not stored](http-inbox.md#requests-not-stored) is one, and isn't indexed by the entity of the
   application.

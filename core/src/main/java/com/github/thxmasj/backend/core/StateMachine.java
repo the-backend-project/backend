@@ -141,15 +141,15 @@ public class StateMachine implements AutoCloseable {
   ///                request at an event. It is given a key `<correlation id>-<event type id>` of each new event, so an
   ///                event is identified by its [EventType#id()], which stays the same when the event type is renamed.
   ///                Null for no delay.
-  /// @param entityTypes the entity types to run, each with its transitions, of which the state machine also runs
-  ///                     the models the transitions trigger events on, and so on. It is enough to give the models
-  ///                     which nothing triggers events on, e.g. the entity types of an inbox (see
+  /// @param entityTypes the entity types to run, each with its transitions, of which the state machine also runs the
+  ///                     entity types the transitions trigger events on, and so on. It is enough to give the entity
+  ///                     types which nothing triggers events on, e.g. the entity types of an inbox (see
   ///                     `HttpInbox#entityTypes()`). An [EntityTypeGroup] is not one of them, since it has no entities
   ///                     of its own.
-  /// @throws IllegalArgumentException if one of the entity types given is an [EntityTypeGroup], if two of the
-  ///                                  models run have the same id, or if the transitions of models are refused or
-  ///                                  can't be created, e.g. as their supplier fails, with the refusals and failures
-  ///                                  of every model, each named
+  /// @throws IllegalArgumentException if one of the entity types given is an [EntityTypeGroup], if two of the entity
+  ///                                  types run have the same id, or if the transitions of entity types are refused or
+  ///                                  can't be created, e.g. as their supplier fails, with the refusals and failures of
+  ///                                  every entity type, each named
   /// @throws NullPointerException if one of the entity types given is null, e.g. a constant not created yet
   /// @param client a client of the database, which is closed with the state machine
   /// @param schemaDataSource a data source of the database to create the schema with, or null if it is created
@@ -207,8 +207,8 @@ public class StateMachine implements AutoCloseable {
     Debug.log("Initialized " + getClass().getName() + " on database schema " + schemaName);
   }
 
-  /// Stops the workers resolving delayed triggers and conditional triggers, waits for their ongoing work to complete, and closes
-  /// the client, and with it any connection pool. Requests should be stopped before this is called.
+  /// Stops the workers resolving delayed triggers and conditional triggers, waits for their ongoing work to complete,
+  /// and closes the client, and with it any connection pool. Requests should be stopped before this is called.
   @Override
   public void close() throws Exception {
     workers.forEach(Looper::stop);
@@ -218,7 +218,7 @@ public class StateMachine implements AutoCloseable {
     client.close();
   }
 
-  /// The traversers of the transitions of the models, which are checked
+  /// The traversers of the transitions of the entity types, which are checked
   private static Map<EntityType, Traverser> traversers(List<EntityType> models) {
     var traversers = new HashMap<EntityType, Traverser>();
     for (var model : models)
@@ -282,8 +282,8 @@ public class StateMachine implements AutoCloseable {
                   }
               )
               // The event of the trigger's number was stored by another transaction first: by another instance which
-              // fired the trigger too, or by an event which replaced it. Either way the trigger is done with, as when its
-              // event isn't stored (TriggerFiredElsewhere), so it is not a failure.
+              // fired the trigger too, or by an event which replaced it. Either way the trigger is done with, as when
+              // its event isn't stored (TriggerFiredElsewhere), so it is not a failure.
               .onErrorResume(
                   e -> e instanceof EventAlreadyExists exists && exists.isOf(delayedTrigger.entityType(), delayedTrigger.entityId(), delayedTrigger.eventNumber()),
                   e -> {
@@ -456,7 +456,7 @@ public class StateMachine implements AutoCloseable {
   }
 
   /// Whether the state machine runs the entity type, the same instance as it was given or found. Another instance
-  /// with its id isn't, as it may differ, e.g. be created from other configuration. The models run are given by
+  /// with its id isn't, as it may differ, e.g. be created from other configuration. The entity types run are given by
   /// [#entityTypes()].
   public boolean runs(EntityType entityType) {
     return models.runs(entityType);
@@ -555,8 +555,8 @@ public class StateMachine implements AutoCloseable {
     return delayedEvent.withEventNumber(transitionsEvent.eventNumber() + (EventTypes.stored(transitionsEvent.type()) ? 1 : 0));
   }
 
-  /// The action trigger with the log of its entity as the transaction of the action's result reads it, a later one: with
-  /// its events as stored, e.g. masked, also those of the same transaction before the transition's, and with the
+  /// The action trigger with the log of its entity as the transaction of the action's result reads it, a later one:
+  /// with its events as stored, e.g. masked, also those of the same transaction before the transition's, and with the
   /// event of the transition if it is stored, as the next event stored follows one which isn't. An entity of the
   /// session only has its events in the session, as they are.
   private static <T> ActionTrigger<T> withEventAsRead(ActionTrigger<T> actionTrigger, Event<?> event) {
@@ -641,9 +641,9 @@ public class StateMachine implements AutoCloseable {
       );
   }
 
-  /// Calculates the changes of the transition from its input step and stores them. If an id of the changes is
-  /// found to exist, the changes are calculated again from the first trigger of the id, with the id existing as the
-  /// result of triggering it. The steps before the trigger are not executed again, as the transaction has their results.
+  /// Calculates the changes of the transition from its input step and stores them. If an id of the changes is found to
+  /// exist, the changes are calculated again from the first trigger of the id, with the id existing as the result of
+  /// triggering it. The steps before the trigger are not executed again, as the transaction has their results.
   private <I, O> Mono<ProcessResult<?>> calculateAndStore(TransitionModel<I, O> transitionModel, InputStep<I> initial) {
     return transitionModel.calculate(initial)
         .flatMap(this::calculatePendingChanges)
@@ -810,7 +810,7 @@ public class StateMachine implements AutoCloseable {
     return switch (entitySelector) {
       case EntitySelector.ByIdFromSession _ -> {
         EventLog log = logFromSteps(transitionStep, entityType);
-        // The model of the session's entity, which is not the target if that is a group
+        // The entity type of the session's entity, which is not the target if that is a group
         EntityType model = log.entityType();
         UUID id = log.entityId();
         log = logFromNestedChanges(id, model, transitionStep);
@@ -866,8 +866,8 @@ public class StateMachine implements AutoCloseable {
     };
   }
 
-  /// The entity of the model created last of those referencing the id, by entity id if they were created at the same
-  /// time, as entity ids are time-ordered
+  /// The entity of the entity type created last of those referencing the id, by entity id if they were created at the
+  /// same time, as entity ids are time-ordered
   private Mono<EventLog> eventLog(ByLastReferencing selector, EntityType entityType) {
     return storage.entitiesByIndex().execute(selector.id(), selector.type())
         .filter(log -> log.entityType().equals(entityType))
@@ -875,9 +875,9 @@ public class StateMachine implements AutoCloseable {
         .switchIfEmpty(Mono.error(() -> new UnknownEntity(entityType, selector.type(), selector.id())));
   }
 
-  /// The log of the entity of the model the session has, as it was given to its transition, searched in the transaction
-  /// of the step and then in the transactions of the session before it, each walked once. The transactions of a session
-  /// are linked by the first step of each, which refers to the tail of the one before.
+  /// The log of the entity of the entity type the session has, as it was given to its transition, searched in the
+  /// transaction of the step and then in the transactions of the session before it, each walked once. The transactions
+  /// of a session are linked by the first step of each, which refers to the tail of the one before.
   private EventLog logFromSteps(TransitionStep<?> context, EntityType entityType) {
     for (var transaction = context; transaction != null; transaction = previousTransaction(transaction)) {
       for (var c = transaction; c != null; c = c.previous()) {
@@ -927,7 +927,7 @@ public class StateMachine implements AutoCloseable {
     return new InTransaction(null, previousTransaction(transitionStep));
   }
 
-  /// Whether entities of the session only are of the model, which a group is not
+  /// Whether entities of the session only are of the entity type, which a group is not
   private boolean hasEntitiesOfTheSessionOnly(EntityType entityType) {
     Traverser traverser = traversers.get(entityType);
     return traverser == null || traverser.hasEntitiesOfTheSessionOnly();
@@ -954,8 +954,8 @@ public class StateMachine implements AutoCloseable {
 
   /// The changes with the deletion of the stored trigger which fired the event of the transaction, if one did. A
   /// conditional trigger is deleted only by this. A delayed trigger is deleted by the change of an event stored on its
-  /// entity too, which deletes the delayed triggers it follows, so this is only needed if no event is stored on it, e.g.
-  /// as the transition chosen isn't. It comes first, as a delayed event the transaction triggers on the entity
+  /// entity too, which deletes the delayed triggers it follows, so this is only needed if no event is stored on it,
+  /// e.g. as the transition chosen isn't. It comes first, as a delayed event the transaction triggers on the entity
   /// replaces the trigger.
   private static List<Change> withFiredTrigger(List<Change> changes, TransitionStep<?> tail, Storing storing) {
     InputStep<?> initial = initial(tail);
@@ -1031,8 +1031,8 @@ public class StateMachine implements AutoCloseable {
     }
 
     /// Whether the change is stored. The deletion of the trigger which fired the transaction always is, as the trigger
-    /// is stored whatever its entity, which may be one of the session only, e.g. of a model not stored, and would
-    /// otherwise fire again.
+    /// is stored whatever its entity, which may be one of the session only, e.g. of an entity type not stored, and
+    /// would otherwise fire again.
     boolean isStored(Change change) {
       if (change.firedTrigger() != null)
         return true;
@@ -1059,8 +1059,8 @@ public class StateMachine implements AutoCloseable {
 
   /// Fails for two delayed triggers on an entity with the same number in the transaction, e.g. of a transition and one
   /// on an event not stored which it triggers on its own entity, as an entity has at most one pending delayed trigger.
-  /// One followed by a later event stored on the entity is left out, as that event replaces it, but of two with the same
-  /// number one would quietly replace the other.
+  /// One followed by a later event stored on the entity is left out, as that event replaces it, but of two with the
+  /// same number one would quietly replace the other.
   private static void requireAtMostOneDelayedTriggerPerEntity(List<Change> changes) {
     record Key(EntityKey entity, int eventNumber) {}
     var delayed = new HashMap<Key, Change>();
@@ -1148,7 +1148,7 @@ public class StateMachine implements AutoCloseable {
     if (idExists != null)
       return Mono.just(idExists);
     return Mono.deferContextual(ctx -> {
-          // The entity type of the entity, which for a trigger on a group is the model of the session's entity
+          // The entity type of the entity, which for a trigger on a group is the entity type of the session's entity
           EntityType entityType = eventTrigger.entityType();
           UUID entityId = null;
           switch (eventTrigger.entitySelector().apply(data)) {

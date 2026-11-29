@@ -131,7 +131,8 @@ public class HttpInboxTest {
                 .reversible(
                     assemble((log, rollbackType) -> "")
                         // NB: Response in request/reply session not possible with reversals triggered by the resolver
-                        //.trigger(ComplexInternalProcessResponse).with(_ -> "Failed to switch on light! :(((").on(inboxExchange).identifiedBy(entityIdFromSession())
+                        // .trigger(ComplexInternalProcessResponse).with(_ -> "Failed to switch on light!
+                        // :(((").on(inboxExchange).identifiedBy(entityIdFromSession())
                         .trigger(Process0Outbox.requestDispatched()).with(_ -> requestMessage("/process/0")).on(Process0Outbox).identifiedBy(newEntityId())
                 )
                 .output(),
@@ -174,7 +175,8 @@ public class HttpInboxTest {
                 .reversible(
                     assemble((log, rollbackType) -> "")
                         // NB: Response in request/reply session not possible with reversals triggered by the resolver
-                        //.trigger(ComplexInternalProcessResponse).with(_ -> "Failed to switch on light! :(((").on(inboxExchange).identifiedBy(entityIdFromSession())
+                        // .trigger(ComplexInternalProcessResponse).with(_ -> "Failed to switch on light!
+                        // :(((").on(inboxExchange).identifiedBy(entityIdFromSession())
                         .trigger(Process0Outbox.requestDispatched()).with(_ -> requestMessage("/process/0")).on(Process0Outbox).identifiedBy(newEntityId())
                 )
                 .output(),
@@ -388,7 +390,7 @@ public class HttpInboxTest {
   );
 
   /// A state machine of the inbox, which also runs the lamps the requests trigger events on, and the outbox requests
-  /// the lamps send, with their rollback models
+  /// the lamps send, with their rollback outboxes
   private static StateMachine createStateMachine(List<HttpInboxRequest<?>> requests) {
     inbox = HttpInbox.of(requests);
     return Init.stateMachine(schema, inbox.entityTypes());
@@ -502,7 +504,7 @@ public class HttpInboxTest {
     });
   }
 
-  /// The data of the stored events of the type on the entities of the model, as text
+  /// The data of the stored events of the type on the entities of the entity type, as text
   private static List<String> storedData(EntityType model, EventType<?, ?> type) {
     return Init.client().sql(
             "SELECT e.Data FROM \"" + schema + "\".\"Event\" e JOIN \"" + schema + "\".\"Entity\" n ON n.EntityId=e.EntityId" +
@@ -630,15 +632,22 @@ public class HttpInboxTest {
     assertThat(storedData(NotStoredExternalRequest, HttpInbox.RequestCompleted)).isEmpty();
   }
 
+  /// A request which is not stored can't be deduplicated nor rolled back, as a retry or a rollback is recognised by the
+  /// request stored, so its builder has no step for it, nor has the builder of one which is deduplicated a step making
+  /// it not stored. The request built is of an entity type which is not stored.
   @Test
   public void notStoredRequestCantBeDeduplicated() {
-    assertThatThrownBy(() -> withBody("PUT .*/x/.*")
+    assertThat(methodNames(HttpInboxRequest.NotStoredBuilder.class)).doesNotContain("deduplicateOn", "rollback", "notStored");
+    assertThat(methodNames(HttpInboxRequest.DeduplicatedBuilder.class)).doesNotContain("notStored");
+    EntityType.NotStored request = withBody("PUT .*/x/.*")
         .notStored()
-        .deduplicateOn(parseMessageId("PUT .*/x/(.*)", 1))
         .process(InternalProcessingRequested, Lamp, newEntity())
-        .build("X", UUID.randomUUID()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("is not stored, so it can't be deduplicated");
+        .build("X", UUID.randomUUID());
+    assertEquals("X", request.name());
+  }
+
+  private static List<String> methodNames(Class<?> type) {
+    return java.util.Arrays.stream(type.getMethods()).map(java.lang.reflect.Method::getName).toList();
   }
 
   private static UUID entityTypeId(UUID entityId) {
@@ -1239,7 +1248,8 @@ public class HttpInboxTest {
     assertEquals("Conflict", ProblemDetail.parse(second.body()).detail());
   }
 
-  /// The first request with the message id was rejected by the application, so it has no accepted request to compare with
+  /// The first request with the message id was rejected by the application, so it has no accepted request to compare
+  /// with
   @Test
   public void whenSameMessageIdAsRejectedRequestOfAnotherTypeThenConflict() throws IOException {
     String messageId = UUID.randomUUID().toString();

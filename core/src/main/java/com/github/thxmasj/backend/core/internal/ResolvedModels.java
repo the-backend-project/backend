@@ -13,11 +13,11 @@ import java.util.UUID;
 /// The entity types a state machine runs, with their event types, worked out once from the entity types given, for
 /// the state machine, its storage, the test API and the backoffice
 ///
-/// @param entityTypes            the models given, and those their transitions trigger events on (see
+/// @param entityTypes            the entity types given, and those their transitions trigger events on (see
 ///                                [EntityType#reachable(List)])
-/// @param entityTypesById        the models by their ids
-/// @param eventTypesByEntityType the event types of each model, including the builtin event types
-/// @param eventTypes              the event types of all the models, including the builtin event types
+/// @param entityTypesById        the entity types by their ids
+/// @param eventTypesByEntityType the event types of each entity type, including the builtin event types
+/// @param eventTypes              the event types of all the entity types, including the builtin event types
 public record ResolvedModels(
     List<EntityType> entityTypes,
     Map<UUID, EntityType> entityTypesById,
@@ -29,7 +29,7 @@ public record ResolvedModels(
     return ofResolved(EntityTypes.resolve(entityTypes));
   }
 
-  /// The models already resolved, e.g. by `EntityTypeChecks`, which checks them too
+  /// The entity types already resolved, e.g. by `EntityTypeChecks`, which checks them too
   public static ResolvedModels ofResolved(List<EntityType> resolved) {
     return new ResolvedModels(
         resolved,
@@ -47,7 +47,7 @@ public record ResolvedModels(
 
   /// The failure of using an entity type which isn't run, see [#runs(EntityType)]
   ///
-  /// @param runner what runs the models, e.g. "the state machine", for the message
+  /// @param runner what runs the entity types, e.g. "the state machine", for the message
   public IllegalArgumentException notRun(EntityType entityType, String runner) {
     EntityType sameId = entityTypesById.get(entityType.id());
     return new IllegalArgumentException(sameId == null

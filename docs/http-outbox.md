@@ -246,15 +246,15 @@ masked ([#305](https://github.com/the-backend-project/backend/issues/305)).
 
 ### Rollback
 
-An `AtMostOnce` request can have two rollback models, both `AtLeastOnce` outboxes: one for rolling back a request that
+An `AtMostOnce` request can have two rollback outboxes, both `AtLeastOnce`: one for rolling back a request that
 was accepted, and one for rolling back a request whose outcome is unknown, e.g. a reversal of a card authorisation.
 The process rolls a request back by triggering `Rollback dispatched` on it, which moves it to `RolledBack` and
-dispatches a request of the rollback model as a new entity. A request still `InFlight` is rolled back as one whose
+dispatches a request of the rollback outbox as a new entity. A request still `InFlight` is rolled back as one whose
 outcome is unknown; its response, if it comes, is then ignored.
 
 The rollback request message is created from the data `Rollback dispatched` is triggered with and the original
 request, by the rollback message creator of the dispatcher (see [dispatching](#dispatching-a-request)). Since the
-rollback model is `AtLeastOnce`, the receiver must tolerate a duplicate rollback, as well as a rollback of a request it
+rollback outbox is `AtLeastOnce`, the receiver must tolerate a duplicate rollback, as well as a rollback of a request it
 never received.
 
 ### Example
@@ -334,8 +334,8 @@ onEvent(Authorise).to(Authorising)
 A process rolling the request back triggers `rollbackDispatched()` of the dispatcher on the entity of the request,
 e.g. by the entity id it got back when it was dispatched.
 
-The state machine runs the entity types the transitions of its models trigger events on, so the outbox request is
-run because the process triggers requests on it. Its rollback models and `HttpOutboxRequest.Index`, which the requests
+The state machine runs the entity types the transitions of its entity types trigger events on, so the outbox request is
+run because the process triggers requests on it. Its rollback outboxes and `HttpOutboxRequest.Index`, which the requests
 are indexed in (see [below](#finding-the-requests-of-a-process)), are run because the outbox request's transitions
 trigger events on them.
 

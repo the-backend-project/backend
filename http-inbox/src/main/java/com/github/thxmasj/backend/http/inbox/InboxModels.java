@@ -10,7 +10,7 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /// The entity types of an inbox. The responses of the requests are checked when the entity types are first asked
 /// for, e.g. by the state machine, rather than when the inbox is created, which asks for no transitions, so that the
-/// inbox may be a constant declared before the models of the application and what their transitions refer to.
+/// inbox may be a constant declared before the entity types of the application and what their transitions refer to.
 final class InboxModels implements HttpInbox {
 
   private final EntityType requestRouting;

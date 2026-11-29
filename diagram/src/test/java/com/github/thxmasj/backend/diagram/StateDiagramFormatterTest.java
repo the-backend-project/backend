@@ -28,7 +28,7 @@ class StateDiagramFormatterTest {
   static final EventType<Void, Void> Refused = EventType.of("Refused", UUID.randomUUID());
   static final EventType<Void, Void> Withdrawn = EventType.of("Withdrawn", UUID.randomUUID());
 
-  /// A formatter of a request model with the transitions
+  /// A formatter of a request entity type with the transitions
   private static StateDiagramFormatter formatter(Map<State, List<TransitionModel<?, ?>>> transitions) {
     return new StateDiagramFormatter(EntityType.of("Request", UUID.randomUUID(), () -> transitions));
   }

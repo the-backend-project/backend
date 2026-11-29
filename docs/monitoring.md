@@ -97,7 +97,7 @@ Every accepted event is a line of JSON, here an outbox request which is given up
 | `time`          | The time of the event, in UTC                                                   |
 | `severity`      | `INFO`, `WARNING`, `ERROR` or `CRITICAL`                                        |
 | `message`       | The event in words                                                              |
-| `entityType`   | The name of the entity type                                                    |
+| `entityType`    | The name of the entity type                                                     |
 | `entityId`      | The id of the entity                                                            |
 | `eventNumber`   | The number of the event in the event log of the entity, left out for an event not stored |
 | `stored`        | `false` for an event which is [not stored](entities.md#events-and-entities-not-stored), and left out otherwise |

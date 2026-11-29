@@ -42,11 +42,11 @@ import net.sourceforge.plantuml.SourceStringReader;
 /// of its session, such as the only one of a session, is named with the number of its session instead, so that every
 /// transaction tells its session.
 ///
-/// Each entity whose log is drawn has a lifeline, and so does each model of the deduced steps of entities which aren't
-/// stored. An event no step of the replay triggered arrives at its entity from outside the diagram. The events a
+/// Each entity whose log is drawn has a lifeline, and so does each entity type of the deduced steps of entities which
+/// aren't stored. An event no step of the replay triggered arrives at its entity from outside the diagram. The events a
 /// transition triggers are synchronous messages, as they are stored in the same transaction: to the entity of the
-/// event, nested in the transition, if it is in the replay, and else to a lifeline of the entity type triggered on.
-/// A conditional trigger, which is stored and fires later, is an asynchronous message. An action, which is run after the
+/// event, nested in the transition, if it is in the replay, and else to a lifeline of the entity type triggered on. A
+/// conditional trigger, which is stored and fires later, is an asynchronous message. An action, which is run after the
 /// transaction is committed, is an asynchronous message to a lifeline of its own, from which its outcome, e.g. the
 /// response to an outbox request, comes back in a later transaction if it is in the replay. The triggers of the reverse
 /// transitions of a rollback are drawn in the colour of a reversal, and the events rolled back are struck through.
@@ -202,8 +202,8 @@ public class SequenceDiagramFormatter {
     return transition.severity() != null ? transition.severity() : Severity.Info;
   }
 
-  /// The lifelines of the diagram: those of the entities of the logs, of the models of the deduced steps, and of the
-  /// other entity types events are triggered on. They are declared in the order of the first message between two
+  /// The lifelines of the diagram: those of the entities of the logs, of the entity types of the deduced steps, and of
+  /// the other entity types events are triggered on. They are declared in the order of the first message between two
   /// lifelines they take part in, so that the diagram reads from left to right, e.g. from the routing of a request to
   /// its inbox request and on to the entity it was processed on. A message from outside the diagram doesn't count, so
   /// that an entity which only receives such messages early on, e.g. one created by an entity whose log isn't given,
@@ -221,8 +221,8 @@ public class SequenceDiagramFormatter {
     /// The lifelines of the entities running an action, by its name
     private final Map<String, Set<String>> runners = new LinkedHashMap<>();
 
-    /// The logs of the deduced steps have no entity ids, and the entities of a model of them have one lifeline, of
-    /// the model, as nothing tells them apart
+    /// The logs of the deduced steps have no entity ids, and the entities of an entity type of them have one lifeline,
+    /// of the entity type, as nothing tells them apart
     Participants(List<EventLog> logs, List<Step> steps) {
       for (EventLog log : logs) {
         if (log.entityId() == null) {
@@ -231,7 +231,7 @@ public class SequenceDiagramFormatter {
         }
         String alias = "P" + (names.size() + 1);
         long sameModel = logs.stream().filter(l -> l.entityId() != null && l.entityType().equals(log.entityType())).count();
-        // Entities of the same model are told apart by the start of their entity ids
+        // Entities of the same entity type are told apart by the start of their entity ids
         names.put(alias, sameModel > 1
             ? log.entityType().name() + " " + log.entityId().toString().substring(0, 8)
             : log.entityType().name());
@@ -267,7 +267,7 @@ public class SequenceDiagramFormatter {
     }
 
     /// The lifeline of an entity type triggered on: of the entity of the logs if there is one entity of it, or a
-    /// group of it, and else one of the model, which is unknown for a trigger on an entity type selected when the
+    /// group of it, and else one of the entity type, which is unknown for a trigger on an entity type selected when the
     /// trigger fires
     String of(EntityType model) {
       if (model != null) {

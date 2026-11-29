@@ -161,7 +161,7 @@ class EntityRelationshipDiagramFormatterTest {
   /// A car which parks in a place
   static final EntityType ParkedCar = EntityType.of("Car", UUID.randomUUID(), EntityRelationshipDiagramFormatterTest::parkedCarTransitions);
 
-  /// A model where the car triggers an event on whichever place of the session it is in
+  /// An entity type where the car triggers an event on whichever place of the session it is in
   static List<EntityType> modelWithGroup() {
     return List.of(ParkedCar, Garage, Workshop);
   }
