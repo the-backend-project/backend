@@ -43,7 +43,7 @@ public class PgsqlStorage implements StorageProvider {
         new EntitiesByIndex(client, Queries.entitiesByIndex(schemaName), eventTypesByEntityType, clock),
         new NextDelayedTrigger(client, Queries.nextDelayedTrigger(schemaName), resolved, clock),
         new DeleteDelayedTrigger(client, Queries.deleteDelayedTrigger(schemaName)),
-        new ConditionalTriggers(client, Queries.conditionalTriggers(schemaName), eventTypesByEntityType, clock)
+        new ConditionalTriggers(client, Queries.conditionalTriggers(schemaName), resolved, clock)
     );
   }
 }

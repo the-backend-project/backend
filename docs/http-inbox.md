@@ -44,9 +44,10 @@ StateMachine stateMachine = new StateMachine(inbox.entityTypes(), dataSource, sc
 DisposableServer server = new HttpInboxListener(stateMachine, inbox).listen(port);
 ```
 
-An inbox request declares the custom responses its own processes give, and no others. The inbox checks this per
-request, when its `entityTypes()` are first asked for, e.g. by the state machine, rather than when it is created, so
-that the inbox may be a constant declared before the entity types of the application. It starts from the event of each process on its entity type, and follows, through the entity types triggered on:
+An inbox request declares the custom responses its own processes give, and no others. The inbox checks this per request,
+when its `entityTypes()` are first asked for, e.g. by the state machine, rather than when it is created, so that the
+inbox may be a constant declared before the entity types of the application. It starts from the event of each process on
+its entity type, and follows, through the entity types triggered on:
 
 - the transitions taken on that event, in any state, with every transition they may choose, as which one is taken is
   decided at runtime;
@@ -63,17 +64,17 @@ Delayed triggers (`after(..)`), conditional triggers, reversals and actions such
 followed, as what they lead to is calculated later. A response given that way, e.g. by the callback of an outbox
 request, is not checked in advance. It is rejected when it is given, if the request doesn't take it.
 
-The `HttpInboxListener` receives HTTP requests with reactor-netty and passes them to the inbox. A `RequestRouting` entity
-is created for every request, of the inbox's `requestRouting()`, and routes it to a new entity of the first inbox
+The `HttpInboxListener` receives HTTP requests with reactor-netty and passes them to the inbox. A `RequestRouting`
+entity is created for every request, of the inbox's `requestRouting()`, and routes it to a new entity of the first inbox
 request matching it. Its transitions depend on the inbox requests, so each inbox has a routing entity type of its own,
 and starting a request on it takes the inbox's `trigger()`. The inbox requests give their responses to the routing
-entity type of the session, whichever inbox it is of. The routing entity types of all inboxes have the same id. A `RequestRouting` entity is
-an [entity of the session only](entities.md#events-and-entities-not-stored): it is not stored, as the inbox request
-stores the request and the response, but it is found by every transaction of the session of the request, e.g. the one
-of the callback of an outbox request which the application answers in. A request no inbox request matches is answered
-with 400 Bad Request, and not stored either. The inbox request validates the request: its body, message id,
-authorization and the entity it selects. If it is valid, the inbox request triggers the event on the application's
-entity and waits for the application to respond.
+entity type of the session, whichever inbox it is of. The routing entity types of all inboxes have the same id. A
+`RequestRouting` entity is an [entity of the session only](entities.md#events-and-entities-not-stored): it is not
+stored, as the inbox request stores the request and the response, but it is found by every transaction of the session of
+the request, e.g. the one of the callback of an outbox request which the application answers in. A request no inbox
+request matches is answered with 400 Bad Request, and not stored either. The inbox request validates the request: its
+body, message id, authorization and the entity it selects. If it is valid, the inbox request triggers the event on the
+application's entity and waits for the application to respond.
 
 The inbox gives every request a correlation id, which the events and transactions of the request are logged with (see
 [monitoring](monitoring.md)). Its `trigger()` takes it from the request header `X-Correlation-Id`, or from the header
@@ -410,11 +411,11 @@ The monitoring writes no data of the events, and the [backoffice](backoffice.md)
 
 ### Requests not stored
 
-An inbox request with `notStored()` doesn't store its requests: it is an `HttpInboxRequest.NotStoredRequest`, an entity type which is not stored, so its
-requests, like their `RequestRouting` entities, are [entities of the session only](entities.md#events-and-entities-not-stored). The event its
-process triggers on the application is stored if it is of a stored type, so a request not stored can still change an
-entity which is. It suits requests for static files and health checks, pages rendered from other entities, and the
-like:
+An inbox request with `notStored()` doesn't store its requests: it is an `HttpInboxRequest.NotStoredRequest`, an entity
+type which is not stored, so its requests, like their `RequestRouting` entities, are [entities of the session
+only](entities.md#events-and-entities-not-stored). The event its process triggers on the application is stored if it is
+of a stored type, so a request not stored can still change an entity which is. It suits requests for static files and
+health checks, pages rendered from other entities, and the like:
 
 ```java
 HttpInboxRequest<Void> HealthCheck = HttpInboxRequest

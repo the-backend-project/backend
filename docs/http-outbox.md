@@ -266,7 +266,7 @@ AtMostOnce<AuthorisationRequest, ReversalRequest> authorisation = HttpOutboxRequ
     .requestPayloadType(DataType.json(AuthorisationRequest.class))
     .responsePayloadType(DataType.json(AcquirerResponse.class))
     .forwarder(httpClient)
-    .processModel(Payment)
+    .processType(Payment)
     .onMissingResponse(AuthorisationUnknown)
     .contentParser(JsonResponseValidator.json(AcquirerResponse.class))
     .onSuccess(AcquirerResponded, HttpResponse::body)
@@ -274,8 +274,8 @@ AtMostOnce<AuthorisationRequest, ReversalRequest> authorisation = HttpOutboxRequ
     .isAccepted(response -> response.body().approved())
     .isRejected(response -> !response.body().approved())
     .isRejectedByInvalidResponse(_ -> false)
-    .rollbackOnAcceptedModel(reversal)
-    .rollbackOnUnknownModel(reversal)
+    .rollbackOnAcceptedOutbox(reversal)
+    .rollbackOnUnknownOutbox(reversal)
     .build("Authorisation", authorisationId);
 ```
 
@@ -339,11 +339,11 @@ run because the process triggers requests on it. Its rollback outboxes and `Http
 are indexed in (see [below](#finding-the-requests-of-a-process)), are run because the outbox request's transitions
 trigger events on them.
 
-The outbox request is built with its process model, `processModel(Payment)`, whose transitions in turn trigger the
-request on the dispatcher's outbox. A process model declared as a constant with `EntityType.of(name, id, transitions)`
-takes care of that, as its transitions are created when the state machine first asks for them, after the outbox
-requests are built. If one transition triggers on the outbox request the dispatcher was created with, and another on
-its `outbox()`, the state machine finds two entity types with the same id when it is created, and fails. Trigger on
+The outbox request is built with its process entity type, `processType(Payment)`, whose transitions in turn trigger the
+request on the dispatcher's outbox. A process entity type declared as a constant with `EntityType.of(name, id,
+transitions)` takes care of that, as its transitions are created when the state machine first asks for them, after the
+outbox requests are built. If one transition triggers on the outbox request the dispatcher was created with, and another
+on its `outbox()`, the state machine finds two entity types with the same id when it is created, and fails. Trigger on
 the `outbox()`.
 
 ### Headers

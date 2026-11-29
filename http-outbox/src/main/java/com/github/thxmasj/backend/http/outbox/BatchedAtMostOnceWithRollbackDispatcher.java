@@ -46,7 +46,7 @@ public final class BatchedAtMostOnceWithRollbackDispatcher<X, RQ, Y> extends Bas
       BiFunction<DispatchContext, X, Mono<BatchedRequest<RQ>>> inputCreator,
       BiFunction<DispatchContext, Tuple2<Y, HttpRequest<RQ>>, Mono<HttpRequest<RRQ>>> rollbackMessageCreator
   ) {
-    requireRollbackModels(outbox);
+    requireRollbackOutboxes(outbox);
     return new BatchedAtMostOnceWithRollbackDispatcher<>(outbox.<Y>withRollback(rollbackMessageCreator), inputCreator);
   }
 
@@ -66,7 +66,7 @@ public final class BatchedAtMostOnceWithRollbackDispatcher<X, RQ, Y> extends Bas
       BiFunction<DispatchContext, X, Mono<BatchedRequest<RQ>>> inputCreator,
       BiFunction<DispatchContext, Tuple2<Y, HttpRequest<RQ>>, Mono<BatchedRequest<RRQ>>> rollbackMessageCreator
   ) {
-    requireRollbackModels(outbox);
+    requireRollbackOutboxes(outbox);
     return new BatchedAtMostOnceWithRollbackDispatcher<>(outbox.<Y>withBatchedRollback(rollbackMessageCreator), inputCreator);
   }
 

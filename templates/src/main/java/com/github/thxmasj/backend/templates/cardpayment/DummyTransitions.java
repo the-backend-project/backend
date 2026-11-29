@@ -85,17 +85,17 @@ public class DummyTransitions {
       Identifiable id,
       Identifiable rollbackOnAcceptedId,
       Identifiable rollbackOnUnknownId,
-      EntityType processModel
+      EntityType processType
   ) {
-    return AtMostOnceWithRollbackDispatcher.of(atMostOnce(id, rollbackOnAcceptedId, rollbackOnUnknownId, processModel), _ -> null, (_, _) -> Mono.empty());
+    return AtMostOnceWithRollbackDispatcher.of(atMostOnce(id, rollbackOnAcceptedId, rollbackOnUnknownId, processType), _ -> null, (_, _) -> Mono.empty());
   }
 
-  public static AtMostOnce<Request, Void> atMostOnce(Identifiable id, EntityType processModel) {
+  public static AtMostOnce<Request, Void> atMostOnce(Identifiable id, EntityType processType) {
     return HttpOutboxRequest.atMostOnce()
         .requestPayloadType(DataType.json(Request.class))
         .responsePayloadType(DataType.json(Response.class))
         .forwarder(null)
-        .processModel(processModel)
+        .processType(processType)
         .contentParser(_ -> valid(null))
         .isAccepted(_ -> true)
         .isRejected(_ -> true)
@@ -107,28 +107,28 @@ public class DummyTransitions {
       Identifiable id,
       Identifiable rollbackOnAcceptedId,
       Identifiable rollbackOnUnknownId,
-      EntityType processModel
+      EntityType processType
   ) {
     return HttpOutboxRequest.atMostOnce()
         .requestPayloadType(DataType.json(Request.class))
         .responsePayloadType(DataType.json(Response.class))
         .forwarder(null)
-        .processModel(processModel)
+        .processType(processType)
         .contentParser(_ -> valid(null))
         .isAccepted(_ -> true)
         .isRejected(_ -> true)
         .isRejectedByInvalidResponse(_ -> true)
-        .rollbackOnAcceptedModel(DummyTransitions.atLeastOnce(rollbackOnAcceptedId, processModel))
-        .rollbackOnUnknownModel(DummyTransitions.atLeastOnce(rollbackOnUnknownId, processModel))
+        .rollbackOnAcceptedOutbox(DummyTransitions.atLeastOnce(rollbackOnAcceptedId, processType))
+        .rollbackOnUnknownOutbox(DummyTransitions.atLeastOnce(rollbackOnUnknownId, processType))
         .build(id.name(), id.id());
   }
 
-  public static AtLeastOnce<Request> atLeastOnce(Identifiable id, EntityType processModel) {
+  public static AtLeastOnce<Request> atLeastOnce(Identifiable id, EntityType processType) {
     return HttpOutboxRequest.atLeastOnce()
         .requestPayloadType(DataType.json(Request.class))
         .responsePayloadType(DataType.json(Response.class))
         .forwarder(null)
-        .processModel(processModel)
+        .processType(processType)
         .contentParser(_ -> valid(null))
         .isAccepted(_ -> true)
         .isFailureTransient(_ -> true)

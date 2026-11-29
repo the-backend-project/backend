@@ -31,8 +31,8 @@ domain logic, and the state diagrams generated from it can be read by the domain
 
     ---
 
-    Each entity follows the states and transitions of its entity type, and nothing else. Its current state is derived from
-    its [event log](data-model.md), so you can always see how it got there.
+    Each entity follows the states and transitions of its entity type, and nothing else. Its current state is derived
+    from its [event log](data-model.md), so you can always see how it got there.
 
 -   :material-file-tree:{ .lg } **Declarative models**
 

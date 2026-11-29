@@ -57,15 +57,15 @@ public final class AtLeastOnceBuilder {
   }
 
   /// Optional: the inflight timeout defaults to ten seconds.
-  public interface InflightTimeoutStep<RQ, RS> extends ProcessModelStep<RQ, RS> {
+  public interface InflightTimeoutStep<RQ, RS> extends ProcessTypeStep<RQ, RS> {
 
-    ProcessModelStep<RQ, RS> inflightTimeout(Duration inflightTimeout);
+    ProcessTypeStep<RQ, RS> inflightTimeout(Duration inflightTimeout);
   }
 
-  /// Optional: the process model defaults to none, which is sufficient as long as no callback is given.
-  public interface ProcessModelStep<RQ, RS> extends ContentParserStep<RQ, RS> {
+  /// Optional: the process entity type defaults to none, which is sufficient as long as no callback is given.
+  public interface ProcessTypeStep<RQ, RS> extends ContentParserStep<RQ, RS> {
 
-    ContentParserStep<RQ, RS> processModel(EntityType processModel);
+    ContentParserStep<RQ, RS> processType(EntityType processType);
   }
 
   public interface ContentParserStep<RQ, RS> {
@@ -124,9 +124,9 @@ public final class AtLeastOnceBuilder {
   }
 
   /// Optional: the super entity type defaults to none.
-//  public interface SuperModelStep<RQ> extends BuildStep<RQ> {
+//  public interface SuperOutboxStep<RQ> extends BuildStep<RQ> {
 //
-//    BuildStep<RQ> superModel(AtMostOnce<?, ?> superModel);
+//    BuildStep<RQ> superOutbox(AtMostOnce<?, ?> superOutbox);
 //  }
 
   public interface BuildStep<RQ> {
@@ -165,7 +165,7 @@ public final class AtLeastOnceBuilder {
         (_, message) -> message;
     private HttpClient forwarder;
     private Duration inflightTimeout = Duration.ofSeconds(10);
-    private EntityType processModel;
+    private EntityType processType;
 
     private WithPayloadTypes(
         DataType<RQ> requestPayloadType,
@@ -190,14 +190,14 @@ public final class AtLeastOnceBuilder {
     }
 
     @Override
-    public ProcessModelStep<RQ, RS> inflightTimeout(Duration inflightTimeout) {
+    public ProcessTypeStep<RQ, RS> inflightTimeout(Duration inflightTimeout) {
       this.inflightTimeout = inflightTimeout;
       return this;
     }
 
     @Override
-    public ContentParserStep<RQ, RS> processModel(EntityType processModel) {
-      this.processModel = processModel;
+    public ContentParserStep<RQ, RS> processType(EntityType processType) {
+      this.processType = processType;
       return this;
     }
 
@@ -209,7 +209,7 @@ public final class AtLeastOnceBuilder {
           repeatMessageCreator,
           forwarder,
           inflightTimeout,
-          processModel,
+          processType,
           contentParser,
           null
       );
@@ -225,7 +225,7 @@ public final class AtLeastOnceBuilder {
           repeatMessageCreator,
           forwarder,
           inflightTimeout,
-          processModel,
+          processType,
           null,
           contentParser
       );
@@ -241,7 +241,7 @@ public final class AtLeastOnceBuilder {
     private final BiFunction<TransitionContext<Void>, HttpRequest<RQ>, HttpRequest<RQ>> repeatMessageCreator;
     private final HttpClient forwarder;
     private final Duration inflightTimeout;
-    private final EntityType processModel;
+    private final EntityType processType;
     private final Function<HttpResponse<byte[]>, Validated<RS>> contentParser;
     private final BiFunction<HttpRequest<RQ>, HttpResponse<byte[]>, Validated<RS>> requestAwareContentParser;
     private Callback<HttpResponse<RS>, ?> onSuccess;
@@ -252,7 +252,7 @@ public final class AtLeastOnceBuilder {
     private Predicate<Tuple2<HttpResponse<byte[]>, String>> isFailureByInvalidResponseTransient;
     private Predicate<RetryContext> isAttemptAvailable;
     private Function<RetryContext, Duration> backoffAlgorithm;
-    //private AtMostOnce<?, ?> superModel;
+    //private AtMostOnce<?, ?> superOutbox;
 
     private WithContentParser(
         DataType<RQ> requestPayloadType,
@@ -260,7 +260,7 @@ public final class AtLeastOnceBuilder {
         BiFunction<TransitionContext<Void>, HttpRequest<RQ>, HttpRequest<RQ>> repeatMessageCreator,
         HttpClient forwarder,
         Duration inflightTimeout,
-        EntityType processModel,
+        EntityType processType,
         Function<HttpResponse<byte[]>, Validated<RS>> contentParser,
         BiFunction<HttpRequest<RQ>, HttpResponse<byte[]>, Validated<RS>> requestAwareContentParser
     ) {
@@ -269,7 +269,7 @@ public final class AtLeastOnceBuilder {
       this.repeatMessageCreator = repeatMessageCreator;
       this.forwarder = forwarder;
       this.inflightTimeout = inflightTimeout;
-      this.processModel = processModel;
+      this.processType = processType;
       this.contentParser = contentParser;
       this.requestAwareContentParser = requestAwareContentParser;
     }
@@ -331,8 +331,8 @@ public final class AtLeastOnceBuilder {
     }
 
 //    @Override
-//    public BuildStep<RQ> superModel(AtMostOnce<?, ?> superModel) {
-//      this.superModel = superModel;
+//    public BuildStep<RQ> superOutbox(AtMostOnce<?, ?> superOutbox) {
+//      this.superOutbox = superOutbox;
 //      return this;
 //    }
 
@@ -346,7 +346,7 @@ public final class AtLeastOnceBuilder {
           repeatMessageCreator,
           forwarder,
           inflightTimeout,
-          processModel,
+          processType,
           onSuccess,
           contentParser,
           requestAwareContentParser,
@@ -357,7 +357,7 @@ public final class AtLeastOnceBuilder {
           isFailureByInvalidResponseTransient,
           isAttemptAvailable,
           backoffAlgorithm
-          //,superModel
+          //,superOutbox
       );
     }
   }

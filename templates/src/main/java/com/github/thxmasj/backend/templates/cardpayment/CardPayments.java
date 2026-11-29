@@ -33,8 +33,8 @@ import java.util.function.Function;
 /// events on each other.
 ///
 /// The outbox requests of a payment or a settlement are sent back their outcomes on the payment or the settlement, so
-/// each dispatcher is given as a factory of the entity type it is dispatched from, its process model, which the factory
-/// builds the outbox request with (see `processModel` of the outbox request builders).
+/// each dispatcher is given as a factory of the entity type it is dispatched from, its process entity type, which the factory
+/// builds the outbox request with (see `processType` of the outbox request builders).
 public final class CardPayments {
 
   private final EntityType merchant;

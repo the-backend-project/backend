@@ -19,7 +19,6 @@ import com.github.thxmasj.backend.core.internal.database.EntitiesByIndex;
 import com.github.thxmasj.backend.core.internal.database.EventsByEntityId;
 import com.github.thxmasj.backend.core.internal.database.EventsByIdEvent;
 import com.github.thxmasj.backend.core.internal.database.EventsByLastIndexEvent;
-import com.github.thxmasj.backend.core.internal.database.Mappers;
 import com.github.thxmasj.backend.core.internal.database.Storage;
 import com.github.thxmasj.backend.core.internal.database.StorageProvider;
 import java.time.Clock;
@@ -28,7 +27,6 @@ import java.time.ZonedDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Function;
 import javax.sql.DataSource;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -45,7 +43,6 @@ public class TestApi {
   private final String schema;
   private final Clock clock;
   private final ResolvedEntityTypes resolved;
-  private final Function<UUID, EventType<?, ?>> eventTypeMapper;
   private final EventsByEntityId eventsByEntityId;
   private final EventsByIdEvent eventsByIdEvent;
   private final EventsByLastIndexEvent eventsByLastIndexEvent;
@@ -83,7 +80,6 @@ public class TestApi {
     this.clock = clock;
     ResolvedEntityTypes resolved = ResolvedEntityTypes.of(entityTypes);
     this.resolved = resolved;
-    this.eventTypeMapper = Mappers.eventTypeMapper(resolved.eventTypes());
     Storage storage = StorageProvider.storage(database, client, resolved, schemaName, clock);
     this.eventsByEntityId = storage.eventsByEntityId();
     this.eventsByIdEvent = storage.eventsByIdEvent();
@@ -307,7 +303,7 @@ public class TestApi {
   /// types are unique within an entity type only, e.g. every outbox request has event types with the same ids, so it is
   /// one of them.
   private EventType<?, ?> eventType(UUID id) {
-    EventType<?, ?> eventType = eventTypeMapper.apply(id);
+    EventType<?, ?> eventType = resolved.anyEventType(id);
     if (eventType == null)
       throw new IllegalStateException("Unknown event type " + id + ". Is it in the entity types given to the test API?");
     return eventType;

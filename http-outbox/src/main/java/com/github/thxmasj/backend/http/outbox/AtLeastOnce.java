@@ -53,7 +53,7 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
       BiFunction<TransitionContext<Void>, HttpRequest<RQ>, HttpRequest<RQ>> repeatMessageCreator,
       ForwardAction forward,
       Duration inflightTimeout,
-      com.github.thxmasj.backend.core.EntityType processModel,
+      com.github.thxmasj.backend.core.EntityType processType,
       Callback<HttpResponse<RS>, S> onSuccess,
       Function<HttpResponse<byte[]>, Validated<RS>> contentParser,
       BiFunction<HttpRequest<RQ>, HttpResponse<byte[]>, Validated<RS>> requestAwareContentParser,
@@ -267,7 +267,7 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
       BiFunction<TransitionContext<Void>, HttpRequest<RQ>, HttpRequest<RQ>> repeatMessageCreator,
       HttpClient forwarder,
       Duration inflightTimeout,
-      com.github.thxmasj.backend.core.EntityType processModel,
+      com.github.thxmasj.backend.core.EntityType processType,
       Callback<HttpResponse<RS>, S> onSuccess,
       Function<HttpResponse<byte[]>, Validated<RS>> contentParser,
       BiFunction<HttpRequest<RQ>, HttpResponse<byte[]>, Validated<RS>> requestAwareContentParser,
@@ -287,7 +287,7 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
         repeatMessageCreator,
         new ForwardAction(forwarder),
         inflightTimeout,
-        processModel,
+        processType,
         onSuccess,
         contentParser,
         requestAwareContentParser,
@@ -477,7 +477,7 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
             .assemble(c -> tuple(c.input(), shape.dispatched(c.log()).t2()))
             .trigger(shape.onSuccess().eventType())
             .with(d -> shape.onSuccess().dataAdapter().apply(d.t1()))
-            .on(shape.processModel())
+            .on(shape.processType())
             .identifiedBy(d -> entityId(d.t2()))
             .output(d -> d.t1().t1()) :
         onEvent(shape.requestAccepted()).to(Accepted)

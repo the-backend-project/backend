@@ -92,6 +92,23 @@ final class EntityTypeChecks {
           );
       }
     }
+    // The id and index events of all the id and index entity types are stored together and found by their types alone,
+    // e.g. an id by its type and data, so their ids are unique across those entity types
+    var idOrIndexTypes = new LinkedHashMap<UUID, EntityType>();
+    for (var entityType : entityTypes) {
+      if (!(entityType instanceof IdEntityType) && !(entityType instanceof IndexEntityType))
+        continue;
+      for (var transitions : entityType.transitions().values())
+        for (var transition : transitions)
+          for (var eventType : EventTypes.eventTypesFor(transition)) {
+            var other = idOrIndexTypes.putIfAbsent(eventType.id(), entityType);
+            if (other != null && other != entityType)
+              refusals.add(
+                  "Event type " + eventType.name() + " of " + entityType.name() + " has the id " + eventType.id() +
+                      " of an event type of " + other.name() + ", which the id and index events are told apart by"
+              );
+          }
+    }
     return refusals.stream().distinct().toList();
   }
 

@@ -21,11 +21,16 @@ import java.util.UUID;
 ///                                of different entity types may have the same id, as ids are unique within an entity
 ///                                type only (see [EventType]), so an event type is looked up by its id with
 ///                                [#eventType(EntityType, UUID)].
+/// @param eventTypesByIds        the event types of each entity type by their ids, see [#eventType(EntityType, UUID)]
+/// @param anyEventTypes          the event types by their ids, the first of those with the same id, see
+///                                [#anyEventType(UUID)]
 public record ResolvedEntityTypes(
     List<EntityType> entityTypes,
     Map<UUID, EntityType> entityTypesById,
     Map<EntityType, List<EventType<?, ?>>> eventTypesByEntityType,
-    List<EventType<?, ?>> eventTypes
+    List<EventType<?, ?>> eventTypes,
+    Map<EntityType, Map<UUID, EventType<?, ?>>> eventTypesByIds,
+    Map<UUID, EventType<?, ?>> anyEventTypes
 ) {
 
   public static ResolvedEntityTypes of(List<? extends EntityType> entityTypes) {
@@ -34,24 +39,32 @@ public record ResolvedEntityTypes(
 
   /// The entity types already resolved, e.g. by `EntityTypeChecks`, which checks them too
   public static ResolvedEntityTypes ofResolved(List<EntityType> resolved) {
+    Map<EntityType, List<EventType<?, ?>>> byEntityType = Map.copyOf(EventTypes.eventTypesByEntityType(resolved));
+    List<EventType<?, ?>> eventTypes = EventTypes.eventTypes(resolved);
     return new ResolvedEntityTypes(
         resolved,
         Map.copyOf(resolved.stream().collect(toMap(EntityType::id, identity()))),
-        Map.copyOf(EventTypes.eventTypesByEntityType(resolved)),
-        EventTypes.eventTypes(resolved)
+        byEntityType,
+        eventTypes,
+        Map.copyOf(byEntityType.entrySet().stream().collect(toMap(Map.Entry::getKey, e -> EventTypes.byId(e.getValue())))),
+        EventTypes.byId(eventTypes)
     );
   }
 
   /// The event type of the entity type with the id, or null if it has none. The ids of event types are unique within an
   /// entity type, not across them: e.g. every outbox request has event types with the same ids, of its own data types.
   public EventType<?, ?> eventType(EntityType entityType, UUID id) {
-    List<EventType<?, ?>> eventTypes = eventTypesByEntityType.get(entityType);
-    if (eventTypes == null)
+    if (entityType == null)
       return null;
-    for (EventType<?, ?> eventType : eventTypes)
-      if (eventType.id().equals(id))
-        return eventType;
-    return null;
+    Map<UUID, EventType<?, ?>> byId = eventTypesByIds.get(entityType);
+    return byId != null ? byId.get(id) : null;
+  }
+
+  /// The event type with the id of any entity type, or null if none has it, for an event type whose entity type isn't
+  /// known, e.g. the reference type of a conditional trigger, which is of the entity it refers to. It is only to be used
+  /// for its id and name, as event types of other entity types may have the same id.
+  public EventType<?, ?> anyEventType(UUID id) {
+    return anyEventTypes.get(id);
   }
 
   /// Whether the entity type is one of those run, the same instance. Another instance with its id isn't, as it may

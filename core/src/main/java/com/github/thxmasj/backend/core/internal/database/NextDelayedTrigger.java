@@ -1,9 +1,12 @@
 package com.github.thxmasj.backend.core.internal.database;
 
+import static java.lang.String.format;
+
 import com.github.thxmasj.backend.core.DelaySpecification;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
+import com.github.thxmasj.backend.core.database.MappingFailure;
 import com.github.thxmasj.backend.core.internal.ResolvedEntityTypes;
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -40,9 +43,15 @@ public class NextDelayedTrigger {
         .bind("minimumBackoff", backoff.minimum().toSeconds())
         .bind("backoffPowerBase", backoff.powerBase())
         .map(row -> {
-          EntityType entityType = resolved.entityTypesById().get(row.get("EntityTypeId", UUID.class));
+          UUID entityTypeId = row.get("EntityTypeId", UUID.class);
+          EntityType entityType = resolved.entityTypesById().get(entityTypeId);
+          if (entityType == null)
+            throw new MappingFailure(format("No entity type for id %s of the delayed trigger of entity %s", entityTypeId, row.get("EntityId", UUID.class)));
           // The ids of event types are unique within an entity type only
-          EventType<?, ?> eventType = resolved.eventType(entityType, row.get("Type", UUID.class));
+          UUID eventTypeId = row.get("Type", UUID.class);
+          EventType<?, ?> eventType = resolved.eventType(entityType, eventTypeId);
+          if (eventType == null)
+            throw new MappingFailure(format("No event type for type id %s in entity type %s", eventTypeId, entityType.name()));
           byte[] rawData = row.get("Data", byte[].class);
           return create(
                   row.get("EntityId", UUID.class),

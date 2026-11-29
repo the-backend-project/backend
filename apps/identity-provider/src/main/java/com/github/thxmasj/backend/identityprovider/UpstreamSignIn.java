@@ -84,7 +84,7 @@ final class UpstreamSignIn {
         .responsePayloadType(DataType.string())
         .forwarder(forwarder)
         .inflightTimeout(Duration.ofSeconds(10))
-        .processModel(entityType)
+        .processType(entityType)
         .onPeerUnavailable(UpstreamTokenRequestFailed)
         .onMissingResponse(UpstreamTokenRequestFailed)
         .onInvalidResponseRejection(UpstreamTokenRequestFailed)

@@ -564,6 +564,9 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     /// deduplicated, so it has no `deduplicateOn`, and the application must respond in the session of the request,
     /// e.g. by the callback of an outbox request, but not by a delayed or conditional trigger, which fires in a session
     /// of its own, as only the session finds the request.
+    ///
+    /// It gives a new builder, which the request must be built with: the builder it is called on is left as it was, and
+    /// builds a request which is stored.
     public NotStoredBuilder<T> notStored() {
       return new NotStoredBuilder<>(this);
     }

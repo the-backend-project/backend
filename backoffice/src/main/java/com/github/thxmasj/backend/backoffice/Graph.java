@@ -1,8 +1,5 @@
 package com.github.thxmasj.backend.backoffice;
 
-import static java.util.function.Function.identity;
-import static java.util.stream.Collectors.toMap;
-
 
 import com.github.thxmasj.backend.core.BuiltinEventTypes;
 import com.github.thxmasj.backend.core.DataType;
@@ -11,6 +8,7 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.IdEntityType;
 import com.github.thxmasj.backend.core.IndexEntityType;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
+import com.github.thxmasj.backend.core.internal.EventTypes;
 import com.github.thxmasj.backend.core.internal.ResolvedEntityTypes;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -62,11 +60,11 @@ final class Graph {
     this.schema = schema;
     this.entityTypes = resolved.entityTypesById();
     this.resolved = resolved;
-    this.eventTypeMapper = byId(resolved.eventTypes());
-    this.idAndIndexEventTypes = byId(resolved.eventTypesByEntityType().entrySet().stream()
+    this.eventTypeMapper = resolved::anyEventType;
+    this.idAndIndexEventTypes = EventTypes.byId(resolved.eventTypesByEntityType().entrySet().stream()
         .filter(e -> e.getKey() instanceof IdEntityType || e.getKey() instanceof IndexEntityType)
         .flatMap(e -> e.getValue().stream())
-        .toList());
+        .toList())::get;
     var eventTypesByType = resolved.eventTypesByEntityType();
     var referenceTypes = new LinkedHashSet<EventType<?, ?>>();
     var idTypes = new LinkedHashSet<EventType<?, ?>>();
@@ -292,13 +290,6 @@ final class Graph {
             .flatMapMany(entities -> Flux.fromIterable(found)
                 .filter(t -> entities.containsKey(t.entityId()))
                 .map(t -> new Referrer(entities.get(t.entityId()), t.matchedBy()))));
-  }
-
-  /// The event types by their ids, the first one of those with the same id, which event types of different entity types
-  /// may have
-  private static Function<UUID, EventType<?, ?>> byId(List<EventType<?, ?>> eventTypes) {
-    Map<UUID, EventType<?, ?>> byId = eventTypes.stream().collect(toMap(EventType::id, identity(), (first, _) -> first));
-    return byId::get;
   }
 
   /// The event types of the entity's type by their ids, or of any entity type if the entity's type isn't known, e.g. as

@@ -45,7 +45,7 @@ public final class AtMostOnceWithRollbackDispatcher<X, RQ, Y> extends BaseDispat
       BiFunction<DispatchContext, X, Mono<HttpRequest<RQ>>> inputCreator,
       BiFunction<DispatchContext, Tuple2<Y, HttpRequest<RQ>>, Mono<HttpRequest<RRQ>>> rollbackMessageCreator
   ) {
-    requireRollbackModels(outbox);
+    requireRollbackOutboxes(outbox);
     return new AtMostOnceWithRollbackDispatcher<>(outbox.<Y>withRollback(rollbackMessageCreator), inputCreator);
   }
 
@@ -65,7 +65,7 @@ public final class AtMostOnceWithRollbackDispatcher<X, RQ, Y> extends BaseDispat
       BiFunction<DispatchContext, X, Mono<HttpRequest<RQ>>> inputCreator,
       BiFunction<DispatchContext, Tuple2<Y, HttpRequest<RQ>>, Mono<BatchedRequest<RRQ>>> rollbackMessageCreator
   ) {
-    requireRollbackModels(outbox);
+    requireRollbackOutboxes(outbox);
     return new AtMostOnceWithRollbackDispatcher<>(outbox.<Y>withBatchedRollback(rollbackMessageCreator), inputCreator);
   }
 

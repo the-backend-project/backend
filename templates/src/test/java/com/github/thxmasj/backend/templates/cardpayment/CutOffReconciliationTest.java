@@ -271,7 +271,7 @@ public class CutOffReconciliationTest {
         .requestPayloadType(DataType.json(Request.class))
         .responsePayloadType(DataType.json(AuthenticationResult.class))
         .forwarder(forwarder())
-        .processModel(payment)
+        .processType(payment)
         .contentParser(_ -> valid(new AuthenticationResult("authentication-reference", "provider", "cryptogram")))
         .onSuccess(PaymentEvent.AuthorisationRequested, HttpResponse::body)
         .isAccepted(_ -> true)
@@ -290,7 +290,7 @@ public class CutOffReconciliationTest {
             .requestPayloadType(DataType.json(AcquirerAuthorisationRequest.class))
             .responsePayloadType(DataType.json(AcquirerResponse.class))
             .forwarder(forwarder())
-            .processModel(payment)
+            .processType(payment)
             .contentParser(_ -> valid(AcquirerResponse.builder()
                 .amount(1000L)
                 .stan("1")
@@ -303,8 +303,8 @@ public class CutOffReconciliationTest {
             .isAccepted(_ -> true)
             .isRejected(_ -> false)
             .isRejectedByInvalidResponse(_ -> false)
-            .rollbackOnAcceptedModel(DummyTransitions.atLeastOnce(AuthorisationRollbackOnAccepted, payment))
-            .rollbackOnUnknownModel(DummyTransitions.atLeastOnce(AuthorisationRollbackOnUnknown, payment))
+            .rollbackOnAcceptedOutbox(DummyTransitions.atLeastOnce(AuthorisationRollbackOnAccepted, payment))
+            .rollbackOnUnknownOutbox(DummyTransitions.atLeastOnce(AuthorisationRollbackOnUnknown, payment))
             .build(
                 PaymentTransitions.OutboxRequestTypeIds.Authorisation.name(),
                 PaymentTransitions.OutboxRequestTypeIds.Authorisation.id()

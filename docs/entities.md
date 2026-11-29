@@ -42,10 +42,12 @@ nothing triggers events on, e.g. those of an [inbox](http-inbox.md), and runs th
 transitions trigger events on, and so on, each once. A group triggered on adds no entity types, as its entity types are
 those of the group which are run. When the state machine is created, it checks that every entity type it runs has an
 id of its own, and that no two event types of an entity type have the same id. Event types of different entity types
-may have the same id, e.g. every outbox request has event types with the same ids, of its own data types.
+may have the same id, e.g. every outbox request has event types with the same ids, of its own data types, except those
+of id and index entity types: their events are found by their types alone, e.g. an id by its type and data, so no two
+id or index entity types have event types with the same id.
 
-An entity type whose transitions depend on configuration, e.g. a lifetime, or the [outbox requests](http-outbox.md) it sends,
-is created from the configuration rather than declared as a constant. That instance is the one triggered on, and
+An entity type whose transitions depend on configuration, e.g. a lifetime, or the [outbox requests](http-outbox.md) it
+sends, is created from the configuration rather than declared as a constant. That instance is the one triggered on, and
 thereby run, so it is passed to the code triggering events on it, e.g. the inbox requests processing on it. Created
 again, it is another instance with the same id, which may differ, e.g. be created from other configuration. The state
 machine and the test API reject it, and only take the instance they run, which e.g. a test finds among the
@@ -126,25 +128,26 @@ out of it: one with a credential, e.g. a session cookie or a code, one with bulk
 e.g. a rendered page, or one of no interest, e.g. a request for a static file. They can still be transitions, which are
 tested, drawn in the state diagrams and told the [monitoring](monitoring.md), without being stored:
 
-* **An event type which is not stored**, an `EventType.NotStored` from `EventType.notStored(name, id, ...)`, takes part in its transition like
-  any other: it is calculated, may trigger events on other entities, which are stored if they are of stored types, is
-  given to the one who triggered it and is told the listener. It is not written to the event log, so the state of an
-  entity must not depend on it: on an entity which is stored, its transitions stay in their state (`toSelf()`), which
-  the state machine checks when it is created. The next event stored on the entity takes its event number. A delayed
-  event fires unless another event is stored on its entity first: it is numbered after the event of its transition,
-  or of the transition chosen, if that is stored, and with its number if it isn't, and it replaces the delayed event
-  pending on the entity. Its transition can't have a conditional trigger, which refers to the event.
-  A delayed or conditional trigger may fire an event which isn't stored: the trigger is deleted with the changes of
-  the event, as it is when the event is stored. An event reading an entity, for another entity to assemble from, is one, named `<subject> looked up`.
+* **An event type which is not stored**, an `EventType.NotStored` from `EventType.notStored(name, id, ...)`, takes part
+  in its transition like any other: it is calculated, may trigger events on other entities, which are stored if they are
+  of stored types, is given to the one who triggered it and is told the listener. It is not written to the event log, so
+  the state of an entity must not depend on it: on an entity which is stored, its transitions stay in their state
+  (`toSelf()`), which the state machine checks when it is created. The next event stored on the entity takes its event
+  number. A delayed event fires unless another event is stored on its entity first: it is numbered after the event of
+  its transition, or of the transition chosen, if that is stored, and with its number if it isn't, and it replaces the
+  delayed event pending on the entity. Its transition can't have a conditional trigger, which refers to the event. A
+  delayed or conditional trigger may fire an event which isn't stored: the trigger is deleted with the changes of the
+  event, as it is when the event is stored. An event reading an entity, for another entity to assemble from, is one,
+  named `<subject> looked up`.
 * **An entity of the session only** is created by an event which is not stored, i.e. one from `Begin`, or is of an
-  entity type which is not stored, an `EntityType.NotStored`, e.g. one of `EntityType.notStored(name, id, transitions)`. None of its
-  events are stored, whatever their types, so its transitions may go to any state, also on events not stored. The
-  [session](sessions.md#sessions) finds it among the events of its transactions, but no other session does, so it can't have
-  delayed or conditional triggers, which fire in a session of their own: the change fails if it has one. Nor can its
-  transitions trigger events on an id or index entity type (`IdEntityType`, `IndexEntityType`), which would point to an
-  entity which doesn't exist, and claim an id for good. The state machine refuses both when it is created. An inbox
-  request which is [not stored](http-inbox.md#requests-not-stored) is one, and isn't indexed by the entity of the
-  application.
+  entity type which is not stored, an `EntityType.NotStored`, e.g. one of `EntityType.notStored(name, id, transitions)`.
+  None of its events are stored, whatever their types, so its transitions may go to any state, also on events not
+  stored. The [session](sessions.md#sessions) finds it among the events of its transactions, but no other session does,
+  so it can't have delayed or conditional triggers, which fire in a session of their own: the change fails if it has
+  one. Nor can its transitions trigger events on an id or index entity type (`IdEntityType`, `IndexEntityType`), which
+  would point to an entity which doesn't exist, and claim an id for good. The state machine refuses both when it is
+  created. An inbox request which is [not stored](http-inbox.md#requests-not-stored) is one, and isn't indexed by the
+  entity of the application.
 * **A masked event** is stored with its output masked: `.masked(mask)` after `.output(dataAdapter)` gives the output
   as it is stored, which must not be null. A transition without an output has nothing to mask, so `.output()` without
   a data adapter, and a transition which chooses another one, can't be masked. The event in the transaction has the whole output, which its triggers, the one who triggered

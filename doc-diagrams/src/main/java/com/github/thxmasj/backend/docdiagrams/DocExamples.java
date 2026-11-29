@@ -158,7 +158,7 @@ final class DocExamples {
         .requestPayloadType(DataType.json(DummyTransitions.Request.class))
         .responsePayloadType(DataType.json(response))
         .forwarder(httpClient)
-        .processModel(payment)
+        .processType(payment)
         .contentParser(JsonResponseValidator.json(response))
         .onSuccess(onSuccess, HttpResponse::body)
         .isAccepted(_ -> true)
@@ -178,14 +178,14 @@ final class DocExamples {
         .requestPayloadType(DataType.json(DummyTransitions.Request.class))
         .responsePayloadType(DataType.json(com.github.thxmasj.backend.templates.cardpayment.AcquirerResponse.class))
         .forwarder(httpClient)
-        .processModel(payment)
+        .processType(payment)
         .contentParser(JsonResponseValidator.json(com.github.thxmasj.backend.templates.cardpayment.AcquirerResponse.class))
         .onSuccess(PaymentEvent.AcquirerResponded, HttpResponse::body)
         .isAccepted(_ -> true)
         .isRejected(_ -> false)
         .isRejectedByInvalidResponse(_ -> false)
-        .rollbackOnAcceptedModel(DummyTransitions.atLeastOnce(rollbackOnAcceptedId, payment))
-        .rollbackOnUnknownModel(DummyTransitions.atLeastOnce(rollbackOnUnknownId, payment))
+        .rollbackOnAcceptedOutbox(DummyTransitions.atLeastOnce(rollbackOnAcceptedId, payment))
+        .rollbackOnUnknownOutbox(DummyTransitions.atLeastOnce(rollbackOnUnknownId, payment))
         .build(id.name(), id.id());
   }
 
@@ -264,7 +264,7 @@ final class DocExamples {
       .requestPayloadType(DataType.json(AuthorisationRequest.class))
       .responsePayloadType(DataType.json(AcquirerResponse.class))
       .forwarder(httpClient)
-      .processModel(Payment)
+      .processType(Payment)
       .onMissingResponse(AuthorisationUnknown)
       .contentParser(JsonResponseValidator.json(AcquirerResponse.class))
       .onSuccess(AcquirerResponded, HttpResponse::body)
@@ -272,8 +272,8 @@ final class DocExamples {
       .isAccepted(response -> response.body().approved())
       .isRejected(response -> !response.body().approved())
       .isRejectedByInvalidResponse(_ -> false)
-      .rollbackOnAcceptedModel(Reversal)
-      .rollbackOnUnknownModel(Reversal)
+      .rollbackOnAcceptedOutbox(Reversal)
+      .rollbackOnUnknownOutbox(Reversal)
       .build("Authorisation", UUID.fromString("3d8a6f2c-9e1b-4a75-b3c8-7f4e2a9d1c66"));
 
 }

@@ -3,27 +3,24 @@ package com.github.thxmasj.backend.core.internal.database;
 import static java.lang.String.format;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
-import static java.util.stream.Collectors.toMap;
 
 import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.database.MappingFailure;
 import com.github.thxmasj.backend.core.database.Row;
+import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
 public class Mappers {
 
-  /// The event types by their ids. The ids of event types are unique within an entity type only, so of event types of
-  /// several entity types with the same id, the first one is given.
+  /// The event types by their ids, see [EventTypes#byId(List)]
   public static Function<UUID, EventType<?, ?>> eventTypeMapper(List<EventType<?, ?>> eventTypes) {
-    Map<UUID, EventType<?, ?>> idToEventType = eventTypes.stream().collect(toMap(EventType::id, e -> e, (first, _) -> first));
-    return idToEventType::get;
+    return EventTypes.byId(eventTypes)::get;
   }
 
   public static BiFunction<UUID, Row, Event<?>> eventMapper(

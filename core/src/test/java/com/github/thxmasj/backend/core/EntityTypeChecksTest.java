@@ -66,6 +66,17 @@ public class EntityTypeChecksTest {
     EntityTypeChecks.check(List.of(letters, parcels));
   }
 
+  /// The events of the id and index entity types are found by their types alone, so two of them can't have event types
+  /// with the same id
+  @Test
+  public void idAndIndexEventTypesWithTheSameIdAreRefused() {
+    var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a14");
+    var names = IdEntityType.of("Names", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a15"), EventType.of("Name claimed", id, DataType.string()));
+    var nicknames = IdEntityType.of("Nicknames", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a16"), EventType.of("Name claimed", id, DataType.string()));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(names, nicknames)));
+    assertTrue(e.getMessage().contains("of an event type of Names, which the id and index events are told apart by"), e.getMessage());
+  }
+
   /// Shared by the choices, as the same transition reached by more than one path
   private static final TransitionModel<Void, Void> acceptance = onEvent(Accepted).to(States.Accepted).assembleInput().output();
 

@@ -22,7 +22,7 @@ public final class AtMostOnceDispatcher<X, RQ> extends BaseDispatcher<X, HttpReq
       AtMostOnce<RQ, Void> outbox,
       BiFunction<DispatchContext, X, Mono<HttpRequest<RQ>>> inputCreator
   ) {
-    requireNoRollbackModels(outbox);
+    requireNoRollbackOutboxes(outbox);
     return new AtMostOnceDispatcher<>(outbox, inputCreator);
   }
 
