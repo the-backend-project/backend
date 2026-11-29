@@ -12,6 +12,7 @@ import com.github.thxmasj.backend.diagram.EntityRelationshipDiagramFormatter;
 import com.github.thxmasj.backend.diagram.GraphvizFormatter;
 import com.github.thxmasj.backend.diagram.StateDiagramFormatter;
 import com.github.thxmasj.backend.diagram.SequenceDiagramFormatter;
+import com.github.thxmasj.backend.chess.Games;
 import com.github.thxmasj.backend.helloworld.Greetings;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.identityprovider.Authorizations;
@@ -41,6 +42,7 @@ public class Main {
     cardPayments();
     identityProvider();
     helloWorld();
+    chessAnalysis();
     backoffice();
   }
 
@@ -137,6 +139,13 @@ public class Main {
     stateDiagram(name + ".Greeting", Greetings.Greeting);
     stateDiagram(name + ".GreetingRequest", Greetings.GreetingRequest);
     erDiagram(name, Greetings.Inbox.entityTypes());
+  }
+
+  private static void chessAnalysis() throws IOException {
+    var name = "com.github.thxmasj.backend.chess";
+    var games = Games.model();
+    stateDiagram(name + ".Game", games.entityType());
+    erDiagram(name, games.inbox().entityTypes());
   }
 
   private static void backoffice() throws IOException {

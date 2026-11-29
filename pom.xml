@@ -25,6 +25,7 @@
         <module>templates</module>
         <module>apps/identity-provider</module>
         <module>apps/hello-world</module>
+        <module>apps/chess-analysis</module>
         <module>apps/identity-provider-backoffice</module>
         <module>apps/hello-world-backoffice</module>
         <module>doc-diagrams</module>

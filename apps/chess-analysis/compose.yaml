@@ -1,0 +1,94 @@
+# Runs the chess analysis application with its engine service and backing database. From this directory:
+#
+#   docker compose up --build
+#
+# and post a game:
+#
+#   curl -i --data-binary @game.pgn http://localhost:8080/games
+#
+# The games are analysed by Stockfish, but not summed up, unless a language model is configured, e.g. Claude:
+#
+#   export LLM_API=anthropic LLM_API_KEY=...
+#
+# or a model run locally by Ollama on the host, with the Chat Completions API, which Docker Desktop and Podman reach as
+# host.docker.internal (with Docker Engine on Linux, use the address of the docker0 bridge, e.g. 172.17.0.1, and let
+# Ollama listen on it):
+#
+#   export LLM_API=openai LLM_URL=http://host.docker.internal:11434/v1 LLM_MODEL=qwen3:14b
+#
+# The passwords are for local use only.
+
+x-database: &database
+  DATABASE_HOST: database
+  DATABASE_NAME: chess_analysis
+  DATABASE_TRUST_SERVER_CERTIFICATE: "true"
+
+services:
+
+  database:
+    # Same image as bin/start-mssql.sh, which also runs on arm64
+    image: mcr.microsoft.com/azure-sql-edge:1.0.7@sha256:1dcc88d2d9e555d0addb0636648d0da033206978d7c5c4da044c904a0f06f58b
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: A_Str0ng_Required_Password
+
+  database-init:
+    # Same image as test/mssql. Only available for amd64, but it runs emulated on arm64 as well.
+    image: mcr.microsoft.com/mssql-tools@sha256:62556500522072535cb3df2bb5965333dded9be47000473e9e0f84118e248642
+    platform: linux/amd64
+    depends_on: [database]
+    volumes:
+      - ./database/init.sql:/init.sql:ro
+    environment:
+      SQLCMDPASSWORD: A_Str0ng_Required_Password
+      CHESS_ANALYSIS_PASSWORD: Chess_Analys1s_Passw0rd
+    entrypoint:
+      - bash
+      - -c
+      - until /opt/mssql-tools/bin/sqlcmd -b -S database -U sa -i /init.sql; do sleep 1; done
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: apps/chess-analysis/Dockerfile
+      target: app
+    image: tits-chess-analysis
+    command: migrate
+    depends_on:
+      database-init:
+        condition: service_completed_successfully
+    environment:
+      <<: *database
+      DATABASE_USER: sa
+      DATABASE_PASSWORD: A_Str0ng_Required_Password
+      DATABASE_ROLE: ChessAnalysis
+
+  engine:
+    build:
+      context: ../..
+      dockerfile: apps/chess-analysis/Dockerfile
+      target: engine
+    image: tits-chess-analysis-engine
+    environment:
+      ENGINE_DEPTH: ${ENGINE_DEPTH:-18}
+      ENGINE_CONCURRENCY: ${ENGINE_CONCURRENCY:-2}
+
+  app:
+    image: tits-chess-analysis
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      engine:
+        condition: service_started
+    ports:
+      - "8080:8080"
+    environment:
+      <<: *database
+      DATABASE_USER: chess_analysis
+      DATABASE_PASSWORD: Chess_Analys1s_Passw0rd
+      ENGINE_URL: http://engine:8080
+      LLM_API: ${LLM_API:-}
+      LLM_URL: ${LLM_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      SUMMARY_LANGUAGE: ${SUMMARY_LANGUAGE:-English}

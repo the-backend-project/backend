@@ -73,8 +73,11 @@ The [apps](apps) are applications built with the HTTP inbox and the state machin
   [Identity provider](docs/identity-provider.md).
 * The [hello world demo](apps/hello-world) is a web application following the principles of the twelve-factor app. See
   [Hello world demo](docs/hello-world.md).
+* The [chess analysis app](apps/chess-analysis) takes chess games in PGN, has Stockfish analyse and annotate them, and
+  a language model, run locally or online, sum up what was good, what was bad and what to improve. See
+  [Chess analysis](docs/chess-analysis.md).
 
-Each has a [backoffice](backoffice), an application of its own built with htmx, in which users signed in with OpenID
+The identity provider and the demo each have a [backoffice](backoffice), an application of its own built with htmx, in which users signed in with OpenID
 Connect look up the entities of the application and follow the graph of an entity, with its inbox and outbox requests.
 See [Backoffice](docs/backoffice.md).
 
@@ -90,7 +93,8 @@ The state machine stores its event logs in SQL Server (including Azure SQL) or P
 each are in a module of their own, [database-mssql](database-mssql) and [database-pgsql-jdbc](database-pgsql-jdbc), and
 an application depends on the one for its database. The `StateMachine` finds it on the module path or class path, by the
 database behind the `DataSource` it is given. To build a data source, give `DataSourceBuilder` the module's `Database`,
-e.g. `new DataSourceBuilder(new PgsqlDatabase(), config)`. The [hello world demo](apps/hello-world) runs on SQL Server only.
+e.g. `new DataSourceBuilder(new PgsqlDatabase(), config)`. The [hello world demo](apps/hello-world) and the
+[chess analysis app](apps/chess-analysis) run on SQL Server only.
 
 PostgreSQL can also be used without blocking, through the R2DBC driver with [database-pgsql-r2dbc](database-pgsql-r2dbc)
 or through the Vert.x client with [database-pgsql-vertx](database-pgsql-vertx). A state machine is then given the
