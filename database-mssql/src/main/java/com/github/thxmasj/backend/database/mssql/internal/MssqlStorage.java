@@ -1,10 +1,10 @@
 package com.github.thxmasj.backend.database.mssql.internal;
 
-import com.github.thxmasj.backend.core.EntityModel;
+import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.TableType;
-import com.github.thxmasj.backend.core.internal.ResolvedModels;
+import com.github.thxmasj.backend.core.internal.ResolvedEntityTypes;
 import com.github.thxmasj.backend.core.internal.database.ConditionalTriggers;
 import com.github.thxmasj.backend.core.internal.database.DeleteDelayedTrigger;
 import com.github.thxmasj.backend.core.internal.database.EntitiesByIndex;
@@ -29,21 +29,21 @@ public class MssqlStorage implements StorageProvider {
   @Override
   public Storage storage(
       DatabaseClient client,
-      ResolvedModels models,
+      ResolvedEntityTypes resolved,
       String schemaName,
       Clock clock
   ) {
-    List<EntityModel> entityModels = models.entityModels();
-    Map<EntityModel, List<EventType<?, ?>>> eventTypesByEntityModel = models.eventTypesByEntityModel();
+    List<EntityType> entityTypes = resolved.entityTypes();
+    Map<EntityType, List<EventType<?, ?>>> eventTypesByEntityType = resolved.eventTypesByEntityType();
     return new Storage(
         new ChangeState(client, schemaName, clock),
-        new EventsByEntityId(client, entityModel -> Queries.eventsByEntityId(schemaName, Tables.table(TableType.of(entityModel))), entityModels, clock),
-        new EventsByIdEvent(client, Queries.eventsByIdEvent(schemaName), eventTypesByEntityModel, clock),
+        new EventsByEntityId(client, entityType -> Queries.eventsByEntityId(schemaName, Tables.table(TableType.of(entityType))), entityTypes, clock),
+        new EventsByIdEvent(client, Queries.eventsByIdEvent(schemaName), eventTypesByEntityType, clock),
         new EventsByLastIndexEvent(client, Queries.eventsByLastIndexEvent(schemaName), clock),
-        new EntitiesByIndex(client, Queries.entitiesByIndex(schemaName), eventTypesByEntityModel, clock),
-        new NextDelayedTrigger(client, Queries.nextDelayedTrigger(schemaName), models.eventTypes(), clock, entityModels),
+        new EntitiesByIndex(client, Queries.entitiesByIndex(schemaName), eventTypesByEntityType, clock),
+        new NextDelayedTrigger(client, Queries.nextDelayedTrigger(schemaName), resolved.eventTypes(), clock, entityTypes),
         new DeleteDelayedTrigger(client, Queries.deleteDelayedTrigger(schemaName)),
-        new ConditionalTriggers(client, Queries.conditionalTriggers(schemaName), eventTypesByEntityModel, clock)
+        new ConditionalTriggers(client, Queries.conditionalTriggers(schemaName), eventTypesByEntityType, clock)
     );
   }
 }

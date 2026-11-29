@@ -22,7 +22,7 @@ public final class BatchedAtMostOnceDispatcher<X, RQ> extends BaseDispatcher<X, 
       AtMostOnce<RQ, Void> outbox,
       BiFunction<DispatchContext, X, Mono<BatchedRequest<RQ>>> inputCreator
   ) {
-    requireNoRollbackModels(outbox);
+    requireNoRollbackOutboxes(outbox);
     return new BatchedAtMostOnceDispatcher<>(outbox, inputCreator);
   }
 

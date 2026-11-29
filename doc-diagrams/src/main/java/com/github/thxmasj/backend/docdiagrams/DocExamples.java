@@ -12,7 +12,7 @@ import static com.github.thxmasj.backend.templates.cardpayment.DummyTransitions.
 
 import com.github.thxmasj.backend.core.BasicEventType;
 import com.github.thxmasj.backend.core.DataType;
-import com.github.thxmasj.backend.core.EntityModel;
+import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.Identifiable;
 import com.github.thxmasj.backend.http.HttpClient;
@@ -33,7 +33,7 @@ import com.github.thxmasj.backend.http.outbox.JsonResponseValidator;
 import com.github.thxmasj.backend.templates.cardpayment.CardPayments;
 import com.github.thxmasj.backend.templates.cardpayment.DummyTransitions;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent;
-import com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds;
+import com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds;
 import com.github.thxmasj.backend.templates.cardpayment.SettlementTransitions;
 import java.time.Duration;
 import java.util.List;
@@ -42,8 +42,8 @@ import java.util.UUID;
 import java.util.function.BiFunction;
 import reactor.core.publisher.Mono;
 
-/// The models of the code examples in the documentation, written as the examples show them, so that the diagram under
-/// an example is drawn from the model the example creates. What the examples take from their surroundings, such as an
+/// The entity types of the code examples in the documentation, written as the examples show them, so that the diagram under
+/// an example is drawn from the entity type the example creates. What the examples take from their surroundings, such as an
 /// HTTP client or an authorizer verifying bearer tokens, is given here by something which draws the same diagram.
 final class DocExamples {
 
@@ -61,7 +61,7 @@ final class DocExamples {
 
   record Order(String item) {}
 
-  static final EntityModel Orders = EntityModel.of("Orders", UUID.fromString("6f0a6c55-2a3e-4a0b-9d3c-1c4f6d2b7e10"), Map::of);
+  static final EntityType Orders = EntityType.of("Orders", UUID.fromString("6f0a6c55-2a3e-4a0b-9d3c-1c4f6d2b7e10"), Map::of);
 
   static final EventType<Order, Void> OrderPlaced = BasicEventType.of(
       "Order placed",
@@ -95,7 +95,7 @@ final class DocExamples {
 
   record EnrolmentResult(String messageId, EnrolmentStatus status, UUID tokenReference) {}
 
-  static final EntityModel PaymentToken = EntityModel.of("PaymentToken", UUID.fromString("9a2e5c71-3b8d-4f04-a6e9-2d7c1b5f8e33"), Map::of);
+  static final EntityType PaymentToken = EntityType.of("PaymentToken", UUID.fromString("9a2e5c71-3b8d-4f04-a6e9-2d7c1b5f8e33"), Map::of);
 
   static final EventType<EnrolmentResult, Void> Activate = BasicEventType.of(
       "Activate",
@@ -127,38 +127,38 @@ final class DocExamples {
   // own do, while the others are those of DummyTransitions, which create no requests
   static final CardPayments CardPayments = new CardPayments(
       null,
-      p -> AtMostOnceDispatcher.of(callingBack(OutboxRequestModelIds.Authentication, p, PaymentEvent.AuthenticationResult.class, PaymentEvent.AuthorisationRequested), _ -> null),
-      p -> reversibleDispatcher(OutboxRequestModelIds.Preauthorisation, OutboxRequestModelIds.PreauthorisationRollbackOnAccepted, OutboxRequestModelIds.PreauthorisationRollbackOnUnknown, p),
+      p -> AtMostOnceDispatcher.of(callingBack(OutboxRequestTypeIds.Authentication, p, PaymentEvent.AuthenticationResult.class, PaymentEvent.AuthorisationRequested), _ -> null),
+      p -> reversibleDispatcher(OutboxRequestTypeIds.Preauthorisation, OutboxRequestTypeIds.PreauthorisationRollbackOnAccepted, OutboxRequestTypeIds.PreauthorisationRollbackOnUnknown, p),
       p -> AtMostOnceWithRollbackDispatcher.of(
-          callingBack(OutboxRequestModelIds.Authorisation, OutboxRequestModelIds.AuthorisationRollbackOnAccepted, OutboxRequestModelIds.AuthorisationRollbackOnUnknown, p),
+          callingBack(OutboxRequestTypeIds.Authorisation, OutboxRequestTypeIds.AuthorisationRollbackOnAccepted, OutboxRequestTypeIds.AuthorisationRollbackOnUnknown, p),
           _ -> null,
           (_, _) -> Mono.empty()
       ),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.Capture, p)),
-      p -> reversibleDispatcher(OutboxRequestModelIds.Refund, OutboxRequestModelIds.RefundRollbackOnAccepted, OutboxRequestModelIds.RefundRollbackOnUnknown, p),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.CaptureRequestedTooLate, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.FailedAuthentication, p)),
-      s -> dispatcher(atLeastOnce(SettlementTransitions.OutboxRequestModelIds.Reconciliation, s)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.RolledBackAuthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.RolledBackPreauthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.ApprovedPreauthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.FailedAuthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.ApprovedAuthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.DeclinedAuthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.ApprovedCapture, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.FailedRefund, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.ApprovedRefund, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.DeclinedRefund, p)),
-      s -> dispatcher(atLeastOnce(SettlementTransitions.OutboxRequestModelIds.ApprovedCutOff, s))
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.Capture, p)),
+      p -> reversibleDispatcher(OutboxRequestTypeIds.Refund, OutboxRequestTypeIds.RefundRollbackOnAccepted, OutboxRequestTypeIds.RefundRollbackOnUnknown, p),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.CaptureRequestedTooLate, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.FailedAuthentication, p)),
+      s -> dispatcher(atLeastOnce(SettlementTransitions.OutboxRequestTypeIds.Reconciliation, s)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.RolledBackAuthorisation, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.RolledBackPreauthorisation, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.ApprovedPreauthorisation, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.FailedAuthorisation, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.ApprovedAuthorisation, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.DeclinedAuthorisation, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.ApprovedCapture, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.FailedRefund, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.ApprovedRefund, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.DeclinedRefund, p)),
+      s -> dispatcher(atLeastOnce(SettlementTransitions.OutboxRequestTypeIds.ApprovedCutOff, s))
   );
 
   /// An outbox request of the template which triggers the event on the payment with its response when it is accepted
-  private static <R> AtMostOnce<DummyTransitions.Request, Void> callingBack(Identifiable id, EntityModel payment, Class<R> response, EventType<R, ?> onSuccess) {
+  private static <R> AtMostOnce<DummyTransitions.Request, Void> callingBack(Identifiable id, EntityType payment, Class<R> response, EventType<R, ?> onSuccess) {
     return HttpOutboxRequest.atMostOnce()
         .requestPayloadType(DataType.json(DummyTransitions.Request.class))
         .responsePayloadType(DataType.json(response))
         .forwarder(httpClient)
-        .processModel(payment)
+        .processType(payment)
         .contentParser(JsonResponseValidator.json(response))
         .onSuccess(onSuccess, HttpResponse::body)
         .isAccepted(_ -> true)
@@ -172,20 +172,20 @@ final class DocExamples {
       Identifiable id,
       Identifiable rollbackOnAcceptedId,
       Identifiable rollbackOnUnknownId,
-      EntityModel payment
+      EntityType payment
   ) {
     return HttpOutboxRequest.atMostOnce()
         .requestPayloadType(DataType.json(DummyTransitions.Request.class))
         .responsePayloadType(DataType.json(com.github.thxmasj.backend.templates.cardpayment.AcquirerResponse.class))
         .forwarder(httpClient)
-        .processModel(payment)
+        .processType(payment)
         .contentParser(JsonResponseValidator.json(com.github.thxmasj.backend.templates.cardpayment.AcquirerResponse.class))
         .onSuccess(PaymentEvent.AcquirerResponded, HttpResponse::body)
         .isAccepted(_ -> true)
         .isRejected(_ -> false)
         .isRejectedByInvalidResponse(_ -> false)
-        .rollbackOnAcceptedModel(DummyTransitions.atLeastOnce(rollbackOnAcceptedId, payment))
-        .rollbackOnUnknownModel(DummyTransitions.atLeastOnce(rollbackOnUnknownId, payment))
+        .rollbackOnAcceptedOutbox(DummyTransitions.atLeastOnce(rollbackOnAcceptedId, payment))
+        .rollbackOnUnknownOutbox(DummyTransitions.atLeastOnce(rollbackOnUnknownId, payment))
         .build(id.name(), id.id());
   }
 
@@ -196,7 +196,7 @@ final class DocExamples {
       .process(PaymentEvent.PaymentRequested, CardPayments.payment(), r -> tuple(r.body(), new byte[0]), newEntity())
       .build("PaymentRequest", UUID.fromString("6a1d4e8b-2c7f-4b93-a5e0-8f3c9d1b7e24"));
 
-  /// The inbox of the payment request, with the models of the card payment template
+  /// The inbox of the payment request, with the entity types of the card payment template
   static final HttpInbox PaymentInbox = HttpInbox.of(List.of(PaymentRequest));
 
   // docs/http-outbox.md
@@ -225,7 +225,7 @@ final class DocExamples {
 
   record ReversalRequest(String authorisation) {}
 
-  static final EntityModel Payment = EntityModel.of("Payment", UUID.fromString("c3a7e1f9-4b2d-4d68-a0e5-9b1f7c3d6a28"), Map::of);
+  static final EntityType Payment = EntityType.of("Payment", UUID.fromString("c3a7e1f9-4b2d-4d68-a0e5-9b1f7c3d6a28"), Map::of);
 
   static final EventType<Void, Void> AuthorisationUnknown = BasicEventType.of(
       "Authorisation unknown",
@@ -264,7 +264,7 @@ final class DocExamples {
       .requestPayloadType(DataType.json(AuthorisationRequest.class))
       .responsePayloadType(DataType.json(AcquirerResponse.class))
       .forwarder(httpClient)
-      .processModel(Payment)
+      .processType(Payment)
       .onMissingResponse(AuthorisationUnknown)
       .contentParser(JsonResponseValidator.json(AcquirerResponse.class))
       .onSuccess(AcquirerResponded, HttpResponse::body)
@@ -272,8 +272,8 @@ final class DocExamples {
       .isAccepted(response -> response.body().approved())
       .isRejected(response -> !response.body().approved())
       .isRejectedByInvalidResponse(_ -> false)
-      .rollbackOnAcceptedModel(Reversal)
-      .rollbackOnUnknownModel(Reversal)
+      .rollbackOnAcceptedOutbox(Reversal)
+      .rollbackOnUnknownOutbox(Reversal)
       .build("Authorisation", UUID.fromString("3d8a6f2c-9e1b-4a75-b3c8-7f4e2a9d1c66"));
 
 }

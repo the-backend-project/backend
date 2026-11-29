@@ -1,6 +1,6 @@
 package com.github.thxmasj.backend.core;
 
-import static com.github.thxmasj.backend.core.EntityModel.Begin;
+import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static java.util.Collections.unmodifiableList;
 
 import com.github.thxmasj.backend.core.BasicEventType.Rollback;
@@ -14,7 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
-/// Event logs replayed through the transitions of their entity models, for drawing them, e.g. as a sequence diagram: the
+/// Event logs replayed through the transitions of their entity types, for drawing them, e.g. as a sequence diagram: the
 /// transitions each event took, the events they triggered, and which of those are events of the logs.
 ///
 /// An event doesn't record what caused it, so the replay finds the transition each event took like the state machine
@@ -25,22 +25,22 @@ import java.util.stream.Stream;
 /// request triggered with `Request received`.
 ///
 /// The events of one transaction have its timestamp, so an event of a log is taken to be triggered by a trigger of the
-/// type starting its path on its entity model, or on a group of it, of an event with the same timestamp, e.g. the
+/// type starting its path on its entity type, or on a group of it, of an event with the same timestamp, e.g. the
 /// event an inbox request triggers on the entity it was processed on, and the response the entity triggers on the
 /// inbox request. A conditional trigger fires in another transaction, so its event is never found.
 ///
-/// An entity of a model which is not stored, e.g. the `RequestRouting` of an inbox, has no log. Given the entity models
+/// An entity of an entity type which is not stored, e.g. the `RequestRouting` of an inbox, has no log. Given the entity types
 /// of the state machine, the replay deduces its step from their transitions: an event no trigger of the logs is found
-/// for is taken to be triggered by a transition of a model which is not stored, if that is the only transition of such
-/// a model triggering it. Its step has no event number, as it is never stored. Events of stored models are only taken
+/// for is taken to be triggered by a transition of an entity type which is not stored, if that is the only transition of such
+/// an entity type triggering it. Its step has no event number, as it is never stored. Events of stored entity types are only taken
 /// from their logs, which can be given. An event with neither is a root of the replay, e.g. one given to the state
 /// machine from outside, or triggered by an entity whose log isn't given.
 ///
 /// The outcome of an action, such as the response to an outbox request forwarded, is given back to the entity which ran
-/// it, in a later transaction. Which event it is isn't declared, but an event which no transition of the models
+/// it, in a later transaction. Which event it is isn't declared, but an event which no transition of the entity types
 /// triggers, neither at once, conditionally nor delayed, can only be the outcome of an action or be given from outside.
 /// Such an event is taken to be the outcome of the first action of the latest earlier transaction of its entity whose
-/// outcome isn't found yet. The models are those of the logs, those given, and those their transitions trigger events
+/// outcome isn't found yet. The entity types are those of the logs, those given, and those their transitions trigger events
 /// on.
 ///
 /// A rollback takes the reverse transitions of the events it rolls back, latest first, whose triggers are those of the
@@ -95,7 +95,7 @@ public final class Replay {
       }
     }
 
-    /// The log of the entity, which for a deduced step is of its model, with no entity id, and the deduced event only
+    /// The log of the entity, which for a deduced step is of its entity type, with no entity id, and the deduced event only
     public EventLog log() {
       return log;
     }
@@ -105,7 +105,7 @@ public final class Replay {
       return event;
     }
 
-    /// Whether the step is deduced from the transitions of an entity model which is not stored, rather than read from
+    /// Whether the step is deduced from the transitions of an entity type which is not stored, rather than read from
     /// a log
     public boolean isDeduced() {
       return deduced;
@@ -190,11 +190,11 @@ public final class Replay {
   }
 
   /// Replays the log with related logs, and deduces the steps of the entities which aren't stored from the transitions
-  /// of the entity models, e.g. those given to the state machine, and those they trigger events on
+  /// of the entity types, e.g. those given to the state machine, and those they trigger events on
   ///
   /// @throws IllegalStateException if an event of a log has no transition from the state the events before it took
   ///                               the entity to, e.g. one of another version of the application
-  public static Replay of(EventLog log, List<EventLog> related, List<? extends EntityModel> entityModels) {
+  public static Replay of(EventLog log, List<EventLog> related, List<? extends EntityType> entityTypes) {
     List<EventLog> logs = Stream.concat(Stream.of(log), related.stream()).toList();
     List<Step> steps = new ArrayList<>();
     for (EventLog l : logs)
@@ -207,8 +207,8 @@ public final class Replay {
       if (step.cause == null)
         match(step, steps);
     }
-    List<EntityModel> notStored = entityModels.isEmpty() ? List.of() : EntityModel.reachable(entityModels).stream()
-        .filter(model -> !model.stored())
+    List<EntityType> notStored = entityTypes.isEmpty() ? List.of() : EntityType.reachable(entityTypes).stream()
+        .filter(entityType -> !entityType.stored())
         .toList();
     List<Step> all = new ArrayList<>();
     List<EventLog> allLogs = new ArrayList<>(logs);
@@ -223,7 +223,7 @@ public final class Replay {
       all.add(step);
     }
     Set<EventType<?, ?>> triggeredTypes = triggeredTypes(
-        Stream.concat(allLogs.stream().map(EventLog::entityModel), entityModels.stream()).distinct().toList()
+        Stream.concat(allLogs.stream().map(EventLog::entityType), entityTypes.stream()).distinct().toList()
     );
     for (int i = 0; i < all.size(); i++) {
       Step step = all.get(i);
@@ -251,7 +251,7 @@ public final class Replay {
     return steps.stream().filter(step -> step.cause == null).toList();
   }
 
-  /// Takes the step to be triggered by the first trigger of the type starting its path on its entity model of a step
+  /// Takes the step to be triggered by the first trigger of the type starting its path on its entity type of a step
   /// in the same transaction, which isn't taken by another step, isn't a later event of the same entity, and isn't
   /// triggered by the step itself
   private static void match(Step step, List<Step> steps) {
@@ -272,7 +272,7 @@ public final class Replay {
   private static boolean link(Step cause, Step step) {
     for (int i = 0; i < cause.triggered.size(); i++) {
       Triggered triggered = cause.triggered.get(i);
-      if (triggered.step().isEmpty() && triggers(triggered.trigger(), step.triggeredType(), step.log().entityModel())) {
+      if (triggered.step().isEmpty() && triggers(triggered.trigger(), step.triggeredType(), step.log().entityType())) {
         cause.triggered.set(i, new Triggered(triggered.trigger(), triggered.reversal(), Optional.of(step)));
         step.cause = cause;
         return true;
@@ -320,12 +320,12 @@ public final class Replay {
     }
   }
 
-  /// The types of the events the transitions of the models, and of those they trigger events on, trigger at once,
+  /// The types of the events the transitions of the entity types, and of those they trigger events on, trigger at once,
   /// conditionally, delayed or when reversed
-  private static Set<EventType<?, ?>> triggeredTypes(List<EntityModel> models) {
+  private static Set<EventType<?, ?>> triggeredTypes(List<EntityType> entityTypes) {
     Set<EventType<?, ?>> types = new HashSet<>();
-    for (EntityModel model : EntityModel.reachable(models)) {
-      model.transitions().values().stream().flatMap(List::stream).flatMap(Replay::paths).flatMap(List::stream).forEach(t -> {
+    for (EntityType entityType : EntityType.reachable(entityTypes)) {
+      entityType.transitions().values().stream().flatMap(List::stream).flatMap(Replay::paths).flatMap(List::stream).forEach(t -> {
         t.triggers().forEach(trigger -> types.add(trigger.eventType()));
         types.addAll(t.delayedEventTypes());
         if (t.reverseModel() != null)
@@ -335,23 +335,23 @@ public final class Replay {
     return types;
   }
 
-  /// The step of an entity of a model which isn't stored that triggered the step, if exactly one transition of such a
-  /// model triggers it, or null
-  private static Step deduce(Step step, List<EntityModel> notStored) {
-    EntityModel found = null;
+  /// The step of an entity of an entity type which isn't stored that triggered the step, if exactly one transition of such a
+  /// entity type triggers it, or null
+  private static Step deduce(Step step, List<EntityType> notStored) {
+    EntityType found = null;
     List<TransitionModel<?, ?>> foundPath = null;
-    for (EntityModel model : notStored) {
-      for (List<TransitionModel<?, ?>> path : model.transitions().values().stream().flatMap(List::stream).flatMap(Replay::paths).toList()) {
+    for (EntityType entityType : notStored) {
+      for (List<TransitionModel<?, ?>> path : entityType.transitions().values().stream().flatMap(List::stream).flatMap(Replay::paths).toList()) {
         boolean triggersStep = path.stream()
             .flatMap(t -> t.triggers().stream())
-            .anyMatch(trigger -> triggers(trigger, step.triggeredType(), step.log().entityModel()));
+            .anyMatch(trigger -> triggers(trigger, step.triggeredType(), step.log().entityType()));
         if (triggersStep) {
           // The same transition may be one of several states
-          if (found == model && foundPath.equals(path))
+          if (found == entityType && foundPath.equals(path))
             continue;
           if (found != null)
             return null;
-          found = model;
+          found = entityType;
           foundPath = path;
         }
       }
@@ -364,12 +364,12 @@ public final class Replay {
     return deduced;
   }
 
-  /// Whether the trigger, in the transaction, triggers an event of the type on an entity of the model
-  private static boolean triggers(EventTrigger<?, ?, ?> trigger, EventType<?, ?> type, EntityModel model) {
+  /// Whether the trigger, in the transaction, triggers an event of the type on an entity of the entity type
+  private static boolean triggers(EventTrigger<?, ?, ?> trigger, EventType<?, ?> type, EntityType entityType) {
     return trigger instanceof EventTrigger.Immediate<?, ?, ?>
         && trigger.eventType().equals(type)
-        && trigger.entityModel() != null
-        && EntityModelGroup.targets(trigger.entityModel(), model);
+        && trigger.entityType() != null
+        && EntityTypeGroup.targets(trigger.entityType(), entityType);
   }
 
   private static boolean isCausedBy(Step step, Step cause) {
@@ -382,14 +382,14 @@ public final class Replay {
 
   private static boolean isOnItself(EventTrigger<?, ?, ?> trigger, EventLog log) {
     return trigger instanceof EventTrigger.Immediate<?, ?, ?>
-        && trigger.entityModel() != null
-        && EntityModelGroup.targets(trigger.entityModel(), log.entityModel());
+        && trigger.entityType() != null
+        && EntityTypeGroup.targets(trigger.entityType(), log.entityType());
   }
 
   /// The steps of the events in the log, from the effective events: a rollback moves the entity back to its state
   /// after the event rolled back to
   private static List<Step> replay(EventLog log) {
-    Map<State, List<TransitionModel<?, ?>>> transitions = log.entityModel().transitions();
+    Map<State, List<TransitionModel<?, ?>>> transitions = log.entityType().transitions();
     List<Event<?>> events = log.events();
     List<Step> steps = new ArrayList<>();
     // The effective steps so far, with the state after each
@@ -428,7 +428,7 @@ public final class Replay {
   /// The path of transitions an event of the type took from the state, to the transition of the type: the one of the
   /// type, or an alternative of a choice of the type. Several paths may lead to the type, e.g. the same rejection in
   /// several choices, and the log doesn't tell which one was taken, as the choices depend on data it doesn't have. The
-  /// first one which triggers no event on the entity's own model is taken then, as the next event may as well have
+  /// first one which triggers no event on the entity's own entity type is taken then, as the next event may as well have
   /// been triggered by another entity, e.g. an application completing an inbox request. If they all do, the first one
   /// which may have triggered the next event of the log is taken, and else the first one. A rollback without a
   /// transition of its own takes the built-in one, which has no triggers or actions.
@@ -448,7 +448,7 @@ public final class Replay {
     if (candidates.isEmpty())
       throw new IllegalStateException(String.format(
           "No transition of %s from %s for logged event %s",
-          log.entityModel().name(),
+          log.entityType().name(),
           state.name(),
           type.name()
       ));
@@ -456,7 +456,7 @@ public final class Replay {
         .filter(path -> triggersOnItself(path, log).isEmpty())
         .findFirst()
         .or(() -> candidates.stream()
-            .filter(path -> next != null && triggersOnItself(path, log).stream().anyMatch(t -> mayStore(log.entityModel(), t, next)))
+            .filter(path -> next != null && triggersOnItself(path, log).stream().anyMatch(t -> mayStore(log.entityType(), t, next)))
             .findFirst())
         .orElse(candidates.getFirst());
   }
@@ -469,9 +469,9 @@ public final class Replay {
         .toList();
   }
 
-  /// Whether an event of the type triggered on an entity of the model may store an event of the stored type
-  private static boolean mayStore(EntityModel model, EventType<?, ?> triggered, EventType<?, ?> stored) {
-    return model.transitions().values().stream()
+  /// Whether an event of the type triggered on an entity of the entity type may store an event of the stored type
+  private static boolean mayStore(EntityType entityType, EventType<?, ?> triggered, EventType<?, ?> stored) {
+    return entityType.transitions().values().stream()
         .flatMap(List::stream)
         .filter(t -> t.eventType().equals(triggered))
         .flatMap(Replay::paths)

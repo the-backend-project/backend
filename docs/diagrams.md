@@ -3,7 +3,7 @@
 The diagram module draws three kinds of diagrams:
 
 - [State diagrams](#state-diagrams-of-entity-types) of the state machines of the entity types, the
-  [entity models](entities.md) in the code: what can happen to an entity.
+  [entity types](entities.md) in the code: what can happen to an entity.
 - [Entity relationship diagrams](#entity-relationship-diagrams-of-bounded-contexts) of the
   [bounded contexts](principles.md#domain-driven-design), i.e. the complete models of the state machines: how their
   entity types relate.
@@ -66,7 +66,7 @@ domain, such as the payments, merchants and settlements of the card payment temp
 requests, which relate to most of them:
 
 ```java
-new EntityRelationshipDiagramFormatter("cardpayment", cardPayments.entityModels())
+new EntityRelationshipDiagramFormatter("cardpayment", cardPayments.entityTypes())
     .only(cardPayments.merchant(), cardPayments.payment(), cardPayments.settlement())
     .compact()
     .formatToImage("diagrams");
@@ -93,7 +93,7 @@ and the entity types of the state machine:
 ```java
 EventLog payment = api.eventLog(cardPayments.payment(), paymentId).block();
 List<EventLog> related = List.of(paymentRequest, authentication, authorisation, settlement);
-new SequenceDiagramFormatter(payment, related, inbox.entityModels()).formatToImage(new File("payment.svg"));
+new SequenceDiagramFormatter(payment, related, inbox.entityTypes()).formatToImage(new File("payment.svg"));
 ```
 
 ### How the logs are replayed
@@ -110,19 +110,19 @@ event of the same transaction.
 
 That is all the logs tell. What they can't tell is deduced from the entity types, without assumptions from elsewhere:
 
-- An entity of a model which is not stored, such as the `RequestRouting` of an inbox, never has a log. An event of the
-  logs no trigger is found for is taken to be triggered by a transition of such a model, if that is the only
-  transition of one triggering it. So an inbox request is accepted from the routing of its request, and its response
-  goes back to the routing. Models which are stored are not deduced from, as their logs can be given.
-- The state machine gives the outcome of an action, such as the response to an outbox request, back to the entity
-  which ran it, in a transaction of its own, but which event that is isn't declared. An event no transition of the
-  models triggers, neither at once, conditionally nor delayed, can only be the outcome of an action or be given from
+- An entity of an entity type which is not stored, such as the `RequestRouting` of an inbox, never has a log. An event
+  of the logs no trigger is found for is taken to be triggered by a transition of such an entity type, if that is the
+  only transition of one triggering it. So an inbox request is accepted from the routing of its request, and its
+  response goes back to the routing. Entity types which are stored are not deduced from, as their logs can be given.
+- The state machine gives the outcome of an action, such as the response to an outbox request, back to the entity which
+  ran it, in a transaction of its own, but which event that is isn't declared. An event no transition of the entity
+  types triggers, neither at once, conditionally nor delayed, can only be the outcome of an action or be given from
   outside. It is taken to be the outcome of the action of the latest earlier transaction of its entity whose outcome
   isn't found yet.
 
-The logs don't hold the data the choices of a transition depend on, so where several choices lead to the same event,
-the replay can't tell which was taken. It then takes the first one that triggers no event on the entity's own model, as
-the next event may as well have been triggered by another entity, e.g. an application completing its inbox request.
+The logs don't hold the data the choices of a transition depend on, so where several choices lead to the same event, the
+replay can't tell which was taken. It then takes the first one that triggers no event on the entity's own entity type,
+as the next event may as well have been triggered by another entity, e.g. an application completing its inbox request.
 
 ### What is drawn
 
@@ -134,8 +134,8 @@ the next event may as well have been triggered by another entity, e.g. an applic
   transaction which isn't in a box of its session is named with its session instead, so every transaction tells its
   session: the only transaction of a session, and those of a session with a transaction of another session between
   them, as boxes must nest.
-- Each entity whose log is drawn has a lifeline, and so has each model of the deduced entities. An event is numbered
-  as in its log. A deduced event has no number, as it is never stored, and is named in italics.
+- Each entity whose log is drawn has a lifeline, and so has each entity type of the deduced entities. An event is
+  numbered as in its log. A deduced event has no number, as it is never stored, and is named in italics.
 - An event triggered by an event of the replay is a synchronous message from that event's lifeline, nested in its
   transition, as the two are stored in the same transaction. The other events arrive from outside the diagram.
 - The other events a transition triggers are synchronous messages to the entity types they are triggered on. A
