@@ -1,6 +1,6 @@
 package com.github.thxmasj.backend.http.inbox;
 
-import com.github.thxmasj.backend.core.EntityModel;
+import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventTrigger;
 import com.github.thxmasj.backend.core.internal.Memoized;
 import com.github.thxmasj.backend.http.HttpRequest;
@@ -8,41 +8,41 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
-/// The entity models of an inbox. The responses of the requests are checked when the entity models are first asked
+/// The entity types of an inbox. The responses of the requests are checked when the entity types are first asked
 /// for, e.g. by the state machine, rather than when the inbox is created, which asks for no transitions, so that the
-/// inbox may be a constant declared before the models of the application and what their transitions refer to.
-final class InboxModels implements HttpInbox {
+/// inbox may be a constant declared before the entity types of the application and what their transitions refer to.
+final class InboxEntityTypes implements HttpInbox {
 
-  private final EntityModel requestRouting;
+  private final EntityType requestRouting;
   private final List<HttpInboxRequest<?>> requests;
-  private final Memoized<List<EntityModel>> entityModels;
+  private final Memoized<List<EntityType>> entityTypes;
   private final String correlationIdHeader;
   private final EventTrigger.Immediate<HttpRequest<byte[]>, HttpRequest<byte[]>, ?> trigger;
 
-  private InboxModels(List<HttpInboxRequest<?>> requests) {
-    this.requestRouting = new RequestRoutingModel(requests);
+  private InboxEntityTypes(List<HttpInboxRequest<?>> requests) {
+    this.requestRouting = new RequestRoutingType(requests);
     this.requests = List.copyOf(requests);
-    this.entityModels = new Memoized<>(this::checkedEntityModels, "entity models of the inbox");
+    this.entityTypes = new Memoized<>(this::checkedEntityTypes, "entity types of the inbox");
     this.correlationIdHeader = "X-Correlation-Id";
     this.trigger = trigger(requestRouting, correlationIdHeader);
   }
 
-  /// The inbox with the entity models of the other, the same instances, so that a state machine running the one runs
+  /// The inbox with the entity types of the other, the same instances, so that a state machine running the one runs
   /// the other
-  private InboxModels(InboxModels other, String correlationIdHeader) {
+  private InboxEntityTypes(InboxEntityTypes other, String correlationIdHeader) {
     this.requestRouting = other.requestRouting;
     this.requests = other.requests;
-    this.entityModels = other.entityModels;
+    this.entityTypes = other.entityTypes;
     this.correlationIdHeader = correlationIdHeader;
     this.trigger = trigger(requestRouting, correlationIdHeader);
   }
 
-  static InboxModels of(List<HttpInboxRequest<?>> requests) {
-    return new InboxModels(requests);
+  static InboxEntityTypes of(List<HttpInboxRequest<?>> requests) {
+    return new InboxEntityTypes(requests);
   }
 
   private static EventTrigger.Immediate<HttpRequest<byte[]>, HttpRequest<byte[]>, ?> trigger(
-      EntityModel requestRouting,
+      EntityType requestRouting,
       String correlationIdHeader
   ) {
     return EventTrigger.trigger(RequestReceived, requestRouting)
@@ -58,11 +58,11 @@ final class InboxModels implements HttpInbox {
 
   @Override
   public HttpInbox correlationIdHeader(String correlationIdHeader) {
-    return new InboxModels(this, correlationIdHeader);
+    return new InboxEntityTypes(this, correlationIdHeader);
   }
 
   @Override
-  public EntityModel requestRouting() {
+  public EntityType requestRouting() {
     return requestRouting;
   }
 
@@ -73,8 +73,8 @@ final class InboxModels implements HttpInbox {
 
   /// @throws IllegalArgumentException if an inbox request doesn't take a response its processes may give
   @Override
-  public List<EntityModel> entityModels() {
-    return entityModels.get();
+  public List<EntityType> entityTypes() {
+    return entityTypes.get();
   }
 
   @Override
@@ -82,13 +82,13 @@ final class InboxModels implements HttpInbox {
     return trigger;
   }
 
-  private List<EntityModel> checkedEntityModels() {
+  private List<EntityType> checkedEntityTypes() {
     TransitionModels.checkResponses(requests);
-    var models = new ArrayList<EntityModel>();
-    models.add(requestRouting);
-    models.addAll(requests);
-    models.add(MessageIds);
-    models.add(Index);
-    return List.copyOf(models);
+    var entityTypes = new ArrayList<EntityType>();
+    entityTypes.add(requestRouting);
+    entityTypes.addAll(requests);
+    entityTypes.add(MessageIds);
+    entityTypes.add(Index);
+    return List.copyOf(entityTypes);
   }
 }

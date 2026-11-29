@@ -1,6 +1,6 @@
 package com.github.thxmasj.backend.core.test;
 
-import static com.github.thxmasj.backend.core.EntityModel.Begin;
+import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.EntitySelector.entityId;
 import static com.github.thxmasj.backend.core.EntitySelector.newEntityId;
 import static com.github.thxmasj.backend.core.EventTrigger.trigger;
@@ -13,11 +13,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.BasicEventType;
 import com.github.thxmasj.backend.core.DataType;
-import com.github.thxmasj.backend.core.EntityModel;
+import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
-import com.github.thxmasj.backend.core.IndexEntityModel;
+import com.github.thxmasj.backend.core.IndexEntityType;
 import com.github.thxmasj.backend.core.InputEvent;
 import com.github.thxmasj.backend.core.Listener;
 import com.github.thxmasj.backend.core.State;
@@ -38,9 +38,9 @@ import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
 /// An event which fails on the event number, as another instance appended an event to the entity first, is calculated
-/// again from the new event log. The outcome of an action is the next event after the one which triggered the action, so
-/// it is dropped if another event was stored on its entity first, and calculated again only if the other event was on
-/// another entity.
+/// again from the new event log. The outcome of an action is the next event after the one which triggered the action,
+/// so it is dropped if another event was stored on its entity first, and calculated again only if the other event was
+/// on another entity.
 @Tag("database")
 public class RetryTest {
 
@@ -56,8 +56,8 @@ public class RetryTest {
   static EventType<UUID, UUID> IndexRequested = BasicEventType.of("Index requested", UUID.fromString("4e6a8c0e-2f9b-4c5e-a3d1-3b5c7e9a1d70"), DataType.uuid());
   /// The outcome of the action, which triggers an event on the counter's index entity, which has the counter's id
   static EventType<UUID, UUID> CountIndexed = BasicEventType.of("Count indexed", UUID.fromString("6a8c0e2a-4b1d-4e7a-b5f3-5d7e9b1c3f92"), DataType.uuid());
-  static EventType<UUID, UUID> CounterReferenced = IndexEntityModel.referenceEventType("Counter referenced", UUID.fromString("8c0e2a4c-6d3f-4a9c-87b5-7f9b1d3e5ab4"));
-  static IndexEntityModel CounterIndex = IndexEntityModel.of("Counter index", UUID.fromString("a0e2c4e6-8f5b-4c1e-99d7-9b1d3f5a7cd6"), CounterReferenced);
+  static EventType<UUID, UUID> CounterReferenced = IndexEntityType.referenceEventType("Counter referenced", UUID.fromString("8c0e2a4c-6d3f-4a9c-87b5-7f9b1d3e5ab4"));
+  static IndexEntityType CounterIndex = IndexEntityType.of("Counter index", UUID.fromString("a0e2c4e6-8f5b-4c1e-99d7-9b1d3f5a7cd6"), CounterReferenced);
   static EventType<Void, Void> Tallied = BasicEventType.of("Tallied", UUID.fromString("0a2c4e6a-8b5d-4e1a-9f7c-9d1e3a5b7c5c"));
 
   static Action<UUID> reporting = new Action<>() {
@@ -74,8 +74,8 @@ public class RetryTest {
     }
   };
 
-  static EntityModel Counter = EntityModel.of("Counter", UUID.fromString("3f7b9d1e-5a2c-4c8e-b0f4-6e8a0c2d4f26"), RetryTest::counterTransitions);
-  static EntityModel Tally = EntityModel.of("Tally", UUID.fromString("2c4e6a8c-0d7f-4a3c-b1e9-1f3a5c7d9e6e"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
+  static EntityType Counter = EntityType.of("Counter", UUID.fromString("3f7b9d1e-5a2c-4c8e-b0f4-6e8a0c2d4f26"), RetryTest::counterTransitions);
+  static EntityType Tally = EntityType.of("Tally", UUID.fromString("2c4e6a8c-0d7f-4a3c-b1e9-1f3a5c7d9e6e"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
       Begin, List.of(onEvent(Tallied).to(States.Tallying).output()),
       States.Tallying, List.of(onEvent(Tallied).to(States.Tallying).output())
   ));
@@ -143,8 +143,8 @@ public class RetryTest {
     }
   }
 
-  private static List<String> events(String schema, EntityModel model, List<EventType<?, ?>> types, UUID entityId) {
-    EventLog log = Init.storage(schema, List.of(Counter)).eventsByEntityId().execute(model, types, entityId).block();
+  private static List<String> events(String schema, EntityType entityType, List<EventType<?, ?>> types, UUID entityId) {
+    EventLog log = Init.storage(schema, List.of(Counter)).eventsByEntityId().execute(entityType, types, entityId).block();
     return log.events().stream().map(e -> e.eventNumber() + ":" + e.typeName()).toList();
   }
 

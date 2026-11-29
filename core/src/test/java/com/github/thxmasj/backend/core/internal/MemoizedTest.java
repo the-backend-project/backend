@@ -18,7 +18,7 @@ public class MemoizedTest {
     assertThat(created).hasValue(1);
   }
 
-  /// E.g. the transitions of a model asked for by an inbox its transitions create, which checks them
+  /// E.g. the transitions of an entity type asked for by an inbox its transitions create, which checks them
   @Test
   public void valueAskedForWhileItIsCreatedFails() {
     var self = new AtomicReference<Memoized<String>>();

@@ -1,6 +1,6 @@
 package com.github.thxmasj.backend.templates.cardpayment;
 
-import static com.github.thxmasj.backend.core.EntityModel.Begin;
+import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.EntitySelector.entityIdFromSession;
 import static com.github.thxmasj.backend.core.EntitySelector.newEntityId;
 import static com.github.thxmasj.backend.core.EntitySelector.idEvent;
@@ -42,7 +42,7 @@ import static com.github.thxmasj.backend.templates.cardpayment.SettlementEvent.I
 import static com.github.thxmasj.backend.templates.cardpayment.SettlementEvent.ReconciliationRequested;
 import static com.github.thxmasj.backend.templates.cardpayment.SettlementEvent.SettlementTimedOut;
 
-import com.github.thxmasj.backend.core.EntityModel;
+import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.Identifiable;
 import com.github.thxmasj.backend.core.Severity;
@@ -67,18 +67,18 @@ import java.util.function.Function;
 
 public class SettlementTransitions {
 
-  public enum OutboxRequestModelIds implements Identifiable {
+  public enum OutboxRequestTypeIds implements Identifiable {
     Reconciliation(UUID.fromString("9cd21799-5fe4-4f4b-9a21-44304c5b5318")),
     ApprovedCutOff(UUID.fromString("6a3aad86-e86d-4152-8d32-20fecbdc5427"))
     ;
     private final UUID id;
-    OutboxRequestModelIds(UUID id) {this.id = id;}
+    OutboxRequestTypeIds(UUID id) {this.id = id;}
     @Override public UUID id() {return id;}
   }
   private final Map<State, List<TransitionModel<?, ?>>> transitions;
-  private final EntityModel merchant;
-  private final EntityModel settlement;
-  private final List<EntityModel> outboxRequestModels;
+  private final EntityType merchant;
+  private final EntityType settlement;
+  private final List<EntityType> outboxRequestEntityTypes;
   private final Dispatcher<Tuple3<BatchNumber, AcquirerBatchNumber, Merchant>, ?> reconciliation;
   private final Dispatcher<Tuple2<CutOff, ReconciliationValues>, ?> approvedCutOff;
 
@@ -86,7 +86,7 @@ public class SettlementTransitions {
     return transitions;
   }
 
-  public List<HttpOutboxRequest<?>> acquirerOutboxRequestModels() {
+  public List<HttpOutboxRequest<?>> acquirerOutboxRequestEntityTypes() {
     return List.of(reconciliation.outbox());
   }
 
@@ -94,34 +94,34 @@ public class SettlementTransitions {
     return approvedCutOff;
   }
 
-  public List<EntityModel> outboxRequestModels() {
-    return outboxRequestModels;
+  public List<EntityType> outboxRequestEntityTypes() {
+    return outboxRequestEntityTypes;
   }
 
   /// The input types of the outbox requests are inferred from the dispatchers.
   ///
-  /// @param merchantModel   the model of the merchants
-  /// @param settlementModel the model of the settlements, whose transitions these are
+  /// @param merchantEntityType   the entity type of the merchants
+  /// @param settlementEntityType the entity type of the settlements, whose transitions these are
   <I1, I2> SettlementTransitions(
-      EntityModel merchantModel,
-      EntityModel settlementModel,
+      EntityType merchantEntityType,
+      EntityType settlementEntityType,
       // validateSettlementResponse()
       Dispatcher<Tuple3<BatchNumber, AcquirerBatchNumber, Merchant>, I1> reconciliationToAcquirer,
       Dispatcher<Tuple2<CutOff, ReconciliationValues>, I2> approvedCutOffToMerchant
   ) {
-    this.merchant = merchantModel;
-    this.settlement = settlementModel;
+    this.merchant = merchantEntityType;
+    this.settlement = settlementEntityType;
     this.reconciliation = reconciliationToAcquirer;
     this.approvedCutOff = approvedCutOffToMerchant;
-    this.outboxRequestModels = List.of(
+    this.outboxRequestEntityTypes = List.of(
         reconciliationToAcquirer.outbox(),
         approvedCutOffToMerchant.outbox()
     );
 
     this.transitions = Map.of(
         Begin, List.of(
-            // TODO: BatchNumberLookedUp, which is not stored, can't take this transition from Begin to Open: an event not
-            // stored creating an entity makes it one of the session only, so the batch would never be stored
+            // TODO: BatchNumberLookedUp, which is not stored, can't take this transition from Begin to Open: an event
+            // not stored creating an entity makes it one of the session only, so the batch would never be stored
 //            onEvent(BatchNumberLookedUp).to(Open)
 //                .assembleInput()
 //                .newIdentifier(AcquirerBatchNumber, d -> d)
@@ -136,7 +136,8 @@ public class SettlementTransitions {
                 .trigger(AcquirerBatchNumberClaimed).with(d -> d.t1().t1().acquirerBatchNumber()).on(Ids).identifiedBy(d -> entityId(d.t1().t2(), CreateIfNotExists))
                 .trigger(BatchIndexed).with(d -> d.t1().t1().t1().batchNumber()).on(Index).identifiedBy(d -> newEntityId(d.t1().t1().t2()))
                 .output(d -> d.t1().t1().t1().t1()),
-            // The first settlement of a merchant. The acquirer's batch number is assigned when it is first seen in a response.
+            // The first settlement of a merchant. The acquirer's batch number is assigned when it is first seen in a
+            // response.
             onEvent(InitialSettlementOpened).to(AwaitingAcquirerBatchNumber)
                 .assemble(c -> tuple(new BatchNumber(c.input().value(), 1), c.entityId()))
                 .trigger(BatchNumberClaimed).with(Tuple2::t1).on(Ids).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))

@@ -38,14 +38,14 @@ abstract class BaseDispatcher<X, I, R extends HttpOutboxRequest<?>> {
     return (_, x) -> Mono.just(inputCreator.apply(x));
   }
 
-  static void requireNoRollbackModels(AtMostOnce<?, ?> outbox) {
-    if (outbox.rollbackOnAcceptedModel() != null || outbox.rollbackOnUnknownModel() != null)
-      throw new IllegalArgumentException(outbox.name() + " has rollback models, use a dispatcher with rollback");
+  static void requireNoRollbackOutboxes(AtMostOnce<?, ?> outbox) {
+    if (outbox.rollbackOnAcceptedOutbox() != null || outbox.rollbackOnUnknownOutbox() != null)
+      throw new IllegalArgumentException(outbox.name() + " has rollback outboxes, use a dispatcher with rollback");
   }
 
-  static void requireRollbackModels(AtMostOnce<?, ?> outbox) {
-    if (outbox.rollbackOnAcceptedModel() == null && outbox.rollbackOnUnknownModel() == null)
-      throw new IllegalArgumentException(outbox.name() + " has no rollback models, use a dispatcher without rollback");
+  static void requireRollbackOutboxes(AtMostOnce<?, ?> outbox) {
+    if (outbox.rollbackOnAcceptedOutbox() == null && outbox.rollbackOnUnknownOutbox() == null)
+      throw new IllegalArgumentException(outbox.name() + " has no rollback outboxes, use a dispatcher without rollback");
   }
 
 

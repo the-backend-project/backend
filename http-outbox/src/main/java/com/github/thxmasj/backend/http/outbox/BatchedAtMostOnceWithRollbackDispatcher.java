@@ -8,11 +8,12 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import reactor.core.publisher.Mono;
 
-/// A [Dispatcher] of requests to an [AtMostOnce] outbox request which can be rolled back, with data of type `Y`, and whose requests are dispatched as part of batches.
+/// A [Dispatcher] of requests to an [AtMostOnce] outbox request which can be rolled back, with data of type `Y`, and
+/// whose requests are dispatched as part of batches.
 ///
 /// Besides the creator of the input, it has the creator of the rollback request messages, which creates them from the
 /// data the rollback is dispatched with (of type `Y`) and the request being rolled back. The rollback requests are
-/// dispatched to the rollback models with their request messages, or as part of batches with a [BatchedRequest].
+/// dispatched to the rollback outboxes with their request messages, or as part of batches with a [BatchedRequest].
 ///
 /// As the rollback request message can only be created where the request being rolled back is, i.e. in the rollback
 /// transition of the outbox request, the rollback message creator is part of the transitions of the outbox request.
@@ -45,7 +46,7 @@ public final class BatchedAtMostOnceWithRollbackDispatcher<X, RQ, Y> extends Bas
       BiFunction<DispatchContext, X, Mono<BatchedRequest<RQ>>> inputCreator,
       BiFunction<DispatchContext, Tuple2<Y, HttpRequest<RQ>>, Mono<HttpRequest<RRQ>>> rollbackMessageCreator
   ) {
-    requireRollbackModels(outbox);
+    requireRollbackOutboxes(outbox);
     return new BatchedAtMostOnceWithRollbackDispatcher<>(outbox.<Y>withRollback(rollbackMessageCreator), inputCreator);
   }
 
@@ -65,7 +66,7 @@ public final class BatchedAtMostOnceWithRollbackDispatcher<X, RQ, Y> extends Bas
       BiFunction<DispatchContext, X, Mono<BatchedRequest<RQ>>> inputCreator,
       BiFunction<DispatchContext, Tuple2<Y, HttpRequest<RQ>>, Mono<BatchedRequest<RRQ>>> rollbackMessageCreator
   ) {
-    requireRollbackModels(outbox);
+    requireRollbackOutboxes(outbox);
     return new BatchedAtMostOnceWithRollbackDispatcher<>(outbox.<Y>withBatchedRollback(rollbackMessageCreator), inputCreator);
   }
 

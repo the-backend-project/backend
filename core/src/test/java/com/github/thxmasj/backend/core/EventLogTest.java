@@ -47,14 +47,14 @@ public class EventLogTest {
   }
 
   @Test
-  public void eventLogPreservesEntityModel() {
-    EntityModel model = EntityModel.of("TestModel", randomUUID(), Map::of);
+  public void eventLogPreservesEntityType() {
+    EntityType entityType = EntityType.of("TestType", randomUUID(), Map::of);
     UUID entityId = randomUUID();
     List<Event<?>> events = List.of(
         new Event<>(entityId, 1, new BasicEventType.DataLess("Test1", randomUUID()), Clock.systemUTC())
     );
-    EventLog log = new EventLog(model, entityId, events);
-    assertEquals(model, log.entityModel());
+    EventLog log = new EventLog(entityType, entityId, events);
+    assertEquals(entityType, log.entityType());
     assertEquals(entityId, log.entityId());
     assertEquals(events, log.events());
   }
