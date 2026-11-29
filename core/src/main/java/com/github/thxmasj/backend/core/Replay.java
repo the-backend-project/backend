@@ -29,19 +29,19 @@ import java.util.stream.Stream;
 /// event an inbox request triggers on the entity it was processed on, and the response the entity triggers on the
 /// inbox request. A conditional trigger fires in another transaction, so its event is never found.
 ///
-/// An entity of an entity type which is not stored, e.g. the `RequestRouting` of an inbox, has no log. Given the entity types
-/// of the state machine, the replay deduces its step from their transitions: an event no trigger of the logs is found
-/// for is taken to be triggered by a transition of an entity type which is not stored, if that is the only transition of such
-/// an entity type triggering it. Its step has no event number, as it is never stored. Events of stored entity types are only taken
-/// from their logs, which can be given. An event with neither is a root of the replay, e.g. one given to the state
-/// machine from outside, or triggered by an entity whose log isn't given.
+/// An entity of an entity type which is not stored, e.g. the `RequestRouting` of an inbox, has no log. Given the entity
+/// types of the state machine, the replay deduces its step from their transitions: an event no trigger of the logs is
+/// found for is taken to be triggered by a transition of an entity type which is not stored, if that is the only
+/// transition of such an entity type triggering it. Its step has no event number, as it is never stored. Events of
+/// stored entity types are only taken from their logs, which can be given. An event with neither is a root of the
+/// replay, e.g. one given to the state machine from outside, or triggered by an entity whose log isn't given.
 ///
 /// The outcome of an action, such as the response to an outbox request forwarded, is given back to the entity which ran
 /// it, in a later transaction. Which event it is isn't declared, but an event which no transition of the entity types
 /// triggers, neither at once, conditionally nor delayed, can only be the outcome of an action or be given from outside.
 /// Such an event is taken to be the outcome of the first action of the latest earlier transaction of its entity whose
-/// outcome isn't found yet. The entity types are those of the logs, those given, and those their transitions trigger events
-/// on.
+/// outcome isn't found yet. The entity types are those of the logs, those given, and those their transitions trigger
+/// events on.
 ///
 /// A rollback takes the reverse transitions of the events it rolls back, latest first, whose triggers are those of the
 /// rollback.
@@ -95,7 +95,8 @@ public final class Replay {
       }
     }
 
-    /// The log of the entity, which for a deduced step is of its entity type, with no entity id, and the deduced event only
+    /// The log of the entity, which for a deduced step is of its entity type, with no entity id, and the deduced event
+    /// only
     public EventLog log() {
       return log;
     }
@@ -281,8 +282,8 @@ public final class Replay {
     return false;
   }
 
-  /// Numbers the transactions of the steps, which are in the order of time, by their timestamps, and their sessions. The
-  /// first root of a transaction decides its session, as its other steps are triggered by its roots.
+  /// Numbers the transactions of the steps, which are in the order of time, by their timestamps, and their sessions.
+  /// The first root of a transaction decides its session, as its other steps are triggered by its roots.
   private static void numberTransactionsAndSessions(List<Step> steps) {
     int transaction = 0;
     int session = 0;
@@ -303,8 +304,8 @@ public final class Replay {
     }
   }
 
-  /// Takes the step to be the outcome of the first action of the latest step before it, of the same entity in an earlier
-  /// transaction, with an action whose outcome isn't found yet
+  /// Takes the step to be the outcome of the first action of the latest step before it, of the same entity in an
+  /// earlier transaction, with an action whose outcome isn't found yet
   private static void matchOutcome(Step step, List<Step> before) {
     for (Step candidate : before.reversed()) {
       if (candidate.log() != step.log() || !candidate.time().isBefore(step.time()))
@@ -335,8 +336,8 @@ public final class Replay {
     return types;
   }
 
-  /// The step of an entity of an entity type which isn't stored that triggered the step, if exactly one transition of such a
-  /// entity type triggers it, or null
+  /// The step of an entity of an entity type which isn't stored that triggered the step, if exactly one transition of
+  /// such a entity type triggers it, or null
   private static Step deduce(Step step, List<EntityType> notStored) {
     EntityType found = null;
     List<TransitionModel<?, ?>> foundPath = null;
@@ -428,9 +429,9 @@ public final class Replay {
   /// The path of transitions an event of the type took from the state, to the transition of the type: the one of the
   /// type, or an alternative of a choice of the type. Several paths may lead to the type, e.g. the same rejection in
   /// several choices, and the log doesn't tell which one was taken, as the choices depend on data it doesn't have. The
-  /// first one which triggers no event on the entity's own entity type is taken then, as the next event may as well have
-  /// been triggered by another entity, e.g. an application completing an inbox request. If they all do, the first one
-  /// which may have triggered the next event of the log is taken, and else the first one. A rollback without a
+  /// first one which triggers no event on the entity's own entity type is taken then, as the next event may as well
+  /// have been triggered by another entity, e.g. an application completing an inbox request. If they all do, the first
+  /// one which may have triggered the next event of the log is taken, and else the first one. A rollback without a
   /// transition of its own takes the built-in one, which has no triggers or actions.
   private static List<TransitionModel<?, ?>> path(
       EventLog log,

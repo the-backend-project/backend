@@ -39,9 +39,9 @@ public final class Backoffice {
   /// @param config                 how the users sign in
   /// @param client                 a client of the database, whose role may read the schema of the application
   /// @param applicationSchema      the schema of the application's state machine
-  /// @param applicationEntityTypes      the entity types given to the application's state machine, which with those their
-  ///                               transitions trigger events on give the entity types and
-  ///                               event types of the entities read
+  /// @param applicationEntityTypes      the entity types given to the application's state machine, which with those
+  ///                               their transitions trigger events on give the entity types and event types of the
+  ///                               entities read
   public Backoffice(
       String service,
       Config config,

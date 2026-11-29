@@ -1240,7 +1240,8 @@ public class HttpInboxTest {
     assertEquals("Conflict", ProblemDetail.parse(second.body()).detail());
   }
 
-  /// The first request with the message id was rejected by the application, so it has no accepted request to compare with
+  /// The first request with the message id was rejected by the application, so it has no accepted request to compare
+  /// with
   @Test
   public void whenSameMessageIdAsRejectedRequestOfAnotherTypeThenConflict() throws IOException {
     String messageId = UUID.randomUUID().toString();

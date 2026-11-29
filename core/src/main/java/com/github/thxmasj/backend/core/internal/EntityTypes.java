@@ -22,13 +22,13 @@ public final class EntityTypes {
 
   private EntityTypes() {}
 
-  /// The entity types given, and those their transitions trigger events on, and so on, each once. The entity types given
-  /// are those nothing triggers events on, e.g. the entity types of an inbox, whose requests trigger the events of
-  /// the application, whose transitions in turn trigger events on e.g. outbox requests, rollback outboxes and indexes.
-  /// The entity types found are in the order they are reached, after the ones given.
+  /// The entity types given, and those their transitions trigger events on, and so on, each once. The entity types
+  /// given are those nothing triggers events on, e.g. the entity types of an inbox, whose requests trigger the events
+  /// of the application, whose transitions in turn trigger events on e.g. outbox requests, rollback outboxes and
+  /// indexes. The entity types found are in the order they are reached, after the ones given.
   ///
-  /// @throws IllegalArgumentException if an entity type given is an [EntityTypeGroup], which has no entities of its own, or
-  ///                                  if two entity types have the same id
+  /// @throws IllegalArgumentException if an entity type given is an [EntityTypeGroup], which has no entities of its
+  ///                                  own, or if two entity types have the same id
   /// @throws NullPointerException if an entity type given is null
   /// @throws RuntimeException what the transitions of an entity type fail with, e.g. as its supplier does
   public static List<EntityType> resolve(List<? extends EntityType> entityTypes) {
@@ -39,10 +39,10 @@ public final class EntityTypes {
     return resolved;
   }
 
-  /// The entity types as [#resolve(List)], but an entity type whose transitions fail, e.g. as its supplier does, is put in
-  /// the failures, with what they fail with, and left out, so that the other entity types are resolved and checked too, and
-  /// the failures reported with their refusals. The entity types the failing one triggers events on are not found through
-  /// it, as its transitions aren't known.
+  /// The entity types as [#resolve(List)], but an entity type whose transitions fail, e.g. as its supplier does, is put
+  /// in the failures, with what they fail with, and left out, so that the other entity types are resolved and checked
+  /// too, and the failures reported with their refusals. The entity types the failing one triggers events on are not
+  /// found through it, as its transitions aren't known.
   ///
   /// @param failures where the entity types whose transitions fail are put, in the order they are reached
   /// @throws IllegalArgumentException as [#resolve(List)]

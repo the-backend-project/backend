@@ -42,9 +42,10 @@ import java.util.UUID;
 import java.util.function.BiFunction;
 import reactor.core.publisher.Mono;
 
-/// The entity types of the code examples in the documentation, written as the examples show them, so that the diagram under
-/// an example is drawn from the entity type the example creates. What the examples take from their surroundings, such as an
-/// HTTP client or an authorizer verifying bearer tokens, is given here by something which draws the same diagram.
+/// The entity types of the code examples in the documentation, written as the examples show them, so that the diagram
+/// under an example is drawn from the entity type the example creates. What the examples take from their surroundings,
+/// such as an HTTP client or an authorizer verifying bearer tokens, is given here by something which draws the same
+/// diagram.
 final class DocExamples {
 
   private DocExamples() {}

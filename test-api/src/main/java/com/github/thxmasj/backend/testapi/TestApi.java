@@ -243,8 +243,8 @@ public class TestApi {
 
   /// Appends an event to the event log of an entity without any transition, creating the entity if it has no events.
   /// The event is stored as if a transition had accepted it, so the event the entity was waiting for is no longer
-  /// triggered, but it triggers no other events and is not validated against the entity's state. For id and index entities the event
-  /// is an id or index event, so an id must not be taken by another entity.
+  /// triggered, but it triggers no other events and is not validated against the entity's state. For id and index
+  /// entities the event is an id or index event, so an id must not be taken by another entity.
   public <T> Mono<Event<T>> append(EntityType entityType, UUID entityId, EventType<?, T> type, T data) {
     if (!models.runs(entityType))
       return Mono.error(models.notRun(entityType, "the test API"));

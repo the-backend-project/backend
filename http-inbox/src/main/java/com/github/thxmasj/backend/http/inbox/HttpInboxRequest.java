@@ -427,7 +427,8 @@ public final class HttpInboxRequest<T> implements EntityType {
     /// @param eventType the event type triggered
     /// @param entityType the entity type of the entity the event is triggered on
     /// @param input creates the data of the event from the request
-    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String, int)]
+    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String,
+    ///                 int)]
     public <U> Builder<T> process(
         EventType<U, ?> eventType,
         EntityType entityType,
@@ -441,11 +442,13 @@ public final class HttpInboxRequest<T> implements EntityType {
     /// are given, the first one whose content matches is taken, and a request matching none is answered with 400 Bad
     /// Request. `deduplicateOn`, the authorizer and the normalizer are the same for all of them.
     ///
-    /// @param content the predicate on the parsed body choosing the process, see [HttpInboxRequest#when(String, Predicate)]
+    /// @param content the predicate on the parsed body choosing the process, see [HttpInboxRequest#when(String,
+    ///                Predicate)]
     /// @param eventType the event type triggered
     /// @param entityType the entity type of the entity the event is triggered on
     /// @param input creates the data of the event from the request
-    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String, int)]
+    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String,
+    ///                 int)]
     public <U> Builder<T> process(
         Content<T> content,
         EventType<U, ?> eventType,
@@ -461,7 +464,8 @@ public final class HttpInboxRequest<T> implements EntityType {
     ///
     /// @param eventType the event type triggered
     /// @param entityType the entity type of the entity the event is triggered on
-    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String, int)]
+    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String,
+    ///                 int)]
     public Builder<T> process(
         EventType<Void, ?> eventType,
         EntityType entityType,
@@ -473,10 +477,12 @@ public final class HttpInboxRequest<T> implements EntityType {
     /// The event, without data, a request with the content triggers on the application. See
     /// [#process(Content, EventType, EntityType, Function, BiFunction)].
     ///
-    /// @param content the predicate on the parsed body choosing the process, see [HttpInboxRequest#when(String, Predicate)]
+    /// @param content the predicate on the parsed body choosing the process, see [HttpInboxRequest#when(String,
+    ///                Predicate)]
     /// @param eventType the event type triggered
     /// @param entityType the entity type of the entity the event is triggered on
-    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String, int)]
+    /// @param selector selects the entity the event is triggered on, e.g. [#newEntity()] or [#parseEntityId(String,
+    ///                 int)]
     public Builder<T> process(
         Content<T> content,
         EventType<Void, ?> eventType,

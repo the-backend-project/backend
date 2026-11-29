@@ -356,8 +356,8 @@ public class TransitionModelBuilder<I, T, O> {
         return new ConditionalWithEventTypeAndData<>(this, dataAdapter, null);
       }
 
-      /// The data of the event is created reactively. It is created when the trigger is stored, not when its condition is
-      /// met.
+      /// The data of the event is created reactively. It is created when the trigger is stored, not when its condition
+      /// is met.
       public ConditionalWithEventTypeAndData<I, T, O, I1, O1> withReactive(Function<T, Mono<I1>> dataAdapter) {
         return new ConditionalWithEventTypeAndData<>(this, createdReactively(eventType), dataAdapter);
       }

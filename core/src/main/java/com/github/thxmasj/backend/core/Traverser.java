@@ -16,8 +16,8 @@ import java.util.Map;
 class Traverser {
 
   private final Map<State, List<TransitionModel<?, ?>>> transitions;
-  /// Whether entities of the session only are of the entity type: all of them if it is not stored, and those an event not
-  /// stored creates otherwise
+  /// Whether entities of the session only are of the entity type: all of them if it is not stored, and those an event
+  /// not stored creates otherwise
   private final boolean hasEntitiesOfTheSessionOnly;
 
   Traverser(EntityType entityType) {
@@ -27,8 +27,8 @@ class Traverser {
         .anyMatch(leaf -> !leaf.eventType().stored());
   }
 
-  /// Whether entities of the session only are of the entity type, which the later transactions of a session find among the
-  /// events of the earlier ones
+  /// Whether entities of the session only are of the entity type, which the later transactions of a session find among
+  /// the events of the earlier ones
   boolean hasEntitiesOfTheSessionOnly() {
     return hasEntitiesOfTheSessionOnly;
   }

@@ -16,10 +16,10 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
-/// Event logs of the examples, for their sequence diagrams. The event types of the inbox and outbox entity types are created
-/// with the entity types, so a log is given by the names of its events, each one of an event the entity can store in the
-/// state the events before it took it to, and the number of the transaction storing it, as the events of a transaction
-/// have its timestamp. The events have no data, which the diagram doesn't show.
+/// Event logs of the examples, for their sequence diagrams. The event types of the inbox and outbox entity types are
+/// created with the entity types, so a log is given by the names of its events, each one of an event the entity can
+/// store in the state the events before it took it to, and the number of the transaction storing it, as the events of a
+/// transaction have its timestamp. The events have no data, which the diagram doesn't show.
 final class ExampleLogs {
 
   private ExampleLogs() {}

@@ -30,8 +30,8 @@ public class EntityTypesTest {
   )));
   static final EntityTypeGroup Orders = EntityTypeGroup.of("Orders", UUID.randomUUID(), m -> m == Order);
 
-  /// A process triggering an event on the entity type, directly, in its reversal, in a transition it may choose, or in a
-  /// transition its reversal may choose
+  /// A process triggering an event on the entity type, directly, in its reversal, in a transition it may choose, or in
+  /// a transition its reversal may choose
   private static EntityType process(EntityType target, String how) {
     return EntityType.of("Process", UUID.randomUUID(), () -> Map.of(Begin, List.of(switch (how) {
       case "trigger" -> onEvent(Started).toSelf().trigger(Ordered).on(target).identifiedBy(newEntityId()).output();

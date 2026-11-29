@@ -183,8 +183,8 @@ public record EventLog(
     return ((Event<T>) event).getUnmarshalledData();
   }
 
-  /// Whether the entity is one of the session only, whose events are not stored: of an entity type which is not stored, or
-  /// created by an event which is not stored
+  /// Whether the entity is one of the session only, whose events are not stored: of an entity type which is not stored,
+  /// or created by an event which is not stored
   boolean isSessionOnly() {
     return !entityType.stored() || (!events.isEmpty() && !events.getFirst().type().stored());
   }
