@@ -9,6 +9,7 @@ import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.TransitionModel;
+import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -33,35 +34,35 @@ final class ExampleLogs {
     return new Entry(transaction, name);
   }
 
-  static EventLog log(EntityType model, Entry... entries) {
-    UUID entityId = UUID.nameUUIDFromBytes(model.name().getBytes());
+  static EventLog log(EntityType entityType, Entry... entries) {
+    UUID entityId = UUID.nameUUIDFromBytes(entityType.name().getBytes());
     List<Event<?>> events = new ArrayList<>();
     State state = Begin;
     for (Entry entry : entries) {
       String name = entry.name();
       State from = state;
-      TransitionModel<?, ?> transition = model.transitions().getOrDefault(from, List.of()).stream()
+      TransitionModel<?, ?> transition = entityType.transitions().getOrDefault(from, List.of()).stream()
           .flatMap(ExampleLogs::leaves)
           .filter(leaf -> leaf.eventType().name().equals(name))
           .findFirst()
           .orElseThrow(() -> new IllegalArgumentException(String.format(
               "%s stores no %s from %s, but one of: %s",
-              model.name(),
+              entityType.name(),
               name,
               from.name(),
-              model.transitions().getOrDefault(from, List.of()).stream()
+              entityType.transitions().getOrDefault(from, List.of()).stream()
                   .flatMap(ExampleLogs::leaves)
                   .map(leaf -> leaf.eventType().name())
                   .distinct()
                   .collect(joining(", "))
           )));
-      if (transition.eventType() instanceof EventType.NotStored)
-        throw new IllegalArgumentException(model.name() + " never stores " + name + ", whose type isn't stored");
+      if (!EventTypes.stored(transition.eventType()))
+        throw new IllegalArgumentException(entityType.name() + " never stores " + name + ", whose type isn't stored");
       events.add(event(entityId, events.size() + 1, transition.eventType(), entry.transaction()));
       if (transition.toState() != null)
         state = transition.toState();
     }
-    return new EventLog(model, entityId, List.copyOf(events));
+    return new EventLog(entityType, entityId, List.copyOf(events));
   }
 
   private static <T> Event<T> event(UUID entityId, int number, EventType<?, T> type, int transaction) {

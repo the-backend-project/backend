@@ -17,26 +17,41 @@ import java.util.UUID;
 ///                                [EntityType#reachable(List)])
 /// @param entityTypesById        the entity types by their ids
 /// @param eventTypesByEntityType the event types of each entity type, including the builtin event types
-/// @param eventTypes              the event types of all the entity types, including the builtin event types
-public record ResolvedModels(
+/// @param eventTypes              the event types of all the entity types, including the builtin event types. Event types
+///                                of different entity types may have the same id, as ids are unique within an entity
+///                                type only (see [EventType]), so an event type is looked up by its id with
+///                                [#eventType(EntityType, UUID)].
+public record ResolvedEntityTypes(
     List<EntityType> entityTypes,
     Map<UUID, EntityType> entityTypesById,
     Map<EntityType, List<EventType<?, ?>>> eventTypesByEntityType,
     List<EventType<?, ?>> eventTypes
 ) {
 
-  public static ResolvedModels of(List<? extends EntityType> entityTypes) {
+  public static ResolvedEntityTypes of(List<? extends EntityType> entityTypes) {
     return ofResolved(EntityTypes.resolve(entityTypes));
   }
 
   /// The entity types already resolved, e.g. by `EntityTypeChecks`, which checks them too
-  public static ResolvedModels ofResolved(List<EntityType> resolved) {
-    return new ResolvedModels(
+  public static ResolvedEntityTypes ofResolved(List<EntityType> resolved) {
+    return new ResolvedEntityTypes(
         resolved,
         Map.copyOf(resolved.stream().collect(toMap(EntityType::id, identity()))),
         Map.copyOf(EventTypes.eventTypesByEntityType(resolved)),
         EventTypes.eventTypes(resolved)
     );
+  }
+
+  /// The event type of the entity type with the id, or null if it has none. The ids of event types are unique within an
+  /// entity type, not across them: e.g. every outbox request has event types with the same ids, of its own data types.
+  public EventType<?, ?> eventType(EntityType entityType, UUID id) {
+    List<EventType<?, ?>> eventTypes = eventTypesByEntityType.get(entityType);
+    if (eventTypes == null)
+      return null;
+    for (EventType<?, ?> eventType : eventTypes)
+      if (eventType.id().equals(id))
+        return eventType;
+    return null;
   }
 
   /// Whether the entity type is one of those run, the same instance. Another instance with its id isn't, as it may

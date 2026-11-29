@@ -102,12 +102,12 @@ public class EntityRelationshipDiagramFormatter {
     entityTypes.stream()
         .filter(this::shown)
         .sorted(comparing(EntityType::name))
-        .forEach(model -> {
-          eventTypes.computeIfAbsent(model, _ -> new LinkedHashSet<>());
-          model.transitions().entrySet().stream()
+        .forEach(entityType -> {
+          eventTypes.computeIfAbsent(entityType, _ -> new LinkedHashSet<>());
+          entityType.transitions().entrySet().stream()
               .sorted(comparing(e -> e.getKey().name()))
               .flatMap(e -> e.getValue().stream())
-              .forEach(transition -> collect(model, transition, eventTypes, relations));
+              .forEach(transition -> collect(entityType, transition, eventTypes, relations));
         });
     List<EntityType> entities = new ArrayList<>(eventTypes.keySet());
     entities.sort(comparing(EntityType::name));

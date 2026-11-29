@@ -22,9 +22,9 @@ class Traverser {
   /// not stored creates otherwise
   private final boolean hasEntitiesOfTheSessionOnly;
 
-  Traverser(EntityType model) {
-    this.transitions = model.transitions();
-    this.hasEntitiesOfTheSessionOnly = !EntityTypes.stored(model) || transitions.getOrDefault(Begin, List.of()).stream()
+  Traverser(EntityType entityType) {
+    this.transitions = entityType.transitions();
+    this.hasEntitiesOfTheSessionOnly = !EntityTypes.stored(entityType) || transitions.getOrDefault(Begin, List.of()).stream()
         .flatMap(transition -> transition.leaves().stream())
         .anyMatch(leaf -> !EventTypes.stored(leaf.eventType()));
   }
@@ -92,12 +92,6 @@ class Traverser {
     }
     return currentState;
   }
-
-// public TransitionModel<?, ?> accept(State currentState, EventType<?, ?> eventType) { var availableTransitions =
-// transitions.get(currentState); if (availableTransitions == null) throw new IllegalStateException("No available
-// transitions for current state " + currentState); var t = findTransition(eventType, availableTransitions); if (t ==
-// null && eventType == BuiltinEventTypes.Rollback && eventType instanceof EventType.Rollback rollback) t =
-// onEvent(rollback).toSelf().assembleInput().output(d -> d); return t; }
 
   public TransitionModel<?, ?> transitionForEventNumber(EventLog eventLog, int eventNumber) {
     var events = eventLog.events();

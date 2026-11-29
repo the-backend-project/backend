@@ -153,7 +153,7 @@ class SequenceDiagramFormatterTest {
   }
 
   @Test
-  void eventsArriveFromOutsideAndTheirTriggersAreMessagesToTheirModels() {
+  void eventsArriveFromOutsideAndTheirTriggersAreMessagesToTheirEntityTypes() {
     event(Placed);
     assertThat(diagram()).contains(
         """

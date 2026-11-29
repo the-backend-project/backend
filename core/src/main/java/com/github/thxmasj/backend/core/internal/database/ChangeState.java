@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import reactor.core.publisher.Flux;
-import com.github.thxmasj.backend.core.EventType;
 
 /// Stores the changes of a transition atomically
 public abstract class ChangeState {

@@ -215,7 +215,7 @@ public class SequenceDiagramFormatter {
     /// The aliases of the lifelines in the order of the first message between two lifelines they take part in
     private final Set<String> ordered = new LinkedHashSet<>();
     private final Map<EventLog, String> logs = new IdentityHashMap<>();
-    private final Map<String, String> models = new LinkedHashMap<>();
+    private final Map<String, String> entityTypes = new LinkedHashMap<>();
     /// The lifelines of the actions, by the lifeline of the entity running them and their names
     private final Map<String, String> actions = new LinkedHashMap<>();
     /// The lifelines of the entities running an action, by its name
@@ -226,13 +226,13 @@ public class SequenceDiagramFormatter {
     Participants(List<EventLog> logs, List<Step> steps) {
       for (EventLog log : logs) {
         if (log.entityId() == null) {
-          this.logs.put(log, model(log.entityType().name()));
+          this.logs.put(log, entityType(log.entityType().name()));
           continue;
         }
         String alias = "P" + (names.size() + 1);
-        long sameModel = logs.stream().filter(l -> l.entityId() != null && l.entityType().equals(log.entityType())).count();
+        long sameEntityType = logs.stream().filter(l -> l.entityId() != null && l.entityType().equals(log.entityType())).count();
         // Entities of the same entity type are told apart by the start of their entity ids
-        names.put(alias, sameModel > 1
+        names.put(alias, sameEntityType > 1
             ? log.entityType().name() + " " + log.entityId().toString().substring(0, 8)
             : log.entityType().name());
         this.logs.put(log, alias);
@@ -254,8 +254,8 @@ public class SequenceDiagramFormatter {
       });
     }
 
-    private String model(String name) {
-      return models.computeIfAbsent(name, _ -> {
+    private String entityType(String name) {
+      return entityTypes.computeIfAbsent(name, _ -> {
         String alias = "P" + (names.size() + 1);
         names.put(alias, name);
         return alias;
@@ -269,17 +269,17 @@ public class SequenceDiagramFormatter {
     /// The lifeline of an entity type triggered on: of the entity of the logs if there is one entity of it, or a
     /// group of it, and else one of the entity type, which is unknown for a trigger on an entity type selected when the
     /// trigger fires
-    String of(EntityType model) {
-      if (model != null) {
+    String of(EntityType entityType) {
+      if (entityType != null) {
         List<String> entities = logs.entrySet().stream()
-            .filter(e -> EntityTypeGroup.targets(model, e.getKey().entityType()))
+            .filter(e -> EntityTypeGroup.targets(entityType, e.getKey().entityType()))
             .map(Map.Entry::getValue)
             .distinct()
             .toList();
         if (entities.size() == 1)
           return entities.getFirst();
       }
-      return model(model != null ? model.name() : "?");
+      return entityType(entityType != null ? entityType.name() : "?");
     }
 
     /// Records a message from one lifeline to another, and gives the alias of the first

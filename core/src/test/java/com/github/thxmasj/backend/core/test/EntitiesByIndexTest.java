@@ -140,7 +140,7 @@ public class EntitiesByIndexTest {
   /// The last created entity of the triggered entity type referencing the id is selected, not an earlier one or one of
   /// another entity type referencing the same id
   @Test
-  public void lastReferencingSelectsLastEntityOfModel() {
+  public void lastReferencingSelectsLastEntityOfEntityType() {
     var entityTypes = List.of(Order, Invoice, Shipper, Index);
     String schema = UUID.randomUUID().toString();
     StateMachine machine = Init.stateMachine(schema, entityTypes);

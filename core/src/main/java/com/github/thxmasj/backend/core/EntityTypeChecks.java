@@ -38,10 +38,10 @@ final class EntityTypeChecks {
   ///
   /// @throws IllegalArgumentException with the refusals of the transitions of every entity type, and the failures of
   ///                                  the entity types whose transitions can't be created or checked, e.g. as their
-  ///                                  supplier fails, each named. The failures are suppressed exceptions of it, with
-  ///                                  their stack traces, and the event types with the same id. Also if one of the
-  ///                                  entity types given is an [EntityTypeGroup], or if two of the entity types have
-  ///                                  the same id.
+  ///                                  supplier fails, each named, and the event types of an entity type with the same
+  ///                                  id. The failures are suppressed exceptions of it, with their stack traces. Also if
+  ///                                  one of the entity types given is an [EntityTypeGroup], or if two of the entity
+  ///                                  types have the same id.
   /// @throws NullPointerException if one of the entity types given is null, e.g. a constant not created yet
   static List<EntityType> check(List<? extends EntityType> entityTypes) {
     var failures = new LinkedHashMap<EntityType, RuntimeException>();
@@ -71,27 +71,36 @@ final class EntityTypeChecks {
     return checked;
   }
 
-  /// A refusal of each two event types of the transitions of the entity types, and the builtin ones, which have the
-  /// same id but are different event types, of other names or kinds. Event types are equal by their ids, so they
-  /// would be taken for each other, e.g. by a transition on one of them, and the event log couldn't tell their events
-  /// apart. The same event type made twice, with the same name and kind, is not refused.
+  /// A refusal of each two event types of an entity type, of its transitions or the builtin ones, which have the same
+  /// id but are different event types. The ids of event types are unique within an entity type, which its event log
+  /// and its transitions tell its event types apart by, but not across entity types: e.g. every outbox request has
+  /// event types with the same ids, of its own data types. The same event type made twice is not refused.
   private static List<String> eventTypesWithTheSameId(List<EntityType> entityTypes) {
-    var byId = new LinkedHashMap<UUID, EventType<?, ?>>();
     var refusals = new ArrayList<String>();
-    var all = new ArrayList<EventType<?, ?>>(BuiltinEventTypes.ALL);
-    for (var entityType : entityTypes)
+    for (var entityType : entityTypes) {
+      var byId = new LinkedHashMap<UUID, EventType<?, ?>>();
+      var all = new ArrayList<EventType<?, ?>>(BuiltinEventTypes.ALL);
       for (var transitions : entityType.transitions().values())
         for (var transition : transitions)
           all.addAll(EventTypes.eventTypesFor(transition));
-    for (var eventType : all) {
-      var other = byId.putIfAbsent(eventType.id(), eventType);
-      if (other != null && other != eventType
-          && (!other.name().equals(eventType.name()) || other.getClass() != eventType.getClass()))
-        refusals.add(
-            "Event types " + other.name() + " and " + eventType.name() + " have the same id " + eventType.id()
-        );
+      for (var eventType : all) {
+        var other = byId.putIfAbsent(eventType.id(), eventType);
+        if (other != null && other != eventType && !isSame(other, eventType))
+          refusals.add(
+              "Event types " + other.name() + " and " + eventType.name() + " of entity type " + entityType.name() +
+                  " have the same id " + eventType.id()
+          );
+      }
     }
     return refusals.stream().distinct().toList();
+  }
+
+  /// Whether the two event types are the same, made twice: equal, of the same name and with the same data types
+  private static boolean isSame(EventType<?, ?> one, EventType<?, ?> other) {
+    return one.equals(other)
+        && one.name().equals(other.name())
+        && one.inputDataType().equals(other.inputDataType())
+        && one.outputDataType().equals(other.outputDataType());
   }
 
   /// Checks the transitions of the entity type
@@ -236,7 +245,7 @@ final class EntityTypeChecks {
         return;
       for (var declared : triggers) {
         var trigger = declared.trigger();
-        if (!(trigger instanceof EventTrigger.Conditional<?, ?, ?>) && delayingNotStored.contains(trigger.eventType()) && isOnTheModel(trigger))
+        if (!(trigger instanceof EventTrigger.Conditional<?, ?, ?>) && delayingNotStored.contains(trigger.eventType()) && isOnTheEntityType(trigger))
           refuse(String.format(
               "The transition on %s triggers %s, which isn't stored and has a delayed trigger, and it, or a transition " +
                   "it chooses or is chosen by, has a delayed trigger too. On the same entity, the two would have the " +
@@ -273,7 +282,7 @@ final class EntityTypeChecks {
 
   /// Whether the trigger is on the entity type of the transitions, or may be: on a group which includes it, or without
   /// an entity type of its own, as a delayed trigger, which is on the entity of its transition
-  private boolean isOnTheModel(EventTrigger<?, ?, ?> trigger) {
+  private boolean isOnTheEntityType(EventTrigger<?, ?, ?> trigger) {
     if (trigger.entityType() == null)
       return true;
     return trigger.entityType().id().equals(entityType.id())

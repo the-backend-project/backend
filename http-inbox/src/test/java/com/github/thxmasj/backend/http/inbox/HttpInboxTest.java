@@ -497,21 +497,21 @@ public class HttpInboxTest {
         .block();
     assertNotNull(processIds);
     assertFalse(processIds.isEmpty());
-    var requestModelIds = requests.stream().map(EntityType::id).toList();
+    var requestEntityTypeIds = requests.stream().map(EntityType::id).toList();
     processIds.forEach((requestId, processId) -> {
-      assertTrue(requestModelIds.contains(entityTypeId(requestId)), "The index entity is that of an inbox request");
+      assertTrue(requestEntityTypeIds.contains(entityTypeId(requestId)), "The index entity is that of an inbox request");
       assertEquals(Lamp.id(), entityTypeId(processId), "The index key is the entity the request was processed on");
     });
   }
 
   /// The data of the stored events of the type on the entities of the entity type, as text
-  private static List<String> storedData(EntityType model, EventType<?, ?> type) {
+  private static List<String> storedData(EntityType entityType, EventType<?, ?> type) {
     return Init.client().sql(
             "SELECT e.Data FROM \"" + schema + "\".\"Event\" e JOIN \"" + schema + "\".\"Entity\" n ON n.EntityId=e.EntityId" +
-                " WHERE n.EntityTypeId=:model AND e.Type=:type"
+                " WHERE n.EntityTypeId=:entityType AND e.Type=:type"
         )
         .name("Test.StoredData")
-        .bind("model", model.id())
+        .bind("entityType", entityType.id())
         .bind("type", type.id())
         .map(row -> new String(row.get("Data", byte[].class)))
         .all()

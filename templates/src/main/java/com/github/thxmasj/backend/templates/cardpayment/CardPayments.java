@@ -69,8 +69,8 @@ public final class CardPayments {
   ) {
     // The transitions are created when the state machine first asks for them, after the entity types are all created
     this.merchant = EntityType.of("Merchant", UUID.fromString("3ece621b-2c6a-4e5a-895e-6f7b566ec26f"), this::merchantTransitions);
-    this.payment = EntityType.of("Payment", UUID.fromString("c56dc62e-24e8-43a7-868f-b87720327ff5"), this::paymentTransitionsOfModel);
-    this.settlement = EntityType.of("Settlement", UUID.fromString("fc1d7b4c-92c7-40b3-9f7e-68a84d8d56f1"), this::settlementTransitionsOfModel);
+    this.payment = EntityType.of("Payment", UUID.fromString("c56dc62e-24e8-43a7-868f-b87720327ff5"), this::paymentTransitionsOfEntityType);
+    this.settlement = EntityType.of("Settlement", UUID.fromString("fc1d7b4c-92c7-40b3-9f7e-68a84d8d56f1"), this::settlementTransitionsOfEntityType);
     this.paymentTransitions = new PaymentTransitions(
         tokenDecrypter,
         merchant,
@@ -105,11 +105,11 @@ public final class CardPayments {
     return new MerchantTransitions(settlement).transitions();
   }
 
-  private Map<State, List<TransitionModel<?, ?>>> paymentTransitionsOfModel() {
+  private Map<State, List<TransitionModel<?, ?>>> paymentTransitionsOfEntityType() {
     return paymentTransitions.transitions();
   }
 
-  private Map<State, List<TransitionModel<?, ?>>> settlementTransitionsOfModel() {
+  private Map<State, List<TransitionModel<?, ?>>> settlementTransitionsOfEntityType() {
     return settlementTransitions.transitions();
   }
 

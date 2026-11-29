@@ -67,18 +67,18 @@ import java.util.function.Function;
 
 public class SettlementTransitions {
 
-  public enum OutboxRequestModelIds implements Identifiable {
+  public enum OutboxRequestTypeIds implements Identifiable {
     Reconciliation(UUID.fromString("9cd21799-5fe4-4f4b-9a21-44304c5b5318")),
     ApprovedCutOff(UUID.fromString("6a3aad86-e86d-4152-8d32-20fecbdc5427"))
     ;
     private final UUID id;
-    OutboxRequestModelIds(UUID id) {this.id = id;}
+    OutboxRequestTypeIds(UUID id) {this.id = id;}
     @Override public UUID id() {return id;}
   }
   private final Map<State, List<TransitionModel<?, ?>>> transitions;
   private final EntityType merchant;
   private final EntityType settlement;
-  private final List<EntityType> outboxRequestModels;
+  private final List<EntityType> outboxRequestEntityTypes;
   private final Dispatcher<Tuple3<BatchNumber, AcquirerBatchNumber, Merchant>, ?> reconciliation;
   private final Dispatcher<Tuple2<CutOff, ReconciliationValues>, ?> approvedCutOff;
 
@@ -86,7 +86,7 @@ public class SettlementTransitions {
     return transitions;
   }
 
-  public List<HttpOutboxRequest<?>> acquirerOutboxRequestModels() {
+  public List<HttpOutboxRequest<?>> acquirerOutboxRequestEntityTypes() {
     return List.of(reconciliation.outbox());
   }
 
@@ -94,26 +94,26 @@ public class SettlementTransitions {
     return approvedCutOff;
   }
 
-  public List<EntityType> outboxRequestModels() {
-    return outboxRequestModels;
+  public List<EntityType> outboxRequestEntityTypes() {
+    return outboxRequestEntityTypes;
   }
 
   /// The input types of the outbox requests are inferred from the dispatchers.
   ///
-  /// @param merchantModel   the entity type of the merchants
-  /// @param settlementModel the entity type of the settlements, whose transitions these are
+  /// @param merchantEntityType   the entity type of the merchants
+  /// @param settlementEntityType the entity type of the settlements, whose transitions these are
   <I1, I2> SettlementTransitions(
-      EntityType merchantModel,
-      EntityType settlementModel,
+      EntityType merchantEntityType,
+      EntityType settlementEntityType,
       // validateSettlementResponse()
       Dispatcher<Tuple3<BatchNumber, AcquirerBatchNumber, Merchant>, I1> reconciliationToAcquirer,
       Dispatcher<Tuple2<CutOff, ReconciliationValues>, I2> approvedCutOffToMerchant
   ) {
-    this.merchant = merchantModel;
-    this.settlement = settlementModel;
+    this.merchant = merchantEntityType;
+    this.settlement = settlementEntityType;
     this.reconciliation = reconciliationToAcquirer;
     this.approvedCutOff = approvedCutOffToMerchant;
-    this.outboxRequestModels = List.of(
+    this.outboxRequestEntityTypes = List.of(
         reconciliationToAcquirer.outbox(),
         approvedCutOffToMerchant.outbox()
     );

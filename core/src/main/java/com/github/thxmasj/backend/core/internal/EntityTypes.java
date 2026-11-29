@@ -53,37 +53,37 @@ public final class EntityTypes {
   /// @throws IllegalArgumentException as [#resolve(List)]
   /// @throws NullPointerException if an entity type given is null
   public static List<EntityType> resolve(List<? extends EntityType> entityTypes, Map<EntityType, RuntimeException> failures) {
-    for (EntityType model : entityTypes)
-      if (model == null)
+    for (EntityType entityType : entityTypes)
+      if (entityType == null)
         throw new NullPointerException(
             "One of the entity types given is null. If it is a constant, it is read before it is created, e.g. by " +
                 "another constant declared before it"
         );
-      else if (model instanceof EntityTypeGroup)
-        throw new IllegalArgumentException("Entity type group " + model.name() + " has no entities of its own");
+      else if (entityType instanceof EntityTypeGroup)
+        throw new IllegalArgumentException("Entity type group " + entityType.name() + " has no entities of its own");
     Set<EntityType> seen = Collections.newSetFromMap(new IdentityHashMap<>());
     Map<UUID, EntityType> byId = new HashMap<>();
     List<EntityType> resolved = new ArrayList<>();
     Deque<EntityType> toVisit = new ArrayDeque<>(entityTypes);
     while (!toVisit.isEmpty()) {
-      EntityType model = toVisit.removeFirst();
-      if (!seen.add(model))
+      EntityType entityType = toVisit.removeFirst();
+      if (!seen.add(entityType))
         continue;
-      EntityType other = byId.putIfAbsent(model.id(), model);
+      EntityType other = byId.putIfAbsent(entityType.id(), entityType);
       if (other != null)
         throw new IllegalArgumentException(
-            "Entity types " + other.name() + " and " + model.name() + " have the same id " + model.id()
+            "Entity types " + other.name() + " and " + entityType.name() + " have the same id " + entityType.id()
         );
       Map<State, List<TransitionModel<?, ?>>> byState;
       try {
-        byState = model.transitions();
+        byState = entityType.transitions();
         if (byState == null)
-          throw new NullPointerException("Entity type " + model.name() + " has no transitions");
+          throw new NullPointerException("Entity type " + entityType.name() + " has no transitions");
       } catch (RuntimeException e) {
-        failures.put(model, e);
+        failures.put(entityType, e);
         continue;
       }
-      resolved.add(model);
+      resolved.add(entityType);
       for (List<TransitionModel<?, ?>> transitions : byState.values())
         for (TransitionModel<?, ?> transition : transitions)
           addTargets(transition, toVisit);

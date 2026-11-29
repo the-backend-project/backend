@@ -45,11 +45,13 @@ import java.util.regex.Pattern;
 /// none is answered with 400 Bad Request:
 ///
 /// ```java
-/// HttpInboxRequest<Enrolment> EnrolmentResult = HttpInboxRequest .matching(m -> m.requestLine().matches("POST
-/// /enrolments")) .contentParser(HttpInbox.jsonParser(Enrolment.class)) .deduplicateOn((_, enrolment) ->
-/// valid(enrolment.messageId())) .process(when("status == Accepted", e -> e.status() == ACCEPTED), Activate, Tokens,
-/// RoutedRequest::body, tokenOf()) .process(when("status == Rejected", e -> e.status() == REJECTED), Reject, Tokens,
-/// RoutedRequest::body, tokenOf()) .build("EnrolmentResult", UUID.fromString("..."));
+/// HttpInboxRequest<Enrolment> EnrolmentResult = HttpInboxRequest
+///     .matching(m -> m.requestLine().matches("POST /enrolments"))
+///     .contentParser(HttpInbox.jsonParser(Enrolment.class))
+///     .deduplicateOn((_, enrolment) -> valid(enrolment.messageId()))
+///     .process(when("status == Accepted", e -> e.status() == ACCEPTED), Activate, Tokens, RoutedRequest::body, tokenOf())
+///     .process(when("status == Rejected", e -> e.status() == REJECTED), Reject, Tokens, RoutedRequest::body, tokenOf())
+///     .build("EnrolmentResult", UUID.fromString("..."));
 /// ```
 ///
 /// @param <T> the type of the body of the request

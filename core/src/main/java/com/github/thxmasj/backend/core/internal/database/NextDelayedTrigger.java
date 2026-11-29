@@ -4,14 +4,11 @@ import com.github.thxmasj.backend.core.DelaySpecification;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
+import com.github.thxmasj.backend.core.internal.ResolvedEntityTypes;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
-import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 import reactor.core.publisher.Mono;
 
 public class NextDelayedTrigger {
@@ -19,22 +16,19 @@ public class NextDelayedTrigger {
   private final DatabaseClient databaseClient;
   private final Clock clock;
   private final String sql;
-  private final Map<UUID, EntityType> entityTypes;
-  private final Function<UUID, EventType<?, ?>> eventTypeMapper;
+  private final ResolvedEntityTypes resolved;
 
   /// @param sql the SQL selecting the delayed trigger with the earliest passed deadline, if any, and postponing its
   ///            deadline to its next attempt
   public NextDelayedTrigger(
       DatabaseClient databaseClient,
       String sql,
-      List<EventType<?, ?>> eventTypes,
-      Clock clock,
-      List<EntityType> entityTypes
+      ResolvedEntityTypes resolved,
+      Clock clock
   ) {
     this.databaseClient = databaseClient;
-    this.eventTypeMapper = Mappers.eventTypeMapper(eventTypes);
+    this.resolved = resolved;
     this.clock = clock;
-    this.entityTypes = entityTypes.stream().collect(Collectors.toMap(EntityType::id, Function.identity()));
     this.sql = sql;
   }
 
@@ -46,11 +40,13 @@ public class NextDelayedTrigger {
         .bind("minimumBackoff", backoff.minimum().toSeconds())
         .bind("backoffPowerBase", backoff.powerBase())
         .map(row -> {
-          EventType<?, ?> eventType = eventTypeMapper.apply(row.get("Type", UUID.class));
+          EntityType entityType = resolved.entityTypesById().get(row.get("EntityTypeId", UUID.class));
+          // The ids of event types are unique within an entity type only
+          EventType<?, ?> eventType = resolved.eventType(entityType, row.get("Type", UUID.class));
           byte[] rawData = row.get("Data", byte[].class);
           return create(
                   row.get("EntityId", UUID.class),
-                  entityTypes.get(row.get("EntityTypeId", UUID.class)),
+                  entityType,
                   row.get("EventNumber", Integer.class),
                   eventType,
                   rawData,
@@ -63,7 +59,7 @@ public class NextDelayedTrigger {
 
   private <T> DelayedTrigger<T> create(
           UUID entityId,
-          EntityType model,
+          EntityType entityType,
           int eventNumber,
           EventType<T, ?> eventType,
           byte[] data,
@@ -72,7 +68,7 @@ public class NextDelayedTrigger {
   ) {
     return new DelayedTrigger<>(
         entityId,
-        model,
+        entityType,
         eventNumber,
         eventType,
         data != null ? eventType.inputDataType().unmarshal(data) : null,

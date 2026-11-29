@@ -39,7 +39,7 @@ class EntityRelationshipDiagramFormatterTest {
   static final EntityType Engine = EntityType.of("Engine", UUID.randomUUID(), Map::of);
   static final IdEntityType Ids = IdEntityType.of("Ids", UUID.randomUUID(), NameClaimed);
 
-  static List<EntityType> model() {
+  static List<EntityType> entityType() {
     return List.of(Car, Speed, Ids);
   }
 
@@ -75,7 +75,7 @@ class EntityRelationshipDiagramFormatterTest {
 
   @Test
   void entitiesWithTheirEventTypes() {
-    String diagram = new EntityRelationshipDiagramFormatter("Test", model()).format();
+    String diagram = new EntityRelationshipDiagramFormatter("Test", entityType()).format();
     assertThat(diagram).contains(
         """
         entity "Car" as E1 {
@@ -94,7 +94,7 @@ class EntityRelationshipDiagramFormatterTest {
 
   @Test
   void entitiesOutsideTheModelAreIncludedWithTheEventTypesTriggeredOnThem() {
-    assertThat(new EntityRelationshipDiagramFormatter("Test", model()).format()).contains(
+    assertThat(new EntityRelationshipDiagramFormatter("Test", entityType()).format()).contains(
         """
         entity "Engine" as E2 {
           {field} Car stopped
@@ -105,7 +105,7 @@ class EntityRelationshipDiagramFormatterTest {
 
   @Test
   void triggersRelateEntities() {
-    String diagram = new EntityRelationshipDiagramFormatter("Test", model()).format();
+    String diagram = new EntityRelationshipDiagramFormatter("Test", entityType()).format();
     assertThat(diagram).contains(
         "E1 --> E3 : Car started ↪ Speed increased\\n<color:#7A0000>Car started ↪ Speed decreased</color>\\nCar stopped ↪ Speed decreased\n",
         "E1 --> E2 : Car stopped ↪ Car stopped\n"
@@ -115,20 +115,20 @@ class EntityRelationshipDiagramFormatterTest {
 
   @Test
   void idAndIndexEntitiesAreLeftOut() {
-    assertThat(new EntityRelationshipDiagramFormatter("Test", model()).format()).doesNotContain("Ids", "Name claimed", "E4");
+    assertThat(new EntityRelationshipDiagramFormatter("Test", entityType()).format()).doesNotContain("Ids", "Name claimed", "E4");
   }
 
   /// Like the domain entities of a bounded context, without its inbox and outbox requests
   @Test
   void onlyTheEntitiesGivenAndTheRelationsBetweenThemAreShown() {
-    String diagram = new EntityRelationshipDiagramFormatter("Test", model()).only(Car, Speed).format();
+    String diagram = new EntityRelationshipDiagramFormatter("Test", entityType()).only(Car, Speed).format();
     assertThat(diagram).contains("entity \"Car\"", "entity \"Speed\"", "Car started ↪ Speed increased")
         .doesNotContain("Engine", "Car stopped ↪ Car stopped");
   }
 
   @Test
   void compactDiagramOmitsTheEventTypesOfTheEntities() {
-    String diagram = new EntityRelationshipDiagramFormatter("Test", model()).compact().format();
+    String diagram = new EntityRelationshipDiagramFormatter("Test", entityType()).compact().format();
     assertThat(diagram).contains(
         "entity \"Car\" as E1 {\n}\n",
         "entity \"Engine\" as E2 {\n}\n",
@@ -140,14 +140,14 @@ class EntityRelationshipDiagramFormatterTest {
 
   @Test
   void compactDiagramRendersAsAnERDiagram(@TempDir Path directory) throws IOException {
-    File file = new EntityRelationshipDiagramFormatter("Test", model()).compact().formatToImage(directory.toString());
+    File file = new EntityRelationshipDiagramFormatter("Test", entityType()).compact().formatToImage(directory.toString());
     // The relations are links between entities, not messages between the participants of a sequence diagram
     assertThat(Files.readString(file.toPath())).contains("class=\"link\"").doesNotContain("class=\"message\"");
   }
 
   @Test
   void rendersToSvg(@TempDir Path directory) throws IOException {
-    File file = new EntityRelationshipDiagramFormatter("Test", model()).formatToImage(directory.toString());
+    File file = new EntityRelationshipDiagramFormatter("Test", entityType()).formatToImage(directory.toString());
     assertThat(file.getName()).isEqualTo("Test.er.svg");
     assertThat(Files.readString(file.toPath())).startsWith("<svg").contains("Car", "Speed", "Engine")
         // Drawn in the colour scheme of the page, so dark mode doesn't put it on an opaque background
@@ -162,7 +162,7 @@ class EntityRelationshipDiagramFormatterTest {
   static final EntityType ParkedCar = EntityType.of("Car", UUID.randomUUID(), EntityRelationshipDiagramFormatterTest::parkedCarTransitions);
 
   /// An entity type where the car triggers an event on whichever place of the session it is in
-  static List<EntityType> modelWithGroup() {
+  static List<EntityType> entityTypeWithGroup() {
     return List.of(ParkedCar, Garage, Workshop);
   }
 
@@ -187,7 +187,7 @@ class EntityRelationshipDiagramFormatterTest {
 
   @Test
   void triggerOnGroupRelatesToEachEntityOfTheGroup() {
-    String diagram = new EntityRelationshipDiagramFormatter("Test", modelWithGroup()).format();
+    String diagram = new EntityRelationshipDiagramFormatter("Test", entityTypeWithGroup()).format();
     assertThat(diagram)
         .contains("E1 --> E2 : Car stopped ↪ Car parked\n", "E1 --> E3 : Car stopped ↪ Car parked\n")
         .contains("entity \"Garage\" as E2", "entity \"Workshop\" as E3")

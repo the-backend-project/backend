@@ -198,7 +198,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
     EventType<Tuple2<HttpResponse<byte[]>, String>, HttpResponse<byte[]>> invalidResponseAndRejected() {
       return EventType.of(
           "Request rejected",
-          UUID.fromString("c8ac5f1f-f69b-4e4c-a97f-a9bdbdfe0b5c"),
+          UUID.fromString("402f9bf4-855c-4383-ac54-3375f9d156d1"),
           DataType.tuple(HttpDataType.forResponse(), DataType.string()),
           HttpDataType.forResponse()
       );

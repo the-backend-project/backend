@@ -143,8 +143,8 @@ public class RetryTest {
     }
   }
 
-  private static List<String> events(String schema, EntityType model, List<EventType<?, ?>> types, UUID entityId) {
-    EventLog log = Init.storage(schema, List.of(Counter)).eventsByEntityId().execute(model, types, entityId).block();
+  private static List<String> events(String schema, EntityType entityType, List<EventType<?, ?>> types, UUID entityId) {
+    EventLog log = Init.storage(schema, List.of(Counter)).eventsByEntityId().execute(entityType, types, entityId).block();
     return log.events().stream().map(e -> e.eventNumber() + ":" + e.typeName()).toList();
   }
 

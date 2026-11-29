@@ -163,8 +163,8 @@ public record EventLog(
     );
   }
 
-  public static EventLog empty(UUID id, EntityType model) {
-    return new EventLog(model, id, List.of());
+  public static EventLog empty(UUID id, EntityType entityType) {
+    return new EventLog(entityType, id, List.of());
   }
 
 

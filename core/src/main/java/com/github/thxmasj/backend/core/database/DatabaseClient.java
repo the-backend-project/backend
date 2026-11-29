@@ -247,13 +247,13 @@ public interface DatabaseClient extends AutoCloseable {
 
     private final TableType tableType;
 
-    public DataIntegrityViolation(String queryName, EntityType model, TableType tableType, String message, Throwable t) {
-      super(queryName, model, message, t);
+    public DataIntegrityViolation(String queryName, EntityType entityType, TableType tableType, String message, Throwable t) {
+      super(queryName, entityType, message, t);
       this.tableType = tableType;
     }
 
-    public DataIntegrityViolation(String queryName, EntityType model, TableType tableType, Throwable e) {
-      super(queryName, model, e);
+    public DataIntegrityViolation(String queryName, EntityType entityType, TableType tableType, Throwable e) {
+      super(queryName, entityType, e);
       this.tableType = tableType;
     }
 
@@ -274,13 +274,13 @@ public interface DatabaseClient extends AutoCloseable {
 
     public PrimaryKeyConstraintViolation(
         String queryName,
-        EntityType model,
+        EntityType entityType,
         String duplicateKey,
         TableType tableType,
         String constraintName,
         Throwable cause
     ) {
-      super(queryName, model, tableType, "Primary key constraint " + constraintName + " violated", cause);
+      super(queryName, entityType, tableType, "Primary key constraint " + constraintName + " violated", cause);
       this.constraintName = constraintName;
       this.duplicateKey = duplicateKey;
     }
@@ -302,13 +302,13 @@ public interface DatabaseClient extends AutoCloseable {
 
     public UniqueIndexConstraintViolation(
         String queryName,
-        EntityType model,
+        EntityType entityType,
         String duplicateKey,
         TableType tableType,
         String indexName,
         Throwable cause
     ) {
-      super(queryName, model, tableType, cause);
+      super(queryName, entityType, tableType, cause);
       this.duplicateKey = duplicateKey;
       this.indexName = indexName;
     }
@@ -324,16 +324,16 @@ public interface DatabaseClient extends AutoCloseable {
 
   class DatabaseException extends RuntimeException {
 
-    public DatabaseException(String queryName, EntityType model, String message, Throwable t) {
-      super("Query " + queryName + " failed (model=" + (model != null ? model.name() : "N/A)")  + ")" + (message != null ? ": " + message : ""), t);
+    public DatabaseException(String queryName, EntityType entityType, String message, Throwable t) {
+      super("Query " + queryName + " failed (entityType=" + (entityType != null ? entityType.name() : "N/A)")  + ")" + (message != null ? ": " + message : ""), t);
     }
 
-    public DatabaseException(String queryName, EntityType model, String message) {
-      this(queryName, model, message, null);
+    public DatabaseException(String queryName, EntityType entityType, String message) {
+      this(queryName, entityType, message, null);
     }
 
-    public DatabaseException(String queryName, EntityType model, Throwable e) {
-      this(queryName, model, null, e);
+    public DatabaseException(String queryName, EntityType entityType, Throwable e) {
+      this(queryName, entityType, null, e);
     }
   }
 }

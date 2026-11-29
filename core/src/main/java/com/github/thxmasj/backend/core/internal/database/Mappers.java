@@ -19,8 +19,10 @@ import java.util.function.Function;
 
 public class Mappers {
 
+  /// The event types by their ids. The ids of event types are unique within an entity type only, so of event types of
+  /// several entity types with the same id, the first one is given.
   public static Function<UUID, EventType<?, ?>> eventTypeMapper(List<EventType<?, ?>> eventTypes) {
-    Map<UUID, EventType<?, ?>> idToEventType = eventTypes.stream().collect(toMap(EventType::id, e -> e));
+    Map<UUID, EventType<?, ?>> idToEventType = eventTypes.stream().collect(toMap(EventType::id, e -> e, (first, _) -> first));
     return idToEventType::get;
   }
 

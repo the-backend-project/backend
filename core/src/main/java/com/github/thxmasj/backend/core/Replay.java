@@ -210,7 +210,7 @@ public final class Replay {
         match(step, steps);
     }
     List<EntityType> notStored = entityTypes.isEmpty() ? List.of() : EntityType.reachable(entityTypes).stream()
-        .filter(model -> !EntityTypes.stored(model))
+        .filter(entityType -> !EntityTypes.stored(entityType))
         .toList();
     List<Step> all = new ArrayList<>();
     List<EventLog> allLogs = new ArrayList<>(logs);
@@ -324,10 +324,10 @@ public final class Replay {
 
   /// The types of the events the transitions of the entity types, and of those they trigger events on, trigger at once,
   /// conditionally, delayed or when reversed
-  private static Set<EventType<?, ?>> triggeredTypes(List<EntityType> models) {
+  private static Set<EventType<?, ?>> triggeredTypes(List<EntityType> entityTypes) {
     Set<EventType<?, ?>> types = new HashSet<>();
-    for (EntityType model : EntityType.reachable(models)) {
-      model.transitions().values().stream().flatMap(List::stream).flatMap(Replay::paths).flatMap(List::stream).forEach(t -> {
+    for (EntityType entityType : EntityType.reachable(entityTypes)) {
+      entityType.transitions().values().stream().flatMap(List::stream).flatMap(Replay::paths).flatMap(List::stream).forEach(t -> {
         t.triggers().forEach(trigger -> types.add(trigger.eventType()));
         types.addAll(t.delayedEventTypes());
         if (t.reverseModel() != null)
@@ -342,18 +342,18 @@ public final class Replay {
   private static Step deduce(Step step, List<EntityType> notStored) {
     EntityType found = null;
     List<TransitionModel<?, ?>> foundPath = null;
-    for (EntityType model : notStored) {
-      for (List<TransitionModel<?, ?>> path : model.transitions().values().stream().flatMap(List::stream).flatMap(Replay::paths).toList()) {
+    for (EntityType entityType : notStored) {
+      for (List<TransitionModel<?, ?>> path : entityType.transitions().values().stream().flatMap(List::stream).flatMap(Replay::paths).toList()) {
         boolean triggersStep = path.stream()
             .flatMap(t -> t.triggers().stream())
             .anyMatch(trigger -> triggers(trigger, step.triggeredType(), step.log().entityType()));
         if (triggersStep) {
           // The same transition may be one of several states
-          if (found == model && foundPath.equals(path))
+          if (found == entityType && foundPath.equals(path))
             continue;
           if (found != null)
             return null;
-          found = model;
+          found = entityType;
           foundPath = path;
         }
       }
@@ -367,11 +367,11 @@ public final class Replay {
   }
 
   /// Whether the trigger, in the transaction, triggers an event of the type on an entity of the entity type
-  private static boolean triggers(EventTrigger<?, ?, ?> trigger, EventType<?, ?> type, EntityType model) {
+  private static boolean triggers(EventTrigger<?, ?, ?> trigger, EventType<?, ?> type, EntityType entityType) {
     return trigger instanceof EventTrigger.Immediate<?, ?, ?>
         && trigger.eventType().equals(type)
         && trigger.entityType() != null
-        && EntityTypeGroup.targets(trigger.entityType(), model);
+        && EntityTypeGroup.targets(trigger.entityType(), entityType);
   }
 
   private static boolean isCausedBy(Step step, Step cause) {
@@ -472,8 +472,8 @@ public final class Replay {
   }
 
   /// Whether an event of the type triggered on an entity of the entity type may store an event of the stored type
-  private static boolean mayStore(EntityType model, EventType<?, ?> triggered, EventType<?, ?> stored) {
-    return model.transitions().values().stream()
+  private static boolean mayStore(EntityType entityType, EventType<?, ?> triggered, EventType<?, ?> stored) {
+    return entityType.transitions().values().stream()
         .flatMap(List::stream)
         .filter(t -> t.eventType().equals(triggered))
         .flatMap(Replay::paths)

@@ -36,7 +36,7 @@ import com.github.thxmasj.backend.core.internal.Transaction;
 import com.github.thxmasj.backend.core.internal.Debug;
 import com.github.thxmasj.backend.core.internal.DelayedEvent;
 import com.github.thxmasj.backend.core.internal.TransitionStep;
-import com.github.thxmasj.backend.core.internal.ResolvedModels;
+import com.github.thxmasj.backend.core.internal.ResolvedEntityTypes;
 import com.github.thxmasj.backend.core.internal.TransitionStep.ActionStep;
 import com.github.thxmasj.backend.core.internal.TransitionStep.AssembleStep;
 import com.github.thxmasj.backend.core.internal.TransitionStep.ChoiceStep;
@@ -95,7 +95,7 @@ public class StateMachine implements AutoCloseable {
   private final List<Looper<?>> workers = new ArrayList<>();
   private final DatabaseClient client;
   private final Storage storage;
-  private final ResolvedModels models;
+  private final ResolvedEntityTypes resolved;
   private final Map<EntityType, Traverser> traversers;
   private final Map<EntityType, List<EventType<?, ?>>> eventTypesByEntityType;
 
@@ -166,11 +166,10 @@ public class StateMachine implements AutoCloseable {
       Listener listener,
       boolean withResolving
   ) {
-    List<EntityType> models = EntityTypeChecks.check(entityTypes);
-    this.traversers = traversers(models);
-    ResolvedModels resolved = ResolvedModels.ofResolved(models);
-    this.models = resolved;
-    Debug.log("Supported entity types:\n" + models.stream().map(EntityType::name).collect(joining("\n")));
+    List<EntityType> checked = EntityTypeChecks.check(entityTypes);
+    this.traversers = traversers(checked);
+    this.resolved = ResolvedEntityTypes.ofResolved(checked);
+    Debug.log("Supported entity types:\n" + checked.stream().map(EntityType::name).collect(joining("\n")));
     this.eventTypesByEntityType = resolved.eventTypesByEntityType();
     this.delayer = delayer != null ? delayer : _ -> Mono.empty();
     if (schemaDataSource != null) {
@@ -219,10 +218,10 @@ public class StateMachine implements AutoCloseable {
   }
 
   /// The traversers of the transitions of the entity types, which are checked
-  private static Map<EntityType, Traverser> traversers(List<EntityType> models) {
+  private static Map<EntityType, Traverser> traversers(List<EntityType> entityTypes) {
     var traversers = new HashMap<EntityType, Traverser>();
-    for (var model : models)
-      traversers.put(model, new Traverser(model));
+    for (var entityType : entityTypes)
+      traversers.put(entityType, new Traverser(entityType));
     return traversers;
   }
 
@@ -451,7 +450,7 @@ public class StateMachine implements AutoCloseable {
   public <T, I, O> Flux<Event<?>> onEvent(Immediate<T, I, O> eventTrigger, T input) {
     EntityType target = eventTrigger.entityType();
     if (target != null && !(target instanceof EntityTypeGroup) && !runs(target))
-      return Flux.error(models.notRun(target, "the state machine"));
+      return Flux.error(resolved.notRun(target, "the state machine"));
     return Flux.defer(() -> onEvent(eventTrigger.correlationId(input), eventTrigger, input, null));
   }
 
@@ -459,7 +458,7 @@ public class StateMachine implements AutoCloseable {
   /// with its id isn't, as it may differ, e.g. be created from other configuration. The entity types run are given by
   /// [#entityTypes()].
   public boolean runs(EntityType entityType) {
-    return models.runs(entityType);
+    return resolved.runs(entityType);
   }
 
   private <T, I, O> Flux<Event<?>> onEvent(
@@ -741,7 +740,7 @@ public class StateMachine implements AutoCloseable {
   /// (see [#runs(EntityType)]).
   public Mono<State> onStatus(EntitySelector entitySelector, EntityType entityType) {
     if (!runs(entityType))
-      return Mono.error(models.notRun(entityType, "the state machine"));
+      return Mono.error(resolved.notRun(entityType, "the state machine"));
     return eventLog(entitySelector, entityType, null)
         .map(log -> traversers.get(entityType).currentState(log))
         .onErrorResume(UnknownEntity.class, _ -> Mono.empty());
@@ -811,10 +810,10 @@ public class StateMachine implements AutoCloseable {
       case EntitySelector.ByIdFromSession _ -> {
         EventLog log = logFromSteps(transitionStep, entityType);
         // The entity type of the session's entity, which is not the target if that is a group
-        EntityType model = log.entityType();
+        EntityType sessionsType = log.entityType();
         UUID id = log.entityId();
-        log = logFromNestedChanges(id, model, transitionStep);
-        if (log == null) yield eventLogByEntityId(model, id);
+        log = logFromNestedChanges(id, sessionsType, transitionStep);
+        if (log == null) yield eventLogByEntityId(sessionsType, id);
         else yield Mono.just(log);
       }
       case ById s -> {
@@ -913,9 +912,9 @@ public class StateMachine implements AutoCloseable {
   private static InTransaction inTransaction(UUID entityId, EntityType entityType, TransitionStep<?> transitionStep) {
     for (var c = transitionStep; c != null; c = c.previous()) {
       if (c instanceof OutputStep<?>(TransitionStep<?> previous, ProcessResult<?> stepOutput)
-          && stepOutput instanceof Accepted<?>(Event<?> event, EntityType model, _)
+          && stepOutput instanceof Accepted<?>(Event<?> event, EntityType acceptedOn, _)
           && event.entityId().equals(entityId)
-          && model.equals(entityType)
+          && acceptedOn.equals(entityType)
           && !(previous instanceof ChoiceStep)) {
         EventLog log = c.inputStep().log();
         // An event which is not stored is not in the log of a stored entity, which the next event stored follows. The
@@ -944,10 +943,10 @@ public class StateMachine implements AutoCloseable {
     var keys = new HashSet<EntityKey>();
     for (var c = tail; c != null; c = c.previous()) {
       if (c instanceof OutputStep<?>(TransitionStep<?> previous, ProcessResult<?> stepOutput)
-          && stepOutput instanceof Accepted<?>(Event<?> event, EntityType model, _)
+          && stepOutput instanceof Accepted<?>(Event<?> event, EntityType entityType, _)
           && !(previous instanceof ChoiceStep)
           && c.inputStep().log().isSessionOnlyWith(event))
-        keys.add(new EntityKey(model.id(), event.entityId()));
+        keys.add(new EntityKey(entityType.id(), event.entityId()));
     }
     return keys;
   }
@@ -984,14 +983,14 @@ public class StateMachine implements AutoCloseable {
   /// all but the last aren't stored, in the order they were calculated, the reverse of the order they are collected in
   private static List<Change> inEmitOrder(List<Change> collected) {
     var position = new IdentityHashMap<Change, Integer>();
-    var modelRank = new HashMap<UUID, Integer>();
+    var entityTypeRank = new HashMap<UUID, Integer>();
     for (Change change : collected) {
       position.put(change, position.size());
-      modelRank.putIfAbsent(change.entityType().id(), modelRank.size());
+      entityTypeRank.putIfAbsent(change.entityType().id(), entityTypeRank.size());
     }
     return collected.stream()
         .sorted(Comparator.<Change>comparingInt(change -> change.newEvent().eventNumber())
-            .thenComparingInt(change -> modelRank.get(change.entityType().id()))
+            .thenComparingInt(change -> entityTypeRank.get(change.entityType().id()))
             .thenComparingInt(change -> -position.get(change)))
         .toList();
   }
@@ -1470,7 +1469,7 @@ public class StateMachine implements AutoCloseable {
 
   /// The entity types the state machine runs: those it was given, and those their transitions trigger events on
   public List<EntityType> entityTypes() {
-    return models.entityTypes();
+    return resolved.entityTypes();
   }
 
   Traverser traverser(EntityType entityType) {

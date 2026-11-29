@@ -32,7 +32,7 @@ import com.github.thxmasj.backend.http.outbox.JsonResponseValidator;
 import com.github.thxmasj.backend.templates.cardpayment.CardPayments;
 import com.github.thxmasj.backend.templates.cardpayment.DummyTransitions;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent;
-import com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds;
+import com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds;
 import com.github.thxmasj.backend.templates.cardpayment.SettlementTransitions;
 import java.time.Duration;
 import java.util.List;
@@ -127,29 +127,29 @@ final class DocExamples {
   // own do, while the others are those of DummyTransitions, which create no requests
   static final CardPayments CardPayments = new CardPayments(
       null,
-      p -> AtMostOnceDispatcher.of(callingBack(OutboxRequestModelIds.Authentication, p, PaymentEvent.AuthenticationResult.class, PaymentEvent.AuthorisationRequested), _ -> null),
-      p -> reversibleDispatcher(OutboxRequestModelIds.Preauthorisation, OutboxRequestModelIds.PreauthorisationRollbackOnAccepted, OutboxRequestModelIds.PreauthorisationRollbackOnUnknown, p),
+      p -> AtMostOnceDispatcher.of(callingBack(OutboxRequestTypeIds.Authentication, p, PaymentEvent.AuthenticationResult.class, PaymentEvent.AuthorisationRequested), _ -> null),
+      p -> reversibleDispatcher(OutboxRequestTypeIds.Preauthorisation, OutboxRequestTypeIds.PreauthorisationRollbackOnAccepted, OutboxRequestTypeIds.PreauthorisationRollbackOnUnknown, p),
       p -> AtMostOnceWithRollbackDispatcher.of(
-          callingBack(OutboxRequestModelIds.Authorisation, OutboxRequestModelIds.AuthorisationRollbackOnAccepted, OutboxRequestModelIds.AuthorisationRollbackOnUnknown, p),
+          callingBack(OutboxRequestTypeIds.Authorisation, OutboxRequestTypeIds.AuthorisationRollbackOnAccepted, OutboxRequestTypeIds.AuthorisationRollbackOnUnknown, p),
           _ -> null,
           (_, _) -> Mono.empty()
       ),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.Capture, p)),
-      p -> reversibleDispatcher(OutboxRequestModelIds.Refund, OutboxRequestModelIds.RefundRollbackOnAccepted, OutboxRequestModelIds.RefundRollbackOnUnknown, p),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.CaptureRequestedTooLate, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.FailedAuthentication, p)),
-      s -> dispatcher(atLeastOnce(SettlementTransitions.OutboxRequestModelIds.Reconciliation, s)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.RolledBackAuthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.RolledBackPreauthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.ApprovedPreauthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.FailedAuthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.ApprovedAuthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.DeclinedAuthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.ApprovedCapture, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.FailedRefund, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.ApprovedRefund, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestModelIds.DeclinedRefund, p)),
-      s -> dispatcher(atLeastOnce(SettlementTransitions.OutboxRequestModelIds.ApprovedCutOff, s))
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.Capture, p)),
+      p -> reversibleDispatcher(OutboxRequestTypeIds.Refund, OutboxRequestTypeIds.RefundRollbackOnAccepted, OutboxRequestTypeIds.RefundRollbackOnUnknown, p),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.CaptureRequestedTooLate, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.FailedAuthentication, p)),
+      s -> dispatcher(atLeastOnce(SettlementTransitions.OutboxRequestTypeIds.Reconciliation, s)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.RolledBackAuthorisation, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.RolledBackPreauthorisation, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.ApprovedPreauthorisation, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.FailedAuthorisation, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.ApprovedAuthorisation, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.DeclinedAuthorisation, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.ApprovedCapture, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.FailedRefund, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.ApprovedRefund, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.DeclinedRefund, p)),
+      s -> dispatcher(atLeastOnce(SettlementTransitions.OutboxRequestTypeIds.ApprovedCutOff, s))
   );
 
   /// An outbox request of the template which triggers the event on the payment with its response when it is accepted

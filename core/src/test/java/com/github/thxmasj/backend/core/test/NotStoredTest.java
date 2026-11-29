@@ -229,8 +229,8 @@ public class NotStoredTest {
     );
   }
 
-  private static EventLog log(EntityType model, List<EventType<?, ?>> types, UUID entityId) {
-    return Init.storage(schema, entityTypes()).eventsByEntityId().execute(model, types, entityId).block();
+  private static EventLog log(EntityType entityType, List<EventType<?, ?>> types, UUID entityId) {
+    return Init.storage(schema, entityTypes()).eventsByEntityId().execute(entityType, types, entityId).block();
   }
 
   private static List<String> events(EventLog log) {
@@ -264,7 +264,7 @@ public class NotStoredTest {
   }
 
   @Test
-  public void theEventsOfAModelNotStoredAreNotStoredButThoseTheyTriggerAre() {
+  public void theEventsOfAnEntityTypeNotStoredAreNotStoredButThoseTheyTriggerAre() {
     Event<?> issued = machine.onEvent(trigger(SecretIssued, Session), "s3cret").blockFirst(Duration.ofSeconds(10));
     assertEquals("s3cret", issued.getUnmarshalledData());
 

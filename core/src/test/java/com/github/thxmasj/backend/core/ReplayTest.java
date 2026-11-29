@@ -46,16 +46,16 @@ class ReplayTest {
 
   private static final ZonedDateTime time = ZonedDateTime.of(2026, 11, 26, 12, 0, 0, 0, ZoneOffset.UTC);
 
-  private static EventLog log(EntityType model, UUID id, ZonedDateTime... timestamps) {
-    List<EventType<Void, Void>> types = model == Order ? List.of(Placed) : List.of(Received, Answered);
+  private static EventLog log(EntityType entityType, UUID id, ZonedDateTime... timestamps) {
+    List<EventType<Void, Void>> types = entityType == Order ? List.of(Placed) : List.of(Received, Answered);
     List<Event<?>> events = new ArrayList<>();
     for (int i = 0; i < timestamps.length; i++)
       events.add(new Event<>(id, i + 1, types.get(i), timestamps[i]));
-    return new EventLog(model, id, List.copyOf(events));
+    return new EventLog(entityType, id, List.copyOf(events));
   }
 
   @Test
-  void eventsOfTheSameTransactionAreTriggeredByTheTriggersOfTheirTypeAndModel() {
+  void eventsOfTheSameTransactionAreTriggeredByTheTriggersOfTheirTypeAndEntityType() {
     EventLog order = log(Order, UUID.randomUUID(), time);
     EventLog request = log(Request, UUID.randomUUID(), time, time);
     Replay replay = Replay.of(order, List.of(request));

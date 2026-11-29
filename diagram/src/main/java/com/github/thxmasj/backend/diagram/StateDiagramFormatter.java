@@ -13,6 +13,7 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.Severity;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.TransitionModel;
+import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.io.BufferedWriter;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -40,26 +41,26 @@ import net.sourceforge.plantuml.SourceStringReader;
 /// hovers over its name.
 public class StateDiagramFormatter {
 
-  private final EntityType model;
+  private final EntityType entityType;
   Map<State, List<TransitionModel<?, ?>>> transitions;
   /// The states shown, besides `Begin`, or null for all
   private final Set<State> only;
 
   /// A state diagram of the transitions of the entity type
-  public StateDiagramFormatter(EntityType model) {
-    this(model, null);
+  public StateDiagramFormatter(EntityType entityType) {
+    this(entityType, null);
   }
 
-  private StateDiagramFormatter(EntityType model, Set<State> only) {
-    this.model = model;
-    this.transitions = Map.copyOf(model.transitions());
+  private StateDiagramFormatter(EntityType entityType, Set<State> only) {
+    this.entityType = entityType;
+    this.transitions = Map.copyOf(entityType.transitions());
     this.only = only;
   }
 
   /// This formatter with only the states and the transitions between them, e.g. the main path of an entity type too
   /// large to show in full. A transition with choices is shown with the alternatives leading to the states.
   public StateDiagramFormatter only(State... states) {
-    return new StateDiagramFormatter(model, Set.of(states));
+    return new StateDiagramFormatter(entityType, Set.of(states));
   }
 
   /// Whether the transition from the state is shown: one to a shown state, or a choice with an alternative which is
@@ -191,7 +192,7 @@ public class StateDiagramFormatter {
   }
 
   private File file(String directory, String suffix) {
-    var file = new File(String.format("%s/%s.%s.%s", directory, model.getClass().getPackageName(), model.name(), suffix));
+    var file = new File(String.format("%s/%s.%s.%s", directory, entityType.getClass().getPackageName(), entityType.name(), suffix));
     //noinspection ResultOfMethodCallIgnored
     file.getParentFile().mkdirs();
     return file;
@@ -413,7 +414,7 @@ public class StateDiagramFormatter {
   // of their severity. The symbols have a text presentation by default, so they are drawn in that colour rather than as
   // emoji. Events of types which are not stored are named in italics.
   static String eventName(EventType<?, ?> eventType, Severity severity) {
-    String name = eventType instanceof EventType.NotStored ? "<i>" + eventType.name() + "</i>" : eventType.name();
+    String name = EventTypes.stored(eventType) ? eventType.name() : "<i>" + eventType.name() + "</i>";
     String symbol = switch (severity) {
       case Info -> null;
       case Warning -> "\u26a0";

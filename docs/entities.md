@@ -41,7 +41,8 @@ The state machine takes the transitions of each entity type from the entity type
 nothing triggers events on, e.g. those of an [inbox](http-inbox.md), and runs them with the entity types their
 transitions trigger events on, and so on, each once. A group triggered on adds no entity types, as its entity types are
 those of the group which are run. When the state machine is created, it checks that every entity type it runs has an
-id of its own, and that no two event types of its transitions have the same id.
+id of its own, and that no two event types of an entity type have the same id. Event types of different entity types
+may have the same id, e.g. every outbox request has event types with the same ids, of its own data types.
 
 An entity type whose transitions depend on configuration, e.g. a lifetime, or the [outbox requests](http-outbox.md) it sends,
 is created from the configuration rather than declared as a constant. That instance is the one triggered on, and
@@ -155,7 +156,7 @@ tested, drawn in the state diagrams and told the [monitoring](monitoring.md), wi
 
 ```java
 // A page rendered from other entities, which is not stored
-EventType<View, Page> PageViewed = EventType.notStored("Page viewed", UUID.fromString("..."), DataType.json(View.class), DataType.json(Page.class));
+EventType.NotStored<View, Page> PageViewed = EventType.notStored("Page viewed", UUID.fromString("..."), DataType.json(View.class), DataType.json(Page.class));
 
 // A secret kept in the browser, of which the event log only has the hash
 onEvent(SignInStarted).to(States.SigningIn)

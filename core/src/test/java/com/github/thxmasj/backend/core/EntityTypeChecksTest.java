@@ -41,19 +41,29 @@ public class EntityTypeChecksTest {
         : EntityType.notStored(Self.name(), Self.id(), () -> transitions));
   }
 
-  /// Two event types with the same id are refused, as event types are equal by their ids and would be taken for each
-  /// other, while the same event type of two entity types is not
+  /// Two event types of an entity type with the same id are refused, as its event log and its transitions tell its
+  /// event types apart by their ids, while event types of different entity types may have the same id, and the same
+  /// event type made twice, with the same name and data types, is not refused
   @Test
-  public void eventTypesWithTheSameIdAreRefused() {
+  public void eventTypesOfAnEntityTypeWithTheSameIdAreRefused() {
     var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a10");
     var placed = EventType.of("Placed", id);
     var sent = EventType.of("Sent", id);
-    var orders = EntityType.of("Orders", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a11"), () -> Map.of(Begin, List.of(onEvent(placed).to(States.Accepted).output())));
-    var letters = EntityType.of("Letters", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a12"), () -> Map.of(Begin, List.of(onEvent(sent).to(States.Accepted).output())));
-    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(orders, letters)));
-    assertTrue(e.getMessage().contains("Event types Placed and Sent have the same id " + id), e.getMessage());
-    var parcels = EntityType.of("Parcels", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a13"), () -> Map.of(Begin, List.of(onEvent(placed).to(States.Accepted).output())));
-    EntityTypeChecks.check(List.of(orders, parcels));
+    var orders = EntityType.of("Orders", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a11"), () -> Map.of(
+        Begin, List.of(onEvent(placed).to(States.Accepted).output()),
+        States.Accepted, List.of(onEvent(sent).toSelf().output())
+    ));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(orders)));
+    assertTrue(e.getMessage().contains("Event types Placed and Sent of entity type Orders have the same id " + id)
+        || e.getMessage().contains("Event types Sent and Placed of entity type Orders have the same id " + id), e.getMessage());
+    var letters = EntityType.of("Letters", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a12"), () -> Map.of(
+        Begin, List.of(onEvent(placed).to(States.Accepted).output())
+    ));
+    var parcels = EntityType.of("Parcels", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a13"), () -> Map.of(
+        Begin, List.of(onEvent(sent).to(States.Accepted).output()),
+        States.Accepted, List.of(onEvent(EventType.of("Sent", id)).toSelf().output())
+    ));
+    EntityTypeChecks.check(List.of(letters, parcels));
   }
 
   /// Shared by the choices, as the same transition reached by more than one path
@@ -303,7 +313,7 @@ public class EntityTypeChecksTest {
 
   /// An entity type whose transitions supplier fails doesn't hide the refusals of another entity type, so both are fixed in one go
   @Test
-  public void aFailingSupplierAndARefusedModelAreBothReported() {
+  public void aFailingSupplierAndARefusedEntityTypeAreBothReported() {
     var failure = new IllegalStateException("Not configured");
     var failing = EntityType.of("Failing", UUID.randomUUID(), () -> {throw failure;});
     var refused = EntityType.of("Refused", UUID.randomUUID(), () -> Map.of(
@@ -324,7 +334,7 @@ public class EntityTypeChecksTest {
 
   /// Two instances of an entity type with the same id are refused, as they may differ
   @Test
-  public void twoModelsWithTheSameIdAreRefused() {
+  public void twoEntityTypesWithTheSameIdAreRefused() {
     var id = UUID.randomUUID();
     var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(
         EntityType.of("First", id, Map::of),

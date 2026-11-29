@@ -43,7 +43,7 @@ public interface HttpInbox {
   EntityTypeGroup Request = EntityTypeGroup.of(
       "Request",
       UUID.fromString("0f3b6e2a-9c41-4d7e-8a15-6b2f9d4c3e71"),
-      model -> model instanceof HttpInboxRequest<?>
+      entityType -> entityType instanceof HttpInboxRequest<?>
   );
 
   EventType<HttpRequest<byte[]>, Void> RequestReceived = EventType.of(
@@ -208,7 +208,7 @@ public interface HttpInbox {
   /// what they lead to is calculated later, so a response given that way is checked only when it is given.
   ///
   static HttpInbox of(List<HttpInboxRequest<?>> requests) {
-    return InboxModels.of(requests);
+    return InboxEntityTypes.of(requests);
   }
 
   /// The entity type routing every request received to the inbox request matching it, and answering it with the
