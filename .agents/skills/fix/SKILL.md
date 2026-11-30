@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Start work on a GitHub issue. Use when the user says "Fix #N" (or invokes /fix N) — assigns the issue to the user and moves it to In Progress on the project board (if they have write access), creates a fresh branch off main in a worktree of its own, asks for confirmation of the plan unless the task is trivial, brings the documentation in line with the change, syncs with main, and opens a PR when the fix is complete.
+description: Start work on a GitHub issue. Use when the user says "Fix #N" (or invokes /fix N) — assigns the issue to the user and moves it to In Progress on the project board (if they have write access), creates a fresh branch off main in a worktree of its own, asks for confirmation of the plan unless the task is trivial, brings the documentation in line with the change, checks the change against the architecture rules, syncs with main, and opens a PR when the fix is complete.
 argument-hint: <issue-number>
 ---
 
@@ -143,7 +143,17 @@ git remote -v
    description, name the pages that were updated, or say why no documentation
    needed to change.
 
-8. **Sync with main before every push.** Before pushing the branch, whether to open
+8. **Check the change against the architecture rules.** Before pushing, check the diff (`git diff <base>/main`)
+   against the architecture rules in [docs/principles.md](../../../docs/principles.md): each layer talks to the
+   others in its own concepts, and doesn't leak the concepts of the layer below through its abstraction. Between
+   modules the module system already stops a new dependency on a package that isn't exported, and within a module
+   the ArchUnit tests check the compiled classes where they exist. What no tool catches is a concept leaking as a
+   name or a string, such as a table name in an exception or in a log message: look for the concepts of a lower
+   layer, such as tables, keys, SQL, drivers or HTTP clients, appearing in a layer above them. If the change would
+   leak a concept, redesign it, or tell the user what would leak and why it can't be avoided, instead of opening
+   the pull request.
+
+9. **Sync with main before every push.** Before pushing the branch, whether to open
    the PR or to update it, bring in what has landed on main since:
 
    ```sh
@@ -155,9 +165,9 @@ git remote -v
    If main moved, resolve any conflicts and run the tests of the affected modules
    again before pushing.
 
-9. **Open a PR when the fix is complete.** Once the issue is resolved, the tests of
+10. **Open a PR when the fix is complete.** Once the issue is resolved, the tests of
    the affected modules pass and the documentation is up to date, commit, sync with
-   main (step 8), push the branch and open the PR without waiting to be asked:
+   main (step 9), push the branch and open the PR without waiting to be asked:
 
    ```sh
    git push -u origin issue-N-<slug>

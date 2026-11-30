@@ -28,6 +28,11 @@ user-level instructions or memory.
 
 - Don't put `--` comments inside SQL strings or text blocks. The SQL is sent to the database as written, comments
   included. Explain the SQL with Java comments outside the string instead.
+- Follow the architecture rules in [Design principles](docs/principles.md), above all that a layer doesn't leak the
+  concepts of the layer below through its abstraction: the state machine speaks of entity types, entities and events,
+  and the storage layer translates tables, keys and database errors into those. Design a change that would leak a
+  concept, such as a table name or a JDBC client in the state machine, differently; if it can't be avoided, raise it
+  with the user before committing.
 
 ## Documentation
 
