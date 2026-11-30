@@ -62,8 +62,8 @@ public class EntitiesByIndex {
           UUID entityTypeId = row.get("EntityTypeId", UUID.class);
           // Rows of entity types unknown to this state machine are skipped
           if (!entityTypes.containsKey(entityTypeId))
-            return Optional.<ModelEvent>empty();
-          return Optional.of(new ModelEvent(entityId, entityTypeId, eventMappers.get(entityTypeId).apply(entityId, row)));
+            return Optional.<TypedEvent>empty();
+          return Optional.of(new TypedEvent(entityId, entityTypeId, eventMappers.get(entityTypeId).apply(entityId, row)));
         })
         .all()
         .flatMap(Mono::justOrEmpty)
@@ -71,20 +71,20 @@ public class EntitiesByIndex {
         .flatMapIterable(events -> {
           Map<UUID, List<Change.Event<?>>> eventsByEntityId = new LinkedHashMap<>();
           Map<UUID, UUID> entityTypeIdByEntityId = new HashMap<>();
-          for (ModelEvent event : events) {
+          for (TypedEvent event : events) {
             entityTypeIdByEntityId.putIfAbsent(event.entityId(), event.entityTypeId());
             eventsByEntityId.computeIfAbsent(event.entityId(), _ -> new ArrayList<>()).add(event.event());
           }
           List<EventLog> eventLogs = new ArrayList<>();
           for (Entry<UUID, List<Change.Event<?>>> entry : eventsByEntityId.entrySet()) {
-            UUID modelId = entityTypeIdByEntityId.get(entry.getKey());
-            EntityType entityType = entityTypes.get(modelId);
+            UUID entityTypeId = entityTypeIdByEntityId.get(entry.getKey());
+            EntityType entityType = entityTypes.get(entityTypeId);
             eventLogs.add(new EventLog(entityType, entry.getKey(), unmodifiableList(entry.getValue())));
           }
           return eventLogs;
         });
   }
 
-  private record ModelEvent(UUID entityId, UUID entityTypeId, Change.Event<?> event) {}
+  private record TypedEvent(UUID entityId, UUID entityTypeId, Change.Event<?> event) {}
 
 }

@@ -28,13 +28,13 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 
-/// The card payment template: the entity types of the merchants, of the payments made to them and of their
-/// settlements, with the outbox requests to the acquirer and the merchants. The models are created together, as they
-/// trigger events on each other.
+/// The card payment template: the entity types of the merchants, of the payments made to them and of their settlements,
+/// with the outbox requests to the acquirer and the merchants. The entity types are created together, as they trigger
+/// events on each other.
 ///
 /// The outbox requests of a payment or a settlement are sent back their outcomes on the payment or the settlement, so
-/// each dispatcher is given as a factory of the model it is dispatched from, its process model, which the factory
-/// builds the outbox request with (see `processModel` of the outbox request builders).
+/// each dispatcher is given as a factory of the entity type it is dispatched from, its process entity type, which the
+/// factory builds the outbox request with (see `processType` of the outbox request builders).
 public final class CardPayments {
 
   private final EntityType merchant;
@@ -67,10 +67,10 @@ public final class CardPayments {
       Function<EntityType, ? extends Dispatcher<Tuple3<Authorisation, Merchant, AcquirerResponse>, ?>> declinedRefund,
       Function<EntityType, ? extends Dispatcher<Tuple2<CutOff, ReconciliationValues>, ?>> approvedCutOff
   ) {
-    // The transitions are created when the state machine first asks for them, after the models are all created
+    // The transitions are created when the state machine first asks for them, after the entity types are all created
     this.merchant = EntityType.of("Merchant", UUID.fromString("3ece621b-2c6a-4e5a-895e-6f7b566ec26f"), this::merchantTransitions);
-    this.payment = EntityType.of("Payment", UUID.fromString("c56dc62e-24e8-43a7-868f-b87720327ff5"), this::paymentTransitionsOfModel);
-    this.settlement = EntityType.of("Settlement", UUID.fromString("fc1d7b4c-92c7-40b3-9f7e-68a84d8d56f1"), this::settlementTransitionsOfModel);
+    this.payment = EntityType.of("Payment", UUID.fromString("c56dc62e-24e8-43a7-868f-b87720327ff5"), this::paymentTransitionsOfEntityType);
+    this.settlement = EntityType.of("Settlement", UUID.fromString("fc1d7b4c-92c7-40b3-9f7e-68a84d8d56f1"), this::settlementTransitionsOfEntityType);
     this.paymentTransitions = new PaymentTransitions(
         tokenDecrypter,
         merchant,
@@ -105,11 +105,11 @@ public final class CardPayments {
     return new MerchantTransitions(settlement).transitions();
   }
 
-  private Map<State, List<TransitionModel<?, ?>>> paymentTransitionsOfModel() {
+  private Map<State, List<TransitionModel<?, ?>>> paymentTransitionsOfEntityType() {
     return paymentTransitions.transitions();
   }
 
-  private Map<State, List<TransitionModel<?, ?>>> settlementTransitionsOfModel() {
+  private Map<State, List<TransitionModel<?, ?>>> settlementTransitionsOfEntityType() {
     return settlementTransitions.transitions();
   }
 
@@ -139,7 +139,7 @@ public final class CardPayments {
   }
 
   /// The merchants, payments and settlements, to give the state machine if no inbox triggers events on them. The state
-  /// machine also runs the models they trigger events on, e.g. the outbox requests and the ids.
+  /// machine also runs the entity types they trigger events on, e.g. the outbox requests and the ids.
   public List<EntityType> entityTypes() {
     return List.of(merchant, payment, settlement);
   }

@@ -1,7 +1,5 @@
 package com.github.thxmasj.backend.backoffice;
 
-import static java.util.function.Function.identity;
-import static java.util.stream.Collectors.toMap;
 
 import com.github.thxmasj.backend.core.BuiltinEventTypes;
 import com.github.thxmasj.backend.core.DataType;
@@ -10,7 +8,8 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.IdEntityType;
 import com.github.thxmasj.backend.core.IndexEntityType;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
-import com.github.thxmasj.backend.core.internal.ResolvedModels;
+import com.github.thxmasj.backend.core.internal.EventTypes;
+import com.github.thxmasj.backend.core.internal.ResolvedEntityTypes;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -40,7 +39,14 @@ final class Graph {
   private final DatabaseClient client;
   private final String schema;
   private final Map<UUID, EntityType> entityTypes;
+  private final ResolvedEntityTypes resolved;
+  /// The event types of any entity type by their ids, for those whose entity type isn't known. The ids of event types
+  /// are unique within an entity type only, e.g. every outbox request has event types with the same ids, so it is one
+  /// of them.
   private final Function<UUID, EventType<?, ?>> eventTypeMapper;
+  /// The event types of the id and index entity types by their ids, for the id and index events of an entity, whose
+  /// entity types aren't stored with them
+  private final Function<UUID, EventType<?, ?>> idAndIndexEventTypes;
   /// The index event types whose keys are entity ids, by which entities refer to other entities
   private final List<EventType<?, ?>> referenceTypes;
   /// The id event types whose ids are strings or UUIDs, which entities can be searched for by
@@ -49,13 +55,17 @@ final class Graph {
   private final List<EventType<?, ?>> searchableIndexTypes;
 
   Graph(DatabaseClient client, String schema, List<? extends EntityType> entityTypes) {
-    ResolvedModels models = ResolvedModels.of(entityTypes);
+    ResolvedEntityTypes resolved = ResolvedEntityTypes.of(entityTypes);
     this.client = client;
     this.schema = schema;
-    this.entityTypes = models.entityTypesById();
-    Map<UUID, EventType<?, ?>> eventTypesById = models.eventTypes().stream().collect(toMap(EventType::id, identity()));
-    this.eventTypeMapper = eventTypesById::get;
-    var eventTypesByType = models.eventTypesByEntityType();
+    this.entityTypes = resolved.entityTypesById();
+    this.resolved = resolved;
+    this.eventTypeMapper = resolved::anyEventType;
+    this.idAndIndexEventTypes = EventTypes.byId(resolved.eventTypesByEntityType().entrySet().stream()
+        .filter(e -> e.getKey() instanceof IdEntityType || e.getKey() instanceof IndexEntityType)
+        .flatMap(e -> e.getValue().stream())
+        .toList())::get;
+    var eventTypesByType = resolved.eventTypesByEntityType();
     var referenceTypes = new LinkedHashSet<EventType<?, ?>>();
     var idTypes = new LinkedHashSet<EventType<?, ?>>();
     var indexTypes = new LinkedHashSet<EventType<?, ?>>();
@@ -179,11 +189,11 @@ final class Graph {
   /// Everything recorded about the entity. Completes empty if there is no such entity.
   Mono<View> view(UUID entityId) {
     return entity(entityId).flatMap(entity -> Mono.zip(
-        events("Event", entityId).collectList(),
-        events("IdEvent", entityId).collectList(),
-        events("IndexEvent", entityId).collectList(),
-        delayed(entityId).map(Optional::of).defaultIfEmpty(Optional.empty()),
-        conditionals(entityId).collectList(),
+        events("Event", entityId, eventTypesOf(entity)).collectList(),
+        events("IdEvent", entityId, idAndIndexEventTypes).collectList(),
+        events("IndexEvent", entityId, idAndIndexEventTypes).collectList(),
+        delayed(entityId, eventTypesOf(entity)).map(Optional::of).defaultIfEmpty(Optional.empty()),
+        conditionals(entityId, eventTypesOf(entity)).collectList(),
         referrers(entityId).collectList()
     ).map(t -> new View(entity, t.getT1(), t.getT2(), t.getT3(), t.getT4(), t.getT5(), t.getT6())));
   }
@@ -210,7 +220,7 @@ final class Graph {
     return query.map(row -> new Listed(
             new Entity(row.get("EntityId", UUID.class), entityType.id(), entityType),
             row.get("Timestamp", LocalDateTime.class),
-            typeName(row.get("Type", UUID.class))
+            typeName(id -> resolved.eventType(entityType, id), row.get("Type", UUID.class))
         ))
         .all();
   }
@@ -282,7 +292,13 @@ final class Graph {
                 .map(t -> new Referrer(entities.get(t.entityId()), t.matchedBy()))));
   }
 
-  private Flux<EventRow> events(String table, UUID entityId) {
+  /// The event types of the entity's type by their ids, or of any entity type if the entity's type isn't known, e.g. as
+  /// it was created by another version of the application
+  private Function<UUID, EventType<?, ?>> eventTypesOf(Entity entity) {
+    return entity.entityType() != null ? id -> resolved.eventType(entity.entityType(), id) : eventTypeMapper;
+  }
+
+  private Flux<EventRow> events(String table, UUID entityId, Function<UUID, EventType<?, ?>> eventTypes) {
     return client.sql(
             "SELECT EventNumber, Type, Data, Timestamp FROM \"{schema}\".\"{table}\" WHERE EntityId=:entityId ORDER BY EventNumber"
                 .replace("{schema}", schema)
@@ -294,13 +310,14 @@ final class Graph {
             row.get("EventNumber", Integer.class),
             row.get("Type", UUID.class),
             row.get("Data", byte[].class),
-            row.get("Timestamp", LocalDateTime.class)
+            row.get("Timestamp", LocalDateTime.class),
+            eventTypes
         ))
         .all();
   }
 
   /// The event the entity is waiting for, unless the entity has had another event since it was scheduled
-  private Mono<Delayed> delayed(UUID entityId) {
+  private Mono<Delayed> delayed(UUID entityId, Function<UUID, EventType<?, ?>> eventTypes) {
     return client.sql(
             """
             SELECT EventNumber, Type, Data, Deadline, Attempt FROM "{schema}"."DelayedTrigger"
@@ -314,7 +331,7 @@ final class Graph {
           int eventNumber = row.get("EventNumber", Integer.class);
           return new Delayed(
               eventNumber,
-              eventRow(eventNumber, row.get("Type", UUID.class), row.get("Data", byte[].class), null),
+              eventRow(eventNumber, row.get("Type", UUID.class), row.get("Data", byte[].class), null, eventTypes),
               row.get("Deadline", LocalDateTime.class),
               row.get("Attempt", Integer.class)
           );
@@ -322,7 +339,7 @@ final class Graph {
         .one();
   }
 
-  private Flux<Conditional> conditionals(UUID entityId) {
+  private Flux<Conditional> conditionals(UUID entityId, Function<UUID, EventType<?, ?>> eventTypes) {
     return client.sql(
             """
             SELECT Type, Data, Timestamp, LastTypes, ReferenceType, IndexKey, TriggerEntityId, TriggerEventNumber
@@ -334,7 +351,8 @@ final class Graph {
         .name("Backoffice.ConditionalTriggers")
         .bind("entityId", entityId)
         .map(row -> new Conditional(
-            eventRow(0, row.get("Type", UUID.class), row.get("Data", byte[].class), row.get("Timestamp", LocalDateTime.class)),
+            eventRow(0, row.get("Type", UUID.class), row.get("Data", byte[].class), row.get("Timestamp", LocalDateTime.class), eventTypes),
+            // The last types and the reference type are of the entity the trigger refers to, whose type isn't stored
             List.of(row.get("LastTypes", String.class).split(",")).stream().map(id -> typeName(uuid(id))).toList(),
             typeName(row.get("ReferenceType", UUID.class)),
             row.get("IndexKey", byte[].class),
@@ -344,18 +362,24 @@ final class Graph {
         .all();
   }
 
-  private EventRow eventRow(int number, UUID typeId, byte[] data, LocalDateTime timestamp) {
-    return new EventRow(number, typeId, eventTypeMapper.apply(typeId), data, timestamp);
+  private EventRow eventRow(int number, UUID typeId, byte[] data, LocalDateTime timestamp, Function<UUID, EventType<?, ?>> eventTypes) {
+    return new EventRow(number, typeId, eventTypes.apply(typeId), data, timestamp);
   }
 
   private Entity entity(UUID entityId, UUID entityTypeId) {
     return new Entity(entityId, entityTypeId, entityTypes.get(entityTypeId));
   }
 
+  /// The name of the event type with the id of any entity type, for one whose entity type isn't known
   private String typeName(UUID typeId) {
+    return typeName(eventTypeMapper, typeId);
+  }
+
+  /// The name of the event type with the id, or the id if there is none
+  private static String typeName(Function<UUID, EventType<?, ?>> eventTypes, UUID typeId) {
     if (typeId == null)
       return "";
-    EventType<?, ?> type = eventTypeMapper.apply(typeId);
+    EventType<?, ?> type = eventTypes.apply(typeId);
     return type != null ? type.name() : typeId.toString();
   }
 

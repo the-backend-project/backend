@@ -24,7 +24,8 @@ import org.junit.jupiter.api.Test;
 import reactor.netty.DisposableServer;
 import tools.jackson.core.JacksonException;
 
-/// Runs the application against the test database, the way it is deployed: migrate as admin, then serve as an ordinary login.
+/// Runs the application against the test database, the way it is deployed: migrate as admin, then serve as an ordinary
+/// login.
 public class HelloWorldTest {
 
   private static final String schema = UUID.randomUUID().toString();

@@ -39,17 +39,17 @@ public final class Backoffice {
   /// @param config                 how the users sign in
   /// @param client                 a client of the database, whose role may read the schema of the application
   /// @param applicationSchema      the schema of the application's state machine
-  /// @param applicationModels      the entity types given to the application's state machine, which with those their
-  ///                               transitions trigger events on give the entity types and
-  ///                               event types of the entities read
+  /// @param applicationEntityTypes      the entity types given to the application's state machine, which with those
+  ///                               their transitions trigger events on give the entity types and event types of the
+  ///                               entities read
   public Backoffice(
       String service,
       Config config,
       DatabaseClient client,
       String applicationSchema,
-      List<? extends EntityType> applicationModels
+      List<? extends EntityType> applicationEntityTypes
   ) {
-    this(service, config, client, applicationSchema, applicationModels, new JdkHttpClient());
+    this(service, config, client, applicationSchema, applicationEntityTypes, new JdkHttpClient());
   }
 
   /// @param forwarder the HTTP client the token requests to the provider are sent with
@@ -58,11 +58,11 @@ public final class Backoffice {
       Config config,
       DatabaseClient client,
       String applicationSchema,
-      List<? extends EntityType> applicationModels,
+      List<? extends EntityType> applicationEntityTypes,
       HttpClient forwarder
   ) {
     Objects.requireNonNull(config, "config");
-    var pages = new Pages(new Graph(client, applicationSchema, applicationModels), service + " backoffice");
+    var pages = new Pages(new Graph(client, applicationSchema, applicationEntityTypes), service + " backoffice");
     this.sessions = new Sessions(config, openIdConnectClient(config), pages, Sessions.files(), forwarder);
   }
 
@@ -84,7 +84,7 @@ public final class Backoffice {
   }
 
   /// The entity type of the sessions, e.g. to draw their state diagram
-  public EntityType sessionModel() {
+  public EntityType sessionEntityType() {
     return sessions.session();
   }
 

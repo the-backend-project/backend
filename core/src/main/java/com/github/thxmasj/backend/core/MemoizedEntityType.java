@@ -3,6 +3,7 @@ package com.github.thxmasj.backend.core;
 import com.github.thxmasj.backend.core.internal.Memoized;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -15,8 +16,8 @@ sealed class MemoizedEntityType implements EntityType {
   private final Memoized<Map<State, List<TransitionModel<?, ?>>>> transitions;
 
   MemoizedEntityType(String name, UUID id, Supplier<Map<State, List<TransitionModel<?, ?>>>> transitions) {
-    this.name = name;
-    this.id = id;
+    this.name = Objects.requireNonNull(name, "name is null");
+    this.id = Objects.requireNonNull(id, "id is null");
     this.transitions = new Memoized<>(transitions, "transitions of entity type " + name);
   }
 

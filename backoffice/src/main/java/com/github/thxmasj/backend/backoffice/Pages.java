@@ -136,7 +136,7 @@ final class Pages {
         rows.append("<tr><td>%s</td><td>%s</td><td>%s</td></tr>\n".formatted(entityLink(match.entity()), escape(match.entity().entityTypeName()), escape(match.matchedBy())));
       return """
           <table>
-          <thead><tr><th>Entity</th><th>Model</th><th>Found by</th></tr></thead>
+          <thead><tr><th>Entity</th><th>Entity type</th><th>Found by</th></tr></thead>
           <tbody>
           %s</tbody>
           </table>

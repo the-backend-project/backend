@@ -44,7 +44,7 @@ import java.util.function.Predicate;
 import reactor.core.publisher.Mono;
 
 /// An outbox request which is dispatched at most once, with request payloads of type `RQ`. It can be rolled back by
-/// rollback models with request payloads of type `RRQ`. The rollback request message is created by a rollback message
+/// rollback outboxes with request payloads of type `RRQ`. The rollback request message is created by a rollback message
 /// creator, from the data the rollback is dispatched with and the request being rolled back. Like the creator of the
 /// request message, it is kept outside the outbox request; it is given to [#withRollback(BiFunction)] or
 /// [#withBatchedRollback(BiFunction)], e.g. by a [Dispatcher], which give a copy of the outbox request with the
@@ -53,14 +53,14 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
 
   private final String name;
   private final UUID id;
-  private final AtLeastOnce<RRQ> rollbackOnAcceptedModel;
-  private final AtLeastOnce<RRQ> rollbackOnUnknownModel;
+  private final AtLeastOnce<RRQ> rollbackOnAcceptedOutbox;
+  private final AtLeastOnce<RRQ> rollbackOnUnknownOutbox;
   private final Shape<?, ?, ?, ?, ?, ?, ?, RQ, ?> shape;
-  /// The creators of the rollback models, given this, which a copy creates its own rollback models with
-  private final Function<AtMostOnce<RQ, RRQ>, AtLeastOnce<RRQ>> rollbackOnAcceptedModelSupplier;
-  private final Function<AtMostOnce<RQ, RRQ>, AtLeastOnce<RRQ>> rollbackOnUnknownModelSupplier;
+  /// The creators of the rollback outboxes, given this, which a copy creates its own rollback outboxes with
+  private final Function<AtMostOnce<RQ, RRQ>, AtLeastOnce<RRQ>> rollbackOnAcceptedOutboxSupplier;
+  private final Function<AtMostOnce<RQ, RRQ>, AtLeastOnce<RRQ>> rollbackOnUnknownOutboxSupplier;
   private final Function<AtMostOnce<RQ, RRQ>, Map<State, List<TransitionModel<?, ?>>>> transitionsCreator;
-  /// The transitions, which are kept once the rollback models they trigger on are created, and so null until then
+  /// The transitions, which are kept once the rollback outboxes they trigger on are created, and so null until then
   private final Memoized<Map<State, List<TransitionModel<?, ?>>>> transitions;
   /// The copies with rollback message creators, see [#withRollback(BiFunction)]
   private final Map<CopyKey, AtMostOnce<RQ, RRQ>> copies = new HashMap<>();
@@ -92,7 +92,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
       DataType<RS> responsePayloadType,
       ForwardAction forward,
       Duration inflightTimeout,
-      EntityType processModel,
+      EntityType processType,
       Callbacks<T1, T2, T3, T4, T5, T6, T7, RS> callbacks,
       ResponseRules<RQ, RS> rules,
       Masking masking
@@ -226,7 +226,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
   }
 
   /// Rolls this request back with data of type `RI`. The rollback request is dispatched by the rollback on accepted
-  /// model if this request was accepted, and by the rollback on unknown model if its outcome is unknown.
+  /// entity type if this request was accepted, and by the rollback on unknown entity type if its outcome is unknown.
   public <RI> EventType<RI, Void> rollbackDispatched() {
     return EventType.of(
         "Rollback dispatched",
@@ -262,22 +262,22 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
             .orElse(log.oneIfExists(shape.validResponseAndUnknown()).orElse(null)));
   }
 
-  public AtLeastOnce<RRQ> rollbackOnAcceptedModel() {
-    return rollbackOnAcceptedModel;
+  public AtLeastOnce<RRQ> rollbackOnAcceptedOutbox() {
+    return rollbackOnAcceptedOutbox;
   }
 
-  public AtLeastOnce<RRQ> rollbackOnUnknownModel() {
-    return rollbackOnUnknownModel;
+  public AtLeastOnce<RRQ> rollbackOnUnknownOutbox() {
+    return rollbackOnUnknownOutbox;
   }
 
-  /// An at-most-once request of the shape, which [AtMostOnceBuilder] builds, with the rollback models created by the
+  /// An at-most-once request of the shape, which [AtMostOnceBuilder] builds, with the rollback outboxes created by the
   /// suppliers, given the outbox request, or none if a supplier is null
   AtMostOnce(
       String name,
       UUID id,
       Shape<?, ?, ?, ?, ?, ?, ?, RQ, ?> shape,
-      Function<AtMostOnce<RQ, RRQ>, AtLeastOnce<RRQ>> rollbackOnAcceptedModelSupplier,
-      Function<AtMostOnce<RQ, RRQ>, AtLeastOnce<RRQ>> rollbackOnUnknownModelSupplier
+      Function<AtMostOnce<RQ, RRQ>, AtLeastOnce<RRQ>> rollbackOnAcceptedOutboxSupplier,
+      Function<AtMostOnce<RQ, RRQ>, AtLeastOnce<RRQ>> rollbackOnUnknownOutboxSupplier
   ) {
     this.name = name;
     this.id = id;
@@ -289,15 +289,15 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
         ))
     );
     this.shape = shape;
-    this.rollbackOnAcceptedModelSupplier = rollbackOnAcceptedModelSupplier;
-    this.rollbackOnUnknownModelSupplier = rollbackOnUnknownModelSupplier;
-    this.rollbackOnAcceptedModel = rollbackOnAcceptedModelSupplier != null ? rollbackOnAcceptedModelSupplier.apply(this) : null;
-    this.rollbackOnUnknownModel = rollbackOnUnknownModelSupplier != null ? rollbackOnUnknownModelSupplier.apply(this) : null;
+    this.rollbackOnAcceptedOutboxSupplier = rollbackOnAcceptedOutboxSupplier;
+    this.rollbackOnUnknownOutboxSupplier = rollbackOnUnknownOutboxSupplier;
+    this.rollbackOnAcceptedOutbox = rollbackOnAcceptedOutboxSupplier != null ? rollbackOnAcceptedOutboxSupplier.apply(this) : null;
+    this.rollbackOnUnknownOutbox = rollbackOnUnknownOutboxSupplier != null ? rollbackOnUnknownOutboxSupplier.apply(this) : null;
     this.transitions = new Memoized<>(this::createTransitions, "transitions of " + name);
   }
 
   /// A copy of the outbox request, with the same name and id, whose transitions are created by the given creator. Its
-  /// rollback models are created by the creators of the outbox request, given the copy, so that they are of the copy.
+  /// rollback outboxes are created by the creators of the outbox request, given the copy, so that they are of the copy.
   private AtMostOnce(
       AtMostOnce<RQ, RRQ> outbox,
       Function<AtMostOnce<RQ, RRQ>, Map<State, List<TransitionModel<?, ?>>>> transitionsCreator
@@ -306,10 +306,10 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
     this.id = outbox.id;
     this.transitionsCreator = transitionsCreator;
     this.shape = outbox.shape;
-    this.rollbackOnAcceptedModelSupplier = outbox.rollbackOnAcceptedModelSupplier;
-    this.rollbackOnUnknownModelSupplier = outbox.rollbackOnUnknownModelSupplier;
-    this.rollbackOnAcceptedModel = rollbackOnAcceptedModelSupplier != null ? rollbackOnAcceptedModelSupplier.apply(this) : null;
-    this.rollbackOnUnknownModel = rollbackOnUnknownModelSupplier != null ? rollbackOnUnknownModelSupplier.apply(this) : null;
+    this.rollbackOnAcceptedOutboxSupplier = outbox.rollbackOnAcceptedOutboxSupplier;
+    this.rollbackOnUnknownOutboxSupplier = outbox.rollbackOnUnknownOutboxSupplier;
+    this.rollbackOnAcceptedOutbox = rollbackOnAcceptedOutboxSupplier != null ? rollbackOnAcceptedOutboxSupplier.apply(this) : null;
+    this.rollbackOnUnknownOutbox = rollbackOnUnknownOutboxSupplier != null ? rollbackOnUnknownOutboxSupplier.apply(this) : null;
     this.transitions = new Memoized<>(this::createTransitions, "transitions of " + name);
   }
 
@@ -358,12 +358,12 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                 .output(d -> tuple(d.t1().t1().t1(), d.t1().t1().t2().entityId())).masked(d -> tuple(shape.maskedRequest(d.t1()), d.t2()))
         ),
         InFlight, list(
-            rollbackOnUnknownModel != null ?
+            rollbackOnUnknownOutbox != null ?
                 onEvent(this.<RI>rollbackDispatched()).to(RolledBack)
                     .assemble(c -> tuple(rollbackContext(c), tuple(c.input(), shape.dispatched(c.log()).t1())))
-                    .trigger(rollbackRequestDispatched.apply(rollbackOnUnknownModel))
+                    .trigger(rollbackRequestDispatched.apply(rollbackOnUnknownOutbox))
                     .withReactive(d -> rollbackMessageCreator.apply(d.t1(), d.t2()))
-                    .on(rollbackOnUnknownModel)
+                    .on(rollbackOnUnknownOutbox)
                     .identifiedBy(newEntityId())
                     .output() : null,
             shape.callbacks().onPeerUnavailable() != null ?
@@ -371,7 +371,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                     .assemble(c -> c.log().entityType())
                     .trigger(shape.callbacks().onPeerUnavailable().eventType())
                     .with(shape.callbacks().onPeerUnavailable().dataAdapter())
-                    .on(shape.processModel())
+                    .on(shape.processType())
                     .identifiedBy(entityIdFromSession())
                     .output() :
                 onEvent(ConnectionFailed).to(Failed).output(),
@@ -380,7 +380,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                     .assemble(c -> c.log().entityType())
                     .trigger(shape.callbacks().onMissingResponse().eventType())
                     .with(shape.callbacks().onMissingResponse().dataAdapter())
-                    .on(shape.processModel())
+                    .on(shape.processType())
                     .identifiedBy(entityIdFromSession())
                     .output() :
                 onEvent(ConnectionDropped).to(Unknown).output(),
@@ -389,7 +389,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                     .assemble(c -> tuple(c.log().entityType(), shape.dispatched(c.log()).t2()))
                     .trigger(shape.callbacks().onMissingResponse().eventType())
                     .with(d -> shape.callbacks().onMissingResponse().dataAdapter().apply(d.t1()))
-                    .on(shape.processModel())
+                    .on(shape.processType())
                     .identifiedBy(d -> entityId(d.t2()))
                     .output() :
                 onEvent(TimeoutExpired).to(Unknown).output(),
@@ -414,7 +414,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                                     .assembleInput()
                                     .trigger(shape.callbacks().onSuccess().eventType())
                                     .with(shape.callbacks().onSuccess().dataAdapter())
-                                    .on(shape.processModel())
+                                    .on(shape.processType())
                                     .identifiedBy(entityIdFromSession())
                                     .output(d -> d.t1()).masked(shape::maskedResponse) :
                                 onEvent(shape.requestAccepted()).to(Accepted)
@@ -428,7 +428,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                                     .assembleInput()
                                     .trigger(shape.callbacks().onFailure().eventType())
                                     .with(shape.callbacks().onFailure().dataAdapter())
-                                    .on(shape.processModel())
+                                    .on(shape.processType())
                                     .identifiedBy(entityIdFromSession())
                                     .output(d -> d.t1()).masked(shape::maskedResponse) :
                                 onEvent(shape.validResponseAndRejected()).to(Failed)
@@ -441,7 +441,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                                     .assembleInput()
                                     .trigger(shape.callbacks().onValidResponseUnknown().eventType())
                                     .with(shape.callbacks().onValidResponseUnknown().dataAdapter())
-                                    .on(shape.processModel())
+                                    .on(shape.processType())
                                     .identifiedBy(entityIdFromSession())
                                     .output(d -> d.t1()).masked(shape::maskedResponse) :
                                 onEvent(shape.validResponseAndUnknown()).to(Unknown)
@@ -464,7 +464,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                                     .assembleInput()
                                     .trigger(shape.callbacks().onInvalidResponseRejection().eventType())
                                     .with(shape.callbacks().onInvalidResponseRejection().dataAdapter())
-                                    .on(shape.processModel())
+                                    .on(shape.processType())
                                     .identifiedBy(entityIdFromSession())
                                     .output(d -> d.t1().t1()).masked(shape.masking()::mask) :
                                 onEvent(shape.invalidResponseAndRejected()).to(Failed)
@@ -477,7 +477,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                                     .assembleInput()
                                     .trigger(shape.callbacks().onInvalidResponseUnknown().eventType())
                                     .with(shape.callbacks().onInvalidResponseUnknown().dataAdapter())
-                                    .on(shape.processModel())
+                                    .on(shape.processType())
                                     .identifiedBy(entityIdFromSession())
                                     .output(d -> d.t1().t1()).masked(shape.masking()::mask) :
                                 onEvent(shape.invalidResponseAndUnknown()).to(Unknown)
@@ -489,21 +489,21 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
         ),
         Intermediate, List.of(),
         Failed, List.of(),
-        Accepted, rollbackOnAcceptedModel != null ? List.of(
+        Accepted, rollbackOnAcceptedOutbox != null ? List.of(
                 onEvent(this.<RI>rollbackDispatched()).to(RolledBack)
                     .assemble(c -> tuple(rollbackContext(c), tuple(c.input(), shape.dispatched(c.log()).t1())))
-                    .trigger(rollbackRequestDispatched.apply(rollbackOnAcceptedModel))
+                    .trigger(rollbackRequestDispatched.apply(rollbackOnAcceptedOutbox))
                     .withReactive(d -> rollbackMessageCreator.apply(d.t1(), d.t2()))
-                    .on(rollbackOnAcceptedModel)
+                    .on(rollbackOnAcceptedOutbox)
                     .identifiedBy(newEntityId())
                     .output()
             ) : List.of(),
-        Unknown, rollbackOnUnknownModel != null ? List.of(
+        Unknown, rollbackOnUnknownOutbox != null ? List.of(
             onEvent(this.<RI>rollbackDispatched()).to(RolledBack)
                 .assemble(c -> tuple(rollbackContext(c), tuple(c.input(), shape.dispatched(c.log()).t1())))
-                .trigger(rollbackRequestDispatched.apply(rollbackOnUnknownModel))
+                .trigger(rollbackRequestDispatched.apply(rollbackOnUnknownOutbox))
                 .withReactive(d -> rollbackMessageCreator.apply(d.t1(), d.t2()))
-                .on(rollbackOnUnknownModel)
+                .on(rollbackOnUnknownOutbox)
                 .identifiedBy(newEntityId())
                 .output()
         ) : List.of(),
@@ -531,7 +531,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
   @Override
   public Map<State, List<TransitionModel<?, ?>>> transitions() {
     var kept = transitions;
-    // Asked for by a creator of a rollback model, before the rollback models are there to trigger on
+    // Asked for by a creator of a rollback outbox, before the rollback outboxes are there to trigger on
     return kept != null ? kept.get() : createTransitions();
   }
 

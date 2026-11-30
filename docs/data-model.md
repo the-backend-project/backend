@@ -94,10 +94,10 @@ One row per entity, inserted together with the entity's first event. `EntityType
 entity is an instance of, which determines its states and transitions. Id and index entities (see below) have no row
 here.
 
-| Column        | SQL Server         | PostgreSQL |
-|---------------|--------------------|------------|
-| EntityId      | `BINARY(16)`       | `UUID`     |
-| EntityTypeId | `BINARY(16)`       | `UUID`     |
+| Column       | SQL Server   | PostgreSQL |
+|--------------|--------------|------------|
+| EntityId     | `BINARY(16)` | `UUID`     |
+| EntityTypeId | `BINARY(16)` | `UUID`     |
 
 ### Event
 
@@ -172,16 +172,16 @@ A worker polls for rows with a passed `Deadline` (`NextDelayedTrigger`). Before 
 forward using exponential backoff and increments `Attempt`, so that the event is retried if processing fails. Rows whose
 event number no longer follows the entity's last event are deleted instead of fired (`DeleteDelayedTrigger`).
 
-| Column        | SQL Server         | PostgreSQL     |
-|---------------|--------------------|----------------|
-| EntityId      | `BINARY(16)`       | `UUID`         |
-| EntityTypeId | `BINARY(16)`       | `UUID`         |
-| EventNumber   | `SMALLINT`         | `SMALLINT`     |
-| Type          | `BINARY(16)`       | `UUID`         |
-| Data          | `VARBINARY(MAX)`   | `BYTEA`        |
-| Deadline      | `DATETIME2(2)`     | `TIMESTAMP(2)` |
-| CorrelationId | `VARCHAR(36)`      | `VARCHAR(36)`  |
-| Attempt       | `INT`              | `INT`          |
+| Column        | SQL Server       | PostgreSQL     |
+|---------------|------------------|----------------|
+| EntityId      | `BINARY(16)`     | `UUID`         |
+| EntityTypeId  | `BINARY(16)`     | `UUID`         |
+| EventNumber   | `SMALLINT`       | `SMALLINT`     |
+| Type          | `BINARY(16)`     | `UUID`         |
+| Data          | `VARBINARY(MAX)` | `BYTEA`        |
+| Deadline      | `DATETIME2(2)`   | `TIMESTAMP(2)` |
+| CorrelationId | `VARCHAR(36)`    | `VARCHAR(36)`  |
+| Attempt       | `INT`            | `INT`          |
 
 ### ConditionalTrigger
 
@@ -193,17 +193,17 @@ type ids. `TriggerEntityId` and `TriggerEventNumber` identify the event whose tr
 The trigger is fired right away if the condition is already met, and otherwise by a worker polling for triggers whose
 condition is met (`ConditionalTriggers`). The row is deleted in the same transaction as the event it fires is inserted.
 
-| Column             | SQL Server         | PostgreSQL     |
-|--------------------|--------------------|----------------|
-| Id                 | `BINARY(16)`       | `UUID`         |
-| EntityId           | `BINARY(16)`       | `UUID`         |
-| EntityTypeId      | `BINARY(16)`       | `UUID`         |
-| TriggerEntityId    | `BINARY(16)`       | `UUID`         |
-| TriggerEventNumber | `INT`              | `INT`          |
-| Type               | `BINARY(16)`       | `UUID`         |
-| Data               | `VARBINARY(MAX)`   | `BYTEA`        |
-| Timestamp          | `DATETIME2`        | `TIMESTAMP`    |
-| LastTypes          | `VARCHAR(370)`     | `VARCHAR(370)` |
-| ReferenceType      | `BINARY(16)`       | `UUID`         |
-| IndexKey           | `VARBINARY(1700)`  | `BYTEA`        |
-| CorrelationId      | `VARCHAR(36)`      | `VARCHAR(36)`  |
+| Column             | SQL Server        | PostgreSQL     |
+|--------------------|-------------------|----------------|
+| Id                 | `BINARY(16)`      | `UUID`         |
+| EntityId           | `BINARY(16)`      | `UUID`         |
+| EntityTypeId       | `BINARY(16)`      | `UUID`         |
+| TriggerEntityId    | `BINARY(16)`      | `UUID`         |
+| TriggerEventNumber | `INT`             | `INT`          |
+| Type               | `BINARY(16)`      | `UUID`         |
+| Data               | `VARBINARY(MAX)`  | `BYTEA`        |
+| Timestamp          | `DATETIME2`       | `TIMESTAMP`    |
+| LastTypes          | `VARCHAR(370)`    | `VARCHAR(370)` |
+| ReferenceType      | `BINARY(16)`      | `UUID`         |
+| IndexKey           | `VARBINARY(1700)` | `BYTEA`        |
+| CorrelationId      | `VARCHAR(36)`     | `VARCHAR(36)`  |

@@ -129,9 +129,9 @@ public abstract class ChangeState {
     };
   }
 
-  /// The event which exists, of the change storing the event of the entity id and number of the key, of an entity
-  /// type whose events are stored in a table of the type of the violation's. The id and index entities of an entity have its entity id,
-  /// so where it is tells them apart.
+  /// The event which exists, of the change storing the event of the entity id and number of the key, of an entity type
+  /// whose events are stored in a table of the type of the violation's. The id and index entities of an entity have its
+  /// entity id, so where it is tells them apart.
   private static EventAlreadyExists eventAlreadyExists(
       PrimaryKeyConstraintViolation violation,
       List<Change> changes

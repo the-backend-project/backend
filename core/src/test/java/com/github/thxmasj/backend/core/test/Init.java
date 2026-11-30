@@ -7,7 +7,7 @@ import com.github.thxmasj.backend.core.database.DataSourceBuilder;
 import com.github.thxmasj.backend.core.database.Database;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.DatabaseClient.Config;
-import com.github.thxmasj.backend.core.internal.ResolvedModels;
+import com.github.thxmasj.backend.core.internal.ResolvedEntityTypes;
 import com.github.thxmasj.backend.core.internal.database.Storage;
 import com.github.thxmasj.backend.core.internal.database.StorageProvider;
 import com.sun.net.httpserver.HttpContext;
@@ -65,7 +65,7 @@ public class Init {
 
   /// The storage of a schema in the test database
   public static Storage storage(String schemaName, List<? extends EntityType> entityTypes) {
-    return StorageProvider.storage(database, client, ResolvedModels.of(entityTypes), schemaName, Clock.systemUTC());
+    return StorageProvider.storage(database, client, ResolvedEntityTypes.of(entityTypes), schemaName, Clock.systemUTC());
   }
 
   public static StateMachine stateMachine(

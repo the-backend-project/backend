@@ -25,8 +25,8 @@ import java.util.function.Predicate;
 /// can be skipped, as it also offers the settings of the steps following it.
 ///
 /// The type of the request payload is introduced by [RequestPayloadTypeStep], the type of the response payload by
-/// [ResponsePayloadTypeStep], and the type of the request payload of the rollback models
-/// by [RollbackOnAcceptedModelStep] or [RollbackOnUnknownModelStep]. Neither the input nor the rollback input is
+/// [ResponsePayloadTypeStep], and the type of the request payload of the rollback outboxes
+/// by [RollbackOnAcceptedOutboxStep] or [RollbackOnUnknownOutboxStep]. Neither the input nor the rollback input is
 /// created by the outbox request; see [Dispatcher].
 public final class AtMostOnceBuilder {
 
@@ -52,15 +52,15 @@ public final class AtMostOnceBuilder {
   }
 
   /// Optional: the inflight timeout defaults to ten seconds.
-  public interface InflightTimeoutStep<RQ, RS> extends ProcessModelStep<RQ, RS> {
+  public interface InflightTimeoutStep<RQ, RS> extends ProcessTypeStep<RQ, RS> {
 
-    ProcessModelStep<RQ, RS> inflightTimeout(Duration inflightTimeout);
+    ProcessTypeStep<RQ, RS> inflightTimeout(Duration inflightTimeout);
   }
 
-  /// Optional: the process model defaults to none, which is sufficient as long as no callback is given.
-  public interface ProcessModelStep<RQ, RS> extends OnPeerUnavailableStep<RQ, RS> {
+  /// Optional: the process entity type defaults to none, which is sufficient as long as no callback is given.
+  public interface ProcessTypeStep<RQ, RS> extends OnPeerUnavailableStep<RQ, RS> {
 
-    OnPeerUnavailableStep<RQ, RS> processModel(EntityType processModel);
+    OnPeerUnavailableStep<RQ, RS> processType(EntityType processType);
   }
 
   /// Optional: the peer unavailable callback defaults to ServiceFoundUnavailable.
@@ -159,13 +159,13 @@ public final class AtMostOnceBuilder {
 
   public interface IsRejectedByInvalidResponseStep<RQ, RS> {
 
-    RollbackOnAcceptedModelStep<RQ> isRejectedByInvalidResponse(
+    RollbackOnAcceptedOutboxStep<RQ> isRejectedByInvalidResponse(
         Predicate<Tuple2<HttpResponse<byte[]>, String>> isRejectedByInvalidResponse
     );
   }
 
-  /// Optional: the masking defaults to [Masking#CREDENTIALS], and the rollback on accepted model to none.
-  public interface RollbackOnAcceptedModelStep<RQ> extends BuildStep<RQ, Void> {
+  /// Optional: the masking defaults to [Masking#CREDENTIALS], and the rollback on accepted entity type to none.
+  public interface RollbackOnAcceptedOutboxStep<RQ> extends BuildStep<RQ, Void> {
 
     /// Masks what the masking gives of the request and the response in the event log, besides [Masking#CREDENTIALS],
     /// which every at-most-once request masks, e.g. the form fields of a token request and the body of its response.
@@ -173,18 +173,18 @@ public final class AtMostOnceBuilder {
     /// request is never sent again, but what reads it from the event log later gets it masked: a request aware content
     /// parser, which parses the response in a later transaction, and the rollback message creator, which must then
     /// create what is masked itself, e.g. take a new access token rather than copy the request's `Authorization`.
-    RollbackOnAcceptedModelStep<RQ> masking(Masking masking);
+    RollbackOnAcceptedOutboxStep<RQ> masking(Masking masking);
 
-    <RRQ> RollbackOnUnknownModelStep<RQ, RRQ> rollbackOnAcceptedModel(AtLeastOnce<RRQ> rollbackOnAcceptedModel);
+    <RRQ> RollbackOnUnknownOutboxStep<RQ, RRQ> rollbackOnAcceptedOutbox(AtLeastOnce<RRQ> rollbackOnAcceptedOutbox);
 
-    <RRQ> BuildStep<RQ, RRQ> rollbackOnUnknownModel(AtLeastOnce<RRQ> rollbackOnUnknownModel);
+    <RRQ> BuildStep<RQ, RRQ> rollbackOnUnknownOutbox(AtLeastOnce<RRQ> rollbackOnUnknownOutbox);
 
   }
 
-  /// Optional: the rollback on unknown model defaults to none.
-  public interface RollbackOnUnknownModelStep<RQ, RRQ> extends BuildStep<RQ, RRQ> {
+  /// Optional: the rollback on unknown entity type defaults to none.
+  public interface RollbackOnUnknownOutboxStep<RQ, RRQ> extends BuildStep<RQ, RRQ> {
 
-    BuildStep<RQ, RRQ> rollbackOnUnknownModel(AtLeastOnce<RRQ> rollbackOnUnknownModel);
+    BuildStep<RQ, RRQ> rollbackOnUnknownOutbox(AtLeastOnce<RRQ> rollbackOnUnknownOutbox);
 
   }
 
@@ -222,7 +222,7 @@ public final class AtMostOnceBuilder {
     private final DataType<RS> responsePayloadType;
     private HttpClient forwarder;
     private Duration inflightTimeout = Duration.ofSeconds(10);
-    private EntityType processModel;
+    private EntityType processType;
     private Callback<EntityType, ?> onPeerUnavailable = new Callback<>(ServiceFoundUnavailable, _ -> null);
     private Callback<EntityType, ?> onMissingResponse = new Callback<>(TimeoutExpired, _ -> null);
     private Callback<Tuple2<HttpResponse<byte[]>, String>, ?> onInvalidResponseRejection = new Callback<>(InvalidResponseReceived, Tuple2::t2);
@@ -243,14 +243,14 @@ public final class AtMostOnceBuilder {
     }
 
     @Override
-    public ProcessModelStep<RQ, RS> inflightTimeout(Duration inflightTimeout) {
+    public ProcessTypeStep<RQ, RS> inflightTimeout(Duration inflightTimeout) {
       this.inflightTimeout = inflightTimeout;
       return this;
     }
 
     @Override
-    public OnPeerUnavailableStep<RQ, RS> processModel(EntityType processModel) {
-      this.processModel = processModel;
+    public OnPeerUnavailableStep<RQ, RS> processType(EntityType processType) {
+      this.processType = processType;
       return this;
     }
 
@@ -319,7 +319,7 @@ public final class AtMostOnceBuilder {
           responsePayloadType,
           forwarder,
           inflightTimeout,
-          processModel,
+          processType,
           onPeerUnavailable,
           onMissingResponse,
           onInvalidResponseRejection,
@@ -338,7 +338,7 @@ public final class AtMostOnceBuilder {
           responsePayloadType,
           forwarder,
           inflightTimeout,
-          processModel,
+          processType,
           onPeerUnavailable,
           onMissingResponse,
           onInvalidResponseRejection,
@@ -351,13 +351,13 @@ public final class AtMostOnceBuilder {
 
   private static final class WithContentParser<RQ, RS> implements OnSuccessStep<RQ, RS>,
       OnFailureStep<RQ, RS>, OnValidResponseUnknownStep<RQ, RS>, IsAcceptedStep<RQ, RS>,
-      IsRejectedStep<RQ, RS>, IsRejectedByInvalidResponseStep<RQ, RS>, RollbackOnAcceptedModelStep<RQ> {
+      IsRejectedStep<RQ, RS>, IsRejectedByInvalidResponseStep<RQ, RS>, RollbackOnAcceptedOutboxStep<RQ> {
 
     private final DataType<RQ> requestPayloadType;
     private final DataType<RS> responsePayloadType;
     private final HttpClient forwarder;
     private final Duration inflightTimeout;
-    private final EntityType processModel;
+    private final EntityType processType;
     private final Callback<EntityType, ?> onPeerUnavailable;
     private final Callback<EntityType, ?> onMissingResponse;
     private final Callback<Tuple2<HttpResponse<byte[]>, String>, ?> onInvalidResponseRejection;
@@ -377,7 +377,7 @@ public final class AtMostOnceBuilder {
         DataType<RS> responsePayloadType,
         HttpClient forwarder,
         Duration inflightTimeout,
-        EntityType processModel,
+        EntityType processType,
         Callback<EntityType, ?> onPeerUnavailable,
         Callback<EntityType, ?> onMissingResponse,
         Callback<Tuple2<HttpResponse<byte[]>, String>, ?> onInvalidResponseRejection,
@@ -389,7 +389,7 @@ public final class AtMostOnceBuilder {
       this.responsePayloadType = responsePayloadType;
       this.forwarder = forwarder;
       this.inflightTimeout = inflightTimeout;
-      this.processModel = processModel;
+      this.processType = processType;
       this.onPeerUnavailable = onPeerUnavailable;
       this.onMissingResponse = onMissingResponse;
       this.onInvalidResponseRejection = onInvalidResponseRejection;
@@ -453,7 +453,7 @@ public final class AtMostOnceBuilder {
     }
 
     @Override
-    public RollbackOnAcceptedModelStep<RQ> isRejectedByInvalidResponse(
+    public RollbackOnAcceptedOutboxStep<RQ> isRejectedByInvalidResponse(
         Predicate<Tuple2<HttpResponse<byte[]>, String>> isRejectedByInvalidResponse
     ) {
       this.isRejectedByInvalidResponse = isRejectedByInvalidResponse;
@@ -461,8 +461,8 @@ public final class AtMostOnceBuilder {
     }
 
     private <RRQ> BuildStep<RQ, RRQ> buildStep(
-        AtLeastOnce<RRQ> rollbackOnAcceptedModel,
-        AtLeastOnce<RRQ> rollbackOnUnknownModel
+        AtLeastOnce<RRQ> rollbackOnAcceptedOutbox,
+        AtLeastOnce<RRQ> rollbackOnUnknownOutbox
     ) {
       var callbacks = new AtMostOnce.Callbacks<>(
           onPeerUnavailable,
@@ -479,38 +479,38 @@ public final class AtMostOnceBuilder {
           responsePayloadType,
           new ForwardAction(forwarder),
           inflightTimeout,
-          processModel,
+          processType,
           callbacks,
           rules,
           Masking.CREDENTIALS.and(masking)
       );
-      return (name, id) -> new AtMostOnce<>(name, id, shape, _ -> rollbackOnAcceptedModel, _ -> rollbackOnUnknownModel);
+      return (name, id) -> new AtMostOnce<>(name, id, shape, _ -> rollbackOnAcceptedOutbox, _ -> rollbackOnUnknownOutbox);
     }
 
     @Override
-    public RollbackOnAcceptedModelStep<RQ> masking(Masking masking) {
+    public RollbackOnAcceptedOutboxStep<RQ> masking(Masking masking) {
       this.masking = this.masking.and(Objects.requireNonNull(masking));
       return this;
     }
 
     @Override
-    public <RRQ> RollbackOnUnknownModelStep<RQ, RRQ> rollbackOnAcceptedModel(AtLeastOnce<RRQ> rollbackOnAcceptedModel) {
-      return new RollbackOnUnknownModelStep<>() {
+    public <RRQ> RollbackOnUnknownOutboxStep<RQ, RRQ> rollbackOnAcceptedOutbox(AtLeastOnce<RRQ> rollbackOnAcceptedOutbox) {
+      return new RollbackOnUnknownOutboxStep<>() {
         @Override
-        public BuildStep<RQ, RRQ> rollbackOnUnknownModel(AtLeastOnce<RRQ> rollbackOnUnknownModel) {
-          return buildStep(rollbackOnAcceptedModel, rollbackOnUnknownModel);
+        public BuildStep<RQ, RRQ> rollbackOnUnknownOutbox(AtLeastOnce<RRQ> rollbackOnUnknownOutbox) {
+          return buildStep(rollbackOnAcceptedOutbox, rollbackOnUnknownOutbox);
         }
 
         @Override
         public AtMostOnce<RQ, RRQ> build(String name, UUID id) {
-          return buildStep(rollbackOnAcceptedModel, null).build(name, id);
+          return buildStep(rollbackOnAcceptedOutbox, null).build(name, id);
         }
       };
     }
 
     @Override
-    public <RRQ> BuildStep<RQ, RRQ> rollbackOnUnknownModel(AtLeastOnce<RRQ> rollbackOnUnknownModel) {
-      return buildStep(null, rollbackOnUnknownModel);
+    public <RRQ> BuildStep<RQ, RRQ> rollbackOnUnknownOutbox(AtLeastOnce<RRQ> rollbackOnUnknownOutbox) {
+      return buildStep(null, rollbackOnUnknownOutbox);
     }
 
     @Override

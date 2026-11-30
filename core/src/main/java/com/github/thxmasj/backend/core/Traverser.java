@@ -18,19 +18,19 @@ import java.util.Map;
 class Traverser {
 
   private final Map<State, List<TransitionModel<?, ?>>> transitions;
-  /// Whether entities of the session only are of the model: all of them if it is not stored, and those an event not
-  /// stored creates otherwise
+  /// Whether entities of the session only are of the entity type: all of them if it is not stored, and those an event
+  /// not stored creates otherwise
   private final boolean hasEntitiesOfTheSessionOnly;
 
-  Traverser(EntityType model) {
-    this.transitions = model.transitions();
-    this.hasEntitiesOfTheSessionOnly = !EntityTypes.stored(model) || transitions.getOrDefault(Begin, List.of()).stream()
+  Traverser(EntityType entityType) {
+    this.transitions = entityType.transitions();
+    this.hasEntitiesOfTheSessionOnly = !EntityTypes.stored(entityType) || transitions.getOrDefault(Begin, List.of()).stream()
         .flatMap(transition -> transition.leaves().stream())
         .anyMatch(leaf -> !EventTypes.stored(leaf.eventType()));
   }
 
-  /// Whether entities of the session only are of the model, which the later transactions of a session find among the
-  /// events of the earlier ones
+  /// Whether entities of the session only are of the entity type, which the later transactions of a session find among
+  /// the events of the earlier ones
   boolean hasEntitiesOfTheSessionOnly() {
     return hasEntitiesOfTheSessionOnly;
   }
@@ -92,15 +92,6 @@ class Traverser {
     }
     return currentState;
   }
-
-//  public TransitionModel<?, ?> accept(State currentState, EventType<?, ?> eventType) {
-//    var availableTransitions = transitions.get(currentState);
-//    if (availableTransitions == null) throw new IllegalStateException("No available transitions for current state " + currentState);
-//    var t = findTransition(eventType, availableTransitions);
-//    if (t == null && eventType == BuiltinEventTypes.Rollback && eventType instanceof EventType.Rollback rollback)
-//      t = onEvent(rollback).toSelf().assembleInput().output(d -> d);
-//    return t;
-//  }
 
   public TransitionModel<?, ?> transitionForEventNumber(EventLog eventLog, int eventNumber) {
     var events = eventLog.events();

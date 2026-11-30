@@ -29,8 +29,8 @@ public class EntityTypesTest {
   )));
   static final EntityTypeGroup Orders = EntityTypeGroup.of("Orders", UUID.randomUUID(), m -> m == Order);
 
-  /// A process triggering an event on the model, directly, in its reversal, in a transition it may choose, or in a
-  /// transition its reversal may choose
+  /// A process triggering an event on the entity type, directly, in its reversal, in a transition it may choose, or in
+  /// a transition its reversal may choose
   private static EntityType process(EntityType target, String how) {
     return EntityType.of("Process", UUID.randomUUID(), () -> Map.of(Begin, List.of(switch (how) {
       case "trigger" -> onEvent(Started).toSelf().trigger(Ordered).on(target).identifiedBy(newEntityId()).output();
@@ -51,7 +51,7 @@ public class EntityTypesTest {
   }
 
   @Test
-  public void modelGivenMoreThanOnceIsKeptOnce() {
+  public void entityTypeGivenMoreThanOnceIsKeptOnce() {
     assertThat(EntityTypes.resolve(List.of(Order, Order))).containsExactly(Order);
   }
 
@@ -63,23 +63,23 @@ public class EntityTypesTest {
   }
 
   @Test
-  public void modelsWithTheSameIdAreRejected() {
+  public void entityTypesWithTheSameIdAreRejected() {
     var copy = EntityType.of("Copy", Order.id(), Map::of);
     assertThatThrownBy(() -> EntityTypes.resolve(List.of(Order, copy)))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("Entity types Order and Copy have the same id " + Order.id());
   }
 
-  /// The models triggered on directly, in a reversal or in a transition chosen are run, after the ones given
+  /// The entity types triggered on directly, in a reversal or in a transition chosen are run, after the ones given
   @Test
-  public void modelsTriggeredOnAreAdded() {
+  public void entityTypesTriggeredOnAreAdded() {
     for (String how : List.of("trigger", "reversal", "choice", "choice in reversal")) {
       var process = process(Order, how);
       assertThat(EntityTypes.resolve(List.of(process))).as(how).containsExactly(process, Order);
     }
   }
 
-  /// The models of a group are those run, so a group triggered on adds none
+  /// The entity types of a group are those run, so a group triggered on adds none
   @Test
   public void groupTriggeredOnIsNotAdded() {
     var responder = EntityType.of("Responder", UUID.randomUUID(), () -> Map.of(Begin, List.of(
@@ -90,7 +90,7 @@ public class EntityTypesTest {
 
   /// E.g. a trigger on an outbox request rather than on the copy of it its dispatcher has
   @Test
-  public void triggerOnAnotherModelWithTheIdOfAModelGivenIsRejected() {
+  public void triggerOnAnotherEntityTypeWithTheIdOfAnEntityTypeGivenIsRejected() {
     var copy = EntityType.of("Order", Order.id(), Order::transitions);
     assertThatThrownBy(() -> EntityTypes.resolve(List.of(copy, process(Order, "trigger"))))
         .isInstanceOf(IllegalArgumentException.class)

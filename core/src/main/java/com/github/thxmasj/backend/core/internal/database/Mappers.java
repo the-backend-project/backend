@@ -1,9 +1,10 @@
 package com.github.thxmasj.backend.core.internal.database;
 
+import static java.util.stream.Collectors.toMap;
+
 import static java.lang.String.format;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
-import static java.util.stream.Collectors.toMap;
 
 import com.github.thxmasj.backend.core.Change;
 import com.github.thxmasj.backend.core.EntityType;
@@ -21,9 +22,15 @@ import java.util.function.Function;
 
 public class Mappers {
 
+  /// The event types of an entity type by their ids, which are unique within it
+  ///
+  /// @throws IllegalStateException if two of the event types have the same id, which the state machine refuses when
+  ///                               it is created
   public static Function<UUID, EventType<?, ?>> eventTypeMapper(List<EventType<?, ?>> eventTypes) {
-    Map<UUID, EventType<?, ?>> idToEventType = eventTypes.stream().collect(toMap(EventType::id, e -> e));
-    return idToEventType::get;
+    Map<UUID, EventType<?, ?>> byId = eventTypes.stream().collect(toMap(EventType::id, e -> e, (one, other) -> {
+      throw new IllegalStateException("Event types " + one.name() + " and " + other.name() + " have the same id " + one.id());
+    }));
+    return byId::get;
   }
 
   /// Maps a row of an event of the entity type to the event as it is stored

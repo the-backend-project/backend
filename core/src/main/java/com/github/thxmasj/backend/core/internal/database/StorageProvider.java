@@ -2,7 +2,7 @@ package com.github.thxmasj.backend.core.internal.database;
 
 import com.github.thxmasj.backend.core.database.Database;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
-import com.github.thxmasj.backend.core.internal.ResolvedModels;
+import com.github.thxmasj.backend.core.internal.ResolvedEntityTypes;
 import java.time.Clock;
 import java.util.ServiceLoader;
 import java.util.ServiceLoader.Provider;
@@ -17,10 +17,10 @@ public interface StorageProvider {
   /// The queries and updates of the schema
   ///
   /// @param client a client of the database
-  /// @param models the entity types the state machine runs, with their event types
+  /// @param resolved the entity types the state machine runs, with their event types
   Storage storage(
       DatabaseClient client,
-      ResolvedModels models,
+      ResolvedEntityTypes resolved,
       String schemaName,
       Clock clock
   );
@@ -29,7 +29,7 @@ public interface StorageProvider {
   static Storage storage(
       Database database,
       DatabaseClient client,
-      ResolvedModels models,
+      ResolvedEntityTypes resolved,
       String schemaName,
       Clock clock
   ) {
@@ -38,6 +38,6 @@ public interface StorageProvider {
         .filter(provider -> provider.database().equals(database.name()))
         .findFirst()
         .orElseThrow(() -> new IllegalArgumentException("No storage of database " + database.name()))
-        .storage(client, models, schemaName, clock);
+        .storage(client, resolved, schemaName, clock);
   }
 }

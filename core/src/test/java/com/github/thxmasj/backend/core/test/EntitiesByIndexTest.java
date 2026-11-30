@@ -106,7 +106,7 @@ public class EntitiesByIndexTest {
     assertNotNull(event2);
     assertEquals(2, event2.eventNumber());
 
-    // Query index again - should still resolve model and reflect 2 events
+    // Query index again - should still resolve entity type and reflect 2 events
     List<EventLog> logs2 = entitiesByIndex.execute(customerId, customerReferenced).collectList().block();
     assertNotNull(logs2);
     assertEquals(1, logs2.size());
@@ -137,10 +137,10 @@ public class EntitiesByIndexTest {
   static EventType<UUID, UUID> InvoiceCreated = EventType.of("Invoice created", UUID.fromString("4b8e2f0a-6c1d-4e7b-9a3f-2d5c8b1e7f60"), DataType.uuid());
   static EventType<UUID, UUID> ShippingRequested = EventType.of("Shipping requested", UUID.fromString("c3a9e1d7-0f4b-4c8e-b2d6-7e1f5a9c3b80"), DataType.uuid());
 
-  /// The last created entity of the triggered model referencing the id is selected, not an earlier one or one of
-  /// another model referencing the same id
+  /// The last created entity of the triggered entity type referencing the id is selected, not an earlier one or one of
+  /// another entity type referencing the same id
   @Test
-  public void lastReferencingSelectsLastEntityOfModel() {
+  public void lastReferencingSelectsLastEntityOfEntityType() {
     var entityTypes = List.of(Order, Invoice, Shipper, Index);
     String schema = UUID.randomUUID().toString();
     StateMachine machine = Init.stateMachine(schema, entityTypes);

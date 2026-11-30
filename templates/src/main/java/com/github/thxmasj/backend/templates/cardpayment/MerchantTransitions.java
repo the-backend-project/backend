@@ -41,7 +41,7 @@ public class MerchantTransitions {
 
   private final EntityType settlement;
 
-  /// @param settlement the model of the settlements of the merchants
+  /// @param settlement the entity type of the settlements of the merchants
   MerchantTransitions(EntityType settlement) {
     this.settlement = settlement;
   }

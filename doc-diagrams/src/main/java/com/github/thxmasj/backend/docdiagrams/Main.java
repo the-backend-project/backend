@@ -73,15 +73,15 @@ public class Main {
   /// from the inbox, and authenticated and authorised by outbox requests, in three transactions
   private static void sequenceDiagrams() throws IOException {
     var name = "com.github.thxmasj.backend.diagram.sequence.";
-    var models = EntityType.reachable(DocExamples.PaymentInbox.entityTypes());
+    var entityTypes = EntityType.reachable(DocExamples.PaymentInbox.entityTypes());
     sequenceDiagram(
         name + "Payment",
-        models,
+        entityTypes,
         log(DocExamples.CardPayments.payment(),
             at(1, "Payment request validated"), at(2, "Authorization requested"), at(3, "Authorization approved")),
         log(DocExamples.PaymentRequest, at(1, "Request accepted"), at(2, "Request completed")),
-        log(model(models, "Authentication"), at(1, "Request dispatched"), at(2, "Request accepted")),
-        log(model(models, "Authorisation"), at(2, "Request dispatched"), at(3, "Request accepted")),
+        log(entityType(entityTypes, "Authentication"), at(1, "Request dispatched"), at(2, "Request accepted")),
+        log(entityType(entityTypes, "Authorisation"), at(2, "Request dispatched"), at(3, "Request accepted")),
         // Opened before the payment, by the cut-off of the previous settlement
         log(DocExamples.CardPayments.settlement(), at(0, "Settlement opened"), at(3, "Merchant credited"))
     );
@@ -102,13 +102,13 @@ public class Main {
         .formatToImage(directory));
   }
 
-  private static EntityType model(List<EntityType> models, String name) {
-    return models.stream().filter(m -> m.name().equals(name)).findFirst().orElseThrow();
+  private static EntityType entityType(List<EntityType> entityTypes, String name) {
+    return entityTypes.stream().filter(m -> m.name().equals(name)).findFirst().orElseThrow();
   }
 
-  private static void sequenceDiagram(String fileName, List<? extends EntityType> models, EventLog log, EventLog... related)
+  private static void sequenceDiagram(String fileName, List<? extends EntityType> entityTypes, EventLog log, EventLog... related)
       throws IOException {
-    var formatter = new SequenceDiagramFormatter(log, List.of(related), models);
+    var formatter = new SequenceDiagramFormatter(log, List.of(related), entityTypes);
     System.out.println(formatter.formatToImage(new File(directory, fileName + ".svg")));
   }
 
@@ -122,7 +122,7 @@ public class Main {
   }
 
   private static void identityProvider() throws IOException {
-    // The token lifetime is configuration, and doesn't change the model
+    // The token lifetime is configuration, and doesn't change the entity type
     var tokenLifetime = Duration.ofMinutes(5);
     var name = "com.github.thxmasj.backend.identityprovider";
     stateDiagram(name + ".Client", Clients.Client);
@@ -140,20 +140,20 @@ public class Main {
   }
 
   private static void backoffice() throws IOException {
-    // The model doesn't depend on the configuration, which is only used when a request is handled
+    // The entity type doesn't depend on the configuration, which is only used when a request is handled
     var config = new Backoffice.Config(URI.create("https://backoffice.example.com"), URI.create("https://login.example.com"), "backoffice", null, "openid", "roles", Set.of("backoffice"), Duration.ofHours(8));
     var backoffice = new Backoffice("Example", config, null, "example", List.of());
-    stateDiagram("com.github.thxmasj.backend.backoffice.BackofficeSession", backoffice.sessionModel());
+    stateDiagram("com.github.thxmasj.backend.backoffice.BackofficeSession", backoffice.sessionEntityType());
   }
 
-  private static void stateDiagram(EntityType model) throws IOException {
-    System.out.println(new StateDiagramFormatter(model).formatToImage(directory));
+  private static void stateDiagram(EntityType entityType) throws IOException {
+    System.out.println(new StateDiagramFormatter(entityType).formatToImage(directory));
   }
 
   /// For the entity types of the apps, which are created with `EntityType.of` and so would be named after the
   /// package of the core library
-  private static void stateDiagram(String fileName, EntityType model) throws IOException {
-    System.out.println(new StateDiagramFormatter(model).formatToImage(new File(directory, fileName + ".svg")));
+  private static void stateDiagram(String fileName, EntityType entityType) throws IOException {
+    System.out.println(new StateDiagramFormatter(entityType).formatToImage(new File(directory, fileName + ".svg")));
   }
 
   /// A diagram drawn by hand in Graphviz, from a resource next to this class

@@ -291,8 +291,8 @@ public class ConditionalTriggerTest {
     assertEquals(2, batchEventCount(machine, batch.entityId()));
   }
 
-  /// A conditional trigger on an entity of the session only, as its model is not stored, is deleted as it fires, rather
-  /// than firing again
+  /// A conditional trigger on an entity of the session only, as its entity type is not stored, is deleted as it fires,
+  /// rather than firing again
   @Test
   public void conditionalTriggerOnAnEntityOfTheSessionOnlyIsDeleted() throws Exception {
     var machine = stateMachine(UUID.randomUUID().toString());

@@ -38,7 +38,7 @@ public class EventsByEntityId {
   }
 
   public Mono<EventLog> execute(EntityType entityType, List<EventType<?, ?>> eventTypes, UUID entityId) {
-    String sqlToPrepare = requireNonNull(sqls.get(entityType), "Unknown model " + entityType.name());
+    String sqlToPrepare = requireNonNull(sqls.get(entityType), "Unknown entity type " + entityType.name());
     var eventMapper = Mappers.eventMapper(entityType, eventTypes, clock);
     return client.sql(sqlToPrepare)
         .name("EventsByEntityId")

@@ -3,7 +3,7 @@ package com.github.thxmasj.backend.core;
 import java.util.Objects;
 import java.util.UUID;
 
-/// The event types created by the factory methods of [EventType], equal if their ids are, whatever their kind
+/// The event types created by the factory methods of [EventType], equal if their kinds and ids are
 sealed class BasicEventType<I, O> implements EventType<I, O> {
 
   private final String name;
@@ -45,7 +45,7 @@ sealed class BasicEventType<I, O> implements EventType<I, O> {
 
   @Override
   public boolean equals(Object o) {
-    return o instanceof BasicEventType<?, ?> that && id.equals(that.id);
+    return o != null && o.getClass() == getClass() && id.equals(((BasicEventType<?, ?>) o).id);
   }
 
   @Override

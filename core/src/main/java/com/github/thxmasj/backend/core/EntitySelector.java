@@ -48,10 +48,9 @@ public sealed class EntitySelector permits ById, ByIdFromSession, ByIdEvent, ByL
     return new ById(entityId.value(), AlwaysCreate);
   }
 
-  /// The entity of the model, or of a model in the group, that the session last took a transition on, e.g. the inbox
-  /// request an application responds to. The session is the transactions an event leads to through actions, and the
-  /// entity is found in any of them, see
-  /// [sessions](https://the-backend-project.github.io/backend/sessions/).
+  /// The entity of the entity type, or of an entity type in the group, that the session last took a transition on, e.g.
+  /// the inbox request an application responds to. The session is the transactions an event leads to through actions,
+  /// and the entity is found in any of them, see [sessions](https://the-backend-project.github.io/backend/sessions/).
   public static <T> Function<T, ByIdFromSession> entityIdFromSession() {
     return _ -> new ByIdFromSession();
   }
@@ -89,8 +88,9 @@ public sealed class EntitySelector permits ById, ByIdFromSession, ByIdEvent, ByL
   }
 
   /// The existing entity created last of those referencing the id, i.e. having an index event of the type with the id
-  /// as data. Only entities of the model the event is triggered on are considered, so that e.g. the outbox request of
-  /// one model that a process dispatched is found among the requests of other models it dispatched.
+  /// as data. Only entities of the entity type the event is triggered on are considered, so that e.g. the outbox
+  /// request of one entity type that a process dispatched is found among the requests of other entity types it
+  /// dispatched.
   public static ByLastReferencing lastReferencing(EventType<?, UUID> type, UUID id) {
     return new ByLastReferencing(type, id);
   }

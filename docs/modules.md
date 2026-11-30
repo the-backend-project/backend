@@ -6,11 +6,11 @@
 | [http](http-outbox.md#dispatching-a-request)                          | HTTP messages, HTTP clients and their data types, shared by http-inbox and http-outbox         |
 | [database-mssql, database-pgsql-*](databases.md)                      | The SQL of a database and the driver it is reached through, one module per database and driver |
 | [http-inbox](http-inbox.md)                                           | Inboxes: entity types receiving HTTP requests and routing them to the entities of an application |
-| [http-outbox](http-outbox.md)                                         | Outboxes: entity types sending HTTP requests at least once or at most once                    |
+| [http-outbox](http-outbox.md)                                         | Outboxes: entity types sending HTTP requests at least once or at most once                     |
 | [backoffice](backoffice.md)                                           | A web application for users signed in with OpenID Connect to look into the entities of an application |
 | [test-api](testing.md)                                                | An API for tests to look into and manipulate the database of a state machine                   |
 | [diagram](diagrams.md)                                                | State diagrams of entity types, ER diagrams of bounded contexts, sequence diagrams of logs     |
-| [templates](cardpayments.md)                                          | Ready-made entity types of a domain, such as card payments                                    |
+| [templates](cardpayments.md)                                          | Ready-made entity types of a domain, such as card payments                                     |
 
 An application depends on core, the database module of its database, and http-inbox and http-outbox if it receives or
 sends HTTP requests. Core knows nothing of HTTP: the HTTP messages and clients are in http, which http-inbox and

@@ -77,7 +77,7 @@ public class NotStoredTest {
   static EntityType Account = EntityType.of("Account", UUID.fromString("8d4b0f2a-6e3c-4a91-b7d5-e9c1f3a5b067"), NotStoredTest::accountTransitions);
   static EntityType Views = EntityType.of("Views", UUID.fromString("b6e2a8d4-0c5f-4e17-9a3b-f1d7c9e5a283"), NotStoredTest::viewTransitions);
   static EntityType SignIn = EntityType.of("SignIn", UUID.fromString("f3a7c1e5-9d2b-4f68-8c0a-b4e6d8f0a159"), NotStoredTest::signInTransitions);
-  /// A model which is not stored
+  /// An entity type which is not stored
   static EntityType.NotStored Session = EntityType.notStored("Session", UUID.fromString("0d6b2f8e-4a1c-4b73-95e7-c3a9f5d1b724"), NotStoredTest::sessionTransitions);
 
   enum VisitStates implements State { Open, Closed }
@@ -228,8 +228,8 @@ public class NotStoredTest {
     );
   }
 
-  private static EventLog log(EntityType model, List<EventType<?, ?>> types, UUID entityId) {
-    return Init.storage(schema, entityTypes()).eventsByEntityId().execute(model, types, entityId).block();
+  private static EventLog log(EntityType entityType, List<EventType<?, ?>> types, UUID entityId) {
+    return Init.storage(schema, entityTypes()).eventsByEntityId().execute(entityType, types, entityId).block();
   }
 
   private static List<String> events(EventLog log) {
@@ -263,7 +263,7 @@ public class NotStoredTest {
   }
 
   @Test
-  public void theEventsOfAModelNotStoredAreNotStoredButThoseTheyTriggerAre() {
+  public void theEventsOfAnEntityTypeNotStoredAreNotStoredButThoseTheyTriggerAre() {
     Event<?> issued = machine.onEvent(trigger(SecretIssued, Session), "s3cret").blockFirst(Duration.ofSeconds(10));
     assertEquals("s3cret", issued.data());
 

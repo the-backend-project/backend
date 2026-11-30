@@ -277,7 +277,7 @@ public class BackofficeTest {
     // The code was redeemed by an outbox request of the session
     assertThat(eventData(backofficeSchema, Sessions.CodeRedemptionRequested)).isNotEmpty();
     assertThat(eventData(schema, Sessions.PageViewed)).isEmpty();
-    // and the application's models are listed, not the backoffice's
+    // and the application's entity types are listed, not the backoffice's
     var home = get(server, "/backoffice/", cookie).body();
     assertThat(home).contains(">Order<").doesNotContain("BackofficeSession");
   }
@@ -343,9 +343,9 @@ public class BackofficeTest {
   void resourcesAreNotStored() throws Exception {
     assertThat(get(server, "/health", null).statusCode()).isEqualTo(200);
     assertThat(get(server, "/backoffice/static/backoffice.css", null).statusCode()).isEqualTo(200);
-    long resources = Init.client().sql("SELECT CAST(COUNT(*) AS INT) AS N FROM \"" + backofficeSchema + "\".\"Entity\" WHERE EntityTypeId=:model")
+    long resources = Init.client().sql("SELECT CAST(COUNT(*) AS INT) AS N FROM \"" + backofficeSchema + "\".\"Entity\" WHERE EntityTypeId=:entityType")
         .name("Test.Resources")
-        .bind("model", UUID.fromString("8e3c1a6f-4b2d-4d97-a5e0-2f7b9c4d1e83"))
+        .bind("entityType", UUID.fromString("8e3c1a6f-4b2d-4d97-a5e0-2f7b9c4d1e83"))
         .map(row -> row.get("N", Integer.class).longValue())
         .one()
         .block();

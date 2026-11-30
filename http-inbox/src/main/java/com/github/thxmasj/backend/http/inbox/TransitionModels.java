@@ -40,7 +40,7 @@ import static com.github.thxmasj.backend.http.inbox.HttpInbox.States.RejectedRol
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.States.RolledBack;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.States.RollingBack;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.States.Routed;
-import static com.github.thxmasj.backend.http.inbox.RequestRoutingModel.RequestRouting;
+import static com.github.thxmasj.backend.http.inbox.RequestRoutingType.RequestRouting;
 import static java.util.stream.Collectors.toSet;
 
 import com.github.thxmasj.backend.core.EventType.Rollback.Data;
@@ -666,7 +666,7 @@ interface TransitionModels {
           EventType<?, ?> triggered = trigger.eventType();
           if (target instanceof EntityTypeGroup group && group.includes(request))
             given.add(new Given(event, triggered));
-          else if (!(target instanceof EntityTypeGroup) && !isInboxModel(target))
+          else if (!(target instanceof EntityTypeGroup) && !isInboxEntityType(target))
             toVisit.addLast(new Event(target, triggered));
         }
       }
@@ -674,8 +674,8 @@ interface TransitionModels {
     return given;
   }
 
-  private static boolean isInboxModel(EntityType model) {
-    return model instanceof HttpInboxRequest<?> || RequestRouting.includes(model) || model.equals(MessageIds) || model.equals(Index);
+  private static boolean isInboxEntityType(EntityType entityType) {
+    return entityType instanceof HttpInboxRequest<?> || RequestRouting.includes(entityType) || entityType.equals(MessageIds) || entityType.equals(Index);
   }
 
   /// The triggers of the transition and of the transitions it may choose, which trigger their events at once. A
