@@ -192,17 +192,24 @@ The kit is taken from `main` on GitHub rather than from the checkout, which the 
 `./sandbox/backend` works too, e.g. to try a change to the kit, but then an agent in an earlier sandbox could have
 changed it.
 
-Give each sandbox the GitHub token of the account its agent works as, and the agent's own key. The sandbox's proxy adds
-the token to requests to GitHub, so `git` and `gh` work in the sandbox, but the token itself never enters it and your
-own login stays out of reach. `--command` takes a command run on the host that prints the token, for example from a
-`gh` login of the agent's account in a configuration directory of its own:
+Give each sandbox the GitHub token of the account its agent works as. The sandbox's proxy adds the token to requests to
+GitHub, so `git` and `gh` work in the sandbox, but the token itself never enters it and your own login stays out of
+reach. `--command` takes a command run on the host that prints the token, for example from a `gh` login of the agent's
+account in a configuration directory of its own:
 
 ```shell
 sbx secret set github --sandbox backend-claude --command 'GH_CONFIG_DIR=$HOME/.config/gh-claude gh auth token'
 sbx secret set github --sandbox backend-vibe --command 'GH_CONFIG_DIR=$HOME/.config/gh-vibe gh auth token'
-sbx secret set anthropic --sandbox backend-claude
-sbx secret set mistral --sandbox backend-vibe
 ```
+
+Each agent also needs access to its model:
+
+- **Claude Code** with a Claude subscription: run `/login` in Claude Code the first time it starts in the sandbox. The
+  sign-in is done on the host, and the sandbox doesn't get the token. With an API key instead:
+  `sbx secret set anthropic --sandbox backend-claude`.
+- **Mistral Vibe**: `sbx secret set mistral --sandbox backend-vibe`, with a key created under Code > Vibe CLI in the
+  [Mistral console](https://console.mistral.ai), which uses your Mistral plan before any pay-as-you-go charges. Vibe's
+  sign-in in the browser isn't used in the sandbox.
 
 The commits are made as the user git is configured with in the sandbox, which starts out without one. Set the agent's
 account once, in each sandbox:
