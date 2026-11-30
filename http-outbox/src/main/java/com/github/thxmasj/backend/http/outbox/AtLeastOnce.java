@@ -66,42 +66,6 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
       ShapeEventTypes<RQ, RS> eventTypes
   ) {
 
-    Shape(
-        DataType<RQ> requestPayloadType,
-        DataType<RS> responsePayloadType,
-        BiFunction<TransitionContext<Void>, HttpRequest<RQ>, HttpRequest<RQ>> repeatMessageCreator,
-        ForwardAction forward,
-        Duration inflightTimeout,
-        com.github.thxmasj.backend.core.EntityType processType,
-        Callback<HttpResponse<RS>, S> onSuccess,
-        Function<HttpResponse<byte[]>, Validated<RS>> contentParser,
-        BiFunction<HttpRequest<RQ>, HttpResponse<byte[]>, Validated<RS>> requestAwareContentParser,
-        Predicate<HttpResponse<RS>> isAccepted,
-        Predicate<HttpResponse<RS>> isFailureTransient,
-        Predicate<Tuple2<HttpResponse<byte[]>, String>> isRejectedByInvalidResponse,
-        Predicate<Tuple2<HttpResponse<byte[]>, String>> isFailureByInvalidResponseTransient,
-        Predicate<RetryContext> isAttemptAvailable,
-        Function<RetryContext, Duration> backoffAlgorithm
-    ) {
-      this(
-          requestPayloadType,
-          responsePayloadType,
-          repeatMessageCreator,
-          forward,
-          inflightTimeout,
-          processType,
-          onSuccess,
-          contentParser,
-          requestAwareContentParser,
-          isAccepted,
-          isFailureTransient,
-          isRejectedByInvalidResponse,
-          isFailureByInvalidResponseTransient,
-          isAttemptAvailable,
-          backoffAlgorithm,
-          ShapeEventTypes.of(requestPayloadType, responsePayloadType)
-      );
-    }
 
     Function<TransitionContext<Void>, RetryContext> retry() {
       return c -> new RetryContext(
@@ -112,64 +76,31 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
     }
 
     long attempts(EventLog log) {
-      return log.count(retryScheduled()) + 1;
+      return log.count(eventTypes.retryScheduled()) + 1;
     }
 
-    EventType<RetryContext, Void> retryScheduled() {
-      return eventTypes.retryScheduled();
-    }
 
-    EventType<Void, Void> attemptsExhausted() {
-      return eventTypes.attemptsExhausted();
-    }
 
-    EventType<HttpRequest<RQ>, Tuple2<HttpRequest<RQ>, UUID>> requestDispatched() {
-      return eventTypes.requestDispatched();
-    }
 
-    EventType<BatchedRequest<RQ>, Tuple2<HttpRequest<RQ>, UUID>> batchedRequestDispatched() {
-      return eventTypes.batchedRequestDispatched();
-    }
 
     /// The request message and the process id of the dispatched request, whether batched or not.
     Tuple2<HttpRequest<RQ>, UUID> dispatched(EventLog log) {
-      return log.one(requestDispatched(), batchedRequestDispatched());
+      return log.one(eventTypes.requestDispatched(), eventTypes.batchedRequestDispatched());
     }
 
     Optional<Tuple2<HttpRequest<RQ>, UUID>> dispatchedIfExists(EventLog log) {
-      return log.oneIfExists(requestDispatched()).or(() -> log.oneIfExists(batchedRequestDispatched()));
+      return log.oneIfExists(eventTypes.requestDispatched()).or(() -> log.oneIfExists(eventTypes.batchedRequestDispatched()));
     }
 
-    EventType<Void, HttpRequest<RQ>> requestRedispatched() {
-      return eventTypes.requestRedispatched();
-    }
 
     // Intermediate
     /// The valid response, and whether the request has been accepted before, i.e. is accepted again after a redispatch
-    EventType<HttpResponse<RS>, Tuple2<HttpResponse<RS>, Boolean>> validResponse() {
-      return eventTypes.validResponse();
-    }
 
-    EventType<HttpResponse<RS>, HttpResponse<RS>> requestReceivedAndRejected() {
-      return eventTypes.requestReceivedAndRejected();
-    }
 
-    EventType<Void, HttpResponse<RS>> requestReceivedAndRejectedTransiently() {
-      return eventTypes.requestReceivedAndRejectedTransiently();
-    }
 
-    EventType<HttpResponse<RS>, HttpResponse<RS>> requestReceivedAndRejectedPermanently() {
-      return eventTypes.requestReceivedAndRejectedPermanently();
-    }
 
-    EventType<Tuple2<HttpResponse<byte[]>, String>, HttpResponse<byte[]>> invalidResponseAndRejectedPermanently() {
-      return eventTypes.invalidResponseAndRejectedPermanently();
-    }
 
     // Leaf
-    EventType<HttpResponse<RS>, HttpResponse<RS>> requestAccepted() {
-      return eventTypes.requestAccepted();
-    }
 
     /// Made once, as the transitions of an entity type share its event types
     record ShapeEventTypes<RQ, RS>(
@@ -259,12 +190,12 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
 
   @Override
   public EventType<HttpRequest<RQ>, ?> requestDispatched() {
-    return shape.requestDispatched();
+    return shape.eventTypes().requestDispatched();
   }
 
   @Override
   public EventType<BatchedRequest<RQ>, ?> batchedRequestDispatched() {
-    return shape.batchedRequestDispatched();
+    return shape.eventTypes().batchedRequestDispatched();
   }
 
   /// Sends the request again, when it has been accepted or is dead, as a retry would: what the repeat message creator
@@ -273,7 +204,7 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
   /// the success callback is triggered unless the request was accepted before, and if it is rejected permanently or its
   /// attempts run out, it is dead. Select the request by [HttpOutboxRequest#dispatchedBy].
   public EventType<Void, HttpRequest<RQ>> requestRedispatched() {
-    return shape.requestRedispatched();
+    return shape.eventTypes().requestRedispatched();
   }
 
   @Override
@@ -292,11 +223,11 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
   }
 
   public boolean scheduledRedispatch(EventLog log) {
-    return log.exists(shape.retryScheduled());
+    return log.exists(shape.eventTypes().retryScheduled());
   }
 
   public HttpRequest<RQ> redispatchedRequest(EventLog log) {
-    return log.oneIfExists(shape.requestRedispatched()).orElse(null);
+    return log.oneIfExists(shape.eventTypes().requestRedispatched()).orElse(null);
   }
 
   public HttpRequest<RQ> request(boolean optional, EventLog log) {
@@ -305,7 +236,7 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
 
   private HttpRequest<RQ> request(boolean optional, Shape<RQ, ?, ?> shape, EventLog log) {
     return optional ?
-        log.oneIfExists(shape.requestRedispatched())
+        log.oneIfExists(shape.eventTypes().requestRedispatched())
             .orElse(shape.dispatchedIfExists(log).map(d -> d.t1()).orElse(null)) :
         shape.dispatched(log).t1();
   }
@@ -316,10 +247,10 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
   }
 
   private <RS> HttpResponse<RS> response(Shape<RQ, RS, ?> shape, EventLog log) {
-    return log.oneIfExists(shape.requestAccepted())
-        .orElse(log.oneIfExists(shape.invalidResponseAndRejectedPermanently())
+    return log.oneIfExists(shape.eventTypes().requestAccepted())
+        .orElse(log.oneIfExists(shape.eventTypes().invalidResponseAndRejectedPermanently())
             .map(d -> new HttpResponse<>(d.statusCode(), d.reasonPhrase(), d.headers(), (RS) null))
-            .orElse(log.oneIfExists(shape.requestReceivedAndRejectedPermanently())
+            .orElse(log.oneIfExists(shape.eventTypes().requestReceivedAndRejectedPermanently())
                 .orElse(null)));
   }
 
@@ -366,7 +297,8 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
         isRejectedByInvalidResponse,
         isFailureByInvalidResponseTransient,
         isAttemptAvailable,
-        backoffAlgorithm
+        backoffAlgorithm,
+        Shape.ShapeEventTypes.of(requestPayloadType, responsePayloadType)
     );
   }
 
@@ -409,9 +341,9 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
                 .assemble(shape.retry())
                 .when(shape.isAttemptAvailable)
                 .then(
-                    onEvent(shape.retryScheduled()).to(Compensating)
+                    onEvent(shape.eventTypes().retryScheduled()).to(Compensating)
                         .assembleInput()
-                        .trigger(shape.requestRedispatched()).after(shape.backoffAlgorithm)
+                        .trigger(shape.eventTypes().requestRedispatched()).after(shape.backoffAlgorithm)
                         .output(),
                     d -> d
                 )
@@ -420,9 +352,9 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
                 .assemble(shape.retry())
                 .when(shape.isAttemptAvailable)
                 .then(
-                    onEvent(shape.retryScheduled()).to(Compensating)
+                    onEvent(shape.eventTypes().retryScheduled()).to(Compensating)
                         .assembleInput()
-                        .trigger(shape.requestRedispatched()).after(shape.backoffAlgorithm)
+                        .trigger(shape.eventTypes().requestRedispatched()).after(shape.backoffAlgorithm)
                         .output(),
                     d -> d
                 )
@@ -431,9 +363,9 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
                 .assemble(shape.retry())
                 .when(shape.isAttemptAvailable())
                 .then(
-                    onEvent(shape.retryScheduled()).to(Compensating)
+                    onEvent(shape.eventTypes().retryScheduled()).to(Compensating)
                         .assembleInput()
-                        .trigger(shape.requestRedispatched()).after(shape.backoffAlgorithm)
+                        .trigger(shape.eventTypes().requestRedispatched()).after(shape.backoffAlgorithm)
                         .output(),
                     d -> d
                 )
@@ -470,9 +402,9 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
                                         .assemble(shape.retry())
                                         .when(shape.isAttemptAvailable())
                                         .then(
-                                            onEvent(shape.retryScheduled()).to(Compensating)
+                                            onEvent(shape.eventTypes().retryScheduled()).to(Compensating)
                                                 .assembleInput()
-                                                .trigger(shape.requestRedispatched()).after(shape.backoffAlgorithm)
+                                                .trigger(shape.eventTypes().requestRedispatched()).after(shape.backoffAlgorithm)
                                                 .output(),
                                             d -> d
                                         )
@@ -480,7 +412,7 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
                                     _ -> null
                                 )
                                 .otherwise(
-                                    onEvent(shape.invalidResponseAndRejectedPermanently()).to(Dead)
+                                    onEvent(shape.eventTypes().invalidResponseAndRejectedPermanently()).to(Dead)
                                         .severity(Severity.Error)
                                         .assembleInput()
                                         .output(d -> d.t1())
@@ -491,9 +423,9 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
                                 .assemble(shape.retry())
                                 .when(shape.isAttemptAvailable())
                                 .then(
-                                    onEvent(shape.retryScheduled()).to(Compensating)
+                                    onEvent(shape.eventTypes().retryScheduled()).to(Compensating)
                                         .assembleInput()
-                                        .trigger(shape.requestRedispatched()).after(shape.backoffAlgorithm())
+                                        .trigger(shape.eventTypes().requestRedispatched()).after(shape.backoffAlgorithm())
                                         .output(),
                                     d -> d
                                 )
@@ -513,7 +445,7 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
   /// The request is sent again, as the repeat message creator makes it of the dispatched request, whether by a retry or
   /// on demand when it has been accepted or given up
   private TransitionModel<Void, HttpRequest<RQ>> redispatchTransition(Shape<RQ, ?, ?> shape) {
-    return onEvent(shape.requestRedispatched()).to(InFlight)
+    return onEvent(shape.eventTypes().requestRedispatched()).to(InFlight)
         .assemble(c -> shape.repeatMessageCreator().apply(c, shape.dispatched(c.log()).t1()))
         .trigger(shape.forward()).with(d -> shape.forward().message(toHttpRequest(d, shape.requestPayloadType())))
         .trigger(TimeoutExpired).after(_ -> shape.inflightTimeout())
@@ -522,15 +454,15 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
 
   /// The request is given up, as no attempt is available
   private TransitionModel<Void, Void> attemptsExhaustedTransition(Shape<RQ, ?, ?> shape) {
-    return onEvent(shape.attemptsExhausted()).to(Dead).severity(Severity.Error).output();
+    return onEvent(shape.eventTypes().attemptsExhausted()).to(Dead).severity(Severity.Error).output();
   }
 
   private <RS, S> TransitionModel<HttpResponse<RS>, Tuple2<HttpResponse<RS>, Boolean>>
   validResponseTransition(
       Shape<RQ, RS, S> shape
   ) {
-    return onEvent(shape.validResponse()).to(Intermediate)
-            .assemble(c -> tuple(c.input(), c.log().exists(shape.requestAccepted())))
+    return onEvent(shape.eventTypes().validResponse()).to(Intermediate)
+            .assemble(c -> tuple(c.input(), c.log().exists(shape.eventTypes().requestAccepted())))
             .when(d -> shape.isAccepted.test(d.t1()) && !d.t2())
             .then(requestAcceptedTransition(shape), d -> d.t1())
             // A redispatched accepted request is accepted again without the success callback, which the process has had
@@ -543,14 +475,14 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
       Shape<RQ, RS, S> shape
   ) {
     return shape.onSuccess() != null ?
-        onEvent(shape.requestAccepted()).to(Accepted)
+        onEvent(shape.eventTypes().requestAccepted()).to(Accepted)
             .assemble(c -> tuple(c.input(), shape.dispatched(c.log()).t2()))
             .trigger(shape.onSuccess().eventType())
             .with(d -> shape.onSuccess().dataAdapter().apply(d.t1()))
             .on(shape.processType())
             .identifiedBy(d -> entityId(d.t2()))
             .output(d -> d.t1().t1()) :
-        onEvent(shape.requestAccepted()).to(Accepted)
+        onEvent(shape.eventTypes().requestAccepted()).to(Accepted)
             .assembleInput()
             .output(d -> d);
   }
@@ -558,7 +490,7 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
   private <RS, S> TransitionModel<HttpResponse<RS>, HttpResponse<RS>> requestAcceptedAgainTransition(
       Shape<RQ, RS, S> shape
   ) {
-    return onEvent(shape.requestAccepted()).to(Accepted)
+    return onEvent(shape.eventTypes().requestAccepted()).to(Accepted)
         .assembleInput()
         .output(d -> d);
   }
@@ -566,17 +498,17 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
   private <RS, S> TransitionModel<HttpResponse<RS>, HttpResponse<RS>> requestReceivedAndRejectedTransition(
       Shape<RQ, RS, S> shape
   ) {
-    return onEvent(shape.requestReceivedAndRejected()).to(Intermediate)
+    return onEvent(shape.eventTypes().requestReceivedAndRejected()).to(Intermediate)
         .assembleInput()
         .when(shape.isFailureTransient())
         .then(
-            onEvent(shape.requestReceivedAndRejectedTransiently()).to(Intermediate)
+            onEvent(shape.eventTypes().requestReceivedAndRejectedTransiently()).to(Intermediate)
                 .assemble(shape.retry())
                 .when(shape.isAttemptAvailable())
                 .then(
-                    onEvent(shape.retryScheduled()).to(Compensating)
+                    onEvent(shape.eventTypes().retryScheduled()).to(Compensating)
                         .assembleInput()
-                        .trigger(shape.requestRedispatched()).after(shape.backoffAlgorithm())
+                        .trigger(shape.eventTypes().requestRedispatched()).after(shape.backoffAlgorithm())
                         .output(),
                     d -> d
                 )
@@ -584,7 +516,7 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
             _ -> null
         )
         .otherwise(
-            onEvent(shape.requestReceivedAndRejectedPermanently()).to(Dead).severity(Severity.Error)
+            onEvent(shape.eventTypes().requestReceivedAndRejectedPermanently()).to(Dead).severity(Severity.Error)
                 .assembleInput()
                 .output(d -> d)
         );
@@ -618,7 +550,7 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
     return HttpOutboxRequest.combine(
         Map.of(
             Begin, List.of(
-                onEvent(shape.requestDispatched()).to(InFlight)
+                onEvent(shape.eventTypes().requestDispatched()).to(InFlight)
                     .assemble(c -> tuple(
                         c.input(),
                         c.triggerEvent(), // process id
@@ -637,7 +569,7 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
                     .after(_ -> shape.inflightTimeout)
 
                     .output(d -> tuple(d.t1().t1(), d.t1().t2().entityId())),
-                onEvent(shape.batchedRequestDispatched()).to(InFlight)
+                onEvent(shape.eventTypes().batchedRequestDispatched()).to(InFlight)
                     .assemble(c -> tuple(
                         c.input().request(),
                         c.triggerEvent(), // process id

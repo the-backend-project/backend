@@ -43,7 +43,6 @@ final class Graph {
   /// The event types of any entity type by their ids, for those whose entity type isn't known. The ids of event types
   /// are unique within an entity type only, e.g. every outbox request has event types with the same ids, so it is one
   /// of them.
-  private final Function<UUID, EventType<?, ?>> eventTypeMapper;
   /// The event types of the id and index entity types by their ids, for the id and index events of an entity, whose
   /// entity types aren't stored with them
   private final Function<UUID, EventType<?, ?>> idAndIndexEventTypes;
@@ -60,7 +59,6 @@ final class Graph {
     this.schema = schema;
     this.entityTypes = resolved.entityTypesById();
     this.resolved = resolved;
-    this.eventTypeMapper = resolved::anyEventType;
     this.idAndIndexEventTypes = EventTypes.byId(resolved.eventTypesByEntityType().entrySet().stream()
         .filter(e -> e.getKey() instanceof IdEntityType || e.getKey() instanceof IndexEntityType)
         .flatMap(e -> e.getValue().stream())
@@ -295,7 +293,7 @@ final class Graph {
   /// The event types of the entity's type by their ids, or of any entity type if the entity's type isn't known, e.g. as
   /// it was created by another version of the application
   private Function<UUID, EventType<?, ?>> eventTypesOf(Entity entity) {
-    return entity.entityType() != null ? id -> resolved.eventType(entity.entityType(), id) : eventTypeMapper;
+    return entity.entityType() != null ? id -> resolved.eventType(entity.entityType(), id) : resolved::anyEventType;
   }
 
   private Flux<StoredEvent> events(String table, UUID entityId, Function<UUID, EventType<?, ?>> eventTypes) {
@@ -372,7 +370,7 @@ final class Graph {
 
   /// The name of the event type with the id of any entity type, for one whose entity type isn't known
   private String typeName(UUID typeId) {
-    return typeName(eventTypeMapper, typeId);
+    return typeName(resolved::anyEventType, typeId);
   }
 
   /// The name of the event type with the id, or the id if there is none

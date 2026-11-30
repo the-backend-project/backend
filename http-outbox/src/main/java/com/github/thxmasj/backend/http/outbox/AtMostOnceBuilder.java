@@ -482,7 +482,8 @@ public final class AtMostOnceBuilder {
           processType,
           callbacks,
           rules,
-          Masking.CREDENTIALS.and(masking)
+          Masking.CREDENTIALS.and(masking),
+          AtMostOnce.Shape.ShapeEventTypes.of(requestPayloadType, responsePayloadType)
       );
       return (name, id) -> new AtMostOnce<>(name, id, shape, _ -> rollbackOnAcceptedOutbox, _ -> rollbackOnUnknownOutbox);
     }

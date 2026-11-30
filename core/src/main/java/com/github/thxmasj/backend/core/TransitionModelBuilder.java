@@ -333,7 +333,9 @@ public class TransitionModelBuilder<I, T, O> {
         Function<T, UUID> indexKey
     ) {
 
-      /// The condition is met when the last event of every referenced entity is one of the given types.
+      /// The condition is met when the last event of every referenced entity is one of the given types. The types are
+      /// matched by their ids alone, whatever the entity types of the referenced entities, so an event of another event
+      /// type with the same id, of another entity type referenced by the same key, meets it too (see [EventType]).
       public ConditionalWithEventType<I, T, O, I1, O1> is(EventType<?, ?>... lastTypes) {
         if (lastTypes.length == 0 || lastTypes.length > 10)
           throw new IllegalArgumentException("Between 1 and 10 last event types must be given");

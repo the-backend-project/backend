@@ -92,7 +92,7 @@ public final class ResolvedEntityTypes {
   public EventType<?, ?> requireEventType(EntityType entityType, UUID id) {
     EventType<?, ?> eventType = eventType(entityType, id);
     if (eventType == null)
-      throw new MappingFailure("No event type for type id " + id + " in entity type " + entityType.name());
+      throw new MappingFailure("No event type for type id " + id + (entityType != null ? " in entity type " + entityType.name() : ""));
     return eventType;
   }
 

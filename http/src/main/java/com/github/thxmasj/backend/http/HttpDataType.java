@@ -5,8 +5,7 @@ import java.util.Objects;
 
 public class HttpDataType {
 
-  /// The data type of HTTP requests with their bodies as bytes, the same instance on every call, so that event types made
-  /// with it again are equal (see [com.github.thxmasj.backend.core.EventType])
+  /// The data type of HTTP requests with their bodies as bytes. It has no state, so every call gives the same instance.
   public static DataType<HttpRequest<byte[]>> forRequest() {
     return REQUEST;
   }
@@ -32,8 +31,8 @@ public class HttpDataType {
     return new RequestDataType<>(payloadType);
   }
 
-  /// The data type of HTTP responses with their bodies as bytes, the same instance on every call, so that event types
-  /// made with it again are equal
+  /// The data type of HTTP responses with their bodies as bytes. It has no state, so every call gives the same
+  /// instance.
   public static DataType<HttpResponse<byte[]>> forResponse() {
     return RESPONSE;
   }

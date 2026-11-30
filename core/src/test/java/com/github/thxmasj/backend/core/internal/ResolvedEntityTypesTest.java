@@ -28,6 +28,9 @@ public class ResolvedEntityTypesTest {
     assertThat(resolved.eventType(orders, id)).isSameAs(placed);
     assertThat(resolved.eventType(parcels, id)).isSameAs(sent);
     assertThat(resolved.requireAnyEventType(id)).isIn(placed, sent);
+    assertThatThrownBy(() -> resolved.requireEventType(null, id))
+        .isInstanceOf(MappingFailure.class)
+        .hasMessage("No event type for type id " + id);
     var unknown = UUID.randomUUID();
     assertThatThrownBy(() -> resolved.requireAnyEventType(unknown))
         .isInstanceOf(MappingFailure.class)

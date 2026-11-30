@@ -107,7 +107,11 @@ A transition has four kinds of triggers:
   replaces, so a transition can't have two, which the state machine checks when it is created, and a transaction which
   would leave two on an entity with the same event number fails.
 * **Conditional triggers** trigger an event when the last event of every referenced entity is one of the given types,
-  e.g. when all the requests of a batch are completed. They are also fired by a worker.
+  e.g. when all the requests of a batch are completed. They are also fired by a worker. The types are matched by their
+  ids alone, whatever the entity types of the referenced entities, as the requests of a batch may be of several
+  outboxes, whose `Request accepted` has the same id. Event types of different entity types may have the same id, so
+  an event of another entity type referenced by the same key, of an event type with the id of one of the given types,
+  meets the condition too. Give the given types ids which the other event types of those entity types don't have.
 * **Actions** are side effects outside the database, such as sending an HTTP request. They are run after the
   transaction is committed, and their outcome is fed back to the entity as a new event. The outcome is the next event
   after the one which triggered the action, like a delayed trigger: if another event is stored on the entity first,

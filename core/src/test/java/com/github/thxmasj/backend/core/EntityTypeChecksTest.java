@@ -67,7 +67,7 @@ public class EntityTypeChecksTest {
   }
 
   /// An event type is made once and shared by the transitions, so one made twice is refused, even if the two are equal,
-  /// as they could differ, e.g. in their data types. One made once is not.
+  /// as they could differ, e.g. in their data types, once however many transitions use it. One made once is not.
   @Test
   public void anEventTypeMadeTwiceIsRefused() {
     var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a18");
@@ -76,12 +76,17 @@ public class EntityTypeChecksTest {
         Begin, List.of(onEvent(once).to(States.Accepted).output()),
         States.Accepted, List.of(onEvent(once).toSelf().output())
     ))));
+    // The second one is used twice, and refused once
+    var again = EventType.of("Sent", id);
     var parcels = EntityType.of("Parcels", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1a"), () -> Map.of(
         Begin, List.of(onEvent(EventType.of("Sent", id)).to(States.Accepted).output()),
-        States.Accepted, List.of(onEvent(EventType.of("Sent", id)).toSelf().output())
+        States.Accepted, List.of(onEvent(again).to(States.Rejected).output()),
+        States.Rejected, List.of(onEvent(again).toSelf().output())
     ));
     var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(parcels)));
-    assertTrue(e.getMessage().contains("Event type Sent with id " + id + " is made twice"), e.getMessage());
+    String refusal = "Event type Sent with id " + id + " is made twice";
+    assertTrue(e.getMessage().contains(refusal), e.getMessage());
+    assertEquals(e.getMessage().indexOf(refusal), e.getMessage().lastIndexOf(refusal), e.getMessage());
   }
 
   /// A failure in checking the ids of the event types, e.g. of a transition on an event type which is null, is reported

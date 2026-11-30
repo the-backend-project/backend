@@ -28,6 +28,7 @@ import java.time.ZonedDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -296,11 +297,7 @@ public class TestApi {
 
   /// The entity type with the id, e.g. of an event log read
   private EntityType entityType(UUID id) {
-    try {
-      return resolved.requireEntityType(id);
-    } catch (MappingFailure e) {
-      throw new IllegalStateException(e.getMessage() + ". Is it in the entity types given to the test API?", e);
-    }
+    return given(() -> resolved.requireEntityType(id));
   }
 
   private List<EventType<?, ?>> eventTypes(EntityType entityType) {
@@ -311,17 +308,20 @@ public class TestApi {
   /// types are unique within an entity type only, e.g. every outbox request has event types with the same ids, so it is
   /// one of them.
   private EventType<?, ?> eventType(UUID id) {
-    try {
-      return resolved.requireAnyEventType(id);
-    } catch (MappingFailure e) {
-      throw new IllegalStateException(e.getMessage() + ". Is it in the entity types given to the test API?", e);
-    }
+    return given(() -> resolved.requireAnyEventType(id));
   }
 
   /// The event type with the id of the entity type
   private EventType<?, ?> eventType(EntityType entityType, UUID id) {
+    return given(() -> resolved.requireEventType(entityType, id));
+  }
+
+  /// What the lookup finds among the entity types given to the test API
+  ///
+  /// @throws IllegalStateException if it isn't among them, with a hint
+  private static <T> T given(Supplier<T> lookup) {
     try {
-      return resolved.requireEventType(entityType, id);
+      return lookup.get();
     } catch (MappingFailure e) {
       throw new IllegalStateException(e.getMessage() + ". Is it in the entity types given to the test API?", e);
     }

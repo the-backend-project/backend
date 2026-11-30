@@ -106,28 +106,6 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
       ShapeEventTypes<RQ, RS> eventTypes
   ) {
 
-    Shape(
-        DataType<RQ> requestPayloadType,
-        DataType<RS> responsePayloadType,
-        ForwardAction forward,
-        Duration inflightTimeout,
-        EntityType processType,
-        Callbacks<T1, T2, T3, T4, T5, T6, T7, RS> callbacks,
-        ResponseRules<RQ, RS> rules,
-        Masking masking
-    ) {
-      this(
-          requestPayloadType,
-          responsePayloadType,
-          forward,
-          inflightTimeout,
-          processType,
-          callbacks,
-          rules,
-          masking,
-          ShapeEventTypes.of(requestPayloadType, responsePayloadType)
-      );
-    }
 
     /// The request as stored, masked as bytes. A body which can't be read as the payload once masked is stored as none.
     HttpRequest<RQ> maskedRequest(HttpRequest<RQ> request) {
@@ -156,46 +134,19 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
       }
     }
 
-    EventType<HttpRequest<RQ>, Tuple2<HttpRequest<RQ>, UUID>> requestDispatched() {
-      return eventTypes.requestDispatched();
-    }
 
-    EventType<BatchedRequest<RQ>, Tuple2<HttpRequest<RQ>, UUID>> batchedRequestDispatched() {
-      return eventTypes.batchedRequestDispatched();
-    }
 
     /// The request message and the process id of the dispatched request, whether batched or not.
     Tuple2<HttpRequest<RQ>, UUID> dispatched(EventLog log) {
-      return log.one(requestDispatched(), batchedRequestDispatched());
+      return log.one(eventTypes.requestDispatched(), eventTypes.batchedRequestDispatched());
     }
     // Intermediate
-    EventType<HttpResponse<RS>, HttpResponse<RS>> validResponse() {
-      return eventTypes.validResponse();
-    }
     // Intermediate
-    EventType<Tuple2<HttpResponse<byte[]>, String>, Tuple2<HttpResponse<byte[]>, String>> invalidResponse() {
-      return eventTypes.invalidResponse();
-    }
     // Leaf
-    EventType<HttpResponse<RS>, HttpResponse<RS>> requestAccepted() {
-      return eventTypes.requestAccepted();
-    }
     // Leaf
-    EventType<HttpResponse<RS>, HttpResponse<RS>> validResponseAndRejected() {
-      return eventTypes.validResponseAndRejected();
-    }
     // Leaf
-    EventType<HttpResponse<RS>, HttpResponse<RS>> validResponseAndUnknown() {
-      return eventTypes.validResponseAndUnknown();
-    }
     // Leaf
-    EventType<Tuple2<HttpResponse<byte[]>, String>, HttpResponse<byte[]>> invalidResponseAndRejected() {
-      return eventTypes.invalidResponseAndRejected();
-    }
     // Leaf
-    EventType<Tuple2<HttpResponse<byte[]>, String>, HttpResponse<byte[]>> invalidResponseAndUnknown() {
-      return eventTypes.invalidResponseAndUnknown();
-    }
 
 
     /// Made once, as the transitions of an entity type share its event types
@@ -274,12 +225,12 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
 
   @Override
   public EventType<HttpRequest<RQ>, ?> requestDispatched() {
-    return shape.requestDispatched();
+    return shape.eventTypes().requestDispatched();
   }
 
   @Override
   public EventType<BatchedRequest<RQ>, ?> batchedRequestDispatched() {
-    return shape.batchedRequestDispatched();
+    return shape.eventTypes().batchedRequestDispatched();
   }
 
   /// Rolls this request back with data of type `RI`. The rollback request is dispatched by the rollback on accepted
@@ -310,9 +261,9 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
   }
 
   private <RS> HttpResponse<RS> response(Shape<?, ?, ?, ?, ?, ?, ?, ?, RS> shape, EventLog log) {
-    return log.oneIfExists(shape.requestAccepted())
-        .orElse(log.oneIfExists(shape.validResponseAndRejected())
-            .orElse(log.oneIfExists(shape.validResponseAndUnknown()).orElse(null)));
+    return log.oneIfExists(shape.eventTypes().requestAccepted())
+        .orElse(log.oneIfExists(shape.eventTypes().validResponseAndRejected())
+            .orElse(log.oneIfExists(shape.eventTypes().validResponseAndUnknown()).orElse(null)));
   }
 
   public AtLeastOnce<RRQ> rollbackOnAcceptedOutbox() {
@@ -373,7 +324,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
   ) {
     return Map.of(
         Begin, List.of(
-            onEvent(shape.requestDispatched()).to(InFlight)
+            onEvent(shape.eventTypes().requestDispatched()).to(InFlight)
                 .assemble(c -> tuple(
                     c.input(),
                     c.triggerEvent(), // process id
@@ -388,7 +339,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                 .trigger(shape.forward()).with(d -> shape.forward().message(toHttpRequest(d.t1().t1(), shape.requestPayloadType())))
                 .trigger(TimeoutExpired).after(_ -> shape.inflightTimeout())
                 .output(d -> tuple(d.t1().t1(), d.t1().t2().entityId())).masked(d -> tuple(shape.maskedRequest(d.t1()), d.t2())),
-            onEvent(shape.batchedRequestDispatched()).to(InFlight)
+            onEvent(shape.eventTypes().batchedRequestDispatched()).to(InFlight)
                 .assemble(c -> tuple(
                     c.input().request(),
                     c.triggerEvent(), // process id
@@ -458,46 +409,46 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                 ))
                 .when(d -> d.t2().isValid())
                 .then(
-                    onEvent(shape.validResponse()).to(Intermediate)
+                    onEvent(shape.eventTypes().validResponse()).to(Intermediate)
                         .assembleInput()
                         .when(shape.rules().isAccepted())
                         .then(
                             shape.callbacks().onSuccess() != null ?
-                                onEvent(shape.requestAccepted()).to(Accepted)
+                                onEvent(shape.eventTypes().requestAccepted()).to(Accepted)
                                     .assembleInput()
                                     .trigger(shape.callbacks().onSuccess().eventType())
                                     .with(shape.callbacks().onSuccess().dataAdapter())
                                     .on(shape.processType())
                                     .identifiedBy(entityIdFromSession())
                                     .output(d -> d.t1()).masked(shape::maskedResponse) :
-                                onEvent(shape.requestAccepted()).to(Accepted)
+                                onEvent(shape.eventTypes().requestAccepted()).to(Accepted)
                                     .assembleInput()
                                     .output(d -> d).masked(shape::maskedResponse)
                         )
                         .when(shape.rules().isRejected())
                         .then(
                             shape.callbacks().onFailure() != null ?
-                                onEvent(shape.validResponseAndRejected()).to(Failed)
+                                onEvent(shape.eventTypes().validResponseAndRejected()).to(Failed)
                                     .assembleInput()
                                     .trigger(shape.callbacks().onFailure().eventType())
                                     .with(shape.callbacks().onFailure().dataAdapter())
                                     .on(shape.processType())
                                     .identifiedBy(entityIdFromSession())
                                     .output(d -> d.t1()).masked(shape::maskedResponse) :
-                                onEvent(shape.validResponseAndRejected()).to(Failed)
+                                onEvent(shape.eventTypes().validResponseAndRejected()).to(Failed)
                                     .assembleInput()
                                     .output(d -> d).masked(shape::maskedResponse)
                         )
                         .otherwise(
                             shape.callbacks().onValidResponseUnknown() != null ?
-                                onEvent(shape.validResponseAndUnknown()).to(Unknown)
+                                onEvent(shape.eventTypes().validResponseAndUnknown()).to(Unknown)
                                     .assembleInput()
                                     .trigger(shape.callbacks().onValidResponseUnknown().eventType())
                                     .with(shape.callbacks().onValidResponseUnknown().dataAdapter())
                                     .on(shape.processType())
                                     .identifiedBy(entityIdFromSession())
                                     .output(d -> d.t1()).masked(shape::maskedResponse) :
-                                onEvent(shape.validResponseAndUnknown()).to(Unknown)
+                                onEvent(shape.eventTypes().validResponseAndUnknown()).to(Unknown)
                                     .assembleInput()
                                     .output(d -> d).masked(shape::maskedResponse)
                         ),
@@ -508,32 +459,32 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                         d.t2().validValue()
                     )
                 ).otherwise(
-                    onEvent(shape.invalidResponse()).to(Intermediate)
+                    onEvent(shape.eventTypes().invalidResponse()).to(Intermediate)
                         .assembleInput()
                         .when(shape.rules().isRejectedByInvalidResponse())
                         .then(
                             shape.callbacks().onInvalidResponseRejection() != null ?
-                                onEvent(shape.invalidResponseAndRejected()).to(Failed)
+                                onEvent(shape.eventTypes().invalidResponseAndRejected()).to(Failed)
                                     .assembleInput()
                                     .trigger(shape.callbacks().onInvalidResponseRejection().eventType())
                                     .with(shape.callbacks().onInvalidResponseRejection().dataAdapter())
                                     .on(shape.processType())
                                     .identifiedBy(entityIdFromSession())
                                     .output(d -> d.t1().t1()).masked(shape.masking()::mask) :
-                                onEvent(shape.invalidResponseAndRejected()).to(Failed)
+                                onEvent(shape.eventTypes().invalidResponseAndRejected()).to(Failed)
                                     .assembleInput()
                                     .output(d -> d.t1()).masked(shape.masking()::mask)
                         )
                         .otherwise(
                             shape.callbacks().onInvalidResponseUnknown() != null ?
-                                onEvent(shape.invalidResponseAndUnknown()).to(Unknown)
+                                onEvent(shape.eventTypes().invalidResponseAndUnknown()).to(Unknown)
                                     .assembleInput()
                                     .trigger(shape.callbacks().onInvalidResponseUnknown().eventType())
                                     .with(shape.callbacks().onInvalidResponseUnknown().dataAdapter())
                                     .on(shape.processType())
                                     .identifiedBy(entityIdFromSession())
                                     .output(d -> d.t1().t1()).masked(shape.masking()::mask) :
-                                onEvent(shape.invalidResponseAndUnknown()).to(Unknown)
+                                onEvent(shape.eventTypes().invalidResponseAndUnknown()).to(Unknown)
                                     .assembleInput()
                                     .output(d -> d.t1()).masked(shape.masking()::mask)
                         ),

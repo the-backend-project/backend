@@ -6,8 +6,10 @@ import com.github.thxmasj.backend.core.internal.EntityTypes;
 import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -82,7 +84,11 @@ final class EntityTypeChecks {
     for (var fromState : transitions.values())
       for (var transition : fromState)
         all.addAll(EventTypes.eventTypesFor(transition));
+    // Each instance once, so one made twice is refused once, however many transitions use it
+    var seen = Collections.newSetFromMap(new IdentityHashMap<EventType<?, ?>, Boolean>());
     for (var eventType : all) {
+      if (!seen.add(eventType))
+        continue;
       var other = byId.putIfAbsent(eventType.id(), eventType);
       if (other == null || other == eventType)
         continue;
