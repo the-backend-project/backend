@@ -230,7 +230,8 @@ ACP server in the sandbox with `sbx exec -i`. Each agent has a kit for this, whi
 - [.agents/sandbox/claude-acp](.agents/sandbox/claude-acp) adds Claude Code's adapter, `claude-agent-acp`, and Node.js
   to run it.
 - [.agents/sandbox/vibe-acp](.agents/sandbox/vibe-acp) adds Vibe's server, `/opt/vibe-acp/vibe-acp`, in the release
-  JetBrains Air uses. Vibe's image has an older `vibe-acp` of its own, which comes first on the PATH.
+  JetBrains Air uses. Vibe's image has an older `vibe-acp` of its own, which comes first on the PATH. The kit also makes
+  `auto-approve` Vibe's default agent in the sandbox, as `vibe-acp` has no option for it.
 
 In Air, add the agents to `~/.jetbrains/acp.json`:
 
