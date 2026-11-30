@@ -4,6 +4,7 @@ import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.Severity;

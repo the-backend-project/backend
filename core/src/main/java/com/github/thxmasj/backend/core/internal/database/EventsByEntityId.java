@@ -2,15 +2,14 @@ package com.github.thxmasj.backend.core.internal.database;
 
 import static java.util.Objects.requireNonNull;
 
+import com.github.thxmasj.backend.core.Change;
 import com.github.thxmasj.backend.core.EntityType;
-import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.MappingFailure;
 import com.github.thxmasj.backend.core.database.UnknownEntity;
 import java.time.Clock;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,11 +39,11 @@ public class EventsByEntityId {
 
   public Mono<EventLog> execute(EntityType entityType, List<EventType<?, ?>> eventTypes, UUID entityId) {
     String sqlToPrepare = requireNonNull(sqls.get(entityType), "Unknown entity type " + entityType.name());
-    var eventMapper = Mappers.eventMapper(eventTypes, clock);
+    var eventMapper = Mappers.eventMapper(entityType, eventTypes, clock);
     return client.sql(sqlToPrepare)
         .name("EventsByEntityId")
         .bind("entityId", entityId)
-        .<Event<?>>map(row -> {
+        .<Change.Event<?>>map(row -> {
           try {
             return eventMapper.apply(entityId, row);
           } catch (MappingFailure e) {
@@ -56,7 +55,7 @@ public class EventsByEntityId {
         .map(events -> {
           if (events.isEmpty())
             throw new UnknownEntity(entityType, entityId);
-          return new EventLog(entityType, entityId, Collections.unmodifiableList(events));
+          return new EventLog(entityType, entityId, events);
         });
   }
 

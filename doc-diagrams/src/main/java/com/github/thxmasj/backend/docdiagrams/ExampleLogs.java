@@ -66,7 +66,7 @@ final class ExampleLogs {
   }
 
   private static <T> Event<T> event(UUID entityId, int number, EventType<?, T> type, int transaction) {
-    return new Event<>(entityId, number, type, time.plusSeconds(transaction));
+    return new Event<>(entityId, number, type, time.plusSeconds(transaction), null);
   }
 
   private static Stream<TransitionModel<?, ?>> leaves(TransitionModel<?, ?> transition) {

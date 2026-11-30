@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.github.thxmasj.backend.core.EventType;
+import com.github.thxmasj.backend.core.Change;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.Event;
@@ -16,8 +16,6 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.IdEntityType;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.database.UnknownEntity;
-import com.github.thxmasj.backend.core.internal.DelayedEvent;
-import com.github.thxmasj.backend.core.internal.database.ChangeState.Change;
 import com.github.thxmasj.backend.core.internal.database.IdEventAlreadyExists;
 import com.github.thxmasj.backend.core.internal.database.Storage;
 import java.io.PrintWriter;
@@ -72,18 +70,13 @@ public class StorageTest {
   /// A person with a name, i.e. its first event and its name's id event
   private static Change[] person(UUID entityId, String name) {
     return new Change[] {
-        change(Person, new Event<>(entityId, 1, PersonCreated, clock)),
-        change(Names, new Event<>(entityId, 1, NameClaimed, clock, name))
+        change(Person, new Event<>(entityId, 1, PersonCreated, ZonedDateTime.now(clock), null)),
+        change(Names, new Event<>(entityId, 1, NameClaimed, ZonedDateTime.now(clock), name))
     };
   }
 
   private static Change change(EntityType entityType, Event<?> event) {
-    return new Change() {
-      @Override public EntityType entityType() {return entityType;}
-      @Override public UUID entityId() {return event.entityId();}
-      @Override public Event<?> newEvent() {return event;}
-      @Override public DelayedEvent<?> delayedEvent() {return null;}
-    };
+    return Change.Event.of(entityType, event, null);
   }
 
   @Test
@@ -107,7 +100,7 @@ public class StorageTest {
 
     var e = assertThrows(IdEventAlreadyExists.class, () -> store(storage, person(UUID.randomUUID(), "Alice")));
 
-    assertEquals("Alice", e.idEvent().getUnmarshalledData());
+    assertEquals("Alice", NameClaimed.outputDataType().unmarshal(e.idEvent().data()));
   }
 
   @Test

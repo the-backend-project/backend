@@ -8,14 +8,13 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.GroupedDataType;
 import com.github.thxmasj.backend.core.IdEntityType;
 import com.github.thxmasj.backend.core.IndexEntityType;
+import com.github.thxmasj.backend.core.Change;
 import com.github.thxmasj.backend.core.database.Database;
 import com.github.thxmasj.backend.core.database.MappingFailure;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.UnknownEntity;
-import com.github.thxmasj.backend.core.internal.DelayedEvent;
 import com.github.thxmasj.backend.core.internal.database.ChangeState;
 import com.github.thxmasj.backend.core.internal.ResolvedEntityTypes;
-import com.github.thxmasj.backend.core.internal.database.ChangeState.Change;
 import com.github.thxmasj.backend.core.internal.database.EntitiesByIndex;
 import com.github.thxmasj.backend.core.internal.database.EventsByEntityId;
 import com.github.thxmasj.backend.core.internal.database.EventsByIdEvent;
@@ -266,8 +265,8 @@ public class TestApi {
         .bind("entityId", entityId)
         .map(row -> row.get("EventNumber", Integer.class))
         .one()
-        .map(eventNumber -> new Event<>(entityId, eventNumber, type, clock, data))
-        .flatMap(event -> changeState.execute(ZonedDateTime.now(clock), UUID.randomUUID().toString(), List.of(change(entityType, entityId, event)))
+        .map(eventNumber -> new Event<>(entityId, eventNumber, type, ZonedDateTime.now(clock), data))
+        .flatMap(event -> changeState.execute(ZonedDateTime.now(clock), UUID.randomUUID().toString(), List.of(change(entityType, event)))
             .then(Mono.just(event)));
   }
 
@@ -327,13 +326,8 @@ public class TestApi {
     }
   }
 
-  private static Change change(EntityType entityType, UUID entityId, Event<?> event) {
-    return new Change() {
-      @Override public EntityType entityType() {return entityType;}
-      @Override public UUID entityId() {return entityId;}
-      @Override public Event<?> newEvent() {return event;}
-      @Override public DelayedEvent<?> delayedEvent() {return null;}
-    };
+  private static Change change(EntityType entityType, Event<?> event) {
+    return Change.Event.of(entityType, event, null);
   }
 
 }

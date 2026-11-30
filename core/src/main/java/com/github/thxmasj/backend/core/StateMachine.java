@@ -33,7 +33,6 @@ import com.github.thxmasj.backend.core.internal.ActionTrigger;
 import com.github.thxmasj.backend.core.internal.EventTypes;
 import com.github.thxmasj.backend.core.internal.Transaction;
 import com.github.thxmasj.backend.core.internal.Debug;
-import com.github.thxmasj.backend.core.internal.DelayedEvent;
 import com.github.thxmasj.backend.core.internal.TransitionStep;
 import com.github.thxmasj.backend.core.internal.ResolvedEntityTypes;
 import com.github.thxmasj.backend.core.internal.TransitionStep.ActionStep;
@@ -49,9 +48,6 @@ import com.github.thxmasj.backend.core.internal.TransitionStep.RejectedStep;
 import com.github.thxmasj.backend.core.internal.TransitionStep.TriggerStep;
 import com.github.thxmasj.backend.core.internal.TransitionStep.UnknownIdStep;
 import com.github.thxmasj.backend.core.internal.database.ChangeState;
-import com.github.thxmasj.backend.core.internal.database.ChangeState.Change;
-import com.github.thxmasj.backend.core.internal.database.ConditionalTrigger;
-import com.github.thxmasj.backend.core.internal.database.DelayedTrigger;
 import com.github.thxmasj.backend.core.internal.database.EventAlreadyExists;
 import com.github.thxmasj.backend.core.internal.database.IdEventAlreadyExists;
 import com.github.thxmasj.backend.core.internal.database.TriggerFiredElsewhere;
@@ -71,6 +67,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -235,9 +232,9 @@ public class StateMachine implements AutoCloseable {
   enum ResolverStatus {Ok, Empty, Error}
 
   /// Fires the delayed trigger on the entity of the event log. The trigger is deleted with the change of its event.
-  private <T> Mono<ProcessResult<?>> fire(DelayedTrigger<T> delayedTrigger, EventLog eventLog) {
+  private <T> Mono<ProcessResult<?>> fire(Change.DelayedTrigger<T> delayedTrigger, EventLog eventLog) {
     var trigger = new ByDelayed<>(
-        delayedTrigger.eventType(),
+        delayedTrigger.type(),
         delayedTrigger.data(),
         delayedTrigger.entityId(),
         delayedTrigger.entityType(),
@@ -258,7 +255,7 @@ public class StateMachine implements AutoCloseable {
             .switchIfEmpty(Mono.error(new RuntimeException("Unknown entity " + delayedTrigger.entityId() + " for delayed event")))
         )
         .flatMap(delayedTriggerAndEventLog -> {
-          DelayedTrigger<?> delayedTrigger = delayedTriggerAndEventLog.getT1();
+          Change.DelayedTrigger<?> delayedTrigger = delayedTriggerAndEventLog.getT1();
           EventLog eventLog = delayedTriggerAndEventLog.getT2();
           if (eventLog.events().getLast().eventNumber() + 1 != delayedTrigger.eventNumber()) {
             Debug.log("Deleting scheduled event: Event number (" + delayedTrigger.eventNumber() + ") != event log's last number (" + eventLog.events().getLast().eventNumber() + ") + 1");
@@ -270,7 +267,7 @@ public class StateMachine implements AutoCloseable {
           var currentState = traversers.get(delayedTrigger.entityType()).currentState(eventLog);
           if (currentState == null)
             return Mono.error(new RuntimeException(
-                "Invalid event log: " + eventLog.events().stream().map(Event::typeName).collect(joining(","))));
+                "Invalid event log: " + eventLog.events().stream().map(EventLog.Entry::typeName).collect(joining(","))));
           return fire(delayedTrigger, eventLog)
               .flatMap(processResult -> switch (processResult) {
                     // State is resolved and delayed trigger already deleted by the change triggered by this event.
@@ -309,7 +306,8 @@ public class StateMachine implements AutoCloseable {
 
     /// @param severity the severity declared on the transition which accepted the event. The trigger which fired the
     ///                 transaction, if any, is on its first step, see [InputStep#triggerType()].
-    record Accepted<T>(Event<T> event, EntityType entityType, Severity severity) implements ProcessResult<T> {
+    /// @param stored   the event as it is stored, e.g. masked, which its transition makes if it is stored, or else null
+    record Accepted<T>(Event<T> event, EntityType entityType, Severity severity, Change.Event<T> stored) implements ProcessResult<T> {
       public Accepted<T> accepted() {return this;}
     }
 
@@ -337,7 +335,7 @@ public class StateMachine implements AutoCloseable {
     ///
     /// @param idEvent the id event not stored
     /// @param log     the event log of the entity having the id
-    record IdExists<T>(EventType<?, T> eventType, Event<?> idEvent, EventLog log) implements ProcessResult<T> {
+    record IdExists<T>(EventType<?, T> eventType, Change.Event<?> idEvent, EventLog log) implements ProcessResult<T> {
 
       public IdExists<T> idExists() {return this;}
     }
@@ -367,13 +365,6 @@ public class StateMachine implements AutoCloseable {
       throw new IllegalStateException("Result is " + this);
     }
 
-    static <T> Accepted<T> accepted(Event<T> event, EntityType entityType) {
-      return new Accepted<>(event, entityType, Severity.Info);
-    }
-
-    static <T> Accepted<T> accepted(Event<T> event, EntityType entityType, Severity severity) {
-      return new Accepted<>(event, entityType, severity);
-    }
 
     default boolean isAccepted() {
       return this instanceof Accepted;
@@ -395,7 +386,7 @@ public class StateMachine implements AutoCloseable {
       throw new IllegalStateException("Result is " + this);
     }
 
-    static <T> IdExists<T> idExists(EventType<?, T> eventType, Event<?> idEvent, EventLog log) {
+    static <T> IdExists<T> idExists(EventType<?, T> eventType, Change.Event<?> idEvent, EventLog log) {
       return new IdExists<>(eventType, idEvent, log);
     }
 
@@ -515,8 +506,8 @@ public class StateMachine implements AutoCloseable {
   /// entity takes: it fires unless another event is stored first. The event of the transition, or of the one it
   /// chooses, is the first one accepted on the entity after the delayed trigger, as the events it triggers on its own
   /// entity are calculated after it.
-  private List<Change> changes(@NotNull TransitionStep<?> tail) {
-    ArrayList<Change> changes = new ArrayList<>();
+  private List<CalculatedChange> changes(@NotNull TransitionStep<?> tail) {
+    ArrayList<CalculatedChange> changes = new ArrayList<>();
     var nextEvents = new HashMap<EntityKey, Event<?>>();
     for (var c = tail; c != null; c = c.previous()) {
       switch (c) {
@@ -524,11 +515,11 @@ public class StateMachine implements AutoCloseable {
             when occ.stepOutput().isAccepted() && !(occ.previous() instanceof ChoiceStep<?>) -> {
           var accepted = occ.stepOutput().accepted();
           nextEvents.put(new EntityKey(accepted.entityType().id(), accepted.event().entityId()), accepted.event());
-          changes.add(Change.fromAcceptedEvent(accepted));
+          changes.add(CalculatedChange.fromAcceptedEvent(accepted));
         }
         case OutputStep<?> _ -> {}
-        case DelayedTriggerStep<?, ?> dtcc -> changes.add(Change.fromDelayedEvent(numbered(dtcc.delayedEvent(), nextEvents)));
-        case ConditionalTriggerStep<?, ?> ctcc -> changes.add(Change.fromConditionalTrigger(ctcc.conditionalTrigger()));
+        case DelayedTriggerStep<?, ?> dtcc -> changes.add(CalculatedChange.fromDelayedTrigger(numbered(dtcc.delayedTrigger(), nextEvents)));
+        case ConditionalTriggerStep<?, ?> ctcc -> changes.add(CalculatedChange.fromConditionalTrigger(ctcc.conditionalTrigger()));
         case AssembleStep<?> _ -> {}
         case ChoiceStep<?> _ -> {}
         case InputStep<?> _ -> {}
@@ -545,22 +536,23 @@ public class StateMachine implements AutoCloseable {
 
   /// The delayed event numbered after the event of its transition, the next one accepted on its entity, if that is
   /// stored, or with its number if it isn't
-  private static <T> DelayedEvent<T> numbered(DelayedEvent<T> delayedEvent, Map<EntityKey, Event<?>> nextEvents) {
-    Event<?> transitionsEvent = nextEvents.get(new EntityKey(delayedEvent.entityType().id(), delayedEvent.entityId()));
+  private static <T> Change.DelayedTrigger<T> numbered(Change.DelayedTrigger<T> delayedTrigger, Map<EntityKey, Event<?>> nextEvents) {
+    Event<?> transitionsEvent = nextEvents.get(new EntityKey(delayedTrigger.entityType().id(), delayedTrigger.entityId()));
     if (transitionsEvent == null)
-      return delayedEvent;
-    return delayedEvent.withEventNumber(transitionsEvent.eventNumber() + (EventTypes.stored(transitionsEvent.type()) ? 1 : 0));
+      return delayedTrigger;
+    return delayedTrigger.withEventNumber(transitionsEvent.eventNumber() + (EventTypes.stored(transitionsEvent.type()) ? 1 : 0));
   }
 
   /// The action trigger with the log of its entity as the transaction of the action's result reads it, a later one:
   /// with its events as stored, e.g. masked, also those of the same transaction before the transition's, and with the
   /// event of the transition if it is stored, as the next event stored follows one which isn't. An entity of the
   /// session only has its events in the session, as they are.
-  private static <T> ActionTrigger<T> withEventAsRead(ActionTrigger<T> actionTrigger, Event<?> event) {
-    if (actionTrigger.eventLog().isSessionOnlyWith(event))
-      return actionTrigger.withEvent(event);
+  private static <T> ActionTrigger<T> withEventAsRead(ActionTrigger<T> actionTrigger, Accepted<?> accepted) {
+    if (accepted.stored() == null && actionTrigger.eventLog().isSessionOnlyWith(accepted.event()))
+      return actionTrigger.withEvent(accepted.event());
     var asRead = new ActionTrigger<>(actionTrigger.action(), actionTrigger.data(), actionTrigger.eventLog().asStored());
-    return EventTypes.stored(event.type()) ? asRead.withEvent(event.asStored()) : asRead;
+    // An event which is stored has its stored form, which its transition made, and one which isn't is not in the log
+    return accepted.stored() != null ? asRead.withEvent(accepted.stored()) : asRead;
   }
 
   private List<ActionTrigger<?>> actionTriggers(@NotNull TransitionStep<?> tail) {
@@ -571,7 +563,7 @@ public class StateMachine implements AutoCloseable {
         case OutputStep<?> occ -> lastOutput = occ;
         case ActionStep<?, ?> acc -> {
           if (lastOutput != null && lastOutput.stepOutput().isAccepted()) {
-            actionTriggers.add(withEventAsRead(acc.actionTrigger(), lastOutput.stepOutput().accepted().event()));
+            actionTriggers.add(withEventAsRead(acc.actionTrigger(), lastOutput.stepOutput().accepted()));
           }
         }
         default -> {}
@@ -590,7 +582,7 @@ public class StateMachine implements AutoCloseable {
       UUID triggerId,
       @Nullable EventReference triggerEvent
   ) {
-    Debug.log(eventLog.entityType().name() + ": onEvent " + eventType.name() + " with log " + eventLog.events().stream().map(Event::typeName).collect(joining(",")));
+    Debug.log(eventLog.entityType().name() + ": onEvent " + eventType.name() + " with log " + eventLog.events().stream().map(EventLog.Entry::typeName).collect(joining(",")));
     var now = ZonedDateTime.now(clock);
     var tuple = transitionModel(eventLog, eventType);
     if (tuple.t2() == null) {
@@ -656,7 +648,7 @@ public class StateMachine implements AutoCloseable {
                       transitionModel,
                       initial.from(),
                       initial.eventNumber(),
-                      initial.log(),
+                      initial.log().forTransition(),
                       initial.timestamp(),
                       initial.correlationId(),
                       tuple(
@@ -679,7 +671,7 @@ public class StateMachine implements AutoCloseable {
         })
         .onErrorResume(
             IdEventAlreadyExists.class,
-            e -> storage.eventsByIdEvent().execute(e.idEvent().type(), e.idEvent().getMarshalledData())
+            e -> storage.eventsByIdEvent().execute(e.idEvent().type(), e.idEvent().data())
                 .switchIfEmpty(Mono.error(e))
                 .doOnNext(_ -> Debug.log("onEvent " + transitionModel.eventType().name() + ": " + e.getMessage()))
                 .flatMap(log -> initial.transaction().recomputeWith(ProcessResult.idExists(e.idEvent().type(), e.idEvent(), log)) ?
@@ -697,9 +689,9 @@ public class StateMachine implements AutoCloseable {
     EventType<I, O> type = eventTrigger.eventType();
     return tail.inputStep().transaction().existingIds().stream()
         .filter(existing -> existing.idEvent().type().id().equals(type.id())
-            && Arrays.equals(existing.idEvent().getMarshalledData(), type.inputDataType().marshal(data)))
+            && Arrays.equals(existing.idEvent().data(), type.inputDataType().marshal(data)))
         .findFirst()
-        .map(existing -> new IdExistsStep<>(tail, ProcessResult.idExists(type, existing.idEvent(), existing.log())))
+        .map(existing -> new IdExistsStep<>(tail, ProcessResult.idExists(type, existing.idEvent(), existing.log().forTransition())))
         .orElse(null);
   }
 
@@ -744,12 +736,12 @@ public class StateMachine implements AutoCloseable {
         .onErrorResume(UnknownEntity.class, _ -> Mono.empty());
   }
 
-  private <T> Flux<Event<?>> fireConditionalTrigger(ConditionalTrigger<T> conditionalTrigger) {
+  private <T> Flux<Event<?>> fireConditionalTrigger(Change.ConditionalTrigger<T> conditionalTrigger) {
     return fireConditionalTrigger(conditionalTrigger, conditionalTrigger.type());
   }
 
   private <T, O> Flux<Event<?>> fireConditionalTrigger(
-      ConditionalTrigger<T> conditionalTrigger,
+      Change.ConditionalTrigger<T> conditionalTrigger,
       EventType<T, O> eventType
   ) {
     var eventTrigger = new ByConditional<>(
@@ -910,7 +902,7 @@ public class StateMachine implements AutoCloseable {
   private static InTransaction inTransaction(UUID entityId, EntityType entityType, TransitionStep<?> transitionStep) {
     for (var c = transitionStep; c != null; c = c.previous()) {
       if (c instanceof OutputStep<?>(TransitionStep<?> previous, ProcessResult<?> stepOutput)
-          && stepOutput instanceof Accepted<?>(Event<?> event, EntityType acceptedOn, _)
+          && stepOutput instanceof Accepted<?>(Event<?> event, EntityType acceptedOn, _, Change.Event<?> stored)
           && event.entityId().equals(entityId)
           && acceptedOn.equals(entityType)
           && !(previous instanceof ChoiceStep)) {
@@ -918,7 +910,7 @@ public class StateMachine implements AutoCloseable {
         // An event which is not stored is not in the log of a stored entity, which the next event stored follows. The
         // log the transition was given is the entity's as the transaction has it, without the event, so it is the log,
         // rather than one read from the database.
-        return new InTransaction(EventTypes.stored(event.type()) || log.isSessionOnlyWith(event) ? log.withNewEvent(event) : log, null);
+        return new InTransaction(EventTypes.stored(event.type()) || log.isSessionOnlyWith(event) ? log.withNewEvent(event, stored) : log.detached(), null);
       }
     }
     return new InTransaction(null, previousTransaction(transitionStep));
@@ -930,8 +922,63 @@ public class StateMachine implements AutoCloseable {
     return traverser == null || traverser.hasEntitiesOfTheSessionOnly();
   }
 
+  /// A change the transaction calculated: a new event, with its stored form if it is stored, a delayed or conditional
+  /// trigger, or the deletion of a stored trigger which fired an event not stored. Those which are stored are stored
+  /// as their [Change]s, while the listener and the one who triggered the transaction are told the new events as they
+  /// are.
+  ///
+  /// @param severity the severity of the new event, for the listener, which is not stored
+  private record CalculatedChange(
+      EntityType entityType,
+      UUID entityId,
+      Event<?> newEvent,
+      Change.Event<?> storedEvent,
+      Severity severity,
+      Change.DelayedTrigger<?> delayedTrigger,
+      Change.ConditionalTrigger<?> conditionalTrigger,
+      Change.FiredTrigger firedTrigger
+  ) {
+
+    static CalculatedChange fromAcceptedEvent(Accepted<?> accepted) {
+      return new CalculatedChange(accepted.entityType(), accepted.event().entityId(), accepted.event(), accepted.stored(), accepted.severity(), null, null, null);
+    }
+
+    static CalculatedChange fromDelayedTrigger(Change.DelayedTrigger<?> delayedTrigger) {
+      return new CalculatedChange(delayedTrigger.entityType(), delayedTrigger.entityId(), null, null, Severity.Info, delayedTrigger, null, null);
+    }
+
+    static CalculatedChange fromConditionalTrigger(Change.ConditionalTrigger<?> conditionalTrigger) {
+      return new CalculatedChange(conditionalTrigger.entityType(), conditionalTrigger.entityId(), null, null, Severity.Info, null, conditionalTrigger, null);
+    }
+
+    static CalculatedChange fromFiredTrigger(Change.FiredTrigger firedTrigger) {
+      return new CalculatedChange(firedTrigger.entityType(), firedTrigger.entityId(), null, null, Severity.Info, null, null, firedTrigger);
+    }
+
+    /// The change as it is stored, of a change which is (see [Storing#isStored])
+    Change stored() {
+      if (newEvent != null)
+        return Objects.requireNonNull(storedEvent, "The event of a change which is not stored has no stored form");
+      if (delayedTrigger != null)
+        return delayedTrigger;
+      if (conditionalTrigger != null)
+        return conditionalTrigger;
+      return firedTrigger;
+    }
+
+    /// The change without the data of its event, which may be a secret
+    @Override
+    public String toString() {
+      if (newEvent != null)
+        return entityType.name() + ":" + entityId + ":ev:[" + newEvent.typeName() + "]:" + newEvent.eventNumber() +
+            (storedEvent == null ? " (not stored)" : "");
+      return stored().toString();
+    }
+
+  }
+
   private record EntityKey(UUID entityTypeId, UUID entityId) {
-    static EntityKey of(Change change) {
+    static EntityKey of(CalculatedChange change) {
       return new EntityKey(change.entityType().id(), change.entityId());
     }
   }
@@ -941,7 +988,7 @@ public class StateMachine implements AutoCloseable {
     var keys = new HashSet<EntityKey>();
     for (var c = tail; c != null; c = c.previous()) {
       if (c instanceof OutputStep<?>(TransitionStep<?> previous, ProcessResult<?> stepOutput)
-          && stepOutput instanceof Accepted<?>(Event<?> event, EntityType entityType, _)
+          && stepOutput instanceof Accepted<?>(Event<?> event, EntityType entityType, _, _)
           && !(previous instanceof ChoiceStep)
           && c.inputStep().log().isSessionOnlyWith(event))
         keys.add(new EntityKey(entityType.id(), event.entityId()));
@@ -954,24 +1001,27 @@ public class StateMachine implements AutoCloseable {
   /// entity too, which deletes the delayed triggers it follows, so this is only needed if no event is stored on it,
   /// e.g. as the transition chosen isn't. It comes first, as a delayed event the transaction triggers on the entity
   /// replaces the trigger.
-  private static List<Change> withFiredTrigger(List<Change> changes, TransitionStep<?> tail, Storing storing) {
+  private static List<CalculatedChange> withFiredTrigger(List<CalculatedChange> changes, TransitionStep<?> tail, Storing storing) {
     InputStep<?> initial = initial(tail);
     if (initial == null || initial.triggerType() == null)
       return changes;
     var entity = new EntityKey(initial.log().entityType().id(), initial.log().entityId());
     if (initial.triggerType() == TriggerType.DELAYED && hasStoredEvent(changes, entity, storing))
       return changes;
-    var withDeletion = new ArrayList<Change>(changes.size() + 1);
-    withDeletion.add(Change.fromFiredTrigger(
+    var withDeletion = new ArrayList<CalculatedChange>(changes.size() + 1);
+    withDeletion.add(CalculatedChange.fromFiredTrigger(new Change.FiredTrigger(
         initial.log().entityType(),
         initial.log().entityId(),
-        new Change.FiredTrigger(initial.triggerType(), initial.triggerId(), initial.eventNumber(), initial.transitionModel().eventType().id())
-    ));
+        initial.triggerType(),
+        initial.triggerId(),
+        initial.eventNumber(),
+        initial.transitionModel().eventType().id()
+    )));
     withDeletion.addAll(changes);
     return withDeletion;
   }
 
-  private static boolean hasStoredEvent(List<Change> changes, EntityKey entity, Storing storing) {
+  private static boolean hasStoredEvent(List<CalculatedChange> changes, EntityKey entity, Storing storing) {
     return changes.stream().anyMatch(change -> change.newEvent() != null && EntityKey.of(change).equals(entity) && storing.isStored(change));
   }
 
@@ -979,15 +1029,15 @@ public class StateMachine implements AutoCloseable {
   /// event: by number, those of the entity type coming first among the changes first, as an id or index entity, which
   /// has the entity id of its entity, follows the entity, and the events with the same number on an entity, of which
   /// all but the last aren't stored, in the order they were calculated, the reverse of the order they are collected in
-  private static List<Change> inEmitOrder(List<Change> collected) {
-    var position = new IdentityHashMap<Change, Integer>();
+  private static List<CalculatedChange> inEmitOrder(List<CalculatedChange> collected) {
+    var position = new IdentityHashMap<CalculatedChange, Integer>();
     var entityTypeRank = new HashMap<UUID, Integer>();
-    for (Change change : collected) {
+    for (CalculatedChange change : collected) {
       position.put(change, position.size());
       entityTypeRank.putIfAbsent(change.entityType().id(), entityTypeRank.size());
     }
     return collected.stream()
-        .sorted(Comparator.<Change>comparingInt(change -> change.newEvent().eventNumber())
+        .sorted(Comparator.<CalculatedChange>comparingInt(change -> change.newEvent().eventNumber())
             .thenComparingInt(change -> entityTypeRank.get(change.entityType().id()))
             .thenComparingInt(change -> -position.get(change)))
         .toList();
@@ -1011,10 +1061,10 @@ public class StateMachine implements AutoCloseable {
 
   /// Which changes of a transaction are stored, by the entities of the session only among those it accepted events on,
   /// and the entity whose transition created each conditional trigger
-  private record Storing(Set<EntityKey> sessionOnly, Map<ConditionalTrigger<?>, EntityKey> conditionalTriggerOwners) {
+  private record Storing(Set<EntityKey> sessionOnly, Map<Change.ConditionalTrigger<?>, EntityKey> conditionalTriggerOwners) {
 
     static Storing of(TransitionStep<?> tail) {
-      var owners = new IdentityHashMap<ConditionalTrigger<?>, EntityKey>();
+      var owners = new IdentityHashMap<Change.ConditionalTrigger<?>, EntityKey>();
       for (var c = tail; c != null; c = c.previous())
         if (c instanceof ConditionalTriggerStep<?, ?> step)
           owners.put(step.conditionalTrigger(), new EntityKey(step.inputStep().log().entityType().id(), step.inputStep().log().entityId()));
@@ -1023,19 +1073,20 @@ public class StateMachine implements AutoCloseable {
 
     /// The entity whose storing decides that of the change: that of its event or delayed event, or, for a conditional
     /// trigger, the entity whose transition created it, whose event it refers to, rather than the one it fires on
-    EntityKey owner(Change change) {
+    EntityKey owner(CalculatedChange change) {
       return change.conditionalTrigger() != null ? conditionalTriggerOwners.get(change.conditionalTrigger()) : EntityKey.of(change);
     }
 
-    /// Whether the change is stored. The deletion of the trigger which fired the transaction always is, as the trigger
-    /// is stored whatever its entity, which may be one of the session only, e.g. of an entity type not stored, and
-    /// would otherwise fire again.
-    boolean isStored(Change change) {
+    /// Whether the change is stored. An event is if its transition made its stored form, which its output step decides
+    /// (see [TransitionModel#withStoredForm]). The deletion of the trigger which fired the transaction always is, as the
+    /// trigger is stored whatever its entity, which may be one of the session only, e.g. of an entity type not stored,
+    /// and would otherwise fire again. A delayed or conditional trigger is unless its entity is one of the session only.
+    boolean isStored(CalculatedChange change) {
+      if (change.newEvent() != null)
+        return change.storedEvent() != null;
       if (change.firedTrigger() != null)
         return true;
-      if (sessionOnly.contains(owner(change)))
-        return false;
-      return change.newEvent() == null || EventTypes.stored(change.newEvent().type());
+      return !sessionOnly.contains(owner(change));
     }
 
   }
@@ -1043,14 +1094,14 @@ public class StateMachine implements AutoCloseable {
   /// The changes without the delayed events which a later event stored on their entity in the transaction replaces, as
   /// the event the delayed one is numbered for is taken. The changes are stored from the last calculated to the first,
   /// so such a delayed event would otherwise be stored after the event which replaces it, and be left pending.
-  private static List<Change> withoutReplacedDelayedEvents(List<Change> changes, Storing storing) {
+  private static List<CalculatedChange> withoutReplacedDelayedEvents(List<CalculatedChange> changes, Storing storing) {
     var lastStored = new HashMap<EntityKey, Integer>();
     for (var change : changes)
       if (change.newEvent() != null && storing.isStored(change))
         lastStored.merge(EntityKey.of(change), change.newEvent().eventNumber(), Math::max);
     return changes.stream()
-        .filter(change -> change.delayedEvent() == null
-            || change.delayedEvent().eventNumber() > lastStored.getOrDefault(EntityKey.of(change), 0))
+        .filter(change -> change.delayedTrigger() == null
+            || change.delayedTrigger().eventNumber() > lastStored.getOrDefault(EntityKey.of(change), 0))
         .toList();
   }
 
@@ -1058,38 +1109,48 @@ public class StateMachine implements AutoCloseable {
   /// on an event not stored which it triggers on its own entity, as an entity has at most one pending delayed trigger.
   /// One followed by a later event stored on the entity is left out, as that event replaces it, but of two with the
   /// same number one would quietly replace the other.
-  private static void requireAtMostOneDelayedTriggerPerEntity(List<Change> changes) {
+  private static void requireAtMostOneDelayedTriggerPerEntity(List<CalculatedChange> changes) {
     record Key(EntityKey entity, int eventNumber) {}
-    var delayed = new HashMap<Key, Change>();
+    var delayed = new HashMap<Key, CalculatedChange>();
     for (var change : changes) {
-      if (change.delayedEvent() == null)
+      if (change.delayedTrigger() == null)
         continue;
-      var other = delayed.putIfAbsent(new Key(EntityKey.of(change), change.delayedEvent().eventNumber()), change);
+      var other = delayed.putIfAbsent(new Key(EntityKey.of(change), change.delayedTrigger().eventNumber()), change);
       if (other != null)
         throw new IllegalStateException(String.format(
             "%s and %s are both delayed triggers on %s/%s numbered %d in one transaction, but an entity has at most one " +
                 "pending delayed trigger, so one would quietly replace the other",
-            other.delayedEvent().type().name(),
-            change.delayedEvent().type().name(),
+            other.delayedTrigger().type().name(),
+            change.delayedTrigger().type().name(),
             change.entityType().name(),
             change.entityId(),
-            change.delayedEvent().eventNumber()
+            change.delayedTrigger().eventNumber()
         ));
     }
   }
 
   /// Fails for a change which is not stored but would have to be: a delayed or conditional trigger of an entity of the
   /// session only, which fires in a session of its own
-  private static void requireStorable(List<Change> changes, Storing storing) {
+  private static void requireStorable(List<CalculatedChange> changes, Storing storing) {
     requireAtMostOneDelayedTriggerPerEntity(changes);
     for (var change : changes) {
       if (storing.isStored(change))
         continue;
-      if (change.delayedEvent() != null || change.conditionalTrigger() != null)
+      // An event is stored if its transition made its stored form, which every transition's output step does for an
+      // event of a stored type of an entity which is stored. One which has none would be lost, so it is refused.
+      if (change.newEvent() != null && EventTypes.stored(change.newEvent().type()) && !storing.sessionOnly().contains(EntityKey.of(change)))
+        throw new IllegalStateException(String.format(
+            "%s on %s/%s is an event of a stored type of an entity which is stored, but its transition made no stored " +
+                "form of it, which every transition's output step makes",
+            change.newEvent().type().name(),
+            change.entityType().name(),
+            change.entityId()
+        ));
+      if (change.delayedTrigger() != null || change.conditionalTrigger() != null)
         throw new IllegalStateException(String.format(
             "%s on %s/%s is a delayed or conditional trigger of an entity of the session only, whose events are not " +
                 "stored, but it fires in a session of its own",
-            change.delayedEvent() != null ? change.delayedEvent().type().name() : change.conditionalTrigger().type().name(),
+            change.delayedTrigger() != null ? change.delayedTrigger().type().name() : change.conditionalTrigger().type().name(),
             change.entityType().name(),
             storing.owner(change).entityId()
         ));
@@ -1174,7 +1235,7 @@ public class StateMachine implements AutoCloseable {
                 return tuple;
               throw new RejectedEvent(
                   eventTrigger.eventType(),
-                  tuple.t1(),
+                  tuple.t1().detached(),
                   tuple.t3()
               );
             })
@@ -1320,10 +1381,13 @@ public class StateMachine implements AutoCloseable {
     }
   }
 
+  /// The log as the transition on the event type is given it, which its traversal reads too, the transition model
+  /// and the current state
   private <I, O> Tuple3<EventLog, TransitionModel<I, O>, State> transitionModel(
-      EventLog eventLog,
+      EventLog entityLog,
       EventType<I, O> eventType
   ) {
+    EventLog eventLog = entityLog.forTransition();
     var traverser = traversers.get(eventLog.entityType());
     if (traverser == null) throw new IllegalStateException("No traverser for " + eventLog.entityType().name());
     var currentStateAndTransition = traverser.accept(eventLog, eventType);
@@ -1333,7 +1397,7 @@ public class StateMachine implements AutoCloseable {
   /// The changes for the listener, in the order they were calculated, which is the reverse of the order they are
   /// collected in, so the accepted events of an entity are in the order of their numbers: the events and the delayed
   /// events and conditional triggers created, not the deletion of the trigger which fired the transaction
-  private List<Listener.Change> toListenerFormat(List<Change> changes, Storing storing) {
+  private List<Listener.Change> toListenerFormat(List<CalculatedChange> changes, Storing storing) {
     return changes.reversed().stream()
         .filter(change -> change.firedTrigger() == null)
         .map(change -> new Listener.Change(
@@ -1347,10 +1411,10 @@ public class StateMachine implements AutoCloseable {
                     change.severity(),
                     change.newEvent().timestamp(),
                     storing.isStored(change)
-                ) : (change.delayedEvent() != null ? new Listener.Change.DelayedEvent(
-                    change.delayedEvent().eventNumber(),
-                    change.delayedEvent().type().name(),
-                    change.delayedEvent().after()
+                ) : (change.delayedTrigger() != null ? new Listener.Change.DelayedTrigger(
+                    change.delayedTrigger().eventNumber(),
+                    change.delayedTrigger().type().name(),
+                    change.delayedTrigger().deadline()
                 ) : null)
             )
         )
@@ -1363,7 +1427,7 @@ public class StateMachine implements AutoCloseable {
       TransitionStep<?> transitionStep
   ) {
     var storing = Storing.of(transitionStep);
-    List<Change> changes = withoutReplacedDelayedEvents(withFiredTrigger(changes(transitionStep), transitionStep, storing), storing);
+    List<CalculatedChange> changes = withoutReplacedDelayedEvents(withFiredTrigger(changes(transitionStep), transitionStep, storing), storing);
     Debug.log("Changes to store:\n" + changes.stream().map(Object::toString).collect(joining("\n")));
     return Mono.fromRunnable(() -> requireStorable(changes, storing))
         // Refused when stored, after the transition is calculated, so told the listener as a failure of the transition
@@ -1383,6 +1447,7 @@ public class StateMachine implements AutoCloseable {
                     correlationId,
                     changes.stream()
                         .filter(storing::isStored)
+                        .map(CalculatedChange::stored)
                         .toList()
                 )
                 .collectList()
@@ -1401,7 +1466,7 @@ public class StateMachine implements AutoCloseable {
                           changes.stream()
                               .filter(change -> change.newEvent() != null)
                               .collect(Collectors.groupingBy(
-                                  Change::entityId,
+                                  CalculatedChange::entityId,
                                   toList()
                               ))
                               .forEach((entityId, collected) -> {

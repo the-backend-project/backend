@@ -34,6 +34,29 @@ sub-type of `EventType`, which the state machine tells apart by their type:
 | `EventType.request(name, id, …)`   | `EventType.Request`   | Are requests: a rollback goes back over one of them at most                    |
 | `EventType.rollback(name, id)`     | `EventType.Rollback`  | Roll the events of the entity back to an event number                          |
 
+### Event data is shared, so nothing may change it
+
+The data of an event is shared by everyone who reads it: the transitions reading it from the entity's event log
+(`c.log().one(..)`, `last(..)`, `all(..)` and the others alike), the transition triggering it, which gets it back, and
+the one who triggered the first event of the transaction, which `onEvent(..)` gives the events of the transaction.
+Nothing may change it, as the change would be seen by the readers after it, but not stored: the transition of an event
+which is stored makes its stored form, a `Change.Event` with the data marshalled, and masked if the transition masks it,
+when it makes the `Event`. Make event data immutable, e.g. records whose collections are immutable, with `List.copyOf`
+in the compact constructor:
+
+```java
+record Order(String id, List<OrderLine> lines) {
+  Order {
+    lines = List.copyOf(lines);
+  }
+}
+```
+
+An entity's event log has its events of the transaction as `Event`s, read as the transition made them, and those read
+from the database as `Change.Event`s, both `EventLog.Entry`s. `log.events()` gives them without their data, and
+`log.data(entry)` the data of one. A stored event is unmarshalled when a transition first reads it, once per
+transition: the log a transition is given keeps the data of the events it has read.
+
 ## Steps
 
 `TransitionModelBuilder` builds the transition model. It starts with `onEvent(type).to(state)`, every call after it,

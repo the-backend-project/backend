@@ -83,7 +83,6 @@ public class TransitionModel<I, O> {
     // Without the input, which may be a secret, e.g. the credentials of a request
     log(modelContext, "calculate [" + eventType().name() + "] on [" + inputStep.log().entityType().name() + ":" + inputStep.log().entityId() + "]");
     return chain.apply(Mono.just(inputStep))
-        .map(TransitionModel::marshalledIfStored)
         .doOnError(e -> inputStep.stateMachine().transitionFailed(inputStep, e));
   }
 
@@ -152,18 +151,6 @@ public class TransitionModel<I, O> {
   /// Whether the transition's event has no data, as it ends in `output()` without a data adapter
   boolean withoutData() {
     return modelContext.withoutData();
-  }
-
-  /// The output step with its event marshalled, after its mask, if it is stored, so that a failure of masking or
-  /// marshalling it is one of the transition, and the event is marshalled once. An event which isn't stored is never
-  /// marshalled for storing, nor is the event of a transition which chose another one, which isn't stored either.
-  private static <O> OutputStep<O> marshalledIfStored(OutputStep<O> step) {
-    if (!(step.previous() instanceof ChoiceStep<?>)
-        && step.stepOutput() instanceof Accepted<O>(Event<O> event, _, _)
-        && EventTypes.stored(event.type())
-        && !step.inputStep().log().isSessionOnlyWith(event))
-      event.getMarshalledData();
-    return step;
   }
 
   /// A transition with an output, which may be masked when its event is stored

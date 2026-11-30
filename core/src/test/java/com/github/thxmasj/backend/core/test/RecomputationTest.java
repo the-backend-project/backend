@@ -11,7 +11,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.Event;
@@ -87,7 +86,7 @@ public class RecomputationTest {
                     onEvent(CartForwarded).to(States.CheckedOut)
                         .assemble(c -> executed("Assemble forward", c.input()))
                         .trigger(OrderPlaced).with(d -> d).on(Order).identifiedBy(newEntityId())
-                        .output(d -> executed("Output forward", d.t2().accepted().event().getUnmarshalledData())),
+                        .output(d -> executed("Output forward", d.t2().accepted().event().data())),
                     d -> executed("Forward data", d)
                 )
         )
@@ -154,7 +153,7 @@ public class RecomputationTest {
 
     Event<?> second = machine.onEvent(trigger(OrderPlaced, Order), "1").blockFirst();
 
-    assertEquals("Duplicate of " + first.entityId(), second.getUnmarshalledData());
+    assertEquals("Duplicate of " + first.entityId(), second.data());
     // Only the output is a step after the trigger, so it alone is executed again, with the id existing
     assertEquals(
         List.of("Assemble order", "Reserve data", "Assemble reservation", "Order number data", "Output order", "Output order"),
@@ -170,7 +169,7 @@ public class RecomputationTest {
     Event<?> second = machine.onEvent(trigger(CartCheckedOut, Cart), "2").blockFirst();
 
     assertEquals("Cart forwarded", second.typeName());
-    assertEquals(0, second.getUnmarshalledData().toString().indexOf("Duplicate of "));
+    assertEquals(0, second.data().toString().indexOf("Duplicate of "));
     // The outputs of the transitions the trigger is a part of are steps after it too
     assertEquals(
         List.of(

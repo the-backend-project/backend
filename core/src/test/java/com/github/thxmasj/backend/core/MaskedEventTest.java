@@ -4,14 +4,17 @@ import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.o
 import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.ZonedDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 public class MaskedEventTest {
@@ -23,16 +26,19 @@ public class MaskedEventTest {
   static EventType<Void, Void> Touched = EventType.of("Touched", UUID.fromString("9d1f3b5c-7e8a-4c80-a2b4-c6d8e0f2a457"));
   static EntityType Account = EntityType.of("Account", UUID.fromString("3c5e7a9b-1d2f-4b64-86a8-cadcebf0a679"), () -> Map.of());
 
-  /// The transitions of the session read the log of the entity with the whole data of a masked event, by every accessor
+  /// The transitions of the session read the log of the entity with the whole data of a masked event, by every
+  /// accessor, while its stored form is masked, which the log as stored has
   @Test
   public void theLogOfTheSessionHasTheWholeDataOfAMaskedEvent() {
-    var event = new Event<>(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2", _ -> "***");
-    var log = new EventLog(Account, event.entityId(), List.of(event));
+    var event = new Event<>(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2");
+    var stored = Change.Event.of(Account, event, _ -> "***");
+    var log = EventLog.empty(event.entityId(), Account).withNewEvent(event, stored);
     assertEquals("hunter2", log.one(PasswordSet));
     assertEquals("hunter2", log.oneIfExists(PasswordSet).orElseThrow());
     assertEquals("hunter2", log.one(DataType.string()));
     assertEquals("hunter2", log.number(1, PasswordSet));
-    assertEquals("***", new String(event.getMarshalledData()));
+    assertEquals("***", new String(stored.data()));
+    assertEquals("***", log.asStored().one(PasswordSet));
   }
 
   /// The transition creating an account, from `Begin`, from which every entity is created
@@ -74,23 +80,24 @@ public class MaskedEventTest {
 
   static EventType<Codes, Codes> CodesSet = EventType.of("Codes set", UUID.fromString("2e4a6c8f-0b1d-4f35-97a9-cbdfe1f3a5c7"), DataType.json(Codes.class));
 
-  /// A reader of a masked event of the transaction gets a copy of its whole data, like a reader of any other event, so
-  /// one changing it doesn't change what the next one reads
+  /// Every reader of a masked event of the transaction shares its whole data, as the readers of any other event do, by
+  /// every accessor
   @Test
-  public void eachReaderOfAMaskedEventGetsACopyOfItsWholeData() {
-    var event = new Event<>(UUID.randomUUID(), 1, CodesSet, ZonedDateTime.now(), new Codes(new ArrayList<>(List.of("c0de"))), _ -> new Codes(List.of("***")));
-    var log = new EventLog(Account, event.entityId(), List.of(event));
-    log.one(CodesSet).values().add("changed");
-    assertEquals(List.of("c0de"), log.one(CodesSet).values());
-    assertEquals(List.of("c0de"), log.number(1, CodesSet).values());
+  public void everyReaderOfAMaskedEventSharesItsWholeData() {
+    var codes = new Codes(List.of("c0de"));
+    var event = new Event<>(UUID.randomUUID(), 1, CodesSet, ZonedDateTime.now(), codes);
+    var log = EventLog.empty(event.entityId(), Account).withNewEvent(event, Change.Event.of(Account, event, _ -> new Codes(List.of("***"))));
+    assertSame(codes, log.one(CodesSet));
+    assertSame(codes, log.number(1, CodesSet));
+    assertSame(codes, log.one(DataType.json(Codes.class)));
+    assertSame(codes, log.last(CodesSet));
   }
 
   @Test
   public void aMaskGivingNullIsRefused() {
-    var event = new Event<>(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2", _ -> null);
-    var e = assertThrows(IllegalStateException.class, event::getMarshalledData);
+    var event = new Event<>(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2");
+    var e = assertThrows(IllegalStateException.class, () -> Change.Event.of(Account, event, _ -> null));
     assertTrue(e.getMessage().contains("The mask of Password set gives null"), e.getMessage());
-    assertEquals("hunter2", event.getUnmarshalledData());
   }
 
   /// An event of a type with data has data, so a transition on it can't end in output() without a data adapter
@@ -100,34 +107,46 @@ public class MaskedEventTest {
     assertTrue(e.getMessage().startsWith("The transition on Password set has no output, but its event type has data"), e.getMessage());
   }
 
-  /// The data is masked when it is first marshalled, which only storing it asks for
+  /// The stored form of an event is masked when it is made, once, which its transition does if the event is stored,
+  /// while the event keeps its whole data
   @Test
-  public void aMaskIsAppliedOnlyWhenTheDataStoredIsAskedFor() {
-    var masked = new java.util.concurrent.atomic.AtomicInteger();
-    var event = new Event<>(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2", _ -> {
+  public void theStoredFormIsMaskedWhenItIsMade() {
+    var masked = new AtomicInteger();
+    var event = new Event<>(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2");
+    var stored = Change.Event.of(Account, event, _ -> {
       masked.incrementAndGet();
       return "***";
     });
-    assertEquals("hunter2", event.getUnmarshalledData());
-    assertEquals(0, masked.get());
-    assertEquals("***", new String(event.getMarshalledData()));
-    assertEquals("***", new String(event.data()));
+    assertEquals("***", new String(stored.data()));
+    assertEquals("hunter2", event.data());
     assertEquals(1, masked.get());
+    assertEquals("hunter2", new String(Change.Event.of(Account, event, null).data()));
   }
 
-  @SuppressWarnings({"unchecked", "rawtypes"})
-  static EventType<ArrayList<String>, ArrayList<String>> Scanned = EventType.of("Scanned", UUID.fromString("2b4d6f8a-0c1e-4a3c-95e7-a9cbedf10b46"), (DataType) DataType.json(ArrayList.class));
-
-  /// Each reader of the log gets the data of its own, which it may change, also of a masked event of the transaction,
-  /// whose whole data it gets
+  /// Events and stored events are values, equal if their parts are, also the data of a stored event
   @Test
-  public void eachReaderOfTheLogGetsTheDataOfItsOwn() {
-    var event = new Event<>(UUID.randomUUID(), 1, Scanned, ZonedDateTime.now(), new ArrayList<>(List.of("a")));
-    var log = new EventLog(Account, event.entityId(), List.of(event));
-    log.one(Scanned).add("b");
-    assertEquals(List.of("a"), log.one(Scanned));
-    var masked = new Event<>(UUID.randomUUID(), 1, PasswordSet, ZonedDateTime.now(), "hunter2", _ -> "***");
-    assertEquals("hunter2", new EventLog(Account, masked.entityId(), List.of(masked)).one(PasswordSet));
+  public void eventsAreValues() {
+    var id = UUID.randomUUID();
+    var time = ZonedDateTime.now();
+    assertEquals(new Event<>(id, 1, PasswordSet, time, "hunter2"), new Event<>(id, 1, PasswordSet, time, "hunter2"));
+    assertEquals(new Change.Event<>(Account, id, 1, PasswordSet, time, "***".getBytes()), new Change.Event<>(Account, id, 1, PasswordSet, time, "***".getBytes()));
+    assertNotEquals(new Change.Event<>(Account, id, 1, PasswordSet, time, "***".getBytes()), new Change.Event<>(Account, id, 1, PasswordSet, time, "**".getBytes()));
+  }
+
+  /// The log a transition is given unmarshals an event read from the event log once, and every accessor shares the
+  /// data, while any other log unmarshals it on every read
+  @Test
+  public void theLogOfATransitionUnmarshalsAnEventReadFromTheEventLogOnce() {
+    var stored = new Change.Event<>(Account, UUID.randomUUID(), 1, CodesSet, ZonedDateTime.now(), DataType.json(Codes.class).marshal(new Codes(List.of("c0de"))));
+    var log = new EventLog(Account, stored.entityId(), List.of(stored));
+    var ofTransition = log.forTransition();
+    var codes = ofTransition.one(CodesSet);
+    assertEquals(new Codes(List.of("c0de")), codes);
+    assertSame(codes, ofTransition.number(1, CodesSet));
+    assertSame(codes, ofTransition.last(CodesSet));
+    assertSame(codes, ofTransition.all(CodesSet).getFirst());
+    assertNotSame(log.one(CodesSet), log.one(CodesSet));
+    assertNotSame(codes, log.forTransition().one(CodesSet));
   }
 
   static IdEntityType AccountIds = IdEntityType.of("Account ids", UUID.fromString("4d6f8a0c-2e1b-4c5e-a7c9-ebdf1f3b5d79"), PasswordSet);

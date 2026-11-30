@@ -7,7 +7,6 @@ import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.MappingFailure;
 import java.time.Clock;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import reactor.core.publisher.Mono;
@@ -37,7 +36,7 @@ public class EventsByLastIndexEvent {
   ///
   /// @param group the marshalled group, i.e. the prefix of the data of its index events
   public Mono<EventLog> execute(EntityType entityType, List<EventType<?, ?>> eventTypes, UUID type, byte[] group, int position) {
-    var eventMapper = Mappers.eventMapper(eventTypes, clock);
+    var eventMapper = Mappers.eventMapper(entityType, eventTypes, clock);
     return client.sql(sql)
         .name("EventsByLastIndexEvent")
         .bind("type", type)
@@ -58,7 +57,7 @@ public class EventsByLastIndexEvent {
         .map(events -> new EventLog(
             entityType,
             events.getFirst().entityId(),
-            Collections.unmodifiableList(events)
+            events
         ));
   }
 

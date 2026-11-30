@@ -53,7 +53,6 @@ import com.github.thxmasj.backend.core.internal.EventTypes;
 import com.github.thxmasj.backend.core.test.Init;
 import com.github.thxmasj.backend.diagram.StateDiagramFormatter;
 import com.github.thxmasj.backend.http.Headers;
-import com.github.thxmasj.backend.http.HttpMessageParser;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
@@ -473,7 +472,7 @@ public class HttpInboxTest {
         URI.create("/internal/" + messageId),
         new ObjectMapper().writeValueAsBytes(new InternalProcess("Hello", 1))
     );
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(responseEvent.data());
+    HttpResponse<byte[]> response = HttpResponse.raw(responseEvent.data());
     assertEquals(201, response.statusCode());
     assertTrue(ProblemDetail.parse(response.body()).detail().startsWith("Light is on!"));
   }
@@ -532,7 +531,7 @@ public class HttpInboxTest {
   public void whenRequestIsStoredThenCredentialsAndMaskedParametersAreMasked() throws IOException {
     String messageId = UUID.randomUUID().toString();
     Event<?> response = onRequest(inbox.trigger(), maskedRequest(messageId, "c0de", "t0ken"));
-    assertEquals(201, HttpResponse.raw(response.getUnmarshalledData()).statusCode());
+    assertEquals(201, HttpResponse.raw(response.data()).statusCode());
 
     String stored = storedData(MaskedRequest, HttpInbox.RequestAccepted).stream().filter(d -> d.contains(messageId)).findFirst().orElseThrow();
     assertThat(stored)
@@ -545,7 +544,7 @@ public class HttpInboxTest {
   @Test
   public void whenRequestMasksTheBodyOfItsResponseThenItIsStoredMasked() {
     Event<?> response = onRequest(PUT, URI.create("/body-masked/" + UUID.randomUUID()), asJson(new InternalProcess("Hello", 1)));
-    assertTrue(new String(HttpResponse.raw(response.getUnmarshalledData()).body()).contains("Light is on!"));
+    assertTrue(new String(HttpResponse.raw(response.data()).body()).contains("Light is on!"));
     assertThat(storedData(BodyMaskedRequest, HttpInbox.RequestCompleted)).isNotEmpty()
         .allSatisfy(data -> assertThat(data).doesNotContain("Light is on!").contains("***"));
   }
@@ -574,7 +573,7 @@ public class HttpInboxTest {
     var machine = Init.stateMachine(UUID.randomUUID().toString(), cookieInbox.entityTypes());
     var message = new HttpRequest<byte[]>(PUT, URI.create("/bell/" + UUID.randomUUID()), Headers.of(), null);
     Function<HttpRequest<byte[]>, HttpResponse<byte[]>> send = m -> HttpResponse.raw(machine.onEvent(cookieInbox.trigger(), m)
-        .skip(1).next().block(Duration.ofSeconds(5)).getUnmarshalledData());
+        .skip(1).next().block(Duration.ofSeconds(5)).data());
 
     HttpResponse<byte[]> first = send.apply(message);
     assertEquals(200, first.statusCode());
@@ -587,8 +586,8 @@ public class HttpInboxTest {
   @Test
   public void whenRetryDiffersOnlyInItsCredentialsThenItGetsTheFirstResponse() throws IOException {
     String messageId = UUID.randomUUID().toString();
-    HttpResponse<byte[]> first = HttpResponse.raw(onRequest(inbox.trigger(), internalRequest(messageId, "t0ken")).getUnmarshalledData());
-    HttpResponse<byte[]> retry = HttpResponse.raw(onRequest(inbox.trigger(), internalRequest(messageId, "refreshed")).getUnmarshalledData());
+    HttpResponse<byte[]> first = HttpResponse.raw(onRequest(inbox.trigger(), internalRequest(messageId, "t0ken")).data());
+    HttpResponse<byte[]> retry = HttpResponse.raw(onRequest(inbox.trigger(), internalRequest(messageId, "refreshed")).data());
     assertEquals(201, retry.statusCode());
     assertArrayEquals(first.body(), retry.body());
   }
@@ -616,7 +615,7 @@ public class HttpInboxTest {
   @Test
   public void whenRequestIsNotStoredThenNothingOfItIs() {
     Event<?> response = onRequest(PUT, URI.create("/not-stored/" + UUID.randomUUID()), asJson(new InternalProcess("Hello", 1)));
-    HttpResponse<byte[]> message = HttpResponse.raw(response.getUnmarshalledData());
+    HttpResponse<byte[]> message = HttpResponse.raw(response.data());
     assertEquals(201, message.statusCode());
     assertTrue(new String(message.body()).contains("Light is on!"));
     assertThat(storedData(NotStoredRequest, HttpInbox.RequestCompleted)).isEmpty();
@@ -626,7 +625,7 @@ public class HttpInboxTest {
   @Test
   public void whenRequestIsNotStoredThenItIsAnsweredInALaterTransactionOfTheSessionToo() {
     Event<?> response = onRequest(PUT, URI.create("/not-stored-external/" + UUID.randomUUID()), "Hello!".getBytes());
-    HttpResponse<byte[]> message = HttpResponse.raw(response.getUnmarshalledData());
+    HttpResponse<byte[]> message = HttpResponse.raw(response.data());
     assertEquals(201, message.statusCode());
     assertTrue(new String(message.body()).contains("Light is externally switched on!"));
     assertThat(storedData(NotStoredExternalRequest, HttpInbox.RequestCompleted)).isEmpty();
@@ -702,7 +701,7 @@ public class HttpInboxTest {
             .skip(1)
             .next()
             .block(Duration.ofSeconds(5))
-            .getUnmarshalledData()
+            .data()
     );
     assertEquals("correlation-456", response.headerValue("X-Correlation-Id"));
   }
@@ -714,7 +713,7 @@ public class HttpInboxTest {
             .skip(1)
             .next()
             .block(Duration.ofSeconds(5))
-            .getUnmarshalledData()
+            .data()
     );
     assertThat(response.headerValue("X-Correlation-Id")).matches("SYS-\\d{19}");
   }
@@ -876,29 +875,29 @@ public class HttpInboxTest {
         URI.create("/internal/" + messageId),
         new ObjectMapper().writeValueAsBytes(new InternalProcess("Hello", 1))
     );
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(responseEvent.data());
+    HttpResponse<byte[]> response = HttpResponse.raw(responseEvent.data());
     assertEquals(201, response.statusCode());
     ProblemDetail problemDetail = ProblemDetail.parse(response.body());
     assertTrue(problemDetail.detail().startsWith("Light is on!"));
     UUID entityId = UUID.fromString(problemDetail.entityId());
 
     Event<?> zeroResponseEvent = onRequest(PUT, URI.create("/zero/" + entityId), null);
-    HttpResponse<byte[]> zeroResponse = HttpMessageParser.parseResponse(zeroResponseEvent.data());
+    HttpResponse<byte[]> zeroResponse = HttpResponse.raw(zeroResponseEvent.data());
     assertEquals(201, zeroResponse.statusCode());
     assertEquals("Complete", ProblemDetail.parse(zeroResponse.body()).detail());
   }
 
   @Test
   public void whenRequestWithoutMessageIdIsRepeatedOnSameEntityThenItIsProcessedAgain() throws IOException {
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(onRequest(
+    HttpResponse<byte[]> response = HttpResponse.raw(onRequest(
         PUT,
         URI.create("/internal/" + UUID.randomUUID()),
         new ObjectMapper().writeValueAsBytes(new InternalProcess("Hello", 1))
     ).data());
     UUID entityId = UUID.fromString(ProblemDetail.parse(response.body()).entityId());
 
-    HttpResponse<byte[]> zero1 = HttpMessageParser.parseResponse(onRequest(PUT, URI.create("/zero/" + entityId), null).data());
-    HttpResponse<byte[]> zero2 = HttpMessageParser.parseResponse(onRequest(PUT, URI.create("/zero/" + entityId), null).data());
+    HttpResponse<byte[]> zero1 = HttpResponse.raw(onRequest(PUT, URI.create("/zero/" + entityId), null).data());
+    HttpResponse<byte[]> zero2 = HttpResponse.raw(onRequest(PUT, URI.create("/zero/" + entityId), null).data());
     assertEquals(201, zero1.statusCode());
     assertEquals(201, zero2.statusCode());
     assertEquals("Complete", ProblemDetail.parse(zero2.body()).detail());
@@ -914,13 +913,13 @@ public class HttpInboxTest {
         URI.create("/internal/" + messageId),
         new ObjectMapper().writeValueAsBytes(new InternalProcess("Hello", 1))
     );
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(responseEvent.data());
+    HttpResponse<byte[]> response = HttpResponse.raw(responseEvent.data());
     assertEquals(201, response.statusCode());
     ProblemDetail problemDetail = ProblemDetail.parse(response.body());
     assertTrue(problemDetail.detail().startsWith("Light is on!"));
     UUID entityId = UUID.fromString(problemDetail.entityId());
     Event<?> cancelResponseEvent = onRequest(DELETE, URI.create("/internal/" + entityId), null);
-    HttpResponse<byte[]> cancelResponse = HttpMessageParser.parseResponse(cancelResponseEvent.data());
+    HttpResponse<byte[]> cancelResponse = HttpResponse.raw(cancelResponseEvent.data());
     assertEquals(201, cancelResponse.statusCode());
   }
 
@@ -928,7 +927,7 @@ public class HttpInboxTest {
   public void whenComplexInternalProcessRequestThenComplexInternalProcessResponse() throws IOException {
     String messageId = UUID.randomUUID().toString();
     Event<?> responseEvent = onRequest(PUT, URI.create("/complexinternal/" + messageId), "Hello!".getBytes());
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(responseEvent.data());
+    HttpResponse<byte[]> response = HttpResponse.raw(responseEvent.data());
     assertEquals(201, response.statusCode());
     assertTrue(ProblemDetail.parse(response.body()).detail().startsWith("Phew! Light is switched on!"));
   }
@@ -937,7 +936,7 @@ public class HttpInboxTest {
   public void whenRequestIsRejectedDownstreamThenUnprocessableEntityResponse() throws IOException {
     String messageId = UUID.randomUUID().toString();
     Event<?> responseEvent = onRequest(PUT, URI.create("/rejected/" + messageId), "Hello!".getBytes());
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(responseEvent.data());
+    HttpResponse<byte[]> response = HttpResponse.raw(responseEvent.data());
     assertEquals(422, response.statusCode());
     ProblemDetail pd = ProblemDetail.parse(response.body());
     assertThat(pd.detail()).matches("\\[Always rejected event submitted] on \\[Lamp]/.{36} rejected for state \\[Begin].*");
@@ -948,7 +947,7 @@ public class HttpInboxTest {
   public void whenExternalProcessRequestThenExternalProcessResponse() throws IOException {
     String messageId = UUID.randomUUID().toString();
     Event<?> responseEvent = onRequest(PUT, URI.create("/external/" + messageId), "Hello!".getBytes());
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(responseEvent.data());
+    HttpResponse<byte[]> response = HttpResponse.raw(responseEvent.data());
     assertEquals(201, response.statusCode());
     assertTrue(ProblemDetail.parse(response.body()).detail().startsWith("Light is externally switched on!"));
   }
@@ -957,7 +956,7 @@ public class HttpInboxTest {
   public void whenSubsystemUnavailableThenInternalServerError() throws IOException {
     String messageId = UUID.randomUUID().toString();
     Event<?> responseEvent = onRequest(PUT, URI.create("/unavailable/" + messageId), "Hello!".getBytes());
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(responseEvent.data());
+    HttpResponse<byte[]> response = HttpResponse.raw(responseEvent.data());
     assertEquals(500, response.statusCode());
     assertEquals("Subsystem unavailable", ProblemDetail.parse(response.body()).detail());
   }
@@ -975,7 +974,7 @@ public class HttpInboxTest {
   @Test
   public void whenNoBearerTokenThenUnauthorizedWithChallenge() throws IOException {
     Event<?> responseEvent = onRequest(PUT, URI.create("/protected/" + UUID.randomUUID()), "Hello!".getBytes());
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(responseEvent.data());
+    HttpResponse<byte[]> response = HttpResponse.raw(responseEvent.data());
     assertEquals(401, response.statusCode());
     assertEquals("Bearer", response.headerValue("WWW-Authenticate"));
     assertEquals("Authorization header missing", ProblemDetail.parse(response.body()).detail());
@@ -989,7 +988,7 @@ public class HttpInboxTest {
         Headers.of("Authorization", "Bearer not-a-token"),
         "Hello!".getBytes()
     ));
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(responseEvent.data());
+    HttpResponse<byte[]> response = HttpResponse.raw(responseEvent.data());
     assertEquals(401, response.statusCode());
     assertEquals(
         "Bearer error=\"invalid_token\", error_description=\"Bearer token is invalid or expired\"",
@@ -1001,7 +1000,7 @@ public class HttpInboxTest {
   public void whenUnknownIdThenBadRequest() throws IOException {
     String messageId = UUID.randomUUID().toString();
     Event<?> responseEvent = onRequest(PUT, URI.create("/handledunknown/" + messageId), "Hello!".getBytes());
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(responseEvent.data());
+    HttpResponse<byte[]> response = HttpResponse.raw(responseEvent.data());
     assertEquals(400, response.statusCode());
     assertEquals("No such entity", ProblemDetail.parse(response.body()).detail());
   }
@@ -1011,7 +1010,7 @@ public class HttpInboxTest {
   public void whenLongExternalProcessRequestThenRollback() throws IOException {
     String messageId = UUID.randomUUID().toString();
     Event<?> responseEvent = onRequest(PUT, URI.create("/long-external/" + messageId), "Hello!".getBytes());
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(responseEvent.data());
+    HttpResponse<byte[]> response = HttpResponse.raw(responseEvent.data());
     assertEquals(201, response.statusCode());
     assertTrue(ProblemDetail.parse(response.body()).detail().startsWith("Light is externally switched on!"));
   }
@@ -1020,7 +1019,7 @@ public class HttpInboxTest {
   @Disabled("TODO")
   public void whenOneWayRequestThenTimeout() throws IOException {
     Event<?> responseEvent = onRequest(PUT, URI.create("/oneway/xxx"), "Hello!".getBytes());
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(responseEvent.data());
+    HttpResponse<byte[]> response = HttpResponse.raw(responseEvent.data());
     assertEquals(201, response.statusCode());
     assertTrue(ProblemDetail.parse(response.body()).detail().startsWith("Light is on!"));
   }
@@ -1029,10 +1028,10 @@ public class HttpInboxTest {
   public void whenDuplicateRequestThenRespondWithSameResponse() throws IOException {
     String messageId = UUID.randomUUID().toString();
     InternalProcess body = new InternalProcess("Static", 0);
-    HttpResponse<byte[]> response1 = HttpMessageParser.parseResponse(onInternalRequest(messageId, body).data());
+    HttpResponse<byte[]> response1 = HttpResponse.raw(onInternalRequest(messageId, body).data());
     assertEquals(201, response1.statusCode());
     assertTrue(ProblemDetail.parse(response1.body()).detail().startsWith("Light is on!"));
-    HttpResponse<byte[]> response2 = HttpMessageParser.parseResponse(onInternalRequest(messageId, body).data());
+    HttpResponse<byte[]> response2 = HttpResponse.raw(onInternalRequest(messageId, body).data());
     assertEquals(201, response2.statusCode());
     assertArrayEquals(response1.body(), response2.body());
   }
@@ -1040,12 +1039,12 @@ public class HttpInboxTest {
   @Test
   public void whenNonDuplicateRequestWithSameMessageIdThenRespondWithBadRequest() throws IOException {
     String messageId = UUID.randomUUID().toString();
-    HttpResponse<byte[]> response1 = HttpMessageParser.parseResponse(onInternalRequest(
+    HttpResponse<byte[]> response1 = HttpResponse.raw(onInternalRequest(
         messageId,
         new InternalProcess("A", 1)
     ).data());
     assertTrue(ProblemDetail.parse(response1.body()).detail().startsWith("Light is on!"));
-    HttpResponse<byte[]> response2 = HttpMessageParser.parseResponse(onInternalRequest(
+    HttpResponse<byte[]> response2 = HttpResponse.raw(onInternalRequest(
         messageId,
         new InternalProcess("B", 2)
     ).data());
@@ -1056,23 +1055,23 @@ public class HttpInboxTest {
   @Test
   public void whenRollbackWithMessageIdInContentThenRolledBack() throws IOException {
     String messageId = UUID.randomUUID().toString();
-    HttpResponse<byte[]> request = HttpMessageParser.parseResponse(onRequest(PUT, URI.create("/reversible/" + messageId), asJson(new InternalProcess("Hello!", 1))).data());
+    HttpResponse<byte[]> request = HttpResponse.raw(onRequest(PUT, URI.create("/reversible/" + messageId), asJson(new InternalProcess("Hello!", 1))).data());
     assertEquals(201, request.statusCode());
-    HttpResponse<byte[]> rollback = HttpMessageParser.parseResponse(onRequest(POST, URI.create("/reversals"), asJson(new Reversal(messageId))).data());
+    HttpResponse<byte[]> rollback = HttpResponse.raw(onRequest(POST, URI.create("/reversals"), asJson(new Reversal(messageId))).data());
     assertEquals(201, rollback.statusCode());
     assertEquals("Rolled back", ProblemDetail.parse(rollback.body()).detail());
   }
 
   @Test
   public void whenRollbackWithInvalidContentThenBadRequest() throws IOException {
-    HttpResponse<byte[]> rollback = HttpMessageParser.parseResponse(onRequest(POST, URI.create("/reversals"), "not json".getBytes()).data());
+    HttpResponse<byte[]> rollback = HttpResponse.raw(onRequest(POST, URI.create("/reversals"), "not json".getBytes()).data());
     assertEquals(400, rollback.statusCode());
     assertTrue(ProblemDetail.parse(rollback.body()).detail().startsWith("Invalid request body"));
   }
 
   @Test
   public void whenRollbackWithoutMessageIdInContentThenBadRequest() throws IOException {
-    HttpResponse<byte[]> rollback = HttpMessageParser.parseResponse(onRequest(POST, URI.create("/reversals"), asJson(new Reversal(null))).data());
+    HttpResponse<byte[]> rollback = HttpResponse.raw(onRequest(POST, URI.create("/reversals"), asJson(new Reversal(null))).data());
     assertEquals(400, rollback.statusCode());
     assertEquals("Unable to parse message id: messageId missing", ProblemDetail.parse(rollback.body()).detail());
   }
@@ -1081,10 +1080,10 @@ public class HttpInboxTest {
   public void whenRollbackAfterRequestCompletedThenRespondOk() throws IOException {
     String messageId = UUID.randomUUID().toString();
     Event<?> responseEvent = onInternalRequest(messageId, new InternalProcess("Hello!", 100));
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(responseEvent.data());
+    HttpResponse<byte[]> response = HttpResponse.raw(responseEvent.data());
     assertTrue(ProblemDetail.parse(response.body()).detail().startsWith("Light is on!"));
     Event<?> rollbackResponseEvent = onRollbackRequest(messageId);
-    HttpResponse<byte[]> rollbackResponse = HttpMessageParser.parseResponse(rollbackResponseEvent.data());
+    HttpResponse<byte[]> rollbackResponse = HttpResponse.raw(rollbackResponseEvent.data());
     assertEquals(201, rollbackResponse.statusCode());
     assertEquals("Rolled back", ProblemDetail.parse(rollbackResponse.body()).detail());
   }
@@ -1093,13 +1092,13 @@ public class HttpInboxTest {
   public void whenRollbackBeforeRequestThenRespondOk() throws IOException {
     String messageId = UUID.randomUUID().toString();
     Event<?> rollbackResponseEvent = onRollbackRequest(messageId);
-    HttpResponse<byte[]> rollbackResponse = HttpMessageParser.parseResponse(rollbackResponseEvent.data());
+    HttpResponse<byte[]> rollbackResponse = HttpResponse.raw(rollbackResponseEvent.data());
     assertEquals(201, rollbackResponse.statusCode());
     assertEquals("Nothing to roll back", ProblemDetail.parse(rollbackResponse.body()).detail());
 
     // Verify that a request coming in afterward is rejected (422)
     Event<?> responseEvent = onInternalRequest(messageId, new InternalProcess("Hello!", 123));
-    HttpResponse<byte[]> response = HttpMessageParser.parseResponse(responseEvent.data());
+    HttpResponse<byte[]> response = HttpResponse.raw(responseEvent.data());
     var detail = ProblemDetail.parse(response.body()).detail();
     assertEquals(422, response.statusCode());
     assertEquals("Rolled back", ProblemDetail.parse(response.body()).detail());
@@ -1109,9 +1108,9 @@ public class HttpInboxTest {
   /// inbox request of the session
   @Test
   public void responseOnRequestGroupGoesToInboxRequestOfSession() throws IOException {
-    HttpResponse<byte[]> internal = HttpMessageParser.parseResponse(onInternalRequest(UUID.randomUUID().toString(), new InternalProcess("A", 1)).data());
+    HttpResponse<byte[]> internal = HttpResponse.raw(onInternalRequest(UUID.randomUUID().toString(), new InternalProcess("A", 1)).data());
     assertEquals(201, internal.statusCode());
-    HttpResponse<byte[]> other = HttpMessageParser.parseResponse(onRequest(PUT, URI.create("/other-internal/" + UUID.randomUUID()), null).data());
+    HttpResponse<byte[]> other = HttpResponse.raw(onRequest(PUT, URI.create("/other-internal/" + UUID.randomUUID()), null).data());
     assertEquals(201, other.statusCode());
     assertTrue(ProblemDetail.parse(other.body()).detail().startsWith("Light is on!"));
   }
@@ -1241,9 +1240,9 @@ public class HttpInboxTest {
   @Test
   public void whenSameMessageIdForAnotherRequestTypeThenConflict() throws IOException {
     String messageId = UUID.randomUUID().toString();
-    HttpResponse<byte[]> first = HttpMessageParser.parseResponse(onInternalRequest(messageId, new InternalProcess("A", 1)).data());
+    HttpResponse<byte[]> first = HttpResponse.raw(onInternalRequest(messageId, new InternalProcess("A", 1)).data());
     assertEquals(201, first.statusCode());
-    HttpResponse<byte[]> second = HttpMessageParser.parseResponse(onRequest(PUT, URI.create("/complexinternal/" + messageId), "Hello!".getBytes()).data());
+    HttpResponse<byte[]> second = HttpResponse.raw(onRequest(PUT, URI.create("/complexinternal/" + messageId), "Hello!".getBytes()).data());
     assertEquals(400, second.statusCode());
     assertEquals("Conflict", ProblemDetail.parse(second.body()).detail());
   }
@@ -1253,9 +1252,9 @@ public class HttpInboxTest {
   @Test
   public void whenSameMessageIdAsRejectedRequestOfAnotherTypeThenConflict() throws IOException {
     String messageId = UUID.randomUUID().toString();
-    HttpResponse<byte[]> first = HttpMessageParser.parseResponse(onRequest(PUT, URI.create("/rejected/" + messageId), "Hello!".getBytes()).data());
+    HttpResponse<byte[]> first = HttpResponse.raw(onRequest(PUT, URI.create("/rejected/" + messageId), "Hello!".getBytes()).data());
     assertEquals(422, first.statusCode());
-    HttpResponse<byte[]> second = HttpMessageParser.parseResponse(onInternalRequest(messageId, new InternalProcess("A", 1)).data());
+    HttpResponse<byte[]> second = HttpResponse.raw(onInternalRequest(messageId, new InternalProcess("A", 1)).data());
     assertEquals(400, second.statusCode());
     assertEquals("Conflict", ProblemDetail.parse(second.body()).detail());
   }
@@ -1263,21 +1262,21 @@ public class HttpInboxTest {
   @Test
   public void whenRejectedRequestIsRepeatedThenRespondWithSameResponse() throws IOException {
     String messageId = UUID.randomUUID().toString();
-    HttpResponse<byte[]> first = HttpMessageParser.parseResponse(onRequest(PUT, URI.create("/rejected/" + messageId), "Hello!".getBytes()).data());
+    HttpResponse<byte[]> first = HttpResponse.raw(onRequest(PUT, URI.create("/rejected/" + messageId), "Hello!".getBytes()).data());
     assertEquals(422, first.statusCode());
-    HttpResponse<byte[]> second = HttpMessageParser.parseResponse(onRequest(PUT, URI.create("/rejected/" + messageId), "Hello!".getBytes()).data());
+    HttpResponse<byte[]> second = HttpResponse.raw(onRequest(PUT, URI.create("/rejected/" + messageId), "Hello!".getBytes()).data());
     assertEquals(422, second.statusCode());
     assertArrayEquals(first.body(), second.body());
   }
 
   private HttpResponse<byte[]> onContentRequest(String id, String a) throws IOException {
-    return HttpMessageParser.parseResponse(onRequest(PUT, URI.create("/content/" + id), asJson(new InternalProcess(a, 0))).data());
+    return HttpResponse.raw(onRequest(PUT, URI.create("/content/" + id), asJson(new InternalProcess(a, 0))).data());
   }
 
   @Test
   public void whenRollbackBeforeRequestIsRepeatedThenRespondWithSameResponse() throws IOException {
     String messageId = UUID.randomUUID().toString();
-    HttpResponse<byte[]> first = HttpMessageParser.parseResponse(onRollbackRequest(messageId).data());
+    HttpResponse<byte[]> first = HttpResponse.raw(onRollbackRequest(messageId).data());
     assertEquals("Nothing to roll back", ProblemDetail.parse(first.body()).detail());
     // A retry, with another correlation id, which the normalizer removes
     HttpResponse<byte[]> second = onRollbackRequest(messageId, Headers.of("X-Correlation-Id", "retry"));
@@ -1314,9 +1313,9 @@ public class HttpInboxTest {
   public void whenRollbackAfterRequestIsRepeatedThenRespondWithSameResponse() throws IOException {
     String messageId = UUID.randomUUID().toString();
     onInternalRequest(messageId, new InternalProcess("Hello!", 100));
-    HttpResponse<byte[]> first = HttpMessageParser.parseResponse(onRollbackRequest(messageId).data());
+    HttpResponse<byte[]> first = HttpResponse.raw(onRollbackRequest(messageId).data());
     assertEquals("Rolled back", ProblemDetail.parse(first.body()).detail());
-    HttpResponse<byte[]> second = HttpMessageParser.parseResponse(onRollbackRequest(messageId).data());
+    HttpResponse<byte[]> second = HttpResponse.raw(onRollbackRequest(messageId).data());
     assertEquals(201, second.statusCode());
     assertArrayEquals(first.body(), second.body());
   }
@@ -1324,7 +1323,7 @@ public class HttpInboxTest {
   @Test
   public void whenRollbackOfRequestAuthorizedByBodyThenRollbackIsAuthorizedByItsOwnAuthorizer() throws IOException {
     String messageId = UUID.randomUUID().toString();
-    HttpResponse<byte[]> request = HttpMessageParser.parseResponse(onRequest(PUT, URI.create("/owned/" + messageId), asJson(new InternalProcess("alice", 1))).data());
+    HttpResponse<byte[]> request = HttpResponse.raw(onRequest(PUT, URI.create("/owned/" + messageId), asJson(new InternalProcess("alice", 1))).data());
     assertEquals(201, request.statusCode());
     HttpResponse<byte[]> rollback = onOwnedRollback(messageId, Headers.of("X-Owner", "alice"));
     assertEquals(201, rollback.statusCode());
@@ -1468,7 +1467,7 @@ public class HttpInboxTest {
   }
 
   private HttpResponse<byte[]> onOwnedRollback(String messageId, Headers headers) throws IOException {
-    return HttpMessageParser.parseResponse(onRequest(inbox.trigger(), new HttpRequest<>(
+    return HttpResponse.raw(onRequest(inbox.trigger(), new HttpRequest<>(
         DELETE,
         URI.create("/owned/messages/" + messageId),
         headers,
@@ -1526,7 +1525,7 @@ public class HttpInboxTest {
   }
 
   private HttpResponse<byte[]> onRollbackRequest(String messageId, Headers headers) throws IOException {
-    return HttpMessageParser.parseResponse(onRequest(inbox.trigger(), new HttpRequest<>(
+    return HttpResponse.raw(onRequest(inbox.trigger(), new HttpRequest<>(
         DELETE,
         URI.create("/lamps/messages/" + messageId),
         headers,

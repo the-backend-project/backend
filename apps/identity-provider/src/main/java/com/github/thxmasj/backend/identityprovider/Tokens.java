@@ -231,7 +231,7 @@ public interface Tokens {
   }
 
   private static Granted granted(ProcessResult<Granted> result) {
-    return result.accepted().event().getUnmarshalledData();
+    return result.accepted().event().data();
   }
 
   /// The access token, for the UserInfo endpoint, and the ID token of the user signed in to the client
@@ -292,7 +292,7 @@ public interface Tokens {
   }
 
   private static Registration registration(ProcessResult<Registration> result) {
-    return result.accepted().event().getUnmarshalledData();
+    return result.accepted().event().data();
   }
 
   /// The token is issued with the requested scope, or with all the scopes of the client if none were requested
