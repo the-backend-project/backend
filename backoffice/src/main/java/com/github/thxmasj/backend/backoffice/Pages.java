@@ -12,6 +12,7 @@ import com.github.thxmasj.backend.backoffice.Sessions.User;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventReference;
+import com.github.thxmasj.backend.core.Replay;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import com.github.thxmasj.backend.core.Tuples.Tuple3;
 import com.github.thxmasj.backend.core.Tuples.Tuple4;
@@ -43,7 +44,9 @@ final class Pages {
   /// The most characters of the data of an event shown
   private static final int maxDataLength = 64 * 1024;
   private static final Pattern uuidPattern = Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
-  private static final DateTimeFormatter timeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+  /// The path of the sequence diagram of an entity, after the path of its page
+  private static final String sequencePath = "/sequence";
+  static final DateTimeFormatter timeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
 
   private final Graph graph;
   /// The name of the backoffice, e.g. "Identity provider backoffice"
@@ -76,6 +79,14 @@ final class Pages {
         return Mono.just(notFound(user, fragment, "No such entity type"));
       UUID before = Graph.uuid(query.get("before"));
       return latest(entityType.get(), before).map(html -> new Page(200, fragment ? html : document(entityType.get().name(), user, html)));
+    }
+    if (rest.startsWith("/entities/") && rest.endsWith(sequencePath)) {
+      UUID entityId = Graph.uuid(rest.substring("/entities/".length(), rest.length() - sequencePath.length()));
+      if (entityId == null)
+        return Mono.just(notFound(user, fragment, "No such entity"));
+      return sequence(entityId)
+          .map(html -> new Page(200, fragment ? html : document("Sequence diagram of " + title(entityId), user, html)))
+          .switchIfEmpty(Mono.fromSupplier(() -> notFound(user, fragment, "No entity has the entity id " + entityId)));
     }
     if (rest.startsWith("/entities/")) {
       UUID entityId = Graph.uuid(rest.substring("/entities/".length()));
@@ -184,6 +195,16 @@ final class Pages {
     var dataOfEvents = new ArrayList<String>();
     html.append("<h2>Events</h2>\n");
     html.append(events(view.events(), dataOfEvents));
+    if (heading && !view.events().isEmpty()) {
+      // Replaying the logs takes a while, so the diagram is only drawn when it is opened
+      html.append("""
+          <h2>Sequence diagram</h2>
+          <details class="related sequence" hx-get="%1$s/entities/%2$s%3$s" hx-trigger="toggle once" hx-target="find .body">
+          <summary>The events of the entity and of the entities referring to it, and what they triggered</summary>
+          <div class="body"><p class="empty">Loading…</p></div>
+          </details>
+          """.formatted(Sessions.Path, view.entity().id(), sequencePath));
+    }
     if (!view.ids().isEmpty()) {
       html.append("<h2>Ids</h2>\n");
       html.append(events(view.ids(), dataOfEvents));
@@ -239,6 +260,31 @@ final class Pages {
       }
       return body + related;
     });
+  }
+
+  /// The sequence diagram of the entity, replayed from its event log and those of the entities referring to it, or why
+  /// there is none. Completes empty if there is no such entity.
+  private Mono<String> sequence(UUID entityId) {
+    return graph.logs(entityId).map(logs -> {
+      if (!logs.unknown().isEmpty())
+        return empty("No diagram, as the backoffice doesn't know " + String.join("; ", logs.unknown()) + ", e.g. as they are of another version of the application");
+      Replay replay;
+      try {
+        replay = Replay.of(logs.log(), logs.related(), graph.givenEntityTypes());
+      } catch (RuntimeException e) {
+        return empty("No diagram, as the events can't be replayed: " + e.getMessage());
+      }
+      if (replay.steps().size() > SequenceDiagram.maxSteps)
+        return empty("No diagram, as there are more than " + SequenceDiagram.maxSteps + " events to draw");
+      String omitted = logs.omitted() > 0
+          ? "<p class=\"subtitle\">Without the events of " + logs.omitted() + " more entities referring to it</p>\n"
+          : "";
+      return "<div class=\"sequence\">\n" + SequenceDiagram.svg(replay) + "</div>\n" + omitted;
+    });
+  }
+
+  private static String empty(String message) {
+    return "<p class=\"empty\">" + escape(message) + "</p>\n";
   }
 
   /// An entity which is loaded and shown in place when expanded

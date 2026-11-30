@@ -4,12 +4,15 @@ package com.github.thxmasj.backend.backoffice;
 import com.github.thxmasj.backend.core.BuiltinEventTypes;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
+import com.github.thxmasj.backend.core.Event;
+import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.IdEntityType;
 import com.github.thxmasj.backend.core.IndexEntityType;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.internal.EventTypes;
 import com.github.thxmasj.backend.core.internal.ResolvedEntityTypes;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -18,9 +21,11 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -35,10 +40,17 @@ final class Graph {
 
   /// The most entities whose entity ids are looked up at once
   private static final int maxLookup = 200;
+  /// The most logs of referrers read along with the log of an entity, for its sequence diagram
+  static final int maxRelated = 20;
+  /// The timestamps are stored without a zone, and the events of a transaction have the same, which is all a replay
+  /// needs to know of them
+  private static final Clock utc = Clock.systemUTC();
 
   private final DatabaseClient client;
   private final String schema;
   private final Map<UUID, EntityType> entityTypes;
+  /// The entity types as given to the state machine
+  private final List<EntityType> given;
   private final ResolvedEntityTypes resolved;
   /// The event types of the id and index entity types by their ids, for the id and index events of an entity, whose
   /// entity types aren't stored with them
@@ -55,6 +67,7 @@ final class Graph {
     this.client = client;
     this.schema = schema;
     this.entityTypes = resolved.entityTypesById();
+    this.given = List.copyOf(entityTypes);
     this.resolved = resolved;
     this.idAndIndexEventTypes = EventTypes.byId(resolved.eventTypesByEntityType().entrySet().stream()
         .filter(e -> e.getKey() instanceof IdEntityType || e.getKey() instanceof IndexEntityType)
@@ -133,6 +146,14 @@ final class Graph {
       List<Referrer> referrers
   ) {}
 
+  /// The event logs of an entity and of the entities referring to it, e.g. its inbox and outbox requests, for its
+  /// sequence diagram
+  ///
+  /// @param omitted the number of referrers whose logs are left out, beyond the first [#maxRelated]
+  /// @param unknown what the backoffice doesn't know of the logs, e.g. event types of another version of the
+  ///                application, for which the logs can't be replayed. Empty if they can.
+  record Logs(EventLog log, List<EventLog> related, int omitted, List<String> unknown) {}
+
   /// An entity found by a search
   ///
   /// @param matchedBy what it was found by, e.g. the name of an id event type
@@ -191,6 +212,52 @@ final class Graph {
         conditionals(entityId, eventTypesOf(entity)).collectList(),
         referrers(entityId).collectList()
     ).map(t -> new View(entity, t.getT1(), t.getT2(), t.getT3(), t.getT4(), t.getT5(), t.getT6())));
+  }
+
+  /// The event logs of the entity and of the first [#maxRelated] entities referring to it. Completes empty if there is
+  /// no such entity.
+  Mono<Logs> logs(UUID entityId) {
+    return entity(entityId).flatMap(entity -> referrers(entityId)
+        .map(Referrer::entity)
+        .distinct(Entity::id)
+        .collectList()
+        .flatMap(referrers -> Flux.concat(
+                Stream.concat(Stream.of(entity), referrers.stream().limit(maxRelated)).map(this::log).toList()
+            )
+            .collectList()
+            .map(read -> new Logs(
+                read.getFirst().log(),
+                read.subList(1, read.size()).stream().map(Read::log).filter(Objects::nonNull).toList(),
+                Math.max(0, referrers.size() - maxRelated),
+                read.stream().map(Read::unknown).filter(Objects::nonNull).toList()
+            ))));
+  }
+
+  /// The log of an entity, or what is unknown of it
+  private record Read(EventLog log, String unknown) {}
+
+  private Mono<Read> log(Entity entity) {
+    if (entity.entityType() == null)
+      return Mono.just(new Read(null, "the entity type " + entity.entityTypeName() + " of " + entity.id()));
+    return events("Event", entity.id(), eventTypesOf(entity)).collectList().map(events -> {
+      List<String> unknownTypes = events.stream().filter(e -> e.type() == null).map(StoredEvent::typeName).distinct().toList();
+      if (!unknownTypes.isEmpty())
+        return new Read(null, "the event types " + String.join(", ", unknownTypes) + " of " + entity.entityTypeName() + " " + entity.id());
+      return new Read(
+          new EventLog(entity.entityType(), entity.id(), events.stream().<Event<?>>map(e -> event(entity.id(), e, e.type())).toList()),
+          null
+      );
+    });
+  }
+
+  private static <T> Event<T> event(UUID entityId, StoredEvent stored, EventType<?, T> type) {
+    return new Event<>(entityId, stored.number(), type, stored.timestamp(), utc, stored.data());
+  }
+
+  /// The entity types as given to the state machine, from which a replay deduces the steps of the entities which
+  /// aren't stored
+  List<EntityType> givenEntityTypes() {
+    return given;
   }
 
   /// The latest entities of an entity type, created before the entity `before` if it is given. Entity ids are time

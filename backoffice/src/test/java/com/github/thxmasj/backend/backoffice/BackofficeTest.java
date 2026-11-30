@@ -266,6 +266,27 @@ public class BackofficeTest {
   }
 
   @Test
+  void sequenceDiagramOfEntityIsLoadedWhenOpened() throws Exception {
+    String orderNumber = "A-" + UUID.randomUUID();
+    var placed = http.send(HttpRequest.newBuilder(URI.create(url(application) + "/orders/" + orderNumber)).PUT(BodyPublishers.noBody()).build(), BodyHandlers.ofString());
+    assertThat(placed.statusCode()).isEqualTo(201);
+    provider.signInAs(ada);
+    String cookie = sessionCookie(signIn(server, "/backoffice/"));
+    String orderId = firstEntityId(get(server, "/backoffice/search?q=" + orderNumber, cookie, Map.of("HX-Request", "true")).body());
+
+    var entity = get(server, "/backoffice/entities/" + orderId, cookie);
+    assertThat(entity.body()).contains("<h2>Sequence diagram</h2>", "hx-get=\"/backoffice/entities/" + orderId + "/sequence\"");
+
+    var sequence = get(server, "/backoffice/entities/" + orderId + "/sequence", cookie, Map.of("HX-Request", "true"));
+    assertThat(sequence.statusCode()).isEqualTo(200);
+    // The order with its inbox request, which refers to it, and the routing of the inbox, which isn't stored
+    assertThat(sequence.body()).doesNotContain("<html").contains("<svg class=\"sequence\"", ">Order</text>", ">PlaceOrder</text>", "Order placed", "Request accepted");
+
+    var unknown = get(server, "/backoffice/entities/" + UUID.randomUUID() + "/sequence", cookie, Map.of("HX-Request", "true"));
+    assertThat(unknown.statusCode()).isEqualTo(404);
+  }
+
+  @Test
   void viewsAreRecordedOnSession() throws Exception {
     provider.signInAs(ada);
     String cookie = sessionCookie(signIn(server, "/backoffice/"));
