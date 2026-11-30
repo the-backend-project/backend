@@ -8,6 +8,8 @@ import static java.util.stream.Collectors.joining;
 
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import com.github.thxmasj.backend.core.internal.Debug;
+import com.github.thxmasj.backend.core.internal.EntityTypes;
+import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.util.List;
 import java.util.Map;
 
@@ -22,9 +24,9 @@ class Traverser {
 
   Traverser(EntityType entityType) {
     this.transitions = entityType.transitions();
-    this.hasEntitiesOfTheSessionOnly = !entityType.stored() || transitions.getOrDefault(Begin, List.of()).stream()
+    this.hasEntitiesOfTheSessionOnly = !EntityTypes.stored(entityType) || transitions.getOrDefault(Begin, List.of()).stream()
         .flatMap(transition -> transition.leaves().stream())
-        .anyMatch(leaf -> !leaf.eventType().stored());
+        .anyMatch(leaf -> !EventTypes.stored(leaf.eventType()));
   }
 
   /// Whether entities of the session only are of the entity type, which the later transactions of a session find among
@@ -75,8 +77,8 @@ class Traverser {
     var t = findTransitionForTriggeredEvent(eventType, availableTransitions);
     if (t != null && eventType == BuiltinEventTypes.EventsRolledBack)
       Debug.log("Using custom rollback transition for entity " + eventLog.entityType().name() + ": " + t + "\nAll transitions:\n" + transitions.values().stream().flatMap(List::stream).map(Object::toString).collect(joining("\n")));
-    if (t == null && eventType == BuiltinEventTypes.EventsRolledBack && eventType instanceof BasicEventType.Rollback rollback)
-      t = rollbackOn(rollback);
+    if (t == null && eventType == BuiltinEventTypes.EventsRolledBack)
+      t = rollbackOn(BuiltinEventTypes.EventsRolledBack);
     else if (t == null && eventType == BuiltinEventTypes.StatusLookedUp)
       t = statusOn();
     return tuple(currentState, t);
@@ -90,15 +92,6 @@ class Traverser {
     }
     return currentState;
   }
-
-//  public TransitionModel<?, ?> accept(State currentState, EventType<?, ?> eventType) {
-//    var availableTransitions = transitions.get(currentState);
-//    if (availableTransitions == null) throw new IllegalStateException("No available transitions for current state " + currentState);
-//    var t = findTransition(eventType, availableTransitions);
-//    if (t == null && eventType == BuiltinEventTypes.Rollback && eventType instanceof BasicEventType.Rollback rollback)
-//      t = onEvent(rollback).toSelf().assembleInput().output(d -> d);
-//    return t;
-//  }
 
   public TransitionModel<?, ?> transitionForEventNumber(EventLog eventLog, int eventNumber) {
     var events = eventLog.events();
@@ -142,8 +135,8 @@ class Traverser {
       }
     }
     // TODO: Avoid dynamic creation
-    if (eventType == BuiltinEventTypes.EventsRolledBack && eventType instanceof BasicEventType.Rollback rollback)
-      return rollbackOn(rollback);
+    if (eventType == BuiltinEventTypes.EventsRolledBack)
+      return rollbackOn(BuiltinEventTypes.EventsRolledBack);
     throw new IllegalStateException(
         "No transition found for logged event " + eventType.name() + " from " + fromState.name() + " (available: " + transitions.get(fromState).stream()
             .flatMap(t -> t.leaves().stream())

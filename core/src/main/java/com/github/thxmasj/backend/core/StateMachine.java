@@ -28,9 +28,9 @@ import com.github.thxmasj.backend.core.Tuples.Tuple3;
 import com.github.thxmasj.backend.core.database.Database;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.EntityGroupNotInitialised;
-import com.github.thxmasj.backend.core.database.MappingFailure;
 import com.github.thxmasj.backend.core.database.UnknownEntity;
 import com.github.thxmasj.backend.core.internal.ActionTrigger;
+import com.github.thxmasj.backend.core.internal.EventTypes;
 import com.github.thxmasj.backend.core.internal.Transaction;
 import com.github.thxmasj.backend.core.internal.Debug;
 import com.github.thxmasj.backend.core.internal.DelayedEvent;
@@ -280,8 +280,8 @@ public class StateMachine implements AutoCloseable {
                   }
               )
               // The event of the trigger's number was stored by another transaction first: by another instance which
-              // fired the trigger too, or by an event which replaced it. Either way the trigger is done with, as when its
-              // event isn't stored (TriggerFiredElsewhere), so it is not a failure.
+              // fired the trigger too, or by an event which replaced it. Either way the trigger is done with, as when
+              // its event isn't stored (TriggerFiredElsewhere), so it is not a failure.
               .onErrorResume(
                   e -> e instanceof EventAlreadyExists exists && exists.isOf(delayedTrigger.entityType(), delayedTrigger.entityId(), delayedTrigger.eventNumber()),
                   e -> {
@@ -291,7 +291,6 @@ public class StateMachine implements AutoCloseable {
               )
               .contextWrite(Correlation.contextOf(delayedTrigger.correlationId()));
         })
-        .onErrorReturn(MappingFailure.class, ResolverStatus.Error)
         // Another instance fired the trigger first, which is expected when several poll, so not a failure
         .onErrorResume(TriggerFiredElsewhere.class, e -> {
           Debug.log(e.getMessage());
@@ -550,7 +549,7 @@ public class StateMachine implements AutoCloseable {
     Event<?> transitionsEvent = nextEvents.get(new EntityKey(delayedEvent.entityType().id(), delayedEvent.entityId()));
     if (transitionsEvent == null)
       return delayedEvent;
-    return delayedEvent.withEventNumber(transitionsEvent.eventNumber() + (transitionsEvent.type().stored() ? 1 : 0));
+    return delayedEvent.withEventNumber(transitionsEvent.eventNumber() + (EventTypes.stored(transitionsEvent.type()) ? 1 : 0));
   }
 
   /// The action trigger with the log of its entity as the transaction of the action's result reads it, a later one:
@@ -561,7 +560,7 @@ public class StateMachine implements AutoCloseable {
     if (actionTrigger.eventLog().isSessionOnlyWith(event))
       return actionTrigger.withEvent(event);
     var asRead = new ActionTrigger<>(actionTrigger.action(), actionTrigger.data(), actionTrigger.eventLog().asStored());
-    return event.type().stored() ? asRead.withEvent(event.asStored()) : asRead;
+    return EventTypes.stored(event.type()) ? asRead.withEvent(event.asStored()) : asRead;
   }
 
   private List<ActionTrigger<?>> actionTriggers(@NotNull TransitionStep<?> tail) {
@@ -919,7 +918,7 @@ public class StateMachine implements AutoCloseable {
         // An event which is not stored is not in the log of a stored entity, which the next event stored follows. The
         // log the transition was given is the entity's as the transaction has it, without the event, so it is the log,
         // rather than one read from the database.
-        return new InTransaction(event.type().stored() || log.isSessionOnlyWith(event) ? log.withNewEvent(event) : log, null);
+        return new InTransaction(EventTypes.stored(event.type()) || log.isSessionOnlyWith(event) ? log.withNewEvent(event) : log, null);
       }
     }
     return new InTransaction(null, previousTransaction(transitionStep));
@@ -1036,7 +1035,7 @@ public class StateMachine implements AutoCloseable {
         return true;
       if (sessionOnly.contains(owner(change)))
         return false;
-      return change.newEvent() == null || change.newEvent().type().stored();
+      return change.newEvent() == null || EventTypes.stored(change.newEvent().type());
     }
 
   }

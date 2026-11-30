@@ -92,7 +92,6 @@ public final class AtLeastOnceBuilder {
 
     IsFailureTransientStep<RQ, RS> isAccepted(Predicate<HttpResponse<RS>> isAccepted);
 
-    //IsFailureTransientStep<RQ, RS> isRollbackAccepted(Predicate<Tuple2<HttpResponse<RS>, Boolean>> isRollbackAccepted);
   }
 
   public interface IsFailureTransientStep<RQ, RS> {
@@ -294,12 +293,6 @@ public final class AtLeastOnceBuilder {
       this.isAccepted = isAccepted;
       return this;
     }
-
-//    @Override
-//    public IsFailureTransientStep<RQ, RS> isRollbackAccepted(Predicate<Tuple2<HttpResponse<RS>, Boolean>> isRollbackAccepted) {
-//      this.isRollbackAccepted = isRollbackAccepted;
-//      return this;
-//    }
 
     @Override
     public IsRejectedByInvalidResponseStep<RQ> isFailureTransient(

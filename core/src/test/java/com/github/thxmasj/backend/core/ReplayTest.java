@@ -23,9 +23,9 @@ class ReplayTest {
 
   enum States implements State {Waiting, Answered, Placed}
 
-  static final EventType<Void, Void> Received = BasicEventType.of("Received", UUID.randomUUID());
-  static final EventType<Void, Void> Answered = BasicEventType.of("Answered", UUID.randomUUID());
-  static final EventType<Void, Void> Placed = BasicEventType.of("Placed", UUID.randomUUID());
+  static final EventType<Void, Void> Received = EventType.of("Received", UUID.randomUUID());
+  static final EventType<Void, Void> Answered = EventType.of("Answered", UUID.randomUUID());
+  static final EventType<Void, Void> Placed = EventType.of("Placed", UUID.randomUUID());
 
   static final EntityType Order = EntityType.of("Order", UUID.randomUUID(), () -> Map.of(
       Begin, List.<TransitionModel<?, ?>>of(
@@ -72,10 +72,10 @@ class ReplayTest {
 
   enum RoutedStates implements State {Routed, Accepted}
 
-  static final EventType<Void, Void> Arrived = BasicEventType.of("Arrived", UUID.randomUUID());
-  static final EventType<Void, Void> Routed = BasicEventType.of("Routed", UUID.randomUUID());
-  static final EventType<Void, Void> Submitted = BasicEventType.of("Submitted", UUID.randomUUID());
-  static final EventType<Void, Void> Accepted = BasicEventType.of("Accepted", UUID.randomUUID());
+  static final EventType<Void, Void> Arrived = EventType.of("Arrived", UUID.randomUUID());
+  static final EventType<Void, Void> Routed = EventType.of("Routed", UUID.randomUUID());
+  static final EventType<Void, Void> Submitted = EventType.of("Submitted", UUID.randomUUID());
+  static final EventType<Void, Void> Accepted = EventType.of("Accepted", UUID.randomUUID());
 
   /// A request stored as accepted when it is submitted, which is triggered with the type starting its choice
   static final EntityType Submission = EntityType.of("Submission", UUID.randomUUID(), () -> Map.of(
@@ -88,7 +88,7 @@ class ReplayTest {
   ));
 
   /// Routes what arrives to a submission, like the routing of an inbox, and isn't stored
-  static final EntityType Router = EntityType.notStored("Router", UUID.randomUUID(), () -> Map.of(
+  static final EntityType.NotStored Router = EntityType.notStored("Router", UUID.randomUUID(), () -> Map.of(
       Begin, List.<TransitionModel<?, ?>>of(
           onEvent(Arrived).to(RoutedStates.Routed).assembleInput()
               .when(_ -> false).then(onEvent(Accepted).to(RoutedStates.Routed).output())
@@ -122,9 +122,9 @@ class ReplayTest {
 
   enum OutboxStates implements State {Waiting, Done}
 
-  static final EventType<Void, Void> Sent = BasicEventType.of("Sent", UUID.randomUUID());
-  static final EventType<Void, Void> Replied = BasicEventType.of("Replied", UUID.randomUUID());
-  static final EventType<Void, Void> Expired = BasicEventType.of("Expired", UUID.randomUUID());
+  static final EventType<Void, Void> Sent = EventType.of("Sent", UUID.randomUUID());
+  static final EventType<Void, Void> Replied = EventType.of("Replied", UUID.randomUUID());
+  static final EventType<Void, Void> Expired = EventType.of("Expired", UUID.randomUUID());
 
   static final Action<Void> Forward = new Action<>() {
     @Override public String name() {return "Forward";}

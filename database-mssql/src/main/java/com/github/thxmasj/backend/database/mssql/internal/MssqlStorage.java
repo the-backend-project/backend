@@ -41,9 +41,9 @@ public class MssqlStorage implements StorageProvider {
         new EventsByIdEvent(client, Queries.eventsByIdEvent(schemaName), eventTypesByEntityType, clock),
         new EventsByLastIndexEvent(client, Queries.eventsByLastIndexEvent(schemaName), clock),
         new EntitiesByIndex(client, Queries.entitiesByIndex(schemaName), eventTypesByEntityType, clock),
-        new NextDelayedTrigger(client, Queries.nextDelayedTrigger(schemaName), resolved.eventTypes(), clock, entityTypes),
+        new NextDelayedTrigger(client, Queries.nextDelayedTrigger(schemaName), resolved, clock),
         new DeleteDelayedTrigger(client, Queries.deleteDelayedTrigger(schemaName)),
-        new ConditionalTriggers(client, Queries.conditionalTriggers(schemaName), eventTypesByEntityType, clock)
+        new ConditionalTriggers(client, Queries.conditionalTriggers(schemaName), resolved, clock)
     );
   }
 }

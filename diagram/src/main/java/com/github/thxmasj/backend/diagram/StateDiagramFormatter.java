@@ -13,6 +13,7 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.Severity;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.TransitionModel;
+import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.io.BufferedWriter;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -413,7 +414,7 @@ public class StateDiagramFormatter {
   // of their severity. The symbols have a text presentation by default, so they are drawn in that colour rather than as
   // emoji. Events of types which are not stored are named in italics.
   static String eventName(EventType<?, ?> eventType, Severity severity) {
-    String name = eventType.stored() ? eventType.name() : "<i>" + eventType.name() + "</i>";
+    String name = EventTypes.stored(eventType) ? eventType.name() : "<i>" + eventType.name() + "</i>";
     String symbol = switch (severity) {
       case Info -> null;
       case Warning -> "\u26a0";

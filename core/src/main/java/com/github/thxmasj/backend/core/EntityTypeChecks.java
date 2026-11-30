@@ -3,16 +3,20 @@ package com.github.thxmasj.backend.core;
 import static com.github.thxmasj.backend.core.EntityType.Begin;
 
 import com.github.thxmasj.backend.core.internal.EntityTypes;
+import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Predicate;
 
 /// The checks of the entity types a state machine runs, made when it is created. They fail with the refusals and
@@ -28,7 +32,25 @@ final class EntityTypeChecks {
 
   private EntityTypeChecks(EntityType entityType) {
     this.entityType = entityType;
-    this.transitions = entityType.transitions();
+    this.transitions = withoutNullEventTypes(entityType.transitions());
+  }
+
+  /// The transitions without those on an event type which is null, e.g. a constant which isn't created yet, which are
+  /// refused, so that the other checks, which read the event types, still run on the rest and report their refusals
+  private Map<State, List<TransitionModel<?, ?>>> withoutNullEventTypes(Map<State, List<TransitionModel<?, ?>>> all) {
+    var checked = new LinkedHashMap<State, List<TransitionModel<?, ?>>>();
+    all.forEach((from, fromState) -> {
+      var kept = new ArrayList<TransitionModel<?, ?>>();
+      for (var transition : fromState) {
+        if (EventTypes.eventTypesFor(transition).contains(null))
+          refuse("A transition from " + from.name() + " is on an event type which is null, e.g. a constant which isn't " +
+              "created yet, or chooses one which is");
+        else
+          kept.add(transition);
+      }
+      checked.put(from, kept);
+    });
+    return checked;
   }
 
   /// The entity types given, and those their transitions trigger events on, and so on (see
@@ -36,9 +58,10 @@ final class EntityTypeChecks {
   ///
   /// @throws IllegalArgumentException with the refusals of the transitions of every entity type, and the failures of
   ///                                  the entity types whose transitions can't be created or checked, e.g. as their
-  ///                                  supplier fails, each named. The failures are suppressed exceptions of it, with
-  ///                                  their stack traces. Also if one of the entity types given is an
-  ///                                  [EntityTypeGroup], or if two of the entity types have the same id.
+  ///                                  supplier fails, each named, and the event types of an entity type with the same
+  ///                                  id. The failures are suppressed exceptions of it, with their stack traces. Also
+  ///                                  if one of the entity types given is an [EntityTypeGroup], or if two of the entity
+  ///                                  types have the same id.
   /// @throws NullPointerException if one of the entity types given is null, e.g. a constant not created yet
   static List<EntityType> check(List<? extends EntityType> entityTypes) {
     var failures = new LinkedHashMap<EntityType, RuntimeException>();
@@ -49,6 +72,7 @@ final class EntityTypeChecks {
       refusals.add("The transitions of entity type " + entityType.name() + " can't be created: " + e);
       causes.add(e);
     });
+    refusals.addAll(idAndIndexEventTypesWithTheSameId(checked));
     for (var entityType : checked) {
       try {
         check(entityType);
@@ -67,10 +91,69 @@ final class EntityTypeChecks {
     return checked;
   }
 
+  /// Refuses each two event types of the entity type, of its transitions or the builtin ones, which have the same id
+  /// but are different instances. The ids of event types are unique within an entity type, which its event log and its
+  /// transitions tell its event types apart by, but not across entity types: e.g. every outbox request has event types
+  /// with the same ids, of its own data types. An event type is made once and shared by the transitions, so the same
+  /// event type made twice is refused too, as the two could differ, e.g. in their data types.
+  private void requireUniqueEventTypeIds() {
+    var byId = new LinkedHashMap<UUID, EventType<?, ?>>();
+    var all = new ArrayList<EventType<?, ?>>(BuiltinEventTypes.ALL);
+    for (var fromState : transitions.values())
+      for (var transition : fromState)
+        all.addAll(EventTypes.eventTypesFor(transition));
+    // Each instance once, so one made twice is refused once, however many transitions use it
+    var seen = Collections.newSetFromMap(new IdentityHashMap<EventType<?, ?>, Boolean>());
+    for (var eventType : all) {
+      if (!seen.add(eventType))
+        continue;
+      var other = byId.putIfAbsent(eventType.id(), eventType);
+      if (other == null || other == eventType)
+        continue;
+      if (other.equals(eventType) && other.name().equals(eventType.name()))
+        refuse("Event type " + eventType.name() + " with id " + eventType.id() + " is made twice, e.g. by a method " +
+            "creating it on each call. Make it once, e.g. as a constant, and use that.");
+      else
+        refuse("Event types " + other.name() + " and " + eventType.name() + " have the same id " + eventType.id());
+    }
+  }
+
+  /// A refusal of each two id or index entity types with event types of the same id. The id and index events of all the
+  /// id and index entity types are stored together and found by their types alone, e.g. an id by its type and data, so
+  /// their ids are unique across those entity types. An entity type whose event types can't be found, e.g. as one of
+  /// its transitions is on an event type which is null, is left out, as its own check reports it under its name, and
+  /// the others are still compared.
+  private static List<String> idAndIndexEventTypesWithTheSameId(List<EntityType> entityTypes) {
+    var refusals = new ArrayList<String>();
+    var idOrIndexTypes = new LinkedHashMap<UUID, EntityType>();
+    for (var entityType : entityTypes) {
+      if (!(entityType instanceof IdEntityType) && !(entityType instanceof IndexEntityType))
+        continue;
+      var byId = new LinkedHashMap<UUID, EventType<?, ?>>();
+      try {
+        for (var transitions : entityType.transitions().values())
+          for (var transition : transitions)
+            for (var eventType : EventTypes.eventTypesFor(transition))
+              byId.putIfAbsent(eventType.id(), eventType);
+      } catch (RuntimeException e) {
+        continue;
+      }
+      byId.forEach((id, eventType) -> {
+        var other = idOrIndexTypes.putIfAbsent(id, entityType);
+        if (other != null && other != entityType)
+          refusals.add(
+              "Event type " + eventType.name() + " of " + entityType.name() + " has the id " + id +
+                  " of an event type of " + other.name() + ", which the id and index events are told apart by"
+          );
+      });
+    }
+    return refusals;
+  }
+
   /// Checks the transitions of the entity type
   ///
   /// @param entityType the entity type whose transitions are checked. Whether its entities are stored (see
-  ///              [EntityType#stored()]) tells whether an event which is not stored may change their state, and its
+  ///              [EntityType.NotStored]) tells whether an event which is not stored may change their state, and its
   ///              id tells a trigger on the entity type from one on another.
   /// @throws IllegalArgumentException with the refusals of the transitions, all of them
   static void check(EntityType entityType) {
@@ -78,7 +161,8 @@ final class EntityTypeChecks {
   }
 
   private void checkTransitions() {
-    boolean stored = entityType.stored();
+    boolean stored = EntityTypes.stored(entityType);
+    requireUniqueEventTypeIds();
     transitions.forEach(this::requireUniquePaths);
     requireReachableFromBegin();
     requireLeavingBegin();
@@ -114,7 +198,7 @@ final class EntityTypeChecks {
   private boolean mayBeOfAnEntityOfTheSessionOnly(Set<State> reachedBySessionOnly, State from, TransitionModel<?, ?> transition) {
     if (reachedBySessionOnly.contains(from))
       return true;
-    return from == Begin && transition.leaves().stream().anyMatch(leaf -> !leaf.eventType().stored());
+    return from == Begin && transition.leaves().stream().anyMatch(leaf -> !EventTypes.stored(leaf.eventType()));
   }
 
   /// A conditional trigger refers to the event of its transition, so the transition, and every transition it may
@@ -122,7 +206,7 @@ final class EntityTypeChecks {
   private void requireStoredEventOfConditionalTrigger(TransitionModel<?, ?> transition) {
     if (transition.triggers().stream().anyMatch(trigger -> trigger instanceof EventTrigger.Conditional<?, ?, ?>)) {
       for (var leaf : transition.leaves()) {
-        if (!leaf.eventType().stored())
+        if (!EventTypes.stored(leaf.eventType()))
           refuse(String.format(
               "The transition on %s has a conditional trigger, which refers to its event, but the transition on %s, which " +
                   "it may choose, is not stored",
@@ -183,7 +267,7 @@ final class EntityTypeChecks {
   private static boolean endsNotStoredWithADelayedTrigger(TransitionModel<?, ?> transition, boolean delayedBefore) {
     boolean delayed = delayedBefore || !transition.delayedEventTypes().isEmpty();
     if (transition.filters().isEmpty())
-      return delayed && !transition.eventType().stored();
+      return delayed && !EventTypes.stored(transition.eventType());
     return transition.filters().stream().anyMatch(filter -> endsNotStoredWithADelayedTrigger(filter.alternative().model(), delayed));
   }
 
@@ -318,13 +402,13 @@ final class EntityTypeChecks {
   /// stored is an entity of the session only, and from there by any event. The states only entities of the session
   /// reach may be left by events not stored.
   private Set<State> statesOfStoredEntities() {
-    return statesReachedFromBegin(EventType::stored);
+    return statesReachedFromBegin(EventTypes::stored);
   }
 
   /// The states an entity of the session only of a stored entity type reaches: from `Begin` by the events not stored,
   /// which create one, and from there by any event
   private Set<State> statesOfEntitiesOfTheSessionOnly() {
-    return statesReachedFromBegin(eventType -> !eventType.stored());
+    return statesReachedFromBegin(eventType -> !EventTypes.stored(eventType));
   }
 
   /// The states reached from the leaves from `Begin` whose event types are of the kind, and from there by any event
@@ -351,7 +435,7 @@ final class EntityTypeChecks {
   private void requireNotStoredToSelf(State from, List<TransitionModel<?, ?>> transitionsFromState) {
     for (var transition : transitionsFromState) {
       for (var leaf : transition.leaves()) {
-        if (!leaf.eventType().stored() && leaf.toState() != null && !leaf.toState().equals(from))
+        if (!EventTypes.stored(leaf.eventType()) && leaf.toState() != null && !leaf.toState().equals(from))
           refuse(String.format(
               "Event type %s is not stored, but its transition from %s goes to %s. The state of an entity is found " +
                   "from its stored events, so a transition on an event which is not stored must stay in its state",

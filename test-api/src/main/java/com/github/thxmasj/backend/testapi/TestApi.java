@@ -9,6 +9,7 @@ import com.github.thxmasj.backend.core.GroupedDataType;
 import com.github.thxmasj.backend.core.IdEntityType;
 import com.github.thxmasj.backend.core.IndexEntityType;
 import com.github.thxmasj.backend.core.database.Database;
+import com.github.thxmasj.backend.core.database.MappingFailure;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.UnknownEntity;
 import com.github.thxmasj.backend.core.internal.DelayedEvent;
@@ -19,7 +20,6 @@ import com.github.thxmasj.backend.core.internal.database.EntitiesByIndex;
 import com.github.thxmasj.backend.core.internal.database.EventsByEntityId;
 import com.github.thxmasj.backend.core.internal.database.EventsByIdEvent;
 import com.github.thxmasj.backend.core.internal.database.EventsByLastIndexEvent;
-import com.github.thxmasj.backend.core.internal.database.Mappers;
 import com.github.thxmasj.backend.core.internal.database.Storage;
 import com.github.thxmasj.backend.core.internal.database.StorageProvider;
 import java.time.Clock;
@@ -28,7 +28,7 @@ import java.time.ZonedDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Function;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -44,8 +44,7 @@ public class TestApi {
   private final DatabaseClient client;
   private final String schema;
   private final Clock clock;
-  private final ResolvedEntityTypes models;
-  private final Function<UUID, EventType<?, ?>> eventTypeMapper;
+  private final ResolvedEntityTypes resolved;
   private final EventsByEntityId eventsByEntityId;
   private final EventsByIdEvent eventsByIdEvent;
   private final EventsByLastIndexEvent eventsByLastIndexEvent;
@@ -81,10 +80,9 @@ public class TestApi {
     this.client = client;
     this.schema = schemaName;
     this.clock = clock;
-    ResolvedEntityTypes models = ResolvedEntityTypes.of(entityTypes);
-    this.models = models;
-    this.eventTypeMapper = Mappers.eventTypeMapper(models.eventTypes());
-    Storage storage = StorageProvider.storage(database, client, models, schemaName, clock);
+    ResolvedEntityTypes resolved = ResolvedEntityTypes.of(entityTypes);
+    this.resolved = resolved;
+    Storage storage = StorageProvider.storage(database, client, resolved, schemaName, clock);
     this.eventsByEntityId = storage.eventsByEntityId();
     this.eventsByIdEvent = storage.eventsByIdEvent();
     this.eventsByLastIndexEvent = storage.eventsByLastIndexEvent();
@@ -110,8 +108,8 @@ public class TestApi {
   /// The event log of an entity of an entity type, including id and index entities. Completes empty if the entity has
   /// no events.
   public Mono<EventLog> eventLog(EntityType entityType, UUID entityId) {
-    if (!models.runs(entityType))
-      return Mono.error(models.notRun(entityType, "the test API"));
+    if (!resolved.runs(entityType))
+      return Mono.error(resolved.notRun(entityType, "the test API"));
     return eventsByEntityId.execute(entityType, eventTypes(entityType), entityId)
         .onErrorResume(UnknownEntity.class, _ -> Mono.empty());
   }
@@ -150,8 +148,8 @@ public class TestApi {
   /// @param indexType an event type whose output data type is a [GroupedDataType] with groups of type `G`
   @SuppressWarnings("unchecked")
   public <G> Mono<EventLog> lastIndexed(EntityType entityType, EventType<?, ?> indexType, G group) {
-    if (!models.runs(entityType))
-      return Mono.error(models.notRun(entityType, "the test API"));
+    if (!resolved.runs(entityType))
+      return Mono.error(resolved.notRun(entityType, "the test API"));
     if (!(indexType.outputDataType() instanceof GroupedDataType<?, ?> dataType))
       return Mono.error(new IllegalArgumentException("Data type of index event type " + indexType.name() + " is not grouped"));
     byte[] marshalledGroup = ((GroupedDataType<?, G>) dataType).marshalGroup(group);
@@ -184,14 +182,17 @@ public class TestApi {
         )
         .name("TestApi.DelayedTrigger")
         .bind("entityId", entityId)
-        .map(row -> new ScheduledEvent(
-            entityId,
-            entityType(row.get("EntityTypeId", UUID.class)),
-            row.get("EventNumber", Integer.class),
-            eventType(row.get("Type", UUID.class)),
-            row.get("Deadline", LocalDateTime.class),
-            row.get("Attempt", Integer.class)
-        ))
+        .map(row -> {
+          EntityType entityType = entityType(row.get("EntityTypeId", UUID.class));
+          return new ScheduledEvent(
+              entityId,
+              entityType,
+              row.get("EventNumber", Integer.class),
+              eventType(entityType, row.get("Type", UUID.class)),
+              row.get("Deadline", LocalDateTime.class),
+              row.get("Attempt", Integer.class)
+          );
+        })
         .one();
   }
 
@@ -224,20 +225,24 @@ public class TestApi {
         )
         .name("TestApi.ConditionalTriggers")
         .bind("entityId", entityId)
-        .map(row -> new PendingConditionalTrigger(
-            row.get("Id", UUID.class),
-            entityId,
-            entityType(row.get("EntityTypeId", UUID.class)),
-            eventType(row.get("Type", UUID.class)),
-            Arrays.stream(row.get("LastTypes", String.class).split(","))
-                .map(UUID::fromString)
-                .<EventType<?, ?>>map(this::eventType)
-                .toList(),
-            eventType(row.get("ReferenceType", UUID.class)),
-            row.get("IndexKey", byte[].class),
-            row.get("TriggerEntityId", UUID.class),
-            row.get("TriggerEventNumber", Integer.class)
-        ))
+        .map(row -> {
+          EntityType entityType = entityType(row.get("EntityTypeId", UUID.class));
+          return new PendingConditionalTrigger(
+              row.get("Id", UUID.class),
+              entityId,
+              entityType,
+              eventType(entityType, row.get("Type", UUID.class)),
+              // The last types and the reference type are of the entity the trigger refers to, whose type isn't stored
+              Arrays.stream(row.get("LastTypes", String.class).split(","))
+                  .map(UUID::fromString)
+                  .<EventType<?, ?>>map(this::eventType)
+                  .toList(),
+              eventType(row.get("ReferenceType", UUID.class)),
+              row.get("IndexKey", byte[].class),
+              row.get("TriggerEntityId", UUID.class),
+              row.get("TriggerEventNumber", Integer.class)
+          );
+        })
         .all();
   }
 
@@ -246,8 +251,8 @@ public class TestApi {
   /// triggered, but it triggers no other events and is not validated against the entity's state. For id and index
   /// entities the event is an id or index event, so an id must not be taken by another entity.
   public <T> Mono<Event<T>> append(EntityType entityType, UUID entityId, EventType<?, T> type, T data) {
-    if (!models.runs(entityType))
-      return Mono.error(models.notRun(entityType, "the test API"));
+    if (!resolved.runs(entityType))
+      return Mono.error(resolved.notRun(entityType, "the test API"));
     String table = switch (entityType) {
       case IdEntityType _ -> "IdEvent";
       case IndexEntityType _ -> "IndexEvent";
@@ -292,21 +297,34 @@ public class TestApi {
 
   /// The entity type with the id, e.g. of an event log read
   private EntityType entityType(UUID id) {
-    EntityType entityType = models.entityTypesById().get(id);
-    if (entityType == null)
-      throw new IllegalStateException("Unknown entity type " + id + ". Is it in the entity types given to the test API?");
-    return entityType;
+    return given(() -> resolved.requireEntityType(id));
   }
 
   private List<EventType<?, ?>> eventTypes(EntityType entityType) {
-    return models.eventTypesByEntityType().get(entityType);
+    return resolved.eventTypesByEntityType().get(entityType);
   }
 
+  /// The event type with the id of any entity type, for an event type whose entity type isn't known. The ids of event
+  /// types are unique within an entity type only, e.g. every outbox request has event types with the same ids, so it is
+  /// one of them.
   private EventType<?, ?> eventType(UUID id) {
-    EventType<?, ?> eventType = eventTypeMapper.apply(id);
-    if (eventType == null)
-      throw new IllegalStateException("Unknown event type " + id + ". Is it in the entity types given to the test API?");
-    return eventType;
+    return given(() -> resolved.requireAnyEventType(id));
+  }
+
+  /// The event type with the id of the entity type
+  private EventType<?, ?> eventType(EntityType entityType, UUID id) {
+    return given(() -> resolved.requireEventType(entityType, id));
+  }
+
+  /// What the lookup finds among the entity types given to the test API
+  ///
+  /// @throws IllegalStateException if it isn't among them, with a hint
+  private static <T> T given(Supplier<T> lookup) {
+    try {
+      return lookup.get();
+    } catch (MappingFailure e) {
+      throw new IllegalStateException(e.getMessage() + ". Is it in the entity types given to the test API?", e);
+    }
   }
 
   private static Change change(EntityType entityType, UUID entityId, Event<?> event) {

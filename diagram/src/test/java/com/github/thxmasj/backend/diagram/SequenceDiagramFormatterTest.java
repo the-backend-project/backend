@@ -9,8 +9,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.github.thxmasj.backend.core.Action;
-import com.github.thxmasj.backend.core.BasicEventType;
-import com.github.thxmasj.backend.core.BasicEventType.Rollback;
+import com.github.thxmasj.backend.core.EventType;
+import com.github.thxmasj.backend.core.EventType.Rollback;
 import com.github.thxmasj.backend.core.BuiltinEventTypes;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
@@ -42,20 +42,20 @@ class SequenceDiagramFormatterTest {
 
   enum States implements State {Placed, Accepted, Refused, Waiting, Answered}
 
-  static final EventType<Void, Void> Placed = BasicEventType.of("Placed", UUID.randomUUID());
-  static final EventType<Void, Void> Accepted = BasicEventType.of("Accepted", UUID.randomUUID());
-  static final EventType<Void, Void> Refused = BasicEventType.of("Refused", UUID.randomUUID());
-  static final EventType<Void, Void> Reviewed = BasicEventType.of("Reviewed", UUID.randomUUID());
-  static final EventType<Void, Void> Reserved = BasicEventType.of("Reserved", UUID.randomUUID());
-  static final EventType<Void, Void> Released = BasicEventType.of("Released", UUID.randomUUID());
-  static final EventType<Void, Void> Audited = BasicEventType.of("Audited", UUID.randomUUID());
-  static final EventType<Void, Void> Shipped = BasicEventType.of("Shipped", UUID.randomUUID());
-  static final EventType<Void, Void> Received = BasicEventType.of("Received", UUID.randomUUID());
-  static final EventType<Void, Void> Answered = BasicEventType.of("Answered", UUID.randomUUID());
-  static final EventType<Void, Void> Arrived = BasicEventType.of("Arrived", UUID.randomUUID());
-  static final EventType<Void, Void> Responded = BasicEventType.of("Responded", UUID.randomUUID());
-  static final EventType<Void, Void> Notified = BasicEventType.of("Notified", UUID.randomUUID());
-  static final EventType<UUID, UUID> Indexed = BasicEventType.of("Indexed", UUID.randomUUID(), DataType.uuid());
+  static final EventType<Void, Void> Placed = EventType.of("Placed", UUID.randomUUID());
+  static final EventType<Void, Void> Accepted = EventType.of("Accepted", UUID.randomUUID());
+  static final EventType<Void, Void> Refused = EventType.of("Refused", UUID.randomUUID());
+  static final EventType<Void, Void> Reviewed = EventType.of("Reviewed", UUID.randomUUID());
+  static final EventType<Void, Void> Reserved = EventType.of("Reserved", UUID.randomUUID());
+  static final EventType<Void, Void> Released = EventType.of("Released", UUID.randomUUID());
+  static final EventType<Void, Void> Audited = EventType.of("Audited", UUID.randomUUID());
+  static final EventType<Void, Void> Shipped = EventType.of("Shipped", UUID.randomUUID());
+  static final EventType<Void, Void> Received = EventType.of("Received", UUID.randomUUID());
+  static final EventType<Void, Void> Answered = EventType.of("Answered", UUID.randomUUID());
+  static final EventType<Void, Void> Arrived = EventType.of("Arrived", UUID.randomUUID());
+  static final EventType<Void, Void> Responded = EventType.of("Responded", UUID.randomUUID());
+  static final EventType<Void, Void> Notified = EventType.of("Notified", UUID.randomUUID());
+  static final EventType<UUID, UUID> Indexed = EventType.of("Indexed", UUID.randomUUID(), DataType.uuid());
 
   static final EntityType Stock = EntityType.of("Stock", UUID.randomUUID(), Map::of);
   static final EntityType Audit = EntityType.of("Audit", UUID.randomUUID(), Map::of);
@@ -73,7 +73,7 @@ class SequenceDiagramFormatterTest {
   static final EntityTypeGroup Requests = EntityTypeGroup.of("Requests", UUID.randomUUID(), Request::equals);
 
   /// Routes what arrives to a new request and gets its response, like the routing of an inbox, and isn't stored
-  static final EntityType Router = EntityType.notStored("Router", UUID.randomUUID(), () -> Map.of(
+  static final EntityType.NotStored Router = EntityType.notStored("Router", UUID.randomUUID(), () -> Map.of(
       Begin, List.<TransitionModel<?, ?>>of(
           onEvent(Arrived).to(States.Waiting).trigger(Received).on(Request).identifiedBy(newEntityId()).output()
       ),

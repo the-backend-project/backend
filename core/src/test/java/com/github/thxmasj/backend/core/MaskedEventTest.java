@@ -18,9 +18,9 @@ public class MaskedEventTest {
 
   enum States implements State {Open}
 
-  static EventType<String, String> PasswordSet = BasicEventType.of("Password set", UUID.fromString("1f3a5c7e-9b2d-4e46-a8c0-d2e4f6a8b013"), DataType.string());
-  static EventType<Void, Void> Viewed = BasicEventType.notStored("Viewed", UUID.fromString("5b7d9f1a-3c4e-4a68-b0d2-e4f6a8c0d235"));
-  static EventType<Void, Void> Touched = BasicEventType.of("Touched", UUID.fromString("9d1f3b5c-7e8a-4c80-a2b4-c6d8e0f2a457"));
+  static EventType<String, String> PasswordSet = EventType.of("Password set", UUID.fromString("1f3a5c7e-9b2d-4e46-a8c0-d2e4f6a8b013"), DataType.string());
+  static EventType.NotStored<Void, Void> Viewed = EventType.notStored("Viewed", UUID.fromString("5b7d9f1a-3c4e-4a68-b0d2-e4f6a8c0d235"));
+  static EventType<Void, Void> Touched = EventType.of("Touched", UUID.fromString("9d1f3b5c-7e8a-4c80-a2b4-c6d8e0f2a457"));
   static EntityType Account = EntityType.of("Account", UUID.fromString("3c5e7a9b-1d2f-4b64-86a8-cadcebf0a679"), () -> Map.of());
 
   /// The transitions of the session read the log of the entity with the whole data of a masked event, by every accessor
@@ -72,7 +72,7 @@ public class MaskedEventTest {
 
   record Codes(List<String> values) {}
 
-  static EventType<Codes, Codes> CodesSet = BasicEventType.of("Codes set", UUID.fromString("2e4a6c8f-0b1d-4f35-97a9-cbdfe1f3a5c7"), DataType.json(Codes.class));
+  static EventType<Codes, Codes> CodesSet = EventType.of("Codes set", UUID.fromString("2e4a6c8f-0b1d-4f35-97a9-cbdfe1f3a5c7"), DataType.json(Codes.class));
 
   /// A reader of a masked event of the transaction gets a copy of its whole data, like a reader of any other event, so
   /// one changing it doesn't change what the next one reads
@@ -116,7 +116,7 @@ public class MaskedEventTest {
   }
 
   @SuppressWarnings({"unchecked", "rawtypes"})
-  static EventType<ArrayList<String>, ArrayList<String>> Scanned = BasicEventType.of("Scanned", UUID.fromString("2b4d6f8a-0c1e-4a3c-95e7-a9cbedf10b46"), (DataType) DataType.json(ArrayList.class));
+  static EventType<ArrayList<String>, ArrayList<String>> Scanned = EventType.of("Scanned", UUID.fromString("2b4d6f8a-0c1e-4a3c-95e7-a9cbedf10b46"), (DataType) DataType.json(ArrayList.class));
 
   /// Each reader of the log gets the data of its own, which it may change, also of a masked event of the transaction,
   /// whose whole data it gets

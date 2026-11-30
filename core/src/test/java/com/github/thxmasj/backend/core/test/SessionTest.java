@@ -8,7 +8,6 @@ import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.o
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.github.thxmasj.backend.core.Action;
-import com.github.thxmasj.backend.core.BasicEventType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EntityTypeGroup;
 import com.github.thxmasj.backend.core.Event;
@@ -40,7 +39,7 @@ public class SessionTest {
   static EntityType Request = EntityType.of("Request", id(1), SessionTest::requestTransitions);
   static EntityType Worker = EntityType.of("Worker", id(2), SessionTest::workerTransitions);
   /// An entity of the session only, never stored
-  static EntityType Note = EntityType.notStored("Note", id(3), SessionTest::noteTransitions);
+  static EntityType.NotStored Note = EntityType.notStored("Note", id(3), SessionTest::noteTransitions);
   /// Stands for the request without naming its entity type, as `HttpInbox.Request` does for the inbox requests
   static EntityTypeGroup Requests = EntityTypeGroup.of("Requests", id(4), Request::equals);
 
@@ -68,7 +67,7 @@ public class SessionTest {
   }
 
   private static EventType<Void, Void> event(String name, int n) {
-    return BasicEventType.of(name, id(n));
+    return EventType.of(name, id(n));
   }
 
   /// An action whose outcome is the event, as of an outbox request getting its response

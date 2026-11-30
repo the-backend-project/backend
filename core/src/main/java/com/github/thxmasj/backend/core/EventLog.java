@@ -4,6 +4,8 @@ import static com.github.thxmasj.backend.core.Event.join;
 import static java.util.Collections.unmodifiableList;
 import static java.util.stream.Collectors.joining;
 
+import com.github.thxmasj.backend.core.internal.EntityTypes;
+import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -137,7 +139,7 @@ public record EventLog(
     int skipTo = Integer.MAX_VALUE;
     for (Event<?> event : events.reversed()) {
       if (skipTo >= event.eventNumber()) {
-        if (event.type() instanceof BasicEventType.Rollback rollbackType) {
+        if (event.type() instanceof EventType.Rollback rollbackType) {
           int toNumber = Event.unmarshal(rollbackType, event.data()).toNumber();
           skipTo = toNumber >= 0 ? toNumber : event.eventNumber() - 1 + toNumber ;
         } else {
@@ -186,13 +188,13 @@ public record EventLog(
   /// Whether the entity is one of the session only, whose events are not stored: of an entity type which is not stored,
   /// or created by an event which is not stored
   boolean isSessionOnly() {
-    return !entityType.stored() || (!events.isEmpty() && !events.getFirst().type().stored());
+    return !EntityTypes.stored(entityType) || (!events.isEmpty() && !EventTypes.stored(events.getFirst().type()));
   }
 
   /// Whether the entity would be one of the session only with the event as its next, see [#isSessionOnly()]
   boolean isSessionOnlyWith(Event<?> next) {
     Event<?> first = events.isEmpty() ? next : events.getFirst();
-    return !entityType.stored() || !first.type().stored();
+    return !EntityTypes.stored(entityType) || !EventTypes.stored(first.type());
   }
 
 

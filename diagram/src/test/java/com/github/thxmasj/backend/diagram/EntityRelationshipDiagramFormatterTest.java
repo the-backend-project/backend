@@ -6,7 +6,6 @@ import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.o
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.assemble;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.github.thxmasj.backend.core.BasicEventType;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EntityTypeGroup;
@@ -29,11 +28,11 @@ class EntityRelationshipDiagramFormatterTest {
 
   enum States implements State {Moving, Stopped}
 
-  static final EventType<Void, Void> CarStarted = BasicEventType.of("Car started", UUID.randomUUID());
-  static final EventType<Void, Void> CarStopped = BasicEventType.of("Car stopped", UUID.randomUUID());
-  static final EventType<Void, Void> SpeedIncreased = BasicEventType.of("Speed increased", UUID.randomUUID());
-  static final EventType<Void, Void> SpeedDecreased = BasicEventType.of("Speed decreased", UUID.randomUUID());
-  static final EventType<String, String> NameClaimed = BasicEventType.of("Name claimed", UUID.randomUUID(), DataType.string());
+  static final EventType<Void, Void> CarStarted = EventType.of("Car started", UUID.randomUUID());
+  static final EventType<Void, Void> CarStopped = EventType.of("Car stopped", UUID.randomUUID());
+  static final EventType<Void, Void> SpeedIncreased = EventType.of("Speed increased", UUID.randomUUID());
+  static final EventType<Void, Void> SpeedDecreased = EventType.of("Speed decreased", UUID.randomUUID());
+  static final EventType<String, String> NameClaimed = EventType.of("Name claimed", UUID.randomUUID(), DataType.string());
 
   static final EntityType Car = EntityType.of("Car", UUID.randomUUID(), EntityRelationshipDiagramFormatterTest::carTransitions);
   static final EntityType Speed = EntityType.of("Speed", UUID.randomUUID(), EntityRelationshipDiagramFormatterTest::speedTransitions);
@@ -158,7 +157,7 @@ class EntityRelationshipDiagramFormatterTest {
   static final EntityType Garage = EntityType.of("Garage", UUID.randomUUID(), EntityRelationshipDiagramFormatterTest::garageTransitions);
   static final EntityType Workshop = EntityType.of("Workshop", UUID.randomUUID(), EntityRelationshipDiagramFormatterTest::workshopTransitions);
   static final EntityTypeGroup Places = EntityTypeGroup.of("Places", UUID.randomUUID(), m -> m == Garage || m == Workshop);
-  static final EventType<Void, Void> CarParked = BasicEventType.of("Car parked", UUID.randomUUID());
+  static final EventType<Void, Void> CarParked = EventType.of("Car parked", UUID.randomUUID());
   /// A car which parks in a place
   static final EntityType ParkedCar = EntityType.of("Car", UUID.randomUUID(), EntityRelationshipDiagramFormatterTest::parkedCarTransitions);
 

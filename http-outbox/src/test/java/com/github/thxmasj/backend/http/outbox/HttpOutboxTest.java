@@ -23,8 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.github.thxmasj.backend.core.BasicEventType;
-import com.github.thxmasj.backend.core.BasicEventType.Rollback.Data;
+import com.github.thxmasj.backend.core.EventType;
+import com.github.thxmasj.backend.core.EventType.Rollback.Data;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.DelaySpecification;
 import com.github.thxmasj.backend.core.EntityType;
@@ -113,21 +113,21 @@ public class HttpOutboxTest {
 
   @Test
   public void successfulExchange() {
-    var model = ProcessType.create();
-    Init.addOkContext(server, model.path());
-    StepVerifier.create(model.machine().onEvent(trigger(model.processStarted(), model.process())))
-        .assertNext(event -> assertEquals(model.processStarted(), event.type()))
-        .assertNext(event -> assertEquals(model.processSucceeded(), event.type()))
+    var fixture = ProcessType.create();
+    Init.addOkContext(server, fixture.path());
+    StepVerifier.create(fixture.machine().onEvent(trigger(fixture.processStarted(), fixture.process())))
+        .assertNext(event -> assertEquals(fixture.processStarted(), event.type()))
+        .assertNext(event -> assertEquals(fixture.processSucceeded(), event.type()))
         .thenCancel().verify();
   }
 
   @Test
   public void failedExchange() {
-    var model = ProcessType.create();
-    Init.addBadRequestContext(server, model.path());
-    StepVerifier.create(model.machine().onEvent(trigger(model.processStarted(), model.process())))
-        .assertNext(event -> assertEquals(model.processStarted(), event.type()))
-        .assertNext(event -> assertEquals(model.processFailed(), event.type()))
+    var fixture = ProcessType.create();
+    Init.addBadRequestContext(server, fixture.path());
+    StepVerifier.create(fixture.machine().onEvent(trigger(fixture.processStarted(), fixture.process())))
+        .assertNext(event -> assertEquals(fixture.processStarted(), event.type()))
+        .assertNext(event -> assertEquals(fixture.processFailed(), event.type()))
         .thenCancel().verify();
   }
 
@@ -136,25 +136,25 @@ public class HttpOutboxTest {
     unknownExchange(ProcessType.create());
   }
 
-  private Event<?> unknownExchange(ProcessType model) {
-    Init.addInternalServerErrorContext(server, model.path());
-    var events = model.machine().onEvent(trigger(model.processStarted(), model.process()))
+  private Event<?> unknownExchange(ProcessType fixture) {
+    Init.addInternalServerErrorContext(server, fixture.path());
+    var events = fixture.machine().onEvent(trigger(fixture.processStarted(), fixture.process()))
         .take(2)
         .collectList()
         .block();
     assertNotNull(events);
-    assertEquals(model.processStarted(), events.get(0).type());
-    assertEquals(model.outcomeUndetermined(), events.get(1).type());
+    assertEquals(fixture.processStarted(), events.get(0).type());
+    assertEquals(fixture.outcomeUndetermined(), events.get(1).type());
     return events.get(1);
   }
 
   @Test
   public void rollbackOfUnknownExchange() {
-    var model = ProcessType.create();
-    Init.addOkContext(server, model.path() + "/rollback");
-    var unknown = unknownExchange(model);
-    var rollback = model.machine().onEvent(
-        trigger(EventsRolledBack, model.process(), unknown.entityId()),
+    var fixture = ProcessType.create();
+    Init.addOkContext(server, fixture.path() + "/rollback");
+    var unknown = unknownExchange(fixture);
+    var rollback = fixture.machine().onEvent(
+        trigger(EventsRolledBack, fixture.process(), unknown.entityId()),
         new Data(0, "Technical")
     ).blockFirst();
     assertNotNull(rollback);
@@ -163,18 +163,18 @@ public class HttpOutboxTest {
 
   @Test
   public void rollbackOfAcceptedExchange() {
-    var model = ProcessType.create();
-    Init.addOkContext(server, model.path());
-    Init.addOkContext(server, model.path() + "/rollback");
-    var events = model.machine().onEvent(trigger(model.processStarted(), model.process()))
+    var fixture = ProcessType.create();
+    Init.addOkContext(server, fixture.path());
+    Init.addOkContext(server, fixture.path() + "/rollback");
+    var events = fixture.machine().onEvent(trigger(fixture.processStarted(), fixture.process()))
         .take(2)
         .collectList()
         .block();
     assertNotNull(events);
-    assertEquals(model.processStarted(), events.get(0).type());
-    assertEquals(model.processSucceeded(), events.get(1).type());
-    var rollback = model.machine().onEvent(
-        trigger(EventsRolledBack, model.process(), events.get(1).entityId()),
+    assertEquals(fixture.processStarted(), events.get(0).type());
+    assertEquals(fixture.processSucceeded(), events.get(1).type());
+    var rollback = fixture.machine().onEvent(
+        trigger(EventsRolledBack, fixture.process(), events.get(1).entityId()),
         new Data(0, "Technical")
     ).blockFirst();
     assertNotNull(rollback);
@@ -183,14 +183,14 @@ public class HttpOutboxTest {
 
   @Test
   public void rollbackOutboxesUsedFromAcceptedAndUnknownStates() {
-    var model = ProcessType.create();
-    var acceptedTransitions = model.exchange().transitions().get(AtMostOnce.States.Accepted);
+    var fixture = ProcessType.create();
+    var acceptedTransitions = fixture.exchange().transitions().get(AtMostOnce.States.Accepted);
     assertEquals(1, acceptedTransitions.size());
-    assertEquals(model.exchange().rollbackOnAcceptedOutbox(), acceptedTransitions.getFirst().triggers().getFirst().entityType());
+    assertEquals(fixture.exchange().rollbackOnAcceptedOutbox(), acceptedTransitions.getFirst().triggers().getFirst().entityType());
 
-    var unknownTransitions = model.exchange().transitions().get(AtMostOnce.States.Unknown);
+    var unknownTransitions = fixture.exchange().transitions().get(AtMostOnce.States.Unknown);
     assertEquals(1, unknownTransitions.size());
-    assertEquals(model.exchange().rollbackOnUnknownOutbox(), unknownTransitions.getFirst().triggers().getFirst().entityType());
+    assertEquals(fixture.exchange().rollbackOnUnknownOutbox(), unknownTransitions.getFirst().triggers().getFirst().entityType());
   }
 
   @Test
@@ -311,9 +311,9 @@ public class HttpOutboxTest {
   public void atMostOnceRequestIsStoredMaskedAndSentWhole() {
     var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
     EntityType process = EntityType.of("Process", UUID.randomUUID(), processTransitions::get);
-    EventType<Void, Void> processStarted = BasicEventType.of("Process started", UUID.randomUUID());
-    EventType<String, String> processSucceeded = BasicEventType.of("Process succeeded", UUID.randomUUID(), DataType.string(), DataType.string());
-    EventType<Void, Void> processFailed = BasicEventType.of("Process failed", UUID.randomUUID());
+    EventType<Void, Void> processStarted = EventType.of("Process started", UUID.randomUUID());
+    EventType<String, String> processSucceeded = EventType.of("Process succeeded", UUID.randomUUID(), DataType.string(), DataType.string());
+    EventType<Void, Void> processFailed = EventType.of("Process failed", UUID.randomUUID());
     String path = "/" + UUID.randomUUID();
     var received = new AtomicReference<String>();
     server.createContext(path, exchange -> {
@@ -377,7 +377,7 @@ public class HttpOutboxTest {
     // but stored masked, with its response
     assertThat(stored(schema, exchange.requestDispatched())).singleElement().satisfies(data -> assertThat(data)
         .contains("Authorization:***", "grant_type=authorization_code&code=***").doesNotContain("s3cret", "c2VjcmV0"));
-    var accepted = BasicEventType.of("Request accepted", HttpOutboxRequest.RequestAcceptedId, DataType.string());
+    var accepted = EventType.of("Request accepted", HttpOutboxRequest.RequestAcceptedId, DataType.string());
     assertThat(stored(schema, accepted)).singleElement().satisfies(data -> assertThat(data).doesNotContain("t0ken").endsWith("***"));
   }
 
@@ -386,9 +386,9 @@ public class HttpOutboxTest {
     // The transitions of the process are set after the outbox requests built with it, which they trigger on
     var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
     EntityType process = EntityType.of("Process", UUID.randomUUID(), processTransitions::get);
-    EventType<Void, Void> processStarted = BasicEventType.of("Process started", UUID.randomUUID());
-    EventType<String, String> processSucceeded = BasicEventType.of("Process succeeded", UUID.randomUUID(), DataType.string(), DataType.string());
-    EventType<Void, Void> processFailed = BasicEventType.of("Process failed", UUID.randomUUID());
+    EventType<Void, Void> processStarted = EventType.of("Process started", UUID.randomUUID());
+    EventType<String, String> processSucceeded = EventType.of("Process succeeded", UUID.randomUUID(), DataType.string(), DataType.string());
+    EventType<Void, Void> processFailed = EventType.of("Process failed", UUID.randomUUID());
     String path = "/" + UUID.randomUUID();
     HttpOutboxRequest<String> exchange = HttpOutboxRequest.atMostOnce()
         .requestPayloadType(DataType.string())
@@ -437,30 +437,30 @@ public class HttpOutboxTest {
 
   @Test
   public void successfulExchangeWithoutRollback() {
-    var model = ProcessTypeWithoutRollback.create();
-    Init.addOkContext(server, model.path());
-    StepVerifier.create(model.machine().onEvent(trigger(model.processStarted(), model.process())))
-        .assertNext(event -> assertEquals(model.processStarted(), event.type()))
-        .assertNext(event -> assertEquals(model.processSucceeded(), event.type()))
+    var fixture = ProcessTypeWithoutRollback.create();
+    Init.addOkContext(server, fixture.path());
+    StepVerifier.create(fixture.machine().onEvent(trigger(fixture.processStarted(), fixture.process())))
+        .assertNext(event -> assertEquals(fixture.processStarted(), event.type()))
+        .assertNext(event -> assertEquals(fixture.processSucceeded(), event.type()))
         .thenCancel().verify();
   }
 
   @Test
   public void failedExchangeWithoutRollback() {
-    var model = ProcessTypeWithoutRollback.create();
-    Init.addBadRequestContext(server, model.path());
-    StepVerifier.create(model.machine().onEvent(trigger(model.processStarted(), model.process())))
-        .assertNext(event -> assertEquals(model.processStarted(), event.type()))
-        .assertNext(event -> assertEquals(model.processFailed(), event.type()))
+    var fixture = ProcessTypeWithoutRollback.create();
+    Init.addBadRequestContext(server, fixture.path());
+    StepVerifier.create(fixture.machine().onEvent(trigger(fixture.processStarted(), fixture.process())))
+        .assertNext(event -> assertEquals(fixture.processStarted(), event.type()))
+        .assertNext(event -> assertEquals(fixture.processFailed(), event.type()))
         .thenCancel().verify();
   }
 
   @Test
   public void defaultInvalidResponseRejection() {
-    var model = ProcessTypeWithDefaultInvalidResponseRejection.create();
-    Init.addBadRequestContext(server, model.path());
-    StepVerifier.create(model.machine().onEvent(trigger(model.processStarted(), model.process())))
-        .assertNext(event -> assertEquals(model.processStarted(), event.type()))
+    var fixture = ProcessTypeWithDefaultInvalidResponseRejection.create();
+    Init.addBadRequestContext(server, fixture.path());
+    StepVerifier.create(fixture.machine().onEvent(trigger(fixture.processStarted(), fixture.process())))
+        .assertNext(event -> assertEquals(fixture.processStarted(), event.type()))
         .assertNext(event -> {
           assertEquals(InvalidResponseReceived, event.type());
           assertArrayEquals("Invalid response".getBytes(), event.data());
@@ -470,10 +470,10 @@ public class HttpOutboxTest {
 
   @Test
   public void defaultInvalidResponseUnknown() {
-    var model = ProcessTypeWithDefaultInvalidResponseUnknown.create();
-    Init.addBadRequestContext(server, model.path());
-    StepVerifier.create(model.machine().onEvent(trigger(model.processStarted(), model.process())))
-        .assertNext(event -> assertEquals(model.processStarted(), event.type()))
+    var fixture = ProcessTypeWithDefaultInvalidResponseUnknown.create();
+    Init.addBadRequestContext(server, fixture.path());
+    StepVerifier.create(fixture.machine().onEvent(trigger(fixture.processStarted(), fixture.process())))
+        .assertNext(event -> assertEquals(fixture.processStarted(), event.type()))
         .assertNext(event -> {
           assertEquals(InvalidResponseReceived, event.type());
           assertArrayEquals("Invalid response".getBytes(), event.data());
@@ -483,8 +483,8 @@ public class HttpOutboxTest {
 
   @Test
   public void missingResponseTransitionIdentifiesProcessEntity() {
-    var model = ProcessType.create();
-    var inFlightTransitions = model.exchange().transitions().get(AtMostOnce.States.InFlight);
+    var fixture = ProcessType.create();
+    var inFlightTransitions = fixture.exchange().transitions().get(AtMostOnce.States.InFlight);
     @SuppressWarnings("unchecked")
     TransitionModel<Void, Void> timeoutTransition = (TransitionModel<Void, Void>) inFlightTransitions.stream()
         .filter(t -> t.eventType().equals(TimeoutExpired))
@@ -492,12 +492,12 @@ public class HttpOutboxTest {
         .orElseThrow();
     assertEquals(1, timeoutTransition.triggers().size());
     var trigger = timeoutTransition.triggers().getFirst();
-    assertEquals(model.responseMissed(), trigger.eventType());
-    assertEquals(model.process(), trigger.entityType());
+    assertEquals(fixture.responseMissed(), trigger.eventType());
+    assertEquals(fixture.process(), trigger.entityType());
 
     UUID processEntityId = UUID.randomUUID();
     @SuppressWarnings("unchecked")
-    EventType<HttpRequest<Void>, Tuple2<HttpRequest<Void>, UUID>> reqDispatchedType = (EventType<HttpRequest<Void>, Tuple2<HttpRequest<Void>, UUID>>) (Object) model.exchange().requestDispatched();
+    EventType<HttpRequest<Void>, Tuple2<HttpRequest<Void>, UUID>> reqDispatchedType = (EventType<HttpRequest<Void>, Tuple2<HttpRequest<Void>, UUID>>) (Object) fixture.exchange().requestDispatched();
     var reqDispatchedEvent = new Event<>(
         UUID.randomUUID(),
         1,
@@ -505,36 +505,36 @@ public class HttpOutboxTest {
         Clock.systemUTC(),
         tuple(new HttpRequest<>(POST, URI.create("http://localhost/test"), Headers.of(), null), processEntityId)
     );
-    var log = new EventLog(model.exchange(), UUID.randomUUID(), List.of(reqDispatchedEvent));
-    var initialContext = new InputStep<Void>(null, null, null, timeoutTransition, AtMostOnce.States.InFlight, 2, log, ZonedDateTime.now(), "corr-1", null, model.machine(), new Transaction());
+    var log = new EventLog(fixture.exchange(), UUID.randomUUID(), List.of(reqDispatchedEvent));
+    var initialContext = new InputStep<Void>(null, null, null, timeoutTransition, AtMostOnce.States.InFlight, 2, log, ZonedDateTime.now(), "corr-1", null, fixture.machine(), new Transaction());
     var occ = timeoutTransition.calculate(initialContext).block();
     assertNotNull(occ);
 
     var triggerContext = (TriggerStep<?, ?>) occ.previous();
     assertNotNull(triggerContext);
-    assertEquals(model.responseMissed(), triggerContext.eventTrigger().eventType());
-    assertEquals(model.process(), triggerContext.eventTrigger().entityType());
+    assertEquals(fixture.responseMissed(), triggerContext.eventTrigger().eventType());
+    assertEquals(fixture.process(), triggerContext.eventTrigger().entityType());
   }
 
   @Test
   public void beginRequestDispatchedOutputsTriggerEntityId() {
-    var model = ProcessType.create();
-    var beginTransitions = model.exchange().transitions().get(Begin);
+    var fixture = ProcessType.create();
+    var beginTransitions = fixture.exchange().transitions().get(Begin);
     @SuppressWarnings("unchecked")
     TransitionModel<HttpRequest<Void>, Tuple2<HttpRequest<Void>, UUID>> reqDispatchedTransition = (TransitionModel<HttpRequest<Void>, Tuple2<HttpRequest<Void>, UUID>>) beginTransitions.stream()
-        .filter(t -> t.eventType().equals(model.exchange().requestDispatched()))
+        .filter(t -> t.eventType().equals(fixture.exchange().requestDispatched()))
         .findFirst()
         .orElseThrow();
 
     UUID triggerEntityId = UUID.randomUUID();
     var triggerEvent = new EventReference(triggerEntityId, 1);
-    var log = new EventLog(model.exchange(), UUID.randomUUID(), List.of());
-    var initialContext = new InputStep<>(null, null, triggerEvent, reqDispatchedTransition, Begin, 1, log, ZonedDateTime.now(), "corr-1", HttpOutboxTest.<Void>requestMessage("/test"), model.machine(), new Transaction());
+    var log = new EventLog(fixture.exchange(), UUID.randomUUID(), List.of());
+    var initialContext = new InputStep<>(null, null, triggerEvent, reqDispatchedTransition, Begin, 1, log, ZonedDateTime.now(), "corr-1", HttpOutboxTest.<Void>requestMessage("/test"), fixture.machine(), new Transaction());
     var occ = reqDispatchedTransition.calculate(initialContext).block();
     assertNotNull(occ);
     assertTrue(occ.stepOutput().isAccepted());
     var acceptedEvent = occ.stepOutput().accepted().event();
-    assertEquals(model.exchange().requestDispatched(), acceptedEvent.type());
+    assertEquals(fixture.exchange().requestDispatched(), acceptedEvent.type());
     var outputData = acceptedEvent.getUnmarshalledData();
     assertNotNull(outputData);
     assertNotNull(outputData.t1());
@@ -546,7 +546,7 @@ public class HttpOutboxTest {
     // The transitions of the process are set after the outbox requests built with it, which they trigger on
     var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
     EntityType process = EntityType.of("Process", UUID.fromString("dda0cc10-3356-4522-8527-ca4f7006c566"), processTransitions::get);
-    EventType<Void, Void> processSucceeded = BasicEventType.of("Process succeeded", UUID.fromString("433d18b2-8429-4615-aeb0-5de2240413ea"));
+    EventType<Void, Void> processSucceeded = EventType.of("Process succeeded", UUID.fromString("433d18b2-8429-4615-aeb0-5de2240413ea"));
     AtLeastOnce<Void> alo = HttpOutboxRequest.atLeastOnce()
         .requestPayloadType(DataType.none())
         .responsePayloadType(DataType.none())
@@ -707,8 +707,8 @@ public class HttpOutboxTest {
 
   @Test
   public void defaultMissingResponse() {
-    var model = ProcessTypeWithDefaultMissingResponse.create();
-    var inFlightTransitions = model.exchange().transitions().get(AtMostOnce.States.InFlight);
+    var fixture = ProcessTypeWithDefaultMissingResponse.create();
+    var inFlightTransitions = fixture.exchange().transitions().get(AtMostOnce.States.InFlight);
     var timeoutTransition = inFlightTransitions.stream()
         .filter(t -> t.eventType().equals(TimeoutExpired))
         .findFirst()
@@ -771,9 +771,9 @@ public class HttpOutboxTest {
     // The transitions of the process are set after the outbox requests built with it, which they trigger on
     var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
     EntityType process = EntityType.of("Process", UUID.randomUUID(), processTransitions::get);
-    EventType<Void, Void> processStarted = BasicEventType.of("Process started", UUID.randomUUID());
-    EventType<Void, Void> processSucceeded = BasicEventType.of("Process succeeded", UUID.randomUUID());
-    EventType<Void, Void> redispatchRequested = BasicEventType.of("Redispatch requested", UUID.randomUUID());
+    EventType<Void, Void> processStarted = EventType.of("Process started", UUID.randomUUID());
+    EventType<Void, Void> processSucceeded = EventType.of("Process succeeded", UUID.randomUUID());
+    EventType<Void, Void> redispatchRequested = EventType.of("Redispatch requested", UUID.randomUUID());
     String path = "/" + UUID.randomUUID();
     AtomicInteger status = new AtomicInteger(acceptedBefore ? 200 : 400);
     server.createContext(path, exchange -> {
@@ -866,8 +866,8 @@ public class HttpOutboxTest {
   public void requestMessageWithAHeaderTheClientAddsFailsTheDispatch() {
     var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
     EntityType process = EntityType.of("Process", UUID.randomUUID(), processTransitions::get);
-    EventType<Void, Void> processStarted = BasicEventType.of("Process started", UUID.randomUUID());
-    EventType<Void, Void> processSucceeded = BasicEventType.of("Process succeeded", UUID.randomUUID());
+    EventType<Void, Void> processStarted = EventType.of("Process started", UUID.randomUUID());
+    EventType<Void, Void> processSucceeded = EventType.of("Process succeeded", UUID.randomUUID());
     String path = "/" + UUID.randomUUID();
     List<String> received = new CopyOnWriteArrayList<>();
     server.createContext(path, exchange -> {
@@ -923,9 +923,9 @@ public class HttpOutboxTest {
     // The transitions of the process are set after the outbox requests built with it, which they trigger on
     var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
     EntityType process = EntityType.of("Process", UUID.randomUUID(), processTransitions::get);
-    EventType<Void, Void> processStarted = BasicEventType.of("Process started", UUID.randomUUID());
-    EventType<Void, Void> processSucceeded = BasicEventType.of("Process succeeded", UUID.randomUUID());
-    EventType<Void, Void> redispatchRequested = BasicEventType.of("Redispatch requested", UUID.randomUUID());
+    EventType<Void, Void> processStarted = EventType.of("Process started", UUID.randomUUID());
+    EventType<Void, Void> processSucceeded = EventType.of("Process succeeded", UUID.randomUUID());
+    EventType<Void, Void> redispatchRequested = EventType.of("Redispatch requested", UUID.randomUUID());
     String path = "/" + UUID.randomUUID();
     List<List<String>> received = new CopyOnWriteArrayList<>();
     server.createContext(path, exchange -> {
@@ -1085,14 +1085,14 @@ public class HttpOutboxTest {
       // The transitions of the process are set after the outbox requests built with it, which they trigger on
       var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
       EntityType process = EntityType.of("Process", UUID.fromString("dda0cc10-3356-4522-8527-ca4f7006c566"), processTransitions::get);
-      EventType<Void, UUID> processStarted = BasicEventType.of(
+      EventType<Void, UUID> processStarted = EventType.of(
           "Process started", UUID.fromString("dbcf351c-b50e-4789-80e9-f52e2be789cd"),
           DataType.none(), DataType.uuid()
       );
-      EventType<Void, Void> processSucceeded = BasicEventType.of("Process succeeded", UUID.fromString("433d18b2-8429-4615-aeb0-5de2240413ea"));
-      EventType<Void, Void> processFailed = BasicEventType.of("Process failed", UUID.fromString("0f4b6aea-a9c2-4b33-b315-844a4e32e45b"));
-      EventType<Void, Void> responseMissed = BasicEventType.of("Response missed", UUID.fromString("7cd9c1f1-1ce0-4249-a709-5e11ea2f6404"));
-      EventType<Void, Void> outcomeUndetermined = BasicEventType.of("Outcome undetermined", UUID.fromString("46cf31dd-56ed-41cb-b2ca-501930a23e44"));
+      EventType<Void, Void> processSucceeded = EventType.of("Process succeeded", UUID.fromString("433d18b2-8429-4615-aeb0-5de2240413ea"));
+      EventType<Void, Void> processFailed = EventType.of("Process failed", UUID.fromString("0f4b6aea-a9c2-4b33-b315-844a4e32e45b"));
+      EventType<Void, Void> responseMissed = EventType.of("Response missed", UUID.fromString("7cd9c1f1-1ce0-4249-a709-5e11ea2f6404"));
+      EventType<Void, Void> outcomeUndetermined = EventType.of("Outcome undetermined", UUID.fromString("46cf31dd-56ed-41cb-b2ca-501930a23e44"));
       String path = "/" + UUID.randomUUID();
       AtMostOnce<Void, Void> Exchange = HttpOutboxRequest.atMostOnce()
           .requestPayloadType(DataType.none())
@@ -1183,9 +1183,9 @@ public class HttpOutboxTest {
       // The transitions of the process are set after the outbox requests built with it, which they trigger on
       var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
       EntityType process = EntityType.of("Process", UUID.randomUUID(), processTransitions::get);
-      EventType<Void, Void> processStarted = BasicEventType.of("Process started", UUID.randomUUID());
-      EventType<Void, Void> processSucceeded = BasicEventType.of("Process succeeded", UUID.randomUUID());
-      EventType<Void, Void> processFailed = BasicEventType.of("Process failed", UUID.randomUUID());
+      EventType<Void, Void> processStarted = EventType.of("Process started", UUID.randomUUID());
+      EventType<Void, Void> processSucceeded = EventType.of("Process succeeded", UUID.randomUUID());
+      EventType<Void, Void> processFailed = EventType.of("Process failed", UUID.randomUUID());
       String path = "/" + UUID.randomUUID();
       HttpOutboxRequest<Void> Exchange = HttpOutboxRequest.atMostOnce()
           .requestPayloadType(DataType.none())
@@ -1234,7 +1234,7 @@ public class HttpOutboxTest {
       // The transitions of the process are set after the outbox requests built with it, which they trigger on
       var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
       EntityType process = EntityType.of("Process", UUID.randomUUID(), processTransitions::get);
-      EventType<Void, Void> processStarted = BasicEventType.of("Process started", UUID.randomUUID());
+      EventType<Void, Void> processStarted = EventType.of("Process started", UUID.randomUUID());
       String path = "/" + UUID.randomUUID();
       HttpOutboxRequest<Void> Exchange = HttpOutboxRequest.atMostOnce()
           .requestPayloadType(DataType.none())
@@ -1277,7 +1277,7 @@ public class HttpOutboxTest {
       // The transitions of the process are set after the outbox requests built with it, which they trigger on
       var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
       EntityType process = EntityType.of("Process", UUID.randomUUID(), processTransitions::get);
-      EventType<Void, Void> processStarted = BasicEventType.of("Process started", UUID.randomUUID());
+      EventType<Void, Void> processStarted = EventType.of("Process started", UUID.randomUUID());
       String path = "/" + UUID.randomUUID();
       HttpOutboxRequest<Void> Exchange = HttpOutboxRequest.atMostOnce()
           .requestPayloadType(DataType.<Void>unknown())

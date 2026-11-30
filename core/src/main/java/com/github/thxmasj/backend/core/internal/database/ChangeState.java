@@ -15,6 +15,7 @@ import com.github.thxmasj.backend.core.database.DatabaseClient.Query.Builder;
 import com.github.thxmasj.backend.core.database.DatabaseClient.UniqueIndexConstraintViolation;
 import com.github.thxmasj.backend.core.database.TableType;
 import com.github.thxmasj.backend.core.internal.DelayedEvent;
+import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.time.Clock;
 import java.time.ZonedDateTime;
 import java.util.List;
@@ -204,7 +205,7 @@ public abstract class ChangeState {
               newEvent().typeName() + "]:" +
               // Without the data, which may be a secret, and which would be marshalled just for the debug output
               newEvent().eventNumber() +
-              (!newEvent().type().stored() ? " (not stored)" : "");
+              (!EventTypes.stored(newEvent().type()) ? " (not stored)" : "");
         }
 
       };

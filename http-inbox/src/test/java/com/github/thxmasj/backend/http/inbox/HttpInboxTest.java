@@ -34,8 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.github.thxmasj.backend.core.BasicEventType.Rollback.Data;
-import com.github.thxmasj.backend.core.BasicEventType;
+import com.github.thxmasj.backend.core.EventType.Rollback.Data;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.DelaySpecification;
 import com.github.thxmasj.backend.core.EntityType;
@@ -132,7 +131,8 @@ public class HttpInboxTest {
                 .reversible(
                     assemble((log, rollbackType) -> "")
                         // NB: Response in request/reply session not possible with reversals triggered by the resolver
-                        //.trigger(ComplexInternalProcessResponse).with(_ -> "Failed to switch on light! :(((").on(inboxExchange).identifiedBy(entityIdFromSession())
+                        // .trigger(ComplexInternalProcessResponse).with(_ -> "Failed to switch on light!
+                        // :(((").on(inboxExchange).identifiedBy(entityIdFromSession())
                         .trigger(Process0Outbox.requestDispatched()).with(_ -> requestMessage("/process/0")).on(Process0Outbox).identifiedBy(newEntityId())
                 )
                 .output(),
@@ -175,7 +175,8 @@ public class HttpInboxTest {
                 .reversible(
                     assemble((log, rollbackType) -> "")
                         // NB: Response in request/reply session not possible with reversals triggered by the resolver
-                        //.trigger(ComplexInternalProcessResponse).with(_ -> "Failed to switch on light! :(((").on(inboxExchange).identifiedBy(entityIdFromSession())
+                        // .trigger(ComplexInternalProcessResponse).with(_ -> "Failed to switch on light!
+                        // :(((").on(inboxExchange).identifiedBy(entityIdFromSession())
                         .trigger(Process0Outbox.requestDispatched()).with(_ -> requestMessage("/process/0")).on(Process0Outbox).identifiedBy(newEntityId())
                 )
                 .output(),
@@ -205,51 +206,51 @@ public class HttpInboxTest {
   public record Zero(String value) {}
 
   static EventType<Zero, Zero>
-      ZeroProcessingRequested = BasicEventType.of(
+      ZeroProcessingRequested = EventType.of(
       "Zero processing requested",
       UUID.fromString("aa70041a-a68f-4bcd-831f-5029eb329a05"),
       DataType.json(Zero.class)
   );
   static EventType<Void, Void>
-      AlwaysRejectedEventSubmitted = BasicEventType.of(
+      AlwaysRejectedEventSubmitted = EventType.of(
       "Always rejected event submitted",
       UUID.fromString("bd98a725-ac60-4db4-b7db-ce08a295ffca")
   ),
-      InternalProcessingRequested = BasicEventType.of(
+      InternalProcessingRequested = EventType.of(
           "Internal processing requested",
           UUID.fromString("5909336e-cc75-4c58-902f-fb68f08b0caa")
       ),
-      ComplexInternalProcessingRequested = BasicEventType.of(
+      ComplexInternalProcessingRequested = EventType.of(
           "Complex internal processing requested",
           UUID.fromString("16c1792d-9fb7-4f91-b55b-b59e2b00bad8")
       ),
-      ComplexInternalProcessingCompleted = BasicEventType.of(
+      ComplexInternalProcessingCompleted = EventType.of(
           "Complex internal processing completed",
           UUID.fromString("88c87c85-7778-4171-bc75-702f9e60b00e")
       ),
-      SubsystemUnavailableProcessingRequested = BasicEventType.of(
+      SubsystemUnavailableProcessingRequested = EventType.of(
           "Subsystem unavailable processing requested",
           UUID.fromString("af7756d1-0566-42d8-907b-70443bc7d879")
       );
-  static EventType<Void, Void> ExternalProcessingCompleted = BasicEventType.of(
+  static EventType<Void, Void> ExternalProcessingCompleted = EventType.of(
       "External processing completed",
       UUID.fromString("464fca06-f872-4e38-a167-5550f5247310"),
       DataType.none()
   );
-  static EventType<BasicEventType.Rollback.Data, BasicEventType.Rollback.Data>
-      ProcessingCancelled = new BasicEventType.Cancel("Processing cancelled", UUID.fromString("d94c29c8-f113-4dee-921f-1a8e58f916f4"));
+  static EventType.Rollback
+      ProcessingCancelled = EventType.rollback("Processing cancelled", UUID.fromString("d94c29c8-f113-4dee-921f-1a8e58f916f4"));
   static EventType<Void, Void>
-      ExternalProcessingRequested = BasicEventType.of(
+      ExternalProcessingRequested = EventType.of(
       "External processing requested",
       UUID.fromString("12a97e70-58cc-46a8-aed9-f867cfc7375f")
   ),
-      LongExternalProcessingRequested = BasicEventType.of(
+      LongExternalProcessingRequested = EventType.of(
           "Long external processing requested",
           UUID.fromString("6ebcbbec-5bbc-4c05-96fd-41ad0bbc097a")
       );
   static EventType<Void, Void>
-      LampSwitchedOn = BasicEventType.of("Lamp switched on", UUID.fromString("5e9a8a9d-6a21-41cf-82dc-857fe1e4c4e0")),
-      LampSwitchedOff = BasicEventType.of("Lamp switched off", UUID.fromString("8e1483c8-b649-43b8-b352-5094a94c0dad"));
+      LampSwitchedOn = EventType.of("Lamp switched on", UUID.fromString("5e9a8a9d-6a21-41cf-82dc-857fe1e4c4e0")),
+      LampSwitchedOff = EventType.of("Lamp switched off", UUID.fromString("8e1483c8-b649-43b8-b352-5094a94c0dad"));
 
   static AccessTokenVerifier verifier = verifier();
 
@@ -631,15 +632,22 @@ public class HttpInboxTest {
     assertThat(storedData(NotStoredExternalRequest, HttpInbox.RequestCompleted)).isEmpty();
   }
 
+  /// A request which is not stored can't be deduplicated nor rolled back, as a retry or a rollback is recognised by the
+  /// request stored, so its builder has no step for it, nor has the builder of one which is deduplicated a step making
+  /// it not stored. The request built is of an entity type which is not stored.
   @Test
   public void notStoredRequestCantBeDeduplicated() {
-    assertThatThrownBy(() -> withBody("PUT .*/x/.*")
+    assertThat(methodNames(HttpInboxRequest.NotStoredBuilder.class)).doesNotContain("deduplicateOn", "rollback", "notStored");
+    assertThat(methodNames(HttpInboxRequest.DeduplicatedBuilder.class)).doesNotContain("notStored");
+    EntityType.NotStored request = withBody("PUT .*/x/.*")
         .notStored()
-        .deduplicateOn(parseMessageId("PUT .*/x/(.*)", 1))
         .process(InternalProcessingRequested, Lamp, newEntity())
-        .build("X", UUID.randomUUID()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("is not stored, so it can't be deduplicated");
+        .build("X", UUID.randomUUID());
+    assertEquals("X", request.name());
+  }
+
+  private static List<String> methodNames(Class<?> type) {
+    return java.util.Arrays.stream(type.getMethods()).map(java.lang.reflect.Method::getName).toList();
   }
 
   private static UUID entityTypeId(UUID entityId) {
@@ -1364,16 +1372,16 @@ public class HttpInboxTest {
   }
 
   static final EntityType Chime = EntityType.of("Chime", UUID.fromString("b8d3f6a1-2e47-4c09-9b5a-6f1c8e4d2a73"), HttpInboxTest::chimeTransitions);
-  static final EventType<Void, Void> BellRung = BasicEventType.of("Bell rung", UUID.fromString("d6f2a9c4-1b85-4e37-8a0d-3c7e5f9b1a26"));
-  static final EventType<Void, Void> ChimeRung = BasicEventType.of("Chime rung", UUID.fromString("7a4c2e9f-5d18-4b63-b1e0-8f6d3a2c9e54"));
+  static final EventType<Void, Void> BellRung = EventType.of("Bell rung", UUID.fromString("d6f2a9c4-1b85-4e37-8a0d-3c7e5f9b1a26"));
+  static final EventType<Void, Void> ChimeRung = EventType.of("Chime rung", UUID.fromString("7a4c2e9f-5d18-4b63-b1e0-8f6d3a2c9e54"));
   static final ResponseEventType<String> Rang = new ResponseEventType<>(
       "Rang",
       UUID.fromString("2f9b6d3e-8c41-4a75-9e0b-5d7a1c4f8e62"),
       DataType.string()
   );
 
-  static final EventType<Void, Void> BellPolished = BasicEventType.of("Bell polished", UUID.fromString("5e8a3c1f-9b26-4d70-a4e3-1c7f2b9d6e08"));
-  static final EventType<Void, Void> BellScheduled = BasicEventType.of("Bell scheduled", UUID.fromString("c9f1b4e7-3a62-4d8c-8e05-7b2d6a9c1f34"));
+  static final EventType<Void, Void> BellPolished = EventType.of("Bell polished", UUID.fromString("5e8a3c1f-9b26-4d70-a4e3-1c7f2b9d6e08"));
+  static final EventType<Void, Void> BellScheduled = EventType.of("Bell scheduled", UUID.fromString("c9f1b4e7-3a62-4d8c-8e05-7b2d6a9c1f34"));
 
   /// A bell, which responds itself, or through the chime it rings, when it is rung. When it is polished it gives no
   /// response, and when it is scheduled it is rung later, in another session.

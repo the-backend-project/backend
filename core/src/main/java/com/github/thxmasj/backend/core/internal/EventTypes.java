@@ -11,12 +11,25 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 /// The event types of transitions
 public final class EventTypes {
 
   private EventTypes() {}
+
+  /// Whether the events of the type are stored, as they are unless it is an [EventType.NotStored]
+  public static boolean stored(EventType<?, ?> eventType) {
+    return !(eventType instanceof EventType.NotStored);
+  }
+
+  /// The event types by their ids. The ids of event types are unique within an entity type only (see [EventType]), so
+  /// of event types of several entity types with the same id, the first one is given: for an event type whose entity
+  /// type isn't known, which is only used for its id and name.
+  public static Map<UUID, EventType<?, ?>> byId(List<EventType<?, ?>> eventTypes) {
+    return Collections.unmodifiableMap(eventTypes.stream().collect(toMap(EventType::id, e -> e, (first, _) -> first)));
+  }
 
   /// The event type of the transition and those of the alternatives of its filters
   public static List<EventType<?, ?>> eventTypesFor(TransitionModel<?, ?> transition) {

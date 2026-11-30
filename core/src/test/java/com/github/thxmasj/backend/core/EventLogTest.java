@@ -4,7 +4,7 @@ import static java.util.UUID.randomUUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
-import com.github.thxmasj.backend.core.BasicEventType.Rollback.Data;
+import com.github.thxmasj.backend.core.EventType.Rollback.Data;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Arrays;
@@ -18,7 +18,7 @@ public class EventLogTest {
   @Test
   public void whenOneEventInLogEffectiveEventsAreSameAsEvents() {
     List<Event<?>> events = List.of(
-      new Event<>(randomUUID(), 1, new BasicEventType.DataLess("Test", randomUUID()), Clock.systemUTC())
+      new Event<>(randomUUID(), 1, EventType.of("Test", randomUUID()), Clock.systemUTC())
     );
     EventLog log = new EventLog(null, null, events);
     assertEquals(events, log.effectiveEvents());
@@ -27,8 +27,8 @@ public class EventLogTest {
   @Test
   public void whenTwoEventsInLogEffectiveEventsAreSameAsEvents() {
     List<Event<?>> events = List.of(
-        new Event<>(randomUUID(), 1, new BasicEventType.DataLess("Test1", randomUUID()), Clock.systemUTC()),
-        new Event<>(randomUUID(), 2, new BasicEventType.DataLess("Test2", randomUUID()), Clock.systemUTC())
+        new Event<>(randomUUID(), 1, EventType.of("Test1", randomUUID()), Clock.systemUTC()),
+        new Event<>(randomUUID(), 2, EventType.of("Test2", randomUUID()), Clock.systemUTC())
     );
     EventLog log = new EventLog(null, null, events);
     assertEquals(events, log.effectiveEvents());
@@ -37,8 +37,8 @@ public class EventLogTest {
   @Test
   public void whenTwoEventsAndRollbackInLogEffectiveEventsAreNone() {
     List<Event<?>> events = List.of(
-        new Event<>(randomUUID(), 1, new BasicEventType.DataLess("Test1", randomUUID()), Clock.systemUTC()),
-        new Event<>(randomUUID(), 2, new BasicEventType.DataLess("Test2", randomUUID()), Clock.systemUTC()),
+        new Event<>(randomUUID(), 1, EventType.of("Test1", randomUUID()), Clock.systemUTC()),
+        new Event<>(randomUUID(), 2, EventType.of("Test2", randomUUID()), Clock.systemUTC()),
         new Event<>(randomUUID(), 3, BuiltinEventTypes.EventsRolledBack, Clock.systemUTC(), new Data(0, "testing"))
         //new Event.Rollback(3, 0, "testing", Clock.systemUTC())
     );
@@ -51,7 +51,7 @@ public class EventLogTest {
     EntityType entityType = EntityType.of("TestType", randomUUID(), Map::of);
     UUID entityId = randomUUID();
     List<Event<?>> events = List.of(
-        new Event<>(entityId, 1, new BasicEventType.DataLess("Test1", randomUUID()), Clock.systemUTC())
+        new Event<>(entityId, 1, EventType.of("Test1", randomUUID()), Clock.systemUTC())
     );
     EventLog log = new EventLog(entityType, entityId, events);
     assertEquals(entityType, log.entityType());
@@ -61,7 +61,7 @@ public class EventLogTest {
 
   record Assigned(String number) {}
 
-  private static final EventType<Assigned, Assigned> NumberAssigned = BasicEventType.of("Number assigned", randomUUID(), DataType.json(Assigned.class));
+  private static final EventType<Assigned, Assigned> NumberAssigned = EventType.of("Number assigned", randomUUID(), DataType.json(Assigned.class));
 
   /// An event stored with no data, e.g. of a transition recording nothing, is read as null, not failing
   @Test

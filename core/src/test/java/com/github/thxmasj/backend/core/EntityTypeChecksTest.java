@@ -20,10 +20,10 @@ public class EntityTypeChecksTest {
   enum States implements State {Requested, Accepted, Rejected}
 
   static EventType<Void, Void>
-      Requested = BasicEventType.of("Requested", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a01")),
-      Retried = BasicEventType.of("Retried", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a02")),
-      Accepted = BasicEventType.of("Accepted", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a03")),
-      Rejected = BasicEventType.of("Rejected", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a04"));
+      Requested = EventType.of("Requested", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a01")),
+      Retried = EventType.of("Retried", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a02")),
+      Accepted = EventType.of("Accepted", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a03")),
+      Rejected = EventType.of("Rejected", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a04"));
 
   /// The entity type whose transitions are checked, for a trigger on it. The one checked is created by [#check(Map)]
   /// with its id.
@@ -39,6 +39,94 @@ public class EntityTypeChecksTest {
     EntityTypeChecks.check(stored
         ? EntityType.of(Self.name(), Self.id(), () -> transitions)
         : EntityType.notStored(Self.name(), Self.id(), () -> transitions));
+  }
+
+  /// Two event types of an entity type with the same id are refused, as its event log and its transitions tell its
+  /// event types apart by their ids, while event types of different entity types may have the same id
+  @Test
+  public void eventTypesOfAnEntityTypeWithTheSameIdAreRefused() {
+    var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a10");
+    var placed = EventType.of("Placed", id);
+    var sent = EventType.of("Sent", id);
+    var orders = EntityType.of("Orders", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a11"), () -> Map.of(
+        Begin, List.of(onEvent(placed).to(States.Accepted).output()),
+        States.Accepted, List.of(onEvent(sent).toSelf().output())
+    ));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(orders)));
+    assertTrue(e.getMessage().startsWith("The transitions of entity type Orders are refused: "), e.getMessage());
+    assertTrue(e.getMessage().contains("Event types Placed and Sent have the same id " + id)
+        || e.getMessage().contains("Event types Sent and Placed have the same id " + id), e.getMessage());
+    var letters = EntityType.of("Letters", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a12"), () -> Map.of(
+        Begin, List.of(onEvent(placed).to(States.Accepted).output())
+    ));
+    var parcels = EntityType.of("Parcels", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a13"), () -> Map.of(
+        Begin, List.of(onEvent(sent).to(States.Accepted).output()),
+        States.Accepted, List.of(onEvent(sent).toSelf().output())
+    ));
+    EntityTypeChecks.check(List.of(letters, parcels));
+  }
+
+  /// An event type is made once and shared by the transitions, so one made twice is refused, even if the two are equal,
+  /// as they could differ, e.g. in their data types, once however many transitions use it. One made once is not.
+  @Test
+  public void anEventTypeMadeTwiceIsRefused() {
+    var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a18");
+    var once = EventType.of("Sent", id);
+    EntityTypeChecks.check(List.of(EntityType.of("Letters", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a19"), () -> Map.of(
+        Begin, List.of(onEvent(once).to(States.Accepted).output()),
+        States.Accepted, List.of(onEvent(once).toSelf().output())
+    ))));
+    // The second one is used twice, and refused once
+    var again = EventType.of("Sent", id);
+    var parcels = EntityType.of("Parcels", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1a"), () -> Map.of(
+        Begin, List.of(onEvent(EventType.of("Sent", id)).to(States.Accepted).output()),
+        States.Accepted, List.of(onEvent(again).to(States.Rejected).output()),
+        States.Rejected, List.of(onEvent(again).toSelf().output())
+    ));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(parcels)));
+    String refusal = "Event type Sent with id " + id + " is made twice";
+    assertTrue(e.getMessage().contains(refusal), e.getMessage());
+    assertEquals(e.getMessage().indexOf(refusal), e.getMessage().lastIndexOf(refusal), e.getMessage());
+  }
+
+  /// A transition on an event type which is null, e.g. a constant which isn't created yet, is refused with its entity
+  /// type, and the other transitions are still checked, so their refusals are reported with it
+  @Test
+  public void aTransitionOnAnEventTypeWhichIsNullIsRefusedWithTheOtherRefusals() {
+    var broken = EntityType.of("Broken", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a17"), () -> Map.of(
+        Begin, List.of(
+            onEvent((EventType<Void, Void>) null).to(States.Accepted).output(),
+            onEvent(Requested).toSelf().output()
+        )
+    ));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(broken)));
+    assertTrue(e.getMessage().startsWith("The transitions of entity type Broken are refused: "), e.getMessage());
+    assertTrue(e.getMessage().contains("A transition from Begin is on an event type which is null"), e.getMessage());
+    assertTrue(e.getMessage().contains("Requested"), e.getMessage());
+  }
+
+  /// An id or index entity type whose event types can't be found is reported under its own name, and doesn't hide the
+  /// event types of the others with the same id
+  @Test
+  public void aBrokenIdEntityTypeDoesNotHideTheIdsOfTheOthers() {
+    var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1b");
+    var broken = IdEntityType.of("Broken", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1c"), (EventType<?, ?>) null);
+    var names = IdEntityType.of("Names", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1d"), EventType.of("Name claimed", id, DataType.string()));
+    var nicknames = IdEntityType.of("Nicknames", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1e"), EventType.of("Name claimed", id, DataType.string()));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(broken, names, nicknames)));
+    assertTrue(e.getMessage().contains("of an event type of Names, which the id and index events are told apart by"), e.getMessage());
+    assertTrue(e.getMessage().contains("entity type Broken are refused: "), e.getMessage());
+  }
+
+  /// The events of the id and index entity types are found by their types alone, so two of them can't have event types
+  /// with the same id
+  @Test
+  public void idAndIndexEventTypesWithTheSameIdAreRefused() {
+    var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a14");
+    var names = IdEntityType.of("Names", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a15"), EventType.of("Name claimed", id, DataType.string()));
+    var nicknames = IdEntityType.of("Nicknames", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a16"), EventType.of("Name claimed", id, DataType.string()));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(names, nicknames)));
+    assertTrue(e.getMessage().contains("of an event type of Names, which the id and index events are told apart by"), e.getMessage());
   }
 
   /// Shared by the choices, as the same transition reached by more than one path
@@ -104,7 +192,7 @@ public class EntityTypeChecksTest {
     )));
   }
 
-  static EventType<Void, Void> Viewed = BasicEventType.notStored("Viewed", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a05"));
+  static EventType.NotStored<Void, Void> Viewed = EventType.notStored("Viewed", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a05"));
 
   @Test
   public void anEventNotStoredStayingInItsStateIsAccepted() {
@@ -165,7 +253,7 @@ public class EntityTypeChecksTest {
     assertTrue(e.getMessage().startsWith("The transition on Rejected triggers 2 delayed events, with the transitions choosing it, "), e.getMessage());
   }
 
-  static EventType<Void, Void> QuietlyRetried = BasicEventType.notStored("Quietly retried", UUID.fromString("6f8a0c2e-4b1d-4e7a-b9cb-dfe1f3a5c7e9"));
+  static EventType.NotStored<Void, Void> QuietlyRetried = EventType.notStored("Quietly retried", UUID.fromString("6f8a0c2e-4b1d-4e7a-b9cb-dfe1f3a5c7e9"));
 
   /// A transition with a delayed trigger which triggers an event not stored of the entity type with a delayed trigger
   /// too is refused, as on the same entity the two would have the same number
