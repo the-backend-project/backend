@@ -248,7 +248,9 @@ creating the sandbox (a second `--kit`), or later with `sbx kit add backend-clau
 
 `command` is where `sbx` is installed, here with Homebrew on macOS. Open the main checkout or one of its worktrees in
 the editor, as the sandbox has only those. The IDE's own tools for agents (`use_idea_mcp`) are turned off, as they run
-on the host, outside the sandbox.
+on the host, outside the sandbox. Air still passes the agent its server for Air's tools, `jetbrains_air_ide`, a program
+on the host, which fails to start in the sandbox (`ENOENT`). The agent works without it, and `/fix` then doesn't name
+the session after the issue.
 
 In the sandbox both agents start without asking before they run a command, Claude Code with
 `--dangerously-skip-permissions` and Vibe with its `auto-approve` agent, as the sandbox is what limits them. What the
