@@ -41,8 +41,10 @@ The state machine takes the transitions of each entity type from the entity type
 nothing triggers events on, e.g. those of an [inbox](http-inbox.md), and runs them with the entity types their
 transitions trigger events on, and so on, each once. A group triggered on adds no entity types, as its entity types are
 those of the group which are run. When the state machine is created, it checks that every entity type it runs has an
-id of its own, and that no two event types of an entity type have the same id. Event types of different entity types
-may have the same id, e.g. every outbox request has event types with the same ids, of its own data types, except those
+id of its own, and that no two event types of an entity type have the same id. An event type is made once, e.g. as a
+constant, and shared by the transitions which use it: the same event type made twice, e.g. by a method creating it on
+each call, is two event types with the same id, which could differ, e.g. in their data types, and is refused too.
+Event types of different entity types may have the same id, e.g. every outbox request has event types with the same ids, of its own data types, except those
 of id and index entity types: their events are found by their types alone, e.g. an id by its type and data, so no two
 id or index entity types have event types with the same id.
 

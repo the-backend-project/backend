@@ -62,8 +62,46 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
       Predicate<Tuple2<HttpResponse<byte[]>, String>> isRejectedByInvalidResponse,
       Predicate<Tuple2<HttpResponse<byte[]>, String>> isFailureByInvalidResponseTransient,
       Predicate<RetryContext> isAttemptAvailable,
-      Function<RetryContext, Duration> backoffAlgorithm
+      Function<RetryContext, Duration> backoffAlgorithm,
+      ShapeEventTypes<RQ, RS> eventTypes
   ) {
+
+    Shape(
+        DataType<RQ> requestPayloadType,
+        DataType<RS> responsePayloadType,
+        BiFunction<TransitionContext<Void>, HttpRequest<RQ>, HttpRequest<RQ>> repeatMessageCreator,
+        ForwardAction forward,
+        Duration inflightTimeout,
+        com.github.thxmasj.backend.core.EntityType processType,
+        Callback<HttpResponse<RS>, S> onSuccess,
+        Function<HttpResponse<byte[]>, Validated<RS>> contentParser,
+        BiFunction<HttpRequest<RQ>, HttpResponse<byte[]>, Validated<RS>> requestAwareContentParser,
+        Predicate<HttpResponse<RS>> isAccepted,
+        Predicate<HttpResponse<RS>> isFailureTransient,
+        Predicate<Tuple2<HttpResponse<byte[]>, String>> isRejectedByInvalidResponse,
+        Predicate<Tuple2<HttpResponse<byte[]>, String>> isFailureByInvalidResponseTransient,
+        Predicate<RetryContext> isAttemptAvailable,
+        Function<RetryContext, Duration> backoffAlgorithm
+    ) {
+      this(
+          requestPayloadType,
+          responsePayloadType,
+          repeatMessageCreator,
+          forward,
+          inflightTimeout,
+          processType,
+          onSuccess,
+          contentParser,
+          requestAwareContentParser,
+          isAccepted,
+          isFailureTransient,
+          isRejectedByInvalidResponse,
+          isFailureByInvalidResponseTransient,
+          isAttemptAvailable,
+          backoffAlgorithm,
+          ShapeEventTypes.of(requestPayloadType, responsePayloadType)
+      );
+    }
 
     Function<TransitionContext<Void>, RetryContext> retry() {
       return c -> new RetryContext(
@@ -78,37 +116,19 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
     }
 
     EventType<RetryContext, Void> retryScheduled() {
-      return EventType.of(
-          "Retry scheduled",
-          UUID.fromString("e6d6331f-5891-4d97-b699-ffe0dcf9d6cb"),
-          DataType.json(RetryContext.class),
-          DataType.none()
-      );
+      return eventTypes.retryScheduled();
     }
 
     EventType<Void, Void> attemptsExhausted() {
-      return EventType.of(
-          "Attempts exhausted",
-          UUID.fromString("19a29ca5-6021-41e7-b247-74fd3b8389dd")
-      );
+      return eventTypes.attemptsExhausted();
     }
 
     EventType<HttpRequest<RQ>, Tuple2<HttpRequest<RQ>, UUID>> requestDispatched() {
-      return EventType.of(
-          "Request dispatched",
-          UUID.fromString("736f1f23-dba8-467e-a503-a9e2c516197e"),
-          HttpDataType.forRequest(requestPayloadType),
-          DataType.tuple(HttpDataType.forRequest(requestPayloadType), DataType.uuid())
-      );
+      return eventTypes.requestDispatched();
     }
 
     EventType<BatchedRequest<RQ>, Tuple2<HttpRequest<RQ>, UUID>> batchedRequestDispatched() {
-      return EventType.of(
-          "Batched request dispatched",
-          UUID.fromString("a0f1c0d9-3d55-4a0e-9a8f-5d3a6d9c2b71"),
-          BatchedRequest.dataType(requestPayloadType),
-          DataType.tuple(HttpDataType.forRequest(requestPayloadType), DataType.uuid())
-      );
+      return eventTypes.batchedRequestDispatched();
     }
 
     /// The request message and the process id of the dispatched request, whether batched or not.
@@ -121,69 +141,119 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
     }
 
     EventType<Void, HttpRequest<RQ>> requestRedispatched() {
-      return EventType.of(
-          "Request redispatched",
-          UUID.fromString("a4be4a1a-2b51-42f5-851d-ea3d74504633"),
-          DataType.none(),
-          HttpDataType.forRequest(requestPayloadType)
-      );
+      return eventTypes.requestRedispatched();
     }
 
     // Intermediate
     /// The valid response, and whether the request has been accepted before, i.e. is accepted again after a redispatch
     EventType<HttpResponse<RS>, Tuple2<HttpResponse<RS>, Boolean>> validResponse() {
-      return EventType.of(
-          "Valid response received",
-          UUID.fromString("c9fcf4d6-95f8-418f-aa6b-c3d987d3a3c3"),
-          DataType.unknown(),
-          DataType.unknown()
-      );
+      return eventTypes.validResponse();
     }
 
     EventType<HttpResponse<RS>, HttpResponse<RS>> requestReceivedAndRejected() {
-      return EventType.of(
-          "Request rejected",
-          UUID.fromString("5362567f-792e-4f8a-81d6-3b201d44d3f0"),
-          DataType.unknown(),
-          HttpDataType.forResponse(responsePayloadType)
-      );
+      return eventTypes.requestReceivedAndRejected();
     }
 
     EventType<Void, HttpResponse<RS>> requestReceivedAndRejectedTransiently() {
-      return EventType.of(
-          "Request rejected transiently",
-          UUID.fromString("bcdf93f4-657d-4b26-b165-74279a5ea477"),
-          DataType.unknown(),
-          HttpDataType.forResponse(responsePayloadType)
-      );
+      return eventTypes.requestReceivedAndRejectedTransiently();
     }
 
     EventType<HttpResponse<RS>, HttpResponse<RS>> requestReceivedAndRejectedPermanently() {
-      return EventType.of(
-          "Request rejected permanently",
-          UUID.fromString("94b1169f-8e09-45d5-bdff-cae9b146db30"),
-          DataType.unknown(),
-          HttpDataType.forResponse(responsePayloadType)
-      );
+      return eventTypes.requestReceivedAndRejectedPermanently();
     }
 
     EventType<Tuple2<HttpResponse<byte[]>, String>, HttpResponse<byte[]>> invalidResponseAndRejectedPermanently() {
-      return EventType.of(
-          "Invalid response received, request rejected permanently",
-          UUID.fromString("94eca92d-a229-4aa9-bc02-48260fa1bbf0"),
-          DataType.unknown(),
-          HttpDataType.forResponse()
-      );
+      return eventTypes.invalidResponseAndRejectedPermanently();
     }
 
     // Leaf
     EventType<HttpResponse<RS>, HttpResponse<RS>> requestAccepted() {
-      return EventType.of(
-          "Request accepted",
-          RequestAcceptedId,
-          HttpDataType.forResponse(responsePayloadType),
-          HttpDataType.forResponse(responsePayloadType)
-      );
+      return eventTypes.requestAccepted();
+    }
+
+    /// Made once, as the transitions of an entity type share its event types
+    record ShapeEventTypes<RQ, RS>(
+        EventType<RetryContext, Void> retryScheduled,
+        EventType<Void, Void> attemptsExhausted,
+        EventType<HttpRequest<RQ>, Tuple2<HttpRequest<RQ>, UUID>> requestDispatched,
+        EventType<BatchedRequest<RQ>, Tuple2<HttpRequest<RQ>, UUID>> batchedRequestDispatched,
+        EventType<Void, HttpRequest<RQ>> requestRedispatched,
+        EventType<HttpResponse<RS>, Tuple2<HttpResponse<RS>, Boolean>> validResponse,
+        EventType<HttpResponse<RS>, HttpResponse<RS>> requestReceivedAndRejected,
+        EventType<Void, HttpResponse<RS>> requestReceivedAndRejectedTransiently,
+        EventType<HttpResponse<RS>, HttpResponse<RS>> requestReceivedAndRejectedPermanently,
+        EventType<Tuple2<HttpResponse<byte[]>, String>, HttpResponse<byte[]>> invalidResponseAndRejectedPermanently,
+        EventType<HttpResponse<RS>, HttpResponse<RS>> requestAccepted
+    ) {
+
+      static <RQ, RS> ShapeEventTypes<RQ, RS> of(DataType<RQ> requestPayloadType, DataType<RS> responsePayloadType) {
+        return new ShapeEventTypes<>(
+            EventType.of(
+                "Retry scheduled",
+                UUID.fromString("e6d6331f-5891-4d97-b699-ffe0dcf9d6cb"),
+                DataType.json(RetryContext.class),
+                DataType.none()
+            ),
+            EventType.of(
+                "Attempts exhausted",
+                UUID.fromString("19a29ca5-6021-41e7-b247-74fd3b8389dd")
+            ),
+            EventType.of(
+                "Request dispatched",
+                UUID.fromString("736f1f23-dba8-467e-a503-a9e2c516197e"),
+                HttpDataType.forRequest(requestPayloadType),
+                DataType.tuple(HttpDataType.forRequest(requestPayloadType), DataType.uuid())
+            ),
+            EventType.of(
+                "Batched request dispatched",
+                UUID.fromString("a0f1c0d9-3d55-4a0e-9a8f-5d3a6d9c2b71"),
+                BatchedRequest.dataType(requestPayloadType),
+                DataType.tuple(HttpDataType.forRequest(requestPayloadType), DataType.uuid())
+            ),
+            EventType.of(
+                "Request redispatched",
+                UUID.fromString("a4be4a1a-2b51-42f5-851d-ea3d74504633"),
+                DataType.none(),
+                HttpDataType.forRequest(requestPayloadType)
+            ),
+            EventType.of(
+                "Valid response received",
+                UUID.fromString("c9fcf4d6-95f8-418f-aa6b-c3d987d3a3c3"),
+                DataType.unknown(),
+                DataType.unknown()
+            ),
+            EventType.of(
+                "Request rejected",
+                UUID.fromString("5362567f-792e-4f8a-81d6-3b201d44d3f0"),
+                DataType.unknown(),
+                HttpDataType.forResponse(responsePayloadType)
+            ),
+            EventType.of(
+                "Request rejected transiently",
+                UUID.fromString("bcdf93f4-657d-4b26-b165-74279a5ea477"),
+                DataType.unknown(),
+                HttpDataType.forResponse(responsePayloadType)
+            ),
+            EventType.of(
+                "Request rejected permanently",
+                UUID.fromString("94b1169f-8e09-45d5-bdff-cae9b146db30"),
+                DataType.unknown(),
+                HttpDataType.forResponse(responsePayloadType)
+            ),
+            EventType.of(
+                "Invalid response received, request rejected permanently",
+                UUID.fromString("94eca92d-a229-4aa9-bc02-48260fa1bbf0"),
+                DataType.unknown(),
+                HttpDataType.forResponse()
+            ),
+            EventType.of(
+                "Request accepted",
+                RequestAcceptedId,
+                HttpDataType.forResponse(responsePayloadType),
+                HttpDataType.forResponse(responsePayloadType)
+            )
+        );
+      }
     }
   }
 

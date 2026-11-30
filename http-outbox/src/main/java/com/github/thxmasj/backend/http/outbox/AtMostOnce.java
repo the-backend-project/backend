@@ -62,6 +62,13 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
   private final Function<AtMostOnce<RQ, RRQ>, Map<State, List<TransitionModel<?, ?>>>> transitionsCreator;
   /// The transitions, which are kept once the rollback outboxes they trigger on are created, and so null until then
   private final Memoized<Map<State, List<TransitionModel<?, ?>>>> transitions;
+  /// Made once, as the transitions share it, of any data type, see [#rollbackDispatched()]
+  private final EventType<?, Void> rollbackDispatched = EventType.of(
+      "Rollback dispatched",
+      RollbackDispatchedId,
+      DataType.unknown(),
+      DataType.none()
+  );
   /// The copies with rollback message creators, see [#withRollback(BiFunction)]
   private final Map<CopyKey, AtMostOnce<RQ, RRQ>> copies = new HashMap<>();
 
@@ -95,10 +102,32 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
       EntityType processType,
       Callbacks<T1, T2, T3, T4, T5, T6, T7, RS> callbacks,
       ResponseRules<RQ, RS> rules,
-      Masking masking
+      Masking masking,
+      ShapeEventTypes<RQ, RS> eventTypes
   ) {
 
-
+    Shape(
+        DataType<RQ> requestPayloadType,
+        DataType<RS> responsePayloadType,
+        ForwardAction forward,
+        Duration inflightTimeout,
+        EntityType processType,
+        Callbacks<T1, T2, T3, T4, T5, T6, T7, RS> callbacks,
+        ResponseRules<RQ, RS> rules,
+        Masking masking
+    ) {
+      this(
+          requestPayloadType,
+          responsePayloadType,
+          forward,
+          inflightTimeout,
+          processType,
+          callbacks,
+          rules,
+          masking,
+          ShapeEventTypes.of(requestPayloadType, responsePayloadType)
+      );
+    }
 
     /// The request as stored, masked as bytes. A body which can't be read as the payload once masked is stored as none.
     HttpRequest<RQ> maskedRequest(HttpRequest<RQ> request) {
@@ -128,21 +157,11 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
     }
 
     EventType<HttpRequest<RQ>, Tuple2<HttpRequest<RQ>, UUID>> requestDispatched() {
-      return EventType.of(
-          "Request dispatched",
-          UUID.fromString("3f22bfef-dcb4-4560-8b88-6b5040433319"),
-          HttpDataType.forRequest(requestPayloadType),
-          DataType.tuple(HttpDataType.forRequest(requestPayloadType), DataType.uuid())
-      );
+      return eventTypes.requestDispatched();
     }
 
     EventType<BatchedRequest<RQ>, Tuple2<HttpRequest<RQ>, UUID>> batchedRequestDispatched() {
-      return EventType.of(
-          "Batched request dispatched",
-          UUID.fromString("6c2e8f4b-1a7d-4f3e-b5c9-8e0d2a4f6b13"),
-          BatchedRequest.dataType(requestPayloadType),
-          DataType.tuple(HttpDataType.forRequest(requestPayloadType), DataType.uuid())
-      );
+      return eventTypes.batchedRequestDispatched();
     }
 
     /// The request message and the process id of the dispatched request, whether batched or not.
@@ -151,68 +170,106 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
     }
     // Intermediate
     EventType<HttpResponse<RS>, HttpResponse<RS>> validResponse() {
-      return EventType.of(
-          "Valid response received",
-          UUID.fromString("c9fcf4d6-95f8-418f-aa6b-c3d987d3a3c3"),
-          HttpDataType.forResponse(responsePayloadType),
-          HttpDataType.forResponse(responsePayloadType)
-      );
+      return eventTypes.validResponse();
     }
     // Intermediate
     EventType<Tuple2<HttpResponse<byte[]>, String>, Tuple2<HttpResponse<byte[]>, String>> invalidResponse() {
-      return EventType.of(
-          "Invalid response received",
-          UUID.fromString("3bd020c3-caf8-4a9b-a10c-d818f98a6de7"),
-          DataType.tuple(HttpDataType.forResponse(), DataType.string()),
-          DataType.tuple(HttpDataType.forResponse(), DataType.string())
-      );
+      return eventTypes.invalidResponse();
     }
     // Leaf
     EventType<HttpResponse<RS>, HttpResponse<RS>> requestAccepted() {
-      return EventType.of(
-          "Request accepted",
-          RequestAcceptedId,
-          HttpDataType.forResponse(responsePayloadType),
-          HttpDataType.forResponse(responsePayloadType)
-      );
+      return eventTypes.requestAccepted();
     }
     // Leaf
     EventType<HttpResponse<RS>, HttpResponse<RS>> validResponseAndRejected() {
-      return EventType.of(
-          "Request rejected",
-          UUID.fromString("5362567f-792e-4f8a-81d6-3b201d44d3f0"),
-          HttpDataType.forResponse(responsePayloadType),
-          HttpDataType.forResponse(responsePayloadType)
-      );
+      return eventTypes.validResponseAndRejected();
     }
     // Leaf
     EventType<HttpResponse<RS>, HttpResponse<RS>> validResponseAndUnknown() {
-      return EventType.of(
-          "Valid response received with unknown status",
-          UUID.fromString("0059d0cc-e7ec-4f84-beb0-1870d00937d2"),
-          HttpDataType.forResponse(responsePayloadType),
-          HttpDataType.forResponse(responsePayloadType)
-      );
+      return eventTypes.validResponseAndUnknown();
     }
     // Leaf
     EventType<Tuple2<HttpResponse<byte[]>, String>, HttpResponse<byte[]>> invalidResponseAndRejected() {
-      return EventType.of(
-          "Request rejected",
-          UUID.fromString("402f9bf4-855c-4383-ac54-3375f9d156d1"),
-          DataType.tuple(HttpDataType.forResponse(), DataType.string()),
-          HttpDataType.forResponse()
-      );
+      return eventTypes.invalidResponseAndRejected();
     }
     // Leaf
     EventType<Tuple2<HttpResponse<byte[]>, String>, HttpResponse<byte[]>> invalidResponseAndUnknown() {
-      return EventType.of(
-          "Invalid response received with unknown status",
-          UUID.fromString("ecfb2c9d-178b-4c3e-b09e-c580e09b01b4"),
-          DataType.tuple(HttpDataType.forResponse(), DataType.string()),
-          HttpDataType.forResponse()
-      );
+      return eventTypes.invalidResponseAndUnknown();
     }
 
+
+    /// Made once, as the transitions of an entity type share its event types
+    record ShapeEventTypes<RQ, RS>(
+        EventType<HttpRequest<RQ>, Tuple2<HttpRequest<RQ>, UUID>> requestDispatched,
+        EventType<BatchedRequest<RQ>, Tuple2<HttpRequest<RQ>, UUID>> batchedRequestDispatched,
+        EventType<HttpResponse<RS>, HttpResponse<RS>> validResponse,
+        EventType<Tuple2<HttpResponse<byte[]>, String>, Tuple2<HttpResponse<byte[]>, String>> invalidResponse,
+        EventType<HttpResponse<RS>, HttpResponse<RS>> requestAccepted,
+        EventType<HttpResponse<RS>, HttpResponse<RS>> validResponseAndRejected,
+        EventType<HttpResponse<RS>, HttpResponse<RS>> validResponseAndUnknown,
+        EventType<Tuple2<HttpResponse<byte[]>, String>, HttpResponse<byte[]>> invalidResponseAndRejected,
+        EventType<Tuple2<HttpResponse<byte[]>, String>, HttpResponse<byte[]>> invalidResponseAndUnknown
+    ) {
+
+      static <RQ, RS> ShapeEventTypes<RQ, RS> of(DataType<RQ> requestPayloadType, DataType<RS> responsePayloadType) {
+        return new ShapeEventTypes<>(
+            EventType.of(
+                "Request dispatched",
+                UUID.fromString("3f22bfef-dcb4-4560-8b88-6b5040433319"),
+                HttpDataType.forRequest(requestPayloadType),
+                DataType.tuple(HttpDataType.forRequest(requestPayloadType), DataType.uuid())
+            ),
+            EventType.of(
+                "Batched request dispatched",
+                UUID.fromString("6c2e8f4b-1a7d-4f3e-b5c9-8e0d2a4f6b13"),
+                BatchedRequest.dataType(requestPayloadType),
+                DataType.tuple(HttpDataType.forRequest(requestPayloadType), DataType.uuid())
+            ),
+            EventType.of(
+                "Valid response received",
+                UUID.fromString("c9fcf4d6-95f8-418f-aa6b-c3d987d3a3c3"),
+                HttpDataType.forResponse(responsePayloadType),
+                HttpDataType.forResponse(responsePayloadType)
+            ),
+            EventType.of(
+                "Invalid response received",
+                UUID.fromString("3bd020c3-caf8-4a9b-a10c-d818f98a6de7"),
+                DataType.tuple(HttpDataType.forResponse(), DataType.string()),
+                DataType.tuple(HttpDataType.forResponse(), DataType.string())
+            ),
+            EventType.of(
+                "Request accepted",
+                RequestAcceptedId,
+                HttpDataType.forResponse(responsePayloadType),
+                HttpDataType.forResponse(responsePayloadType)
+            ),
+            EventType.of(
+                "Request rejected",
+                UUID.fromString("5362567f-792e-4f8a-81d6-3b201d44d3f0"),
+                HttpDataType.forResponse(responsePayloadType),
+                HttpDataType.forResponse(responsePayloadType)
+            ),
+            EventType.of(
+                "Valid response received with unknown status",
+                UUID.fromString("0059d0cc-e7ec-4f84-beb0-1870d00937d2"),
+                HttpDataType.forResponse(responsePayloadType),
+                HttpDataType.forResponse(responsePayloadType)
+            ),
+            EventType.of(
+                "Request rejected",
+                UUID.fromString("402f9bf4-855c-4383-ac54-3375f9d156d1"),
+                DataType.tuple(HttpDataType.forResponse(), DataType.string()),
+                HttpDataType.forResponse()
+            ),
+            EventType.of(
+                "Invalid response received with unknown status",
+                UUID.fromString("ecfb2c9d-178b-4c3e-b09e-c580e09b01b4"),
+                DataType.tuple(HttpDataType.forResponse(), DataType.string()),
+                HttpDataType.forResponse()
+            )
+        );
+      }
+    }
   }
 
   @Override
@@ -227,13 +284,9 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
 
   /// Rolls this request back with data of type `RI`. The rollback request is dispatched by the rollback on accepted
   /// entity type if this request was accepted, and by the rollback on unknown entity type if its outcome is unknown.
+  @SuppressWarnings("unchecked")
   public <RI> EventType<RI, Void> rollbackDispatched() {
-    return EventType.of(
-        "Rollback dispatched",
-        RollbackDispatchedId,
-        DataType.unknown(),
-        DataType.none()
-    );
+    return (EventType<RI, Void>) rollbackDispatched;
   }
 
   @Override

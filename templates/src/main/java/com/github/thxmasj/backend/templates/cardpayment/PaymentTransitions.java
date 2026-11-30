@@ -526,8 +526,6 @@ public class PaymentTransitions {
                                 DispatchContext.of(c)
                             ))
                             .trigger(preauthorisation.requestDispatched()).withReactive(d -> preauthorisation.input(d.t6(), tuple(d.t1(), d.t2(), d.t3(), d.t4()))).on(preauthorisation.outbox()).identifiedBy(newEntityId())
-// .trigger(preauthorisation()).with(d -> tuple(d.t1(), d.t2(), d.t3(),
-// d.t4())).to(Acquirer).responseValidator(validatePreauthorisationResponse())
                             .trigger(RequestCompleted).with(d -> tuple("", d.t1().t5())).on(Request).identifiedBy(entityIdFromSession())
                             .reversible(
                                 assembleWithContext((c, rollbackType) -> {
@@ -664,8 +662,6 @@ public class PaymentTransitions {
                     .with(d -> new AcquirerBatchNumber(d.t1().t1().t1().t1().merchantId(), d.t1().t1().t1().t3().batchNumber()))
                     .on(settlement)
                     .identifiedBy(d -> entityId(d.t1().t1().t2().accepted().event().entityId()))
-// .trigger(approvedCapture()).with(d -> tuple(d.t1().t1().t1(), d.t1().t1().t2(),
-// d.t1().t2().accepted().event().getUnmarshalledData(), d.t1().t1().t3())).to( Queues.Merchant).guaranteed()
                     .output(d -> d.t1().t1().t1().t1().t3())
             ),
             Preauthorised, List.of(

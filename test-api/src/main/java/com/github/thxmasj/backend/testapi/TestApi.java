@@ -181,14 +181,17 @@ public class TestApi {
         )
         .name("TestApi.DelayedTrigger")
         .bind("entityId", entityId)
-        .map(row -> new ScheduledEvent(
-            entityId,
-            entityType(row.get("EntityTypeId", UUID.class)),
-            row.get("EventNumber", Integer.class),
-            eventType(row.get("EntityTypeId", UUID.class), row.get("Type", UUID.class)),
-            row.get("Deadline", LocalDateTime.class),
-            row.get("Attempt", Integer.class)
-        ))
+        .map(row -> {
+          EntityType entityType = entityType(row.get("EntityTypeId", UUID.class));
+          return new ScheduledEvent(
+              entityId,
+              entityType,
+              row.get("EventNumber", Integer.class),
+              eventType(entityType, row.get("Type", UUID.class)),
+              row.get("Deadline", LocalDateTime.class),
+              row.get("Attempt", Integer.class)
+          );
+        })
         .one();
   }
 
@@ -221,21 +224,24 @@ public class TestApi {
         )
         .name("TestApi.ConditionalTriggers")
         .bind("entityId", entityId)
-        .map(row -> new PendingConditionalTrigger(
-            row.get("Id", UUID.class),
-            entityId,
-            entityType(row.get("EntityTypeId", UUID.class)),
-            eventType(row.get("EntityTypeId", UUID.class), row.get("Type", UUID.class)),
-            // The last types and the reference type are of the entity the trigger refers to, whose type isn't stored
-            Arrays.stream(row.get("LastTypes", String.class).split(","))
-                .map(UUID::fromString)
-                .<EventType<?, ?>>map(this::eventType)
-                .toList(),
-            eventType(row.get("ReferenceType", UUID.class)),
-            row.get("IndexKey", byte[].class),
-            row.get("TriggerEntityId", UUID.class),
-            row.get("TriggerEventNumber", Integer.class)
-        ))
+        .map(row -> {
+          EntityType entityType = entityType(row.get("EntityTypeId", UUID.class));
+          return new PendingConditionalTrigger(
+              row.get("Id", UUID.class),
+              entityId,
+              entityType,
+              eventType(entityType, row.get("Type", UUID.class)),
+              // The last types and the reference type are of the entity the trigger refers to, whose type isn't stored
+              Arrays.stream(row.get("LastTypes", String.class).split(","))
+                  .map(UUID::fromString)
+                  .<EventType<?, ?>>map(this::eventType)
+                  .toList(),
+              eventType(row.get("ReferenceType", UUID.class)),
+              row.get("IndexKey", byte[].class),
+              row.get("TriggerEntityId", UUID.class),
+              row.get("TriggerEventNumber", Integer.class)
+          );
+        })
         .all();
   }
 
@@ -305,16 +311,17 @@ public class TestApi {
   /// types are unique within an entity type only, e.g. every outbox request has event types with the same ids, so it is
   /// one of them.
   private EventType<?, ?> eventType(UUID id) {
-    EventType<?, ?> eventType = resolved.anyEventType(id);
-    if (eventType == null)
-      throw new IllegalStateException("Unknown event type " + id + ". Is it in the entity types given to the test API?");
-    return eventType;
+    try {
+      return resolved.requireAnyEventType(id);
+    } catch (MappingFailure e) {
+      throw new IllegalStateException(e.getMessage() + ". Is it in the entity types given to the test API?", e);
+    }
   }
 
-  /// The event type with the id of the entity type with the id
-  private EventType<?, ?> eventType(UUID entityTypeId, UUID id) {
+  /// The event type with the id of the entity type
+  private EventType<?, ?> eventType(EntityType entityType, UUID id) {
     try {
-      return resolved.requireEventType(resolved.requireEntityType(entityTypeId), id);
+      return resolved.requireEventType(entityType, id);
     } catch (MappingFailure e) {
       throw new IllegalStateException(e.getMessage() + ". Is it in the entity types given to the test API?", e);
     }

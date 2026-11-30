@@ -6,6 +6,7 @@ import static com.github.thxmasj.backend.core.EntitySelector.newEntityId;
 import static com.github.thxmasj.backend.core.EventTrigger.trigger;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.github.thxmasj.backend.core.Action;
@@ -15,6 +16,8 @@ import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.InputEvent;
 import com.github.thxmasj.backend.core.JsonLinesListener;
+import com.github.thxmasj.backend.core.Listener;
+import com.github.thxmasj.backend.core.database.MappingFailure;
 import com.github.thxmasj.backend.core.Severity;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.StateMachine;
@@ -25,7 +28,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
@@ -199,6 +204,25 @@ public class MonitoringTest {
 
   /// The inspection, which the parcel triggers, fails, and the failure is written once, for the inspection, while the
   /// one who triggered the inspection of the parcel gets the exception
+  /// A delayed trigger which can't be read, e.g. of an entity type the state machine doesn't run, as it was removed or
+  /// is run by another state machine on the same schema, is told the listener each time it is tried, rather than
+  /// retried unnoticed
+  @Test
+  public void aDelayedTriggerWhichCantBeReadIsToldTheListener() {
+    String schema = UUID.randomUUID().toString();
+    UUID parcel = Init.stateMachine(schema, List.of(Parcel, Complaint, Inspection)).onEvent(trigger(ParcelSent, Parcel))
+        .blockFirst().entityId();
+    var failure = new CompletableFuture<Throwable>();
+    // Past the deadline of the parcel's delayed trigger, which it doesn't run
+    Init.stateMachine(schema, List.of(Courier), Clock.offset(Clock.systemUTC(), Duration.ofDays(2)), new Listener() {
+      @Override public void processNextDelayedTriggerFailed(Throwable t) {failure.complete(t);}
+    });
+
+    Throwable t = failure.orTimeout(30, TimeUnit.SECONDS).join();
+    assertInstanceOf(MappingFailure.class, t);
+    assertEquals("No entity type for id " + Parcel.id(), t.getMessage(), "of the trigger on " + parcel);
+  }
+
   @Test
   public void aFailedTransitionIsWrittenAsAnErrorOfTheTransitionItFailedIn() {
     UUID parcel = machine.onEvent(trigger(ParcelSent, Parcel)).blockFirst().entityId();
