@@ -36,7 +36,7 @@ The project aims for stable, robust and long-lived systems, and it judges change
 | [deploy](deploy)                                    | Deployment of the apps to Azure Functions with Pulumi                            |
 | [docs](docs)                                        | The documentation site, see [Documentation](#documentation)                      |
 | [bin](bin), [test](test)                            | Scripts to start the test databases and serve the docs, and the databases' setup |
-| [sandbox](sandbox)                                  | The kits for running the coding agents in a sandbox, see [below](#running-the-agents-in-a-sandbox) |
+| [.agents](.agents)                                  | The skills of the coding agents, and the kits for [running them in a sandbox](#running-the-agents-in-a-sandbox) |
 | [.mvn/checksums](.mvn/checksums)                    | The pinned checksums of all dependencies, see [below](#dependency-checksums)     |
 
 The [Modules](docs/modules.md) page describes what an application depends on.
@@ -152,9 +152,9 @@ The lists of allowed commands are a convenience, not a boundary: an allowed `mvn
 matches commands by their beginning only. To limit what an agent can do, run it in a
 [Docker Sandbox](https://docs.docker.com/ai/sandboxes/), a microVM of its own that can write only to the directories
 it is given and reach only the hosts that are allowed. Both agents run in it the same way, with the kit in
-[sandbox/backend](sandbox/backend), which adds the JDK, Maven and Graphviz to the agent's image and allows the hosts
-the `/fix` workflow needs: Maven Central, GitHub, PyPI (for the docs) and the test databases on the host. Each agent's
-kit allows its own API.
+[.agents/sandbox/backend](.agents/sandbox/backend), which adds the JDK, Maven and Graphviz to the agent's image and
+allows the hosts the `/fix` workflow needs: Maven Central, GitHub, PyPI (for the docs) and the test databases on the
+host. Each agent's kit allows its own API.
 
 Docker Sandboxes run on macOS 14 or later on Apple silicon, Windows 11 and Ubuntu 24.04 or later, and need neither
 Docker Desktop nor Docker Engine. Once per machine:
@@ -183,14 +183,14 @@ Then create a sandbox for each agent, from the main checkout (`~/src/backend` be
 because the worktrees under `.worktrees` need its `.git`:
 
 ```shell
-kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=sandbox/backend'
+kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
 sbx create --name backend-claude --kit "$kit" claude ~/src/backend
 sbx create --name backend-vibe --kit "$kit" docker.io/sbx/vibe:latest ~/src/backend
 ```
 
 The kit is taken from `main` on GitHub rather than from the checkout, which the agent can change. A local path such as
-`./sandbox/backend` works too, e.g. to try a change to the kit, but then an agent in an earlier sandbox could have
-changed it.
+`./.agents/sandbox/backend` works too, e.g. to try a change to the kit, but then an agent in an earlier sandbox could
+have changed it.
 
 Give each sandbox the GitHub token of the account its agent works as. The sandbox's proxy adds the token to requests to
 GitHub, so `git` and `gh` work in the sandbox, but the token itself never enters it and your own login stays out of
@@ -225,9 +225,9 @@ Run the agent with `sbx run --name backend-claude` (or `backend-vibe`), stop it 
 To use an agent in the sandbox from an editor that talks to agents over the
 [Agent Client Protocol](https://agentclientprotocol.com), such as JetBrains Air or Zed, let the editor start the agent's
 ACP server in the sandbox with `sbx exec -i`. Vibe's image has its server, `vibe-acp`. For Claude Code, add the kit in
-[sandbox/claude-acp](sandbox/claude-acp), which adds its adapter, `claude-agent-acp`, and Node.js to run it, when
-creating the sandbox (a second `--kit`), or later with `sbx kit add backend-claude <kit>`. In Air, add the agents to
-`~/.jetbrains/acp.json`:
+[.agents/sandbox/claude-acp](.agents/sandbox/claude-acp), which adds its adapter, `claude-agent-acp`, and Node.js to
+run it, when creating the sandbox (a second `--kit`), or later with `sbx kit add backend-claude <kit>`. In Air, add the
+agents to `~/.jetbrains/acp.json`:
 
 ```json
 {
