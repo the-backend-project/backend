@@ -241,22 +241,26 @@ In Air, add the agents to `~/.jetbrains/acp.json`:
     "Claude (sandbox)": {
       "command": "/opt/homebrew/bin/sbx",
       "args": ["exec", "-i", "backend-claude", "claude-agent-acp"],
-      "use_idea_mcp": false
+      "env": {"PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
+      "use_idea_mcp": false,
+      "use_custom_mcp": false
     },
     "Vibe (sandbox)": {
       "command": "/opt/homebrew/bin/sbx",
       "args": ["exec", "-i", "backend-vibe", "/opt/vibe-acp/vibe-acp"],
-      "use_idea_mcp": false
+      "env": {"PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
+      "use_idea_mcp": false,
+      "use_custom_mcp": false
     }
   }
 }
 ```
 
-`command` is where `sbx` is installed, here with Homebrew on macOS. Open the main checkout or one of its worktrees in
-the editor, as the sandbox has only those. The IDE's own tools for agents (`use_idea_mcp`) are turned off, as they run
-on the host, outside the sandbox. Air still passes the agent its server for Air's tools, `jetbrains_air_ide`, a program
-on the host, which fails to start in the sandbox (`ENOENT`). The agent works without it, and `/fix` then doesn't name
-the session after the issue.
+`command` is where `sbx` is installed, here with Homebrew on macOS, and `PATH` has its directory. Open the main checkout
+or one of its worktrees in the editor, as the sandbox has only those. The IDE's own tools for agents (`use_idea_mcp`)
+and the MCP servers you added to Air (`use_custom_mcp`) are turned off, as they run on the host, outside the sandbox.
+Air still passes the agent its server for Air's tools, `jetbrains_air_ide`, a program on the host, which fails to start
+in the sandbox (`ENOENT`). The agent works without it, and `/fix` then doesn't name the session after the issue.
 
 In the sandbox both agents start without asking before they run a command, Claude Code with
 `--dangerously-skip-permissions` and Vibe with its `auto-approve` agent, as the sandbox is what limits them. What the
