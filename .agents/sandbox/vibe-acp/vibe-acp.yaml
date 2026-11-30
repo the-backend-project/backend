@@ -1,0 +1,5 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Vibe over ACP
+description: Vibe's ACP server in the release JetBrains Air uses, for editors that run Vibe in the sandbox

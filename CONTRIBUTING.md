@@ -224,10 +224,15 @@ Run the agent with `sbx run --name backend-claude` (or `backend-vibe`), stop it 
 
 To use an agent in the sandbox from an editor that talks to agents over the
 [Agent Client Protocol](https://agentclientprotocol.com), such as JetBrains Air or Zed, let the editor start the agent's
-ACP server in the sandbox with `sbx exec -i`. Vibe's image has its server, `vibe-acp`. For Claude Code, add the kit in
-[.agents/sandbox/claude-acp](.agents/sandbox/claude-acp), which adds its adapter, `claude-agent-acp`, and Node.js to
-run it, when creating the sandbox (a second `--kit`), or later with `sbx kit add backend-claude <kit>`. In Air, add the
-agents to `~/.jetbrains/acp.json`:
+ACP server in the sandbox with `sbx exec -i`. Each agent has a kit for this, which you add when creating the sandbox
+(a second `--kit`), or later with `sbx kit add <sandbox> <kit>`:
+
+- [.agents/sandbox/claude-acp](.agents/sandbox/claude-acp) adds Claude Code's adapter, `claude-agent-acp`, and Node.js
+  to run it.
+- [.agents/sandbox/vibe-acp](.agents/sandbox/vibe-acp) adds Vibe's server, `/opt/vibe-acp/vibe-acp`, in the release
+  JetBrains Air uses. Vibe's image has an older `vibe-acp` of its own, which comes first on the PATH.
+
+In Air, add the agents to `~/.jetbrains/acp.json`:
 
 ```json
 {
@@ -239,7 +244,7 @@ agents to `~/.jetbrains/acp.json`:
     },
     "Vibe (sandbox)": {
       "command": "/opt/homebrew/bin/sbx",
-      "args": ["exec", "-i", "backend-vibe", "vibe-acp"],
+      "args": ["exec", "-i", "backend-vibe", "/opt/vibe-acp/vibe-acp"],
       "use_idea_mcp": false
     }
   }
