@@ -41,8 +41,9 @@ capabilities:
         - command: apt-get update && apt-get install -y --no-install-recommends graphviz socat
           user: "0"
         # The sandbox's proxy signs the connections it adds credentials to with a CA of its own, which Java has to trust
-        # as well.
+        # as well. The hooks run again when a kit is added to the sandbox, so an earlier import is replaced.
         - command: >-
+            /opt/jdk/bin/keytool -delete -cacerts -storepass changeit -alias sandbox-proxy > /dev/null 2>&1;
             /opt/jdk/bin/keytool -importcert -noprompt -cacerts -storepass changeit -alias sandbox-proxy
             -file /usr/local/share/ca-certificates/proxy-ca.crt
           user: "0"
