@@ -373,6 +373,13 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
   /// is optional. [Builder] starts building one, [DeduplicatedBuilder] builds one with `deduplicateOn`, which can be
   /// rolled back, and [NotStoredBuilder] one whose requests are not stored, which can't be deduplicated.
   ///
+  /// The builders are staged, as fluent builders commonly are: a request is declared in one chain of calls, and what
+  /// each call returns is what the chain goes on with. `deduplicateOn` and `notStored()` return a builder of another
+  /// type, so that a request which is both deduplicated and not stored doesn't compile, and its type tells whether it
+  /// is stored. A builder kept in a variable and called step by step, dropping what a step returns, is a misuse rather
+  /// than a style which is supported: the other steps happen to return the builder they are called on, but these two
+  /// don't.
+  ///
   /// @param <B> the type of the builder, which every step returns
   public abstract static sealed class Steps<T, B extends Steps<T, B>>
       permits Builder, DeduplicatedBuilder, NotStoredBuilder {
@@ -565,8 +572,8 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     /// e.g. by the callback of an outbox request, but not by a delayed or conditional trigger, which fires in a session
     /// of its own, as only the session finds the request.
     ///
-    /// It gives a new builder, which the request must be built with: the builder it is called on is left as it was, and
-    /// builds a request which is stored.
+    /// It is a stage of the builder (see [Steps]): it gives a builder of another type, which the request is built with,
+    /// and leaves the builder it is called on as it was, so dropping what it returns builds a request which is stored.
     public NotStoredBuilder<T> notStored() {
       return new NotStoredBuilder<>(this);
     }
