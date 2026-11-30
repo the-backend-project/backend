@@ -4,6 +4,8 @@ import static com.github.thxmasj.backend.core.Event.join;
 import static java.util.Collections.unmodifiableList;
 import static java.util.stream.Collectors.joining;
 
+import com.github.thxmasj.backend.core.internal.EntityTypes;
+import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,7 +15,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 public record EventLog(
-    EntityModel entityModel,
+    EntityType entityType,
     UUID entityId,
     List<Event<?>> events
 ) {
@@ -64,7 +66,7 @@ public record EventLog(
         .findFirst()
         .orElseThrow(() -> new NoSuchElementException(String.format("one(%s) on %s [log: %s]",
             eventType.name(),
-            entityModel.name(),
+            entityType.name(),
             events.stream().map(Event::typeName).collect(joining(","))
         )));
   }
@@ -137,7 +139,7 @@ public record EventLog(
     int skipTo = Integer.MAX_VALUE;
     for (Event<?> event : events.reversed()) {
       if (skipTo >= event.eventNumber()) {
-        if (event.type() instanceof BasicEventType.Rollback rollbackType) {
+        if (event.type() instanceof EventType.Rollback rollbackType) {
           int toNumber = Event.unmarshal(rollbackType, event.data()).toNumber();
           skipTo = toNumber >= 0 ? toNumber : event.eventNumber() - 1 + toNumber ;
         } else {
@@ -150,19 +152,19 @@ public record EventLog(
 
   /// The log with its events as they are stored, e.g. masked, as a later transaction reads it
   EventLog asStored() {
-    return new EventLog(entityModel(), entityId(), events().stream().<Event<?>>map(Event::asStored).toList());
+    return new EventLog(entityType(), entityId(), events().stream().<Event<?>>map(Event::asStored).toList());
   }
 
   public EventLog withNewEvent(Event<?> newEvent) {
     return new EventLog(
-        entityModel(),
+        entityType(),
         entityId(),
         join(events(), newEvent)
     );
   }
 
-  public static EventLog empty(UUID id, EntityModel model) {
-    return new EventLog(model, id, List.of());
+  public static EventLog empty(UUID id, EntityType entityType) {
+    return new EventLog(entityType, id, List.of());
   }
 
 
@@ -183,16 +185,16 @@ public record EventLog(
     return ((Event<T>) event).getUnmarshalledData();
   }
 
-  /// Whether the entity is one of the session only, whose events are not stored: of a model which is not stored, or
-  /// created by an event which is not stored
+  /// Whether the entity is one of the session only, whose events are not stored: of an entity type which is not stored,
+  /// or created by an event which is not stored
   boolean isSessionOnly() {
-    return !entityModel.stored() || (!events.isEmpty() && !events.getFirst().type().stored());
+    return !EntityTypes.stored(entityType) || (!events.isEmpty() && !EventTypes.stored(events.getFirst().type()));
   }
 
   /// Whether the entity would be one of the session only with the event as its next, see [#isSessionOnly()]
   boolean isSessionOnlyWith(Event<?> next) {
     Event<?> first = events.isEmpty() ? next : events.getFirst();
-    return !entityModel.stored() || !first.type().stored();
+    return !EntityTypes.stored(entityType) || !EventTypes.stored(first.type());
   }
 
 

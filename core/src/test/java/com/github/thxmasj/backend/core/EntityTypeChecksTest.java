@@ -1,6 +1,6 @@
 package com.github.thxmasj.backend.core;
 
-import static com.github.thxmasj.backend.core.EntityModel.Begin;
+import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.assemble;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -15,30 +15,118 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-public class EntityModelChecksTest {
+public class EntityTypeChecksTest {
 
   enum States implements State {Requested, Accepted, Rejected}
 
   static EventType<Void, Void>
-      Requested = BasicEventType.of("Requested", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a01")),
-      Retried = BasicEventType.of("Retried", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a02")),
-      Accepted = BasicEventType.of("Accepted", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a03")),
-      Rejected = BasicEventType.of("Rejected", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a04"));
+      Requested = EventType.of("Requested", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a01")),
+      Retried = EventType.of("Retried", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a02")),
+      Accepted = EventType.of("Accepted", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a03")),
+      Rejected = EventType.of("Rejected", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a04"));
 
-  /// The model whose transitions are checked, for a trigger on it. The one checked is created by [#check(Map)] with
-  /// its id.
-  static final EntityModel Self = EntityModel.of("Self", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a00"), Map::of);
+  /// The entity type whose transitions are checked, for a trigger on it. The one checked is created by [#check(Map)]
+  /// with its id.
+  static final EntityType Self = EntityType.of("Self", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a00"), Map::of);
 
-  /// Checks the transitions of a stored model with the id of [#Self]
+  /// Checks the transitions of a stored entity type with the id of [#Self]
   static void check(Map<State, List<TransitionModel<?, ?>>> transitions) {
     check(transitions, true);
   }
 
-  /// Checks the transitions of a model with the id of [#Self], stored or not
+  /// Checks the transitions of an entity type with the id of [#Self], stored or not
   static void check(Map<State, List<TransitionModel<?, ?>>> transitions, boolean stored) {
-    EntityModelChecks.check(stored
-        ? EntityModel.of(Self.name(), Self.id(), () -> transitions)
-        : EntityModel.notStored(Self.name(), Self.id(), () -> transitions));
+    EntityTypeChecks.check(stored
+        ? EntityType.of(Self.name(), Self.id(), () -> transitions)
+        : EntityType.notStored(Self.name(), Self.id(), () -> transitions));
+  }
+
+  /// Two event types of an entity type with the same id are refused, as its event log and its transitions tell its
+  /// event types apart by their ids, while event types of different entity types may have the same id
+  @Test
+  public void eventTypesOfAnEntityTypeWithTheSameIdAreRefused() {
+    var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a10");
+    var placed = EventType.of("Placed", id);
+    var sent = EventType.of("Sent", id);
+    var orders = EntityType.of("Orders", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a11"), () -> Map.of(
+        Begin, List.of(onEvent(placed).to(States.Accepted).output()),
+        States.Accepted, List.of(onEvent(sent).toSelf().output())
+    ));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(orders)));
+    assertTrue(e.getMessage().startsWith("The transitions of entity type Orders are refused: "), e.getMessage());
+    assertTrue(e.getMessage().contains("Event types Placed and Sent have the same id " + id)
+        || e.getMessage().contains("Event types Sent and Placed have the same id " + id), e.getMessage());
+    var letters = EntityType.of("Letters", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a12"), () -> Map.of(
+        Begin, List.of(onEvent(placed).to(States.Accepted).output())
+    ));
+    var parcels = EntityType.of("Parcels", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a13"), () -> Map.of(
+        Begin, List.of(onEvent(sent).to(States.Accepted).output()),
+        States.Accepted, List.of(onEvent(sent).toSelf().output())
+    ));
+    EntityTypeChecks.check(List.of(letters, parcels));
+  }
+
+  /// An event type is made once and shared by the transitions, so one made twice is refused, even if the two are equal,
+  /// as they could differ, e.g. in their data types, once however many transitions use it. One made once is not.
+  @Test
+  public void anEventTypeMadeTwiceIsRefused() {
+    var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a18");
+    var once = EventType.of("Sent", id);
+    EntityTypeChecks.check(List.of(EntityType.of("Letters", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a19"), () -> Map.of(
+        Begin, List.of(onEvent(once).to(States.Accepted).output()),
+        States.Accepted, List.of(onEvent(once).toSelf().output())
+    ))));
+    // The second one is used twice, and refused once
+    var again = EventType.of("Sent", id);
+    var parcels = EntityType.of("Parcels", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1a"), () -> Map.of(
+        Begin, List.of(onEvent(EventType.of("Sent", id)).to(States.Accepted).output()),
+        States.Accepted, List.of(onEvent(again).to(States.Rejected).output()),
+        States.Rejected, List.of(onEvent(again).toSelf().output())
+    ));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(parcels)));
+    String refusal = "Event type Sent with id " + id + " is made twice";
+    assertTrue(e.getMessage().contains(refusal), e.getMessage());
+    assertEquals(e.getMessage().indexOf(refusal), e.getMessage().lastIndexOf(refusal), e.getMessage());
+  }
+
+  /// A transition on an event type which is null, e.g. a constant which isn't created yet, is refused with its entity
+  /// type, and the other transitions are still checked, so their refusals are reported with it
+  @Test
+  public void aTransitionOnAnEventTypeWhichIsNullIsRefusedWithTheOtherRefusals() {
+    var broken = EntityType.of("Broken", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a17"), () -> Map.of(
+        Begin, List.of(
+            onEvent((EventType<Void, Void>) null).to(States.Accepted).output(),
+            onEvent(Requested).toSelf().output()
+        )
+    ));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(broken)));
+    assertTrue(e.getMessage().startsWith("The transitions of entity type Broken are refused: "), e.getMessage());
+    assertTrue(e.getMessage().contains("A transition from Begin is on an event type which is null"), e.getMessage());
+    assertTrue(e.getMessage().contains("Requested"), e.getMessage());
+  }
+
+  /// An id or index entity type whose event types can't be found is reported under its own name, and doesn't hide the
+  /// event types of the others with the same id
+  @Test
+  public void aBrokenIdEntityTypeDoesNotHideTheIdsOfTheOthers() {
+    var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1b");
+    var broken = IdEntityType.of("Broken", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1c"), (EventType<?, ?>) null);
+    var names = IdEntityType.of("Names", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1d"), EventType.of("Name claimed", id, DataType.string()));
+    var nicknames = IdEntityType.of("Nicknames", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1e"), EventType.of("Name claimed", id, DataType.string()));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(broken, names, nicknames)));
+    assertTrue(e.getMessage().contains("of an event type of Names, which the id and index events are told apart by"), e.getMessage());
+    assertTrue(e.getMessage().contains("entity type Broken are refused: "), e.getMessage());
+  }
+
+  /// The events of the id and index entity types are found by their types alone, so two of them can't have event types
+  /// with the same id
+  @Test
+  public void idAndIndexEventTypesWithTheSameIdAreRefused() {
+    var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a14");
+    var names = IdEntityType.of("Names", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a15"), EventType.of("Name claimed", id, DataType.string()));
+    var nicknames = IdEntityType.of("Nicknames", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a16"), EventType.of("Name claimed", id, DataType.string()));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(names, nicknames)));
+    assertTrue(e.getMessage().contains("of an event type of Names, which the id and index events are told apart by"), e.getMessage());
   }
 
   /// Shared by the choices, as the same transition reached by more than one path
@@ -104,7 +192,7 @@ public class EntityModelChecksTest {
     )));
   }
 
-  static EventType<Void, Void> Viewed = BasicEventType.notStored("Viewed", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a05"));
+  static EventType.NotStored<Void, Void> Viewed = EventType.notStored("Viewed", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a05"));
 
   @Test
   public void anEventNotStoredStayingInItsStateIsAccepted() {
@@ -165,10 +253,10 @@ public class EntityModelChecksTest {
     assertTrue(e.getMessage().startsWith("The transition on Rejected triggers 2 delayed events, with the transitions choosing it, "), e.getMessage());
   }
 
-  static EventType<Void, Void> QuietlyRetried = BasicEventType.notStored("Quietly retried", UUID.fromString("6f8a0c2e-4b1d-4e7a-b9cb-dfe1f3a5c7e9"));
+  static EventType.NotStored<Void, Void> QuietlyRetried = EventType.notStored("Quietly retried", UUID.fromString("6f8a0c2e-4b1d-4e7a-b9cb-dfe1f3a5c7e9"));
 
-  /// A transition with a delayed trigger which triggers an event not stored of the model with a delayed trigger too is
-  /// refused, as on the same entity the two would have the same number
+  /// A transition with a delayed trigger which triggers an event not stored of the entity type with a delayed trigger
+  /// too is refused, as on the same entity the two would have the same number
   @Test
   public void aDelayedTriggerWithAnotherOneNumberedAlikeIsRejected() {
     var delayedThenQuiet = onEvent(Retried).toSelf()
@@ -180,18 +268,18 @@ public class EntityModelChecksTest {
     assertTrue(e.getMessage().startsWith("The transition on Retried triggers Quietly retried, which isn't stored and has a delayed trigger"), e.getMessage());
     var quietWithoutDelay = onEvent(QuietlyRetried).toSelf().output();
     assertDoesNotThrow(() -> check(Map.of(Begin, List.of(acceptance), States.Accepted, List.of(delayedThenQuiet, quietWithoutDelay))));
-    // On another model, the two delayed triggers are on different entities
+    // On another entity type, the two delayed triggers are on different entities
     Map<State, List<TransitionModel<?, ?>>> transitions = Map.of(Begin, List.of(acceptance), States.Accepted, List.of(delayedThenQuiet, quiet));
-    assertDoesNotThrow(() -> EntityModelChecks.check(EntityModel.of("Another", UUID.randomUUID(), () -> transitions)));
-    // On a group which includes the model, it may be the same entity
+    assertDoesNotThrow(() -> EntityTypeChecks.check(EntityType.of("Another", UUID.randomUUID(), () -> transitions)));
+    // On a group which includes the entity type, it may be the same entity
     var onGroup = onEvent(Retried).toSelf()
         .trigger(Accepted).after(_ -> Duration.ofMinutes(1))
-        .trigger(QuietlyRetried).on(EntityModelGroup.of("Group", UUID.randomUUID(), m -> m.id().equals(Self.id()))).identifiedBy(_ -> null)
+        .trigger(QuietlyRetried).on(EntityTypeGroup.of("Group", UUID.randomUUID(), m -> m.id().equals(Self.id()))).identifiedBy(_ -> null)
         .output();
     assertThrows(IllegalArgumentException.class, () -> check(Map.of(Begin, List.of(acceptance), States.Accepted, List.of(onGroup, quiet))));
   }
 
-  /// All the refusals of a model are reported together, so it is fixed in one go
+  /// All the refusals of an entity type are reported together, so it is fixed in one go
   @Test
   public void allRefusalsAreReportedTogether() {
     var twice = onEvent(Retried).toSelf().trigger(Accepted).after(_ -> Duration.ofMinutes(1)).trigger(Rejected).after(_ -> Duration.ofMinutes(2)).output();
@@ -225,7 +313,8 @@ public class EntityModelChecksTest {
     assertTrue(e.getMessage().startsWith("The transition on Retried triggers Quietly retried, which isn't stored"), e.getMessage());
   }
 
-  /// A transition is judged by the transition it chooses, whose event is stored, or not, and numbers its delayed trigger
+  /// A transition is judged by the transition it chooses, whose event is stored, or not, and numbers its delayed
+  /// trigger
   @Test
   public void aDelayedTriggerNumberedAlikeIsJudgedByTheTransitionChosen() {
     var delayedThenRetried = onEvent(Rejected).toSelf()
@@ -255,14 +344,14 @@ public class EntityModelChecksTest {
     assertTrue(e.getMessage().startsWith("The transition on Accepted from Begin stays in Begin"), e.getMessage());
   }
 
-  /// Every entity is created from `Begin`, so a model without transitions from it, or with a state it doesn't lead to,
-  /// is refused
+  /// Every entity is created from `Begin`, so an entity type without transitions from it, or with a state it doesn't
+  /// lead to, is refused
   @Test
   public void aStateNotReachedFromBeginIsRejected() {
     var noBegin = assertThrows(IllegalArgumentException.class, () -> check(Map.of(
         States.Accepted, List.of(onEvent(Viewed).to(States.Rejected).output())
     )));
-    assertTrue(noBegin.getMessage().startsWith("The model has transitions, but none from Begin"), noBegin.getMessage());
+    assertTrue(noBegin.getMessage().startsWith("The entity type has transitions, but none from Begin"), noBegin.getMessage());
     var unreached = assertThrows(IllegalArgumentException.class, () -> check(Map.of(
         Begin, List.of(acceptance),
         States.Accepted, List.of(),
@@ -274,7 +363,7 @@ public class EntityModelChecksTest {
   @Test
   public void anEventNotStoredCreatingAnEntityOrOnAnEntityNotStoredMayChangeItsState() {
     assertDoesNotThrow(() -> check(Map.of(Begin, List.of(onEvent(Viewed).to(States.Accepted).output()))));
-    // The entities of a stored model created by an event not stored are of the session only, so the states only they
+    // The entities of a stored entity type created by an event not stored are of the session only, so the states only they
     // reach may be left by events not stored
     assertDoesNotThrow(() -> check(Map.of(
         Begin, List.of(onEvent(Viewed).to(States.Requested).output()),
@@ -286,35 +375,36 @@ public class EntityModelChecksTest {
     ), false));
   }
 
-  /// A model whose transitions supplier fails doesn't hide the refusals of another model, so both are fixed in one go
+  /// An entity type whose transitions supplier fails doesn't hide the refusals of another entity type, so both are
+  /// fixed in one go
   @Test
-  public void aFailingSupplierAndARefusedModelAreBothReported() {
+  public void aFailingSupplierAndARefusedEntityTypeAreBothReported() {
     var failure = new IllegalStateException("Not configured");
-    var failing = EntityModel.of("Failing", UUID.randomUUID(), () -> {throw failure;});
-    var refused = EntityModel.of("Refused", UUID.randomUUID(), () -> Map.of(
+    var failing = EntityType.of("Failing", UUID.randomUUID(), () -> {throw failure;});
+    var refused = EntityType.of("Refused", UUID.randomUUID(), () -> Map.of(
         Begin, List.of(onEvent(Requested).to(States.Requested)
             .trigger(Accepted).after(_ -> Duration.ofMinutes(1))
             .trigger(Rejected).after(_ -> Duration.ofMinutes(2))
             .output())
     ));
-    var e = assertThrows(IllegalArgumentException.class, () -> EntityModelChecks.check(List.of(failing, refused)));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(failing, refused)));
     assertEquals(
-        "The transitions of entity model Failing can't be created: java.lang.IllegalStateException: Not configured\n" +
-            "The transitions of entity model Refused are refused: The transition on Requested triggers 2 delayed events, " +
+        "The transitions of entity type Failing can't be created: java.lang.IllegalStateException: Not configured\n" +
+            "The transitions of entity type Refused are refused: The transition on Requested triggers 2 delayed events, " +
             "but an entity has at most one pending delayed trigger, so the second would replace the first",
         e.getMessage()
     );
     assertSame(failure, e.getSuppressed()[0]);
   }
 
-  /// Two instances of a model with the same id are refused, as they may differ
+  /// Two instances of an entity type with the same id are refused, as they may differ
   @Test
-  public void twoModelsWithTheSameIdAreRefused() {
+  public void twoEntityTypesWithTheSameIdAreRefused() {
     var id = UUID.randomUUID();
-    var e = assertThrows(IllegalArgumentException.class, () -> EntityModelChecks.check(List.of(
-        EntityModel.of("First", id, Map::of),
-        EntityModel.of("Second", id, Map::of)
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(
+        EntityType.of("First", id, Map::of),
+        EntityType.of("Second", id, Map::of)
     )));
-    assertTrue(e.getMessage().startsWith("Entity models First and Second have the same id"), e.getMessage());
+    assertTrue(e.getMessage().startsWith("Entity types First and Second have the same id"), e.getMessage());
   }
 }

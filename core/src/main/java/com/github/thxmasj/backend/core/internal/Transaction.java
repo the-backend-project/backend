@@ -1,7 +1,7 @@
 package com.github.thxmasj.backend.core.internal;
 
 import com.github.thxmasj.backend.core.Event;
-import com.github.thxmasj.backend.core.IdEntityModel;
+import com.github.thxmasj.backend.core.IdEntityType;
 import com.github.thxmasj.backend.core.StateMachine.ProcessResult.Accepted;
 import com.github.thxmasj.backend.core.StateMachine.ProcessResult.IdExists;
 import com.github.thxmasj.backend.core.internal.TransitionStep.OutputStep;
@@ -15,10 +15,10 @@ import java.util.Set;
 import java.util.function.Supplier;
 import reactor.core.publisher.Mono;
 
-/// The transaction of an event: the steps of its transition and of the transitions it triggers, whose changes are stored
-/// together, in one database transaction. The result of each step is recorded, such that the changes can be calculated
-/// again from the trigger of an id found to exist when storing them: The steps before the trigger are then not executed again, but get the results recorded for
-/// them, so the transition steps up to the trigger are the same.
+/// The transaction of an event: the steps of its transition and of the transitions it triggers, whose changes are
+/// stored together, in one database transaction. The result of each step is recorded, such that the changes can be
+/// calculated again from the trigger of an id found to exist when storing them: The steps before the trigger are then
+/// not executed again, but get the results recorded for them, so the transition steps up to the trigger are the same.
 public final class Transaction {
 
   /// @param context the transition step the step was taken from
@@ -107,7 +107,7 @@ public final class Transaction {
 
   private static boolean isTransactionOf(Event<?> idEvent, OutputStep<?> output) {
     return output.stepOutput() instanceof Accepted<?> accepted
-        && accepted.entityModel() instanceof IdEntityModel
+        && accepted.entityType() instanceof IdEntityType
         && isSameId(accepted.event(), idEvent);
   }
 

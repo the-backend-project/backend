@@ -16,6 +16,7 @@ module com.github.thxmasj.backend.core {
   // compiler would warn that they are not found.
   exports com.github.thxmasj.backend.core.internal to
       com.github.thxmasj.backend.backoffice,
+      com.github.thxmasj.backend.diagram,
       com.github.thxmasj.backend.database.mssql,
       com.github.thxmasj.backend.database.pgsql.jdbc,
       com.github.thxmasj.backend.http,

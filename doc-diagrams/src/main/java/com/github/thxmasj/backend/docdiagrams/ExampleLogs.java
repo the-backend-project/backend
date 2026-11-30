@@ -1,9 +1,9 @@
 package com.github.thxmasj.backend.docdiagrams;
 
-import static com.github.thxmasj.backend.core.EntityModel.Begin;
+import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static java.util.stream.Collectors.joining;
 
-import com.github.thxmasj.backend.core.EntityModel;
+import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
@@ -16,10 +16,10 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
-/// Event logs of the examples, for their sequence diagrams. The event types of the inbox and outbox models are created
-/// with the models, so a log is given by the names of its events, each one of an event the entity can store in the
-/// state the events before it took it to, and the number of the transaction storing it, as the events of a transaction
-/// have its timestamp. The events have no data, which the diagram doesn't show.
+/// Event logs of the examples, for their sequence diagrams. The event types of the inbox and outbox entity types are
+/// created with the entity types, so a log is given by the names of its events, each one of an event the entity can
+/// store in the state the events before it took it to, and the number of the transaction storing it, as the events of a
+/// transaction have its timestamp. The events have no data, which the diagram doesn't show.
 final class ExampleLogs {
 
   private ExampleLogs() {}
@@ -33,35 +33,35 @@ final class ExampleLogs {
     return new Entry(transaction, name);
   }
 
-  static EventLog log(EntityModel model, Entry... entries) {
-    UUID entityId = UUID.nameUUIDFromBytes(model.name().getBytes());
+  static EventLog log(EntityType entityType, Entry... entries) {
+    UUID entityId = UUID.nameUUIDFromBytes(entityType.name().getBytes());
     List<Event<?>> events = new ArrayList<>();
     State state = Begin;
     for (Entry entry : entries) {
       String name = entry.name();
       State from = state;
-      TransitionModel<?, ?> transition = model.transitions().getOrDefault(from, List.of()).stream()
+      TransitionModel<?, ?> transition = entityType.transitions().getOrDefault(from, List.of()).stream()
           .flatMap(ExampleLogs::leaves)
           .filter(leaf -> leaf.eventType().name().equals(name))
           .findFirst()
           .orElseThrow(() -> new IllegalArgumentException(String.format(
               "%s stores no %s from %s, but one of: %s",
-              model.name(),
+              entityType.name(),
               name,
               from.name(),
-              model.transitions().getOrDefault(from, List.of()).stream()
+              entityType.transitions().getOrDefault(from, List.of()).stream()
                   .flatMap(ExampleLogs::leaves)
                   .map(leaf -> leaf.eventType().name())
                   .distinct()
                   .collect(joining(", "))
           )));
-      if (!transition.eventType().stored())
-        throw new IllegalArgumentException(model.name() + " never stores " + name + ", whose type isn't stored");
+      if (transition.eventType() instanceof EventType.NotStored)
+        throw new IllegalArgumentException(entityType.name() + " never stores " + name + ", whose type isn't stored");
       events.add(event(entityId, events.size() + 1, transition.eventType(), entry.transaction()));
       if (transition.toState() != null)
         state = transition.toState();
     }
-    return new EventLog(model, entityId, List.copyOf(events));
+    return new EventLog(entityType, entityId, List.copyOf(events));
   }
 
   private static <T> Event<T> event(UUID entityId, int number, EventType<?, T> type, int transaction) {

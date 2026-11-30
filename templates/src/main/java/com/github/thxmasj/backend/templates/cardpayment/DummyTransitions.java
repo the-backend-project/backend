@@ -1,34 +1,34 @@
 package com.github.thxmasj.backend.templates.cardpayment;
 
 import static com.github.thxmasj.backend.core.Validated.valid;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.ApprovedAuthorisation;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.ApprovedCapture;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.ApprovedPreauthorisation;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.ApprovedRefund;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.Authentication;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.Authorisation;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.AuthorisationRollbackOnAccepted;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.AuthorisationRollbackOnUnknown;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.Capture;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.CaptureRequestedTooLate;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.DeclinedAuthorisation;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.DeclinedRefund;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.FailedAuthentication;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.FailedAuthorisation;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.FailedRefund;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.Preauthorisation;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.PreauthorisationRollbackOnAccepted;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.PreauthorisationRollbackOnUnknown;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.Refund;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.RefundRollbackOnAccepted;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.RefundRollbackOnUnknown;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.RolledBackAuthorisation;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestModelIds.RolledBackPreauthorisation;
-import static com.github.thxmasj.backend.templates.cardpayment.SettlementTransitions.OutboxRequestModelIds.ApprovedCutOff;
-import static com.github.thxmasj.backend.templates.cardpayment.SettlementTransitions.OutboxRequestModelIds.Reconciliation;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.ApprovedAuthorisation;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.ApprovedCapture;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.ApprovedPreauthorisation;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.ApprovedRefund;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.Authentication;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.Authorisation;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.AuthorisationRollbackOnAccepted;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.AuthorisationRollbackOnUnknown;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.Capture;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.CaptureRequestedTooLate;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.DeclinedAuthorisation;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.DeclinedRefund;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.FailedAuthentication;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.FailedAuthorisation;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.FailedRefund;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.Preauthorisation;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.PreauthorisationRollbackOnAccepted;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.PreauthorisationRollbackOnUnknown;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.Refund;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.RefundRollbackOnAccepted;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.RefundRollbackOnUnknown;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.RolledBackAuthorisation;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.RolledBackPreauthorisation;
+import static com.github.thxmasj.backend.templates.cardpayment.SettlementTransitions.OutboxRequestTypeIds.ApprovedCutOff;
+import static com.github.thxmasj.backend.templates.cardpayment.SettlementTransitions.OutboxRequestTypeIds.Reconciliation;
 
 import com.github.thxmasj.backend.core.DataType;
-import com.github.thxmasj.backend.core.EntityModel;
+import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.Identifiable;
 import com.github.thxmasj.backend.http.outbox.AtLeastOnce;
 import com.github.thxmasj.backend.http.outbox.AtLeastOnceDispatcher;
@@ -85,17 +85,17 @@ public class DummyTransitions {
       Identifiable id,
       Identifiable rollbackOnAcceptedId,
       Identifiable rollbackOnUnknownId,
-      EntityModel processModel
+      EntityType processType
   ) {
-    return AtMostOnceWithRollbackDispatcher.of(atMostOnce(id, rollbackOnAcceptedId, rollbackOnUnknownId, processModel), _ -> null, (_, _) -> Mono.empty());
+    return AtMostOnceWithRollbackDispatcher.of(atMostOnce(id, rollbackOnAcceptedId, rollbackOnUnknownId, processType), _ -> null, (_, _) -> Mono.empty());
   }
 
-  public static AtMostOnce<Request, Void> atMostOnce(Identifiable id, EntityModel processModel) {
+  public static AtMostOnce<Request, Void> atMostOnce(Identifiable id, EntityType processType) {
     return HttpOutboxRequest.atMostOnce()
         .requestPayloadType(DataType.json(Request.class))
         .responsePayloadType(DataType.json(Response.class))
         .forwarder(null)
-        .processModel(processModel)
+        .processType(processType)
         .contentParser(_ -> valid(null))
         .isAccepted(_ -> true)
         .isRejected(_ -> true)
@@ -107,28 +107,28 @@ public class DummyTransitions {
       Identifiable id,
       Identifiable rollbackOnAcceptedId,
       Identifiable rollbackOnUnknownId,
-      EntityModel processModel
+      EntityType processType
   ) {
     return HttpOutboxRequest.atMostOnce()
         .requestPayloadType(DataType.json(Request.class))
         .responsePayloadType(DataType.json(Response.class))
         .forwarder(null)
-        .processModel(processModel)
+        .processType(processType)
         .contentParser(_ -> valid(null))
         .isAccepted(_ -> true)
         .isRejected(_ -> true)
         .isRejectedByInvalidResponse(_ -> true)
-        .rollbackOnAcceptedModel(DummyTransitions.atLeastOnce(rollbackOnAcceptedId, processModel))
-        .rollbackOnUnknownModel(DummyTransitions.atLeastOnce(rollbackOnUnknownId, processModel))
+        .rollbackOnAcceptedOutbox(DummyTransitions.atLeastOnce(rollbackOnAcceptedId, processType))
+        .rollbackOnUnknownOutbox(DummyTransitions.atLeastOnce(rollbackOnUnknownId, processType))
         .build(id.name(), id.id());
   }
 
-  public static AtLeastOnce<Request> atLeastOnce(Identifiable id, EntityModel processModel) {
+  public static AtLeastOnce<Request> atLeastOnce(Identifiable id, EntityType processType) {
     return HttpOutboxRequest.atLeastOnce()
         .requestPayloadType(DataType.json(Request.class))
         .responsePayloadType(DataType.json(Response.class))
         .forwarder(null)
-        .processModel(processModel)
+        .processType(processType)
         .contentParser(_ -> valid(null))
         .isAccepted(_ -> true)
         .isFailureTransient(_ -> true)

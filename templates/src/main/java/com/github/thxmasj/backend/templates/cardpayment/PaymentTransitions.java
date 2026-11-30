@@ -1,6 +1,6 @@
 package com.github.thxmasj.backend.templates.cardpayment;
 
-import static com.github.thxmasj.backend.core.EntityModel.Begin;
+import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.EntitySelector.CreationMode.CreateIfNotExists;
 import static com.github.thxmasj.backend.core.EntitySelector.entityId;
 import static com.github.thxmasj.backend.core.EntitySelector.entityIdFromSession;
@@ -73,7 +73,7 @@ import static com.github.thxmasj.backend.templates.cardpayment.SettlementEvent.M
 import static com.github.thxmasj.backend.templates.cardpayment.validators.ValidatedAmount.validateAmount;
 import static com.github.thxmasj.backend.templates.cardpayment.validators.ValidatedTransactionTime.validateTransactionTime;
 
-import com.github.thxmasj.backend.core.EntityModel;
+import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.Identifiable;
 import com.github.thxmasj.backend.core.State;
@@ -113,7 +113,7 @@ import java.util.stream.Stream;
 
 public class PaymentTransitions {
   
-  public enum OutboxRequestModelIds implements Identifiable {
+  public enum OutboxRequestTypeIds implements Identifiable {
     Authentication(UUID.fromString("b76903b7-3f2d-4b0b-b77a-f36e7856d066")),
     // Acquirer
     Authorisation(UUID.fromString("7fea89d9-7f31-4650-b3ba-78b6ab9f9921")),
@@ -142,15 +142,15 @@ public class PaymentTransitions {
     ;
 
     private final UUID id;
-    OutboxRequestModelIds(UUID id) {this.id = id;}
+    OutboxRequestTypeIds(UUID id) {this.id = id;}
     @Override public UUID id() {return id;}
   }
   
   private final Map<State, List<TransitionModel<?, ?>>> transitions;
   private final Function<String, PaymentToken> tokenDecrypter;
-  private final EntityModel merchant;
-  private final EntityModel settlement;
-  private final List<EntityModel> outboxRequestModels;
+  private final EntityType merchant;
+  private final EntityType settlement;
+  private final List<EntityType> outboxRequestEntityTypes;
 
   // To acquirer
   private final DispatcherWithRollback<Tuple4<Authorisation, Merchant, AuthenticationResult, PaymentToken>, ?, Tuple2<ReversalData, Merchant>> preauthorisation;
@@ -180,7 +180,7 @@ public class PaymentTransitions {
     return preauthorisation;
   }
 
-  public List<HttpOutboxRequest<?>> acquirerOutboxRequestModels() {
+  public List<HttpOutboxRequest<?>> acquirerOutboxRequestEntityTypes() {
     return outboxes(authorisation, preauthorisation, capture, refund, failedAuthentication, captureRequestedTooLate);
   }
 
@@ -188,11 +188,11 @@ public class PaymentTransitions {
     return approvedCapture;
   }
 
-  public List<HttpOutboxRequest<?>> merchantRefundRequestModels() {
+  public List<HttpOutboxRequest<?>> merchantRefundRequestEntityTypes() {
     return outboxes(approvedRefund, declinedRefund, failedRefund);
   }
 
-  public List<HttpOutboxRequest<?>> merchantOutboxRequestModels() {
+  public List<HttpOutboxRequest<?>> merchantOutboxRequestEntityTypes() {
     return outboxes(
         rolledBackAuthorisationRequest,
         rolledBackPreauthorisationRequest,
@@ -211,18 +211,18 @@ public class PaymentTransitions {
     return transitions;  
   }
 
-  public List<EntityModel> outboxRequestModels() {
-    return outboxRequestModels;
+  public List<EntityType> outboxRequestEntityTypes() {
+    return outboxRequestEntityTypes;
   }
 
   /// The input types of the outbox requests are inferred from the dispatchers.
   ///
-  /// @param merchantModel   the model of the merchants the payments are made to
-  /// @param settlementModel the model of the settlements of the merchants
+  /// @param merchantEntityType   the entity type of the merchants the payments are made to
+  /// @param settlementEntityType the entity type of the settlements of the merchants
   <I1, I2, I3, I4, I5, I6, I7, I8, I9, I10, I11, I12, I13, I14, I15, I16, I17> PaymentTransitions(
       Function<String, PaymentToken> tokenDecrypter,
-      EntityModel merchantModel,
-      EntityModel settlementModel,
+      EntityType merchantEntityType,
+      EntityType settlementEntityType,
       Dispatcher<AuthenticationData, I1> authentication,
       // To acquirer
       DispatcherWithRollback<Tuple4<Authorisation, Merchant, AuthenticationResult, PaymentToken>, I2, Tuple2<ReversalData, Merchant>> preauthorisation,
@@ -244,8 +244,8 @@ public class PaymentTransitions {
       Dispatcher<Tuple3<Authorisation, Merchant, AcquirerResponse>, I17> declinedRefund
   ) {
     this.tokenDecrypter = tokenDecrypter;
-    this.merchant = merchantModel;
-    this.settlement = settlementModel;
+    this.merchant = merchantEntityType;
+    this.settlement = settlementEntityType;
     this.authorisation = authorisation;
     this.failedAuthentication = failedAuthentication;
     this.preauthorisation = preauthorisation;
@@ -282,7 +282,7 @@ public class PaymentTransitions {
         approvedRefund,
         declinedRefund
     );
-    this.outboxRequestModels = dispatchers.stream().<EntityModel>map(Dispatcher::outbox).toList();
+    this.outboxRequestEntityTypes = dispatchers.stream().<EntityType>map(Dispatcher::outbox).toList();
 
     this.transitions = mergeModels(Map.of(
             Begin, List.of(
@@ -433,7 +433,7 @@ public class PaymentTransitions {
                     )
                     .otherwise(
                         // TODO: We could avoid this if we allowed a switch over Status.
-                        //       How can we maintain the visual model/diagram for that?
+                        //       How can we maintain the visual entity type/diagram for that?
                         onEvent(AuthenticationUnavailabilityDetected).to(AuthenticationFailed)
                             .assemble(c -> c.eventReference())
                             .trigger(FailedRequestCompleted)
@@ -503,15 +503,6 @@ public class PaymentTransitions {
                                     .with(d -> tuple(d.t1().t1().t1(), d.t1().t1().t2(), d.t1().t2().accepted().event().getUnmarshalledData(), d.t2().accepted().event().entityId()))
                                     .on(authorisation.outbox())
                                     .identifiedBy(d -> entityId(d.t1().t1().t3()))
-                                    //.trigger(authorisationReversal.requestDispatched())
-                                    //.with(d -> tuple(d.t1().t1(), d.t1().t2().accepted().event().getUnmarshalledData()))
-                                    //.on(authorisationReversal)
-                                    //.identifiedBy(newEntityId())
-//                                    .trigger(authorisationReversal())
-//                                    .with(d -> tuple(d.t1().t1(), d.t1().t2().accepted().event().getUnmarshalledData()))
-//                                    .to(Acquirer)
-//                                    .guaranteed()
-//                                    .responseValidator(validateAuthorisationReversalResponse())
                                     .trigger(rolledBackAuthorisationRequest.requestDispatched()).withReactive(d -> rolledBackAuthorisationRequest.input(d.t1().t1().t1().t4(), tuple(d.t1().t1().t1().t1(), d.t1().t1().t1().t2(), d.t1().t2().accepted().event().getUnmarshalledData())))
                                     .on(rolledBackAuthorisationRequest.outbox())
                                     .identifiedBy(newEntityId())
@@ -535,7 +526,6 @@ public class PaymentTransitions {
                                 DispatchContext.of(c)
                             ))
                             .trigger(preauthorisation.requestDispatched()).withReactive(d -> preauthorisation.input(d.t6(), tuple(d.t1(), d.t2(), d.t3(), d.t4()))).on(preauthorisation.outbox()).identifiedBy(newEntityId())
-//                            .trigger(preauthorisation()).with(d -> tuple(d.t1(), d.t2(), d.t3(), d.t4())).to(Acquirer).responseValidator(validatePreauthorisationResponse())
                             .trigger(RequestCompleted).with(d -> tuple("", d.t1().t5())).on(Request).identifiedBy(entityIdFromSession())
                             .reversible(
                                 assembleWithContext((c, rollbackType) -> {
@@ -672,8 +662,6 @@ public class PaymentTransitions {
                     .with(d -> new AcquirerBatchNumber(d.t1().t1().t1().t1().merchantId(), d.t1().t1().t1().t3().batchNumber()))
                     .on(settlement)
                     .identifiedBy(d -> entityId(d.t1().t1().t2().accepted().event().entityId()))
-//                    .trigger(approvedCapture()).with(d -> tuple(d.t1().t1().t1(), d.t1().t1().t2(), d.t1().t2().accepted().event().getUnmarshalledData(), d.t1().t1().t3())).to(
-//                        Queues.Merchant).guaranteed()
                     .output(d -> d.t1().t1().t1().t1().t3())
             ),
             Preauthorised, List.of(
