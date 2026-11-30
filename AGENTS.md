@@ -14,7 +14,7 @@ user-level instructions or memory.
 - Run the tests of the modules a change affects before opening a pull request. They need a database: SQL Server
   (`bin/start-mssql.sh`, port 11433) by default, or PostgreSQL (`bin/start-postgres.sh`, port 15432) with
   `-Ddatabase=pgsql-jdbc`, `pgsql-r2dbc` or `pgsql-vertx` and
-  `-pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams'`. Check whether the port already answers before
+  `-pl '!apps/hello-world,!apps/hello-world-backoffice,!apps/chess-analysis,!doc-diagrams'`. Check whether the port already answers before
   starting a database. The tests of the core module that need a database are run by the database modules.
 - After adding or upgrading a dependency or plugin, record the checksums as described in
   [Dependency checksums](CONTRIBUTING.md#dependency-checksums), with the Maven version CI uses as well as the local one

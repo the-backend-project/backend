@@ -132,7 +132,8 @@ docker compose up --build
 
 -   :material-apps:{ .lg } **[Apps](apps.md)**
 
-    Complete applications, an OAuth 2.0 identity provider and a hello world demo, and how to deploy them to Azure.
+    Complete applications, an OAuth 2.0 identity provider, a hello world demo and a chess analysis app, and how to
+    deploy them to Azure.
 
 -   :material-database:{ .lg } **[Databases](databases.md)**
 

@@ -32,7 +32,7 @@ The project aims for stable, robust and long-lived systems, and it judges change
 | [diagram](diagram)                                  | State, ER and sequence diagrams of entity types, bounded contexts and event logs |
 | [doc-diagrams](doc-diagrams)                        | Generates the diagrams of the documentation, from the templates and the apps     |
 | [templates](templates)                              | Ready-made models of a domain, such as card payments                             |
-| [apps](apps)                                        | The identity provider, the hello world demo and their backoffices, compiled to native executables |
+| [apps](apps)                                        | The identity provider, the hello world demo, their backoffices and the chess analysis app, compiled to native executables |
 | [deploy](deploy)                                    | Deployment of the apps to Azure Functions with Pulumi                            |
 | [docs](docs)                                        | The documentation site, see [Documentation](#documentation)                      |
 | [bin](bin), [test](test)                            | Scripts to start the test databases and serve the docs, and the databases' setup |
@@ -54,9 +54,10 @@ Requires Java 25 and Maven 3.9 or later. The libraries target the latest LTS rel
 
 The tests need a database. They run on SQL Server by default, which can be started with `bin/start-mssql.sh`. To run
 them on PostgreSQL, start it with `bin/start-postgres.sh` and run the build with
-`-Ddatabase=pgsql-jdbc -pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams'`, or with
-`-Ddatabase=pgsql-r2dbc` or `-Ddatabase=pgsql-vertx` for its reactive drivers. The hello world demo runs on SQL Server
-only, and its backoffice and the doc-diagrams module depend on it, so all three are left out. The tests of the core module that
+`-Ddatabase=pgsql-jdbc -pl '!apps/hello-world,!apps/hello-world-backoffice,!apps/chess-analysis,!doc-diagrams'`, or with
+`-Ddatabase=pgsql-r2dbc` or `-Ddatabase=pgsql-vertx` for its reactive drivers. The hello world demo and the chess
+analysis app run on SQL Server only, and the backoffice of the demo and the doc-diagrams module depend on them, so all
+four are left out. The tests of the core module that
 need a database are run by the database modules, each on its own database.
 
 ### Dependency checksums
