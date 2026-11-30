@@ -1,6 +1,5 @@
 package com.github.thxmasj.backend.core.internal.database;
 
-import static java.lang.String.format;
 
 import com.github.thxmasj.backend.core.Change;
 import com.github.thxmasj.backend.core.DataType;
@@ -8,7 +7,6 @@ import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventReference;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
-import com.github.thxmasj.backend.core.database.MappingFailure;
 import com.github.thxmasj.backend.core.database.Row;
 import com.github.thxmasj.backend.core.internal.ResolvedEntityTypes;
 import java.time.Clock;
@@ -61,24 +59,13 @@ public class ConditionalTriggers {
         resolved.requireEventType(entityType, row.get("Type", UUID.class)),
         row.get("Data", byte[].class),
         ZonedDateTime.of(row.get("Timestamp", LocalDateTime.class), clock.getZone()),
-        anyEventType(row.get("ReferenceType", UUID.class)),
+        resolved.requireAnyEventType(row.get("ReferenceType", UUID.class)),
         Arrays.stream(row.get("LastTypes", String.class).split(","))
-            .<EventType<?, ?>>map(id -> anyEventType(UUID.fromString(id)))
+            .<EventType<?, ?>>map(id -> resolved.requireAnyEventType(UUID.fromString(id)))
             .toList(),
         DataType.uuid().unmarshal(row.get("IndexKey", byte[].class)),
         row.get("CorrelationId", String.class)
     );
-  }
-
-  /**
-   * Reference and last types belong to the referenced entities, whose entity type is not known here. They are only
-   * used for their id and name, so any entity type's event type with a matching id will do.
-   */
-  private EventType<?, ?> anyEventType(UUID eventTypeId) {
-    EventType<?, ?> eventType = resolved.anyEventType(eventTypeId);
-    if (eventType == null)
-      throw new MappingFailure(format("No event type for type id %s", eventTypeId));
-    return eventType;
   }
 
   private <T> Change.ConditionalTrigger<T> create(

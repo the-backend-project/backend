@@ -12,44 +12,58 @@ import java.util.Map;
 import java.util.UUID;
 
 /// The entity types a state machine runs, with their event types, worked out once from the entity types given, for
-/// the state machine, its storage, the test API and the backoffice
-///
-/// @param entityTypes            the entity types given, and those their transitions trigger events on (see
-///                                [EntityType#reachable(List)])
-/// @param entityTypesById        the entity types by their ids
-/// @param eventTypesByEntityType the event types of each entity type, including the builtin event types
-/// @param eventTypes              the event types of all the entity types, including the builtin event types. Event types
-///                                of different entity types may have the same id, as ids are unique within an entity
-///                                type only (see [EventType]), so an event type is looked up by its id with
-///                                [#eventType(EntityType, UUID)].
-/// @param eventTypesByIds        the event types of each entity type by their ids, see [#eventType(EntityType, UUID)]
-/// @param anyEventTypes          the event types by their ids, the first of those with the same id, see
-///                                [#anyEventType(UUID)]
-public record ResolvedEntityTypes(
-    List<EntityType> entityTypes,
-    Map<UUID, EntityType> entityTypesById,
-    Map<EntityType, List<EventType<?, ?>>> eventTypesByEntityType,
-    List<EventType<?, ?>> eventTypes,
-    Map<EntityType, Map<UUID, EventType<?, ?>>> eventTypesByIds,
-    Map<UUID, EventType<?, ?>> anyEventTypes
-) {
+/// the state machine, its storage, the test API and the backoffice. The ids of event types are unique within an entity
+/// type, not across them: e.g. every outbox request has event types with the same ids, of its own data types. So an
+/// event type is looked up by its id with [#eventType(EntityType, UUID)], or with [#anyEventType(UUID)] where its
+/// entity type isn't known.
+public final class ResolvedEntityTypes {
 
+  private final List<EntityType> entityTypes;
+  private final Map<UUID, EntityType> entityTypesById;
+  private final Map<EntityType, List<EventType<?, ?>>> eventTypesByEntityType;
+  private final List<EventType<?, ?>> eventTypes;
+  private final Map<EntityType, Map<UUID, EventType<?, ?>>> eventTypesByIds;
+  private final Map<UUID, EventType<?, ?>> anyEventTypes;
+
+  private ResolvedEntityTypes(List<EntityType> resolved) {
+    this.entityTypes = List.copyOf(resolved);
+    this.entityTypesById = Map.copyOf(resolved.stream().collect(toMap(EntityType::id, identity())));
+    this.eventTypesByEntityType = Map.copyOf(EventTypes.eventTypesByEntityType(resolved));
+    this.eventTypes = EventTypes.eventTypes(resolved);
+    this.eventTypesByIds = Map.copyOf(eventTypesByEntityType.entrySet().stream()
+        .collect(toMap(Map.Entry::getKey, e -> EventTypes.byId(e.getValue()))));
+    this.anyEventTypes = EventTypes.byId(eventTypes);
+  }
+
+  /// The entity types given, and those their transitions trigger events on (see [EntityType#reachable(List)])
   public static ResolvedEntityTypes of(List<? extends EntityType> entityTypes) {
     return ofResolved(EntityTypes.resolve(entityTypes));
   }
 
   /// The entity types already resolved, e.g. by `EntityTypeChecks`, which checks them too
   public static ResolvedEntityTypes ofResolved(List<EntityType> resolved) {
-    Map<EntityType, List<EventType<?, ?>>> byEntityType = Map.copyOf(EventTypes.eventTypesByEntityType(resolved));
-    List<EventType<?, ?>> eventTypes = EventTypes.eventTypes(resolved);
-    return new ResolvedEntityTypes(
-        resolved,
-        Map.copyOf(resolved.stream().collect(toMap(EntityType::id, identity()))),
-        byEntityType,
-        eventTypes,
-        Map.copyOf(byEntityType.entrySet().stream().collect(toMap(Map.Entry::getKey, e -> EventTypes.byId(e.getValue())))),
-        EventTypes.byId(eventTypes)
-    );
+    return new ResolvedEntityTypes(resolved);
+  }
+
+  /// The entity types given, and those their transitions trigger events on
+  public List<EntityType> entityTypes() {
+    return entityTypes;
+  }
+
+  /// The entity types by their ids
+  public Map<UUID, EntityType> entityTypesById() {
+    return entityTypesById;
+  }
+
+  /// The event types of each entity type, including the builtin event types
+  public Map<EntityType, List<EventType<?, ?>>> eventTypesByEntityType() {
+    return eventTypesByEntityType;
+  }
+
+  /// The event types of all the entity types, including the builtin event types. Event types of different entity types
+  /// may have the same id.
+  public List<EventType<?, ?>> eventTypes() {
+    return eventTypes;
   }
 
   /// The event type of the entity type with the id, or null if it has none. The ids of event types are unique within an
@@ -87,6 +101,17 @@ public record ResolvedEntityTypes(
   /// for its id and name, as event types of other entity types may have the same id.
   public EventType<?, ?> anyEventType(UUID id) {
     return anyEventTypes.get(id);
+  }
+
+  /// The event type with the id of any entity type, see [#anyEventType(UUID)], for something stored, e.g. the reference
+  /// type of a conditional trigger
+  ///
+  /// @throws MappingFailure if no entity type has an event type with the id
+  public EventType<?, ?> requireAnyEventType(UUID id) {
+    EventType<?, ?> eventType = anyEventType(id);
+    if (eventType == null)
+      throw new MappingFailure("No event type for type id " + id);
+    return eventType;
   }
 
   /// Whether the entity type is one of those run, the same instance. Another instance with its id isn't, as it may

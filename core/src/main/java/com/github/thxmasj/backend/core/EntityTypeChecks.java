@@ -52,12 +52,7 @@ final class EntityTypeChecks {
       refusals.add("The transitions of entity type " + entityType.name() + " can't be created: " + e);
       causes.add(e);
     });
-    try {
-      refusals.addAll(idAndIndexEventTypesWithTheSameId(checked));
-    } catch (RuntimeException e) {
-      refusals.add("The event types of the id and index entity types can't be checked: " + e);
-      causes.add(e);
-    }
+    refusals.addAll(idAndIndexEventTypesWithTheSameId(checked));
     for (var entityType : checked) {
       try {
         check(entityType);
@@ -77,9 +72,10 @@ final class EntityTypeChecks {
   }
 
   /// Refuses each two event types of the entity type, of its transitions or the builtin ones, which have the same id
-  /// but are different event types. The ids of event types are unique within an entity type, which its event log and
-  /// its transitions tell its event types apart by, but not across entity types: e.g. every outbox request has event
-  /// types with the same ids, of its own data types. The same event type made twice is not refused.
+  /// but are different instances. The ids of event types are unique within an entity type, which its event log and its
+  /// transitions tell its event types apart by, but not across entity types: e.g. every outbox request has event types
+  /// with the same ids, of its own data types. An event type is made once and shared by the transitions, so the same
+  /// event type made twice is refused too, as the two could differ, e.g. in their data types.
   private void requireUniqueEventTypeIds() {
     var byId = new LinkedHashMap<UUID, EventType<?, ?>>();
     var all = new ArrayList<EventType<?, ?>>(BuiltinEventTypes.ALL);
@@ -88,40 +84,46 @@ final class EntityTypeChecks {
         all.addAll(EventTypes.eventTypesFor(transition));
     for (var eventType : all) {
       var other = byId.putIfAbsent(eventType.id(), eventType);
-      if (other != null && other != eventType && !isSame(other, eventType))
+      if (other == null || other == eventType)
+        continue;
+      if (other.equals(eventType) && other.name().equals(eventType.name()))
+        refuse("Event type " + eventType.name() + " with id " + eventType.id() + " is made twice, e.g. by a method " +
+            "creating it on each call. Make it once, e.g. as a constant, and use that.");
+      else
         refuse("Event types " + other.name() + " and " + eventType.name() + " have the same id " + eventType.id());
     }
   }
 
   /// A refusal of each two id or index entity types with event types of the same id. The id and index events of all the
   /// id and index entity types are stored together and found by their types alone, e.g. an id by its type and data, so
-  /// their ids are unique across those entity types.
+  /// their ids are unique across those entity types. An entity type whose event types can't be found, e.g. as one of
+  /// its transitions is on an event type which is null, is left out, as its own check reports it under its name, and
+  /// the others are still compared.
   private static List<String> idAndIndexEventTypesWithTheSameId(List<EntityType> entityTypes) {
     var refusals = new ArrayList<String>();
     var idOrIndexTypes = new LinkedHashMap<UUID, EntityType>();
     for (var entityType : entityTypes) {
       if (!(entityType instanceof IdEntityType) && !(entityType instanceof IndexEntityType))
         continue;
-      for (var transitions : entityType.transitions().values())
-        for (var transition : transitions)
-          for (var eventType : EventTypes.eventTypesFor(transition)) {
-            var other = idOrIndexTypes.putIfAbsent(eventType.id(), entityType);
-            if (other != null && other != entityType)
-              refusals.add(
-                  "Event type " + eventType.name() + " of " + entityType.name() + " has the id " + eventType.id() +
-                      " of an event type of " + other.name() + ", which the id and index events are told apart by"
-              );
-          }
+      var byId = new LinkedHashMap<UUID, EventType<?, ?>>();
+      try {
+        for (var transitions : entityType.transitions().values())
+          for (var transition : transitions)
+            for (var eventType : EventTypes.eventTypesFor(transition))
+              byId.putIfAbsent(eventType.id(), eventType);
+      } catch (RuntimeException e) {
+        continue;
+      }
+      byId.forEach((id, eventType) -> {
+        var other = idOrIndexTypes.putIfAbsent(id, entityType);
+        if (other != null && other != entityType)
+          refusals.add(
+              "Event type " + eventType.name() + " of " + entityType.name() + " has the id " + id +
+                  " of an event type of " + other.name() + ", which the id and index events are told apart by"
+          );
+      });
     }
-    return refusals.stream().distinct().toList();
-  }
-
-  /// Whether the two event types are the same, made twice: equal, of the same name and with the same data types
-  private static boolean isSame(EventType<?, ?> one, EventType<?, ?> other) {
-    return one.equals(other)
-        && one.name().equals(other.name())
-        && one.inputDataType().equals(other.inputDataType())
-        && one.outputDataType().equals(other.outputDataType());
+    return refusals;
   }
 
   /// Checks the transitions of the entity type

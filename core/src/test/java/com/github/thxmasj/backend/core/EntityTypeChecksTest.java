@@ -42,8 +42,7 @@ public class EntityTypeChecksTest {
   }
 
   /// Two event types of an entity type with the same id are refused, as its event log and its transitions tell its
-  /// event types apart by their ids, while event types of different entity types may have the same id, and the same
-  /// event type made twice, with the same name and data types, is not refused
+  /// event types apart by their ids, while event types of different entity types may have the same id
   @Test
   public void eventTypesOfAnEntityTypeWithTheSameIdAreRefused() {
     var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a10");
@@ -62,9 +61,27 @@ public class EntityTypeChecksTest {
     ));
     var parcels = EntityType.of("Parcels", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a13"), () -> Map.of(
         Begin, List.of(onEvent(sent).to(States.Accepted).output()),
-        States.Accepted, List.of(onEvent(EventType.of("Sent", id)).toSelf().output())
+        States.Accepted, List.of(onEvent(sent).toSelf().output())
     ));
     EntityTypeChecks.check(List.of(letters, parcels));
+  }
+
+  /// An event type is made once and shared by the transitions, so one made twice is refused, even if the two are equal,
+  /// as they could differ, e.g. in their data types. One made once is not.
+  @Test
+  public void anEventTypeMadeTwiceIsRefused() {
+    var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a18");
+    var once = EventType.of("Sent", id);
+    EntityTypeChecks.check(List.of(EntityType.of("Letters", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a19"), () -> Map.of(
+        Begin, List.of(onEvent(once).to(States.Accepted).output()),
+        States.Accepted, List.of(onEvent(once).toSelf().output())
+    ))));
+    var parcels = EntityType.of("Parcels", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1a"), () -> Map.of(
+        Begin, List.of(onEvent(EventType.of("Sent", id)).to(States.Accepted).output()),
+        States.Accepted, List.of(onEvent(EventType.of("Sent", id)).toSelf().output())
+    ));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(parcels)));
+    assertTrue(e.getMessage().contains("Event type Sent with id " + id + " is made twice"), e.getMessage());
   }
 
   /// A failure in checking the ids of the event types, e.g. of a transition on an event type which is null, is reported
@@ -76,6 +93,19 @@ public class EntityTypeChecksTest {
     ));
     var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(broken)));
     assertTrue(e.getMessage().startsWith("The transitions of entity type Broken can't be "), e.getMessage());
+  }
+
+  /// An id or index entity type whose event types can't be found is reported under its own name, and doesn't hide the
+  /// event types of the others with the same id
+  @Test
+  public void aBrokenIdEntityTypeDoesNotHideTheIdsOfTheOthers() {
+    var id = UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1b");
+    var broken = IdEntityType.of("Broken", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1c"), (EventType<?, ?>) null);
+    var names = IdEntityType.of("Names", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1d"), EventType.of("Name claimed", id, DataType.string()));
+    var nicknames = IdEntityType.of("Nicknames", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1e"), EventType.of("Name claimed", id, DataType.string()));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(broken, names, nicknames)));
+    assertTrue(e.getMessage().contains("of an event type of Names, which the id and index events are told apart by"), e.getMessage());
+    assertTrue(e.getMessage().contains("entity type Broken can't be "), e.getMessage());
   }
 
   /// The events of the id and index entity types are found by their types alone, so two of them can't have event types

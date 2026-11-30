@@ -28,7 +28,6 @@ import com.github.thxmasj.backend.core.Tuples.Tuple3;
 import com.github.thxmasj.backend.core.database.Database;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.EntityGroupNotInitialised;
-import com.github.thxmasj.backend.core.database.MappingFailure;
 import com.github.thxmasj.backend.core.database.UnknownEntity;
 import com.github.thxmasj.backend.core.internal.ActionTrigger;
 import com.github.thxmasj.backend.core.internal.EventTypes;
@@ -289,7 +288,6 @@ public class StateMachine implements AutoCloseable {
               )
               .contextWrite(Correlation.contextOf(delayedTrigger.correlationId()));
         })
-        .onErrorReturn(MappingFailure.class, ResolverStatus.Error)
         // Another instance fired the trigger first, which is expected when several poll, so not a failure
         .onErrorResume(TriggerFiredElsewhere.class, e -> {
           Debug.log(e.getMessage());
