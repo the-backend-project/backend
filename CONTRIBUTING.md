@@ -36,7 +36,7 @@ The project aims for stable, robust and long-lived systems, and it judges change
 | [deploy](deploy)                                    | Deployment of the apps to Azure Functions with Pulumi                            |
 | [docs](docs)                                        | The documentation site, see [Documentation](#documentation)                      |
 | [bin](bin), [test](test)                            | Scripts to start the test databases and serve the docs, and the databases' setup |
-| [sandbox](sandbox)                                  | The kit for running the coding agents in a sandbox, see [below](#running-the-agents-in-a-sandbox) |
+| [sandbox](sandbox)                                  | The kits for running the coding agents in a sandbox, see [below](#running-the-agents-in-a-sandbox) |
 | [.mvn/checksums](.mvn/checksums)                    | The pinned checksums of all dependencies, see [below](#dependency-checksums)     |
 
 The [Modules](docs/modules.md) page describes what an application depends on.
@@ -221,6 +221,34 @@ sbx exec backend-claude git config --global user.email <id>+<account>@users.nore
 
 Run the agent with `sbx run --name backend-claude` (or `backend-vibe`), stop it with `sbx stop`, and remove it with
 `sbx rm`, which also removes the Maven repository that the sandbox keeps in its own `~/.m2`.
+
+To use an agent in the sandbox from an editor that talks to agents over the
+[Agent Client Protocol](https://agentclientprotocol.com), such as JetBrains Air or Zed, let the editor start the agent's
+ACP server in the sandbox with `sbx exec -i`. Vibe's image has its server, `vibe-acp`. For Claude Code, add the kit in
+[sandbox/claude-acp](sandbox/claude-acp), which adds its adapter, `claude-agent-acp`, and Node.js to run it, when
+creating the sandbox (a second `--kit`), or later with `sbx kit add backend-claude <kit>`. In Air, add the agents to
+`~/.jetbrains/acp.json`:
+
+```json
+{
+  "agent_servers": {
+    "Claude (sandbox)": {
+      "command": "/opt/homebrew/bin/sbx",
+      "args": ["exec", "-i", "backend-claude", "claude-agent-acp"],
+      "use_idea_mcp": false
+    },
+    "Vibe (sandbox)": {
+      "command": "/opt/homebrew/bin/sbx",
+      "args": ["exec", "-i", "backend-vibe", "vibe-acp"],
+      "use_idea_mcp": false
+    }
+  }
+}
+```
+
+`command` is where `sbx` is installed, here with Homebrew on macOS. Open the main checkout or one of its worktrees in
+the editor, as the sandbox has only those. The IDE's own tools for agents (`use_idea_mcp`) are turned off, as they run
+on the host, outside the sandbox.
 
 In the sandbox both agents start without asking before they run a command, Claude Code with
 `--dangerously-skip-permissions` and Vibe with its `auto-approve` agent, as the sandbox is what limits them. What the
