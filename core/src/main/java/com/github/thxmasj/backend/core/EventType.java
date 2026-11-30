@@ -2,16 +2,16 @@ package com.github.thxmasj.backend.core;
 
 import java.util.UUID;
 
-/// A type of events: their name, their id and the types of their data. The input is what a transition on the event
-/// type is given, and the output is what its event has, which is what is stored. An event type is created with the
-/// factory methods of this interface, e.g. [#of(String, UUID, DataType)]. The ids of the event types of an entity type
-/// are unique, which the state machine checks when it is created, so an event type is made once and shared by the
-/// transitions using it, rather than made again with the same id. Event types of different entity types may have
-/// the same id, e.g. every outbox request has event types with the same ids, of its own data types. Those of id and index
+/// A type of events: their name, their id and the types of their data. The input is what a transition on the event type
+/// is given, and the output is what its event has, which is what is stored. An event type is created with the factory
+/// methods of this interface, e.g. [#of(String, UUID, DataType)]. The ids of the event types of an entity type are
+/// unique, which the state machine checks when it is created, so an event type is made once and shared by the
+/// transitions using it, rather than made again with the same id. Event types of different entity types may have the
+/// same id, e.g. every outbox request has event types with the same ids, of its own data types. Those of id and index
 /// entity types are the exception: their events are stored together and found by their types alone, so their ids are
-/// unique among the event types of all id and index entity types. The event types the
-/// factory methods create are equal if their kinds and ids are, while another implementation of the interface decides
-/// its own equality, e.g. by identity.
+/// unique among the event types of all id and index entity types. The event types the factory methods create are equal
+/// if their kinds and ids are, while another implementation of the interface decides its own equality, e.g. by
+/// identity.
 ///
 /// The sub-types of an event type tell how the state machine treats its events: [NotStored], [Request] and [Rollback].
 /// An event type of none of them is an ordinary one, whose events are stored.

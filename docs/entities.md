@@ -40,13 +40,13 @@ them, and doesn't hide the refusals of the other entity types.
 The state machine takes the transitions of each entity type from the entity type itself. It is given the entity types
 nothing triggers events on, e.g. those of an [inbox](http-inbox.md), and runs them with the entity types their
 transitions trigger events on, and so on, each once. A group triggered on adds no entity types, as its entity types are
-those of the group which are run. When the state machine is created, it checks that every entity type it runs has an
-id of its own, and that no two event types of an entity type have the same id. An event type is made once, e.g. as a
+those of the group which are run. When the state machine is created, it checks that every entity type it runs has an id
+of its own, and that no two event types of an entity type have the same id. An event type is made once, e.g. as a
 constant, and shared by the transitions which use it: the same event type made twice, e.g. by a method creating it on
-each call, is two event types with the same id, which could differ, e.g. in their data types, and is refused too.
-Event types of different entity types may have the same id, e.g. every outbox request has event types with the same ids, of its own data types, except those
-of id and index entity types: their events are found by their types alone, e.g. an id by its type and data, so no two
-id or index entity types have event types with the same id.
+each call, is two event types with the same id, which could differ, e.g. in their data types, and is refused too. Event
+types of different entity types may have the same id, e.g. every outbox request has event types with the same ids, of
+its own data types, except those of id and index entity types: their events are found by their types alone, e.g. an id
+by its type and data, so no two id or index entity types have event types with the same id.
 
 An entity type whose transitions depend on configuration, e.g. a lifetime, or the [outbox requests](http-outbox.md) it
 sends, is created from the configuration rather than declared as a constant. That instance is the one triggered on, and

@@ -34,8 +34,8 @@ public interface EntityType extends Identifiable {
     return new MemoizedEntityType.NotStored(name, id, transitions);
   }
 
-  /// The entity types, and those their transitions trigger events on, directly, in reversals and in the transitions they
-  /// may choose, and so on, each once: the types a state machine given the entity types runs. A group triggered on
+  /// The entity types, and those their transitions trigger events on, directly, in reversals and in the transitions
+  /// they may choose, and so on, each once: the types a state machine given the entity types runs. A group triggered on
   /// adds no types, as its types are those of the group which are run. The types found follow the ones given.
   ///
   /// @throws IllegalArgumentException if one of the entity types given is an [EntityTypeGroup], or if two of the

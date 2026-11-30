@@ -66,7 +66,6 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
       ShapeEventTypes<RQ, RS> eventTypes
   ) {
 
-
     Function<TransitionContext<Void>, RetryContext> retry() {
       return c -> new RetryContext(
           c.log().created(),
@@ -79,30 +78,22 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
       return log.count(eventTypes.retryScheduled()) + 1;
     }
 
-
-
-
-
     /// The request message and the process id of the dispatched request, whether batched or not.
     Tuple2<HttpRequest<RQ>, UUID> dispatched(EventLog log) {
       return log.one(eventTypes.requestDispatched(), eventTypes.batchedRequestDispatched());
     }
 
     Optional<Tuple2<HttpRequest<RQ>, UUID>> dispatchedIfExists(EventLog log) {
-      return log.oneIfExists(eventTypes.requestDispatched()).or(() -> log.oneIfExists(eventTypes.batchedRequestDispatched()));
+      return log.oneIfExists(eventTypes.requestDispatched())
+          .or(() -> log.oneIfExists(eventTypes.batchedRequestDispatched()));
     }
 
-
-    // Intermediate
-    /// The valid response, and whether the request has been accepted before, i.e. is accepted again after a redispatch
-
-
-
-
-
-    // Leaf
-
-    /// Made once, as the transitions of an entity type share its event types
+    /// Made once, as the transitions of an entity type share its event types. The intermediate event types are
+    /// `validResponse`, `invalidResponse` and `invalidResponseAndRejected`, which choose another, e.g. one of the
+    /// leaves `requestAccepted` and `invalidResponseAndUnknown`.
+    ///
+    /// @param validResponse the valid response, and whether the request has been accepted before, i.e. is accepted
+    ///                      again after a redispatch
     record ShapeEventTypes<RQ, RS>(
         EventType<RetryContext, Void> retryScheduled,
         EventType<Void, Void> attemptsExhausted,
@@ -114,7 +105,11 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
         EventType<Void, HttpResponse<RS>> requestReceivedAndRejectedTransiently,
         EventType<HttpResponse<RS>, HttpResponse<RS>> requestReceivedAndRejectedPermanently,
         EventType<Tuple2<HttpResponse<byte[]>, String>, HttpResponse<byte[]>> invalidResponseAndRejectedPermanently,
-        EventType<HttpResponse<RS>, HttpResponse<RS>> requestAccepted
+        EventType<HttpResponse<RS>, HttpResponse<RS>> requestAccepted,
+        EventType<Tuple2<HttpResponse<byte[]>, String>, Tuple2<HttpResponse<byte[]>, String>> invalidResponse,
+        EventType<Tuple2<HttpResponse<byte[]>, String>, HttpResponse<byte[]>> invalidResponseAndRejected,
+        EventType<Void, HttpResponse<byte[]>> invalidResponseAndRejectedTransiently,
+        EventType<Void, HttpResponse<byte[]>> invalidResponseAndUnknown
     ) {
 
       static <RQ, RS> ShapeEventTypes<RQ, RS> of(DataType<RQ> requestPayloadType, DataType<RS> responsePayloadType) {
@@ -182,6 +177,29 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
                 RequestAcceptedId,
                 HttpDataType.forResponse(responsePayloadType),
                 HttpDataType.forResponse(responsePayloadType)
+            ),
+            EventType.of(
+                "Invalid response received",
+                UUID.fromString("3bd020c3-caf8-4a9b-a10c-d818f98a6de7"),
+                DataType.unknown()
+            ),
+            EventType.of(
+                "Invalid response received, request rejected",
+                UUID.fromString("402f9bf4-855c-4383-ac54-3375f9d156d1"),
+                DataType.unknown(),
+                HttpDataType.forResponse()
+            ),
+            EventType.of(
+                "Invalid response received, request rejected transiently",
+                UUID.fromString("9f121370-4b8d-4a08-a7ef-30555c1e1f48"),
+                DataType.unknown(),
+                HttpDataType.forResponse()
+            ),
+            EventType.of(
+                "Invalid response received with unknown status",
+                UUID.fromString("ecfb2c9d-178b-4c3e-b09e-c580e09b01b4"),
+                DataType.unknown(),
+                HttpDataType.forResponse()
             )
         );
       }
@@ -309,32 +327,6 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
   private <RS, S> Map<State, List<TransitionModel<?, ?>>> inflightTransitions(
       Shape<RQ, RS, S> shape
   ) {
-    // Intermediate
-    EventType<Tuple2<HttpResponse<byte[]>, String>, Tuple2<HttpResponse<byte[]>, String>> invalidResponse = EventType.of(
-        "Invalid response received",
-        UUID.fromString("3bd020c3-caf8-4a9b-a10c-d818f98a6de7"),
-        DataType.unknown()
-    );
-    // Intermediate
-    EventType<Tuple2<HttpResponse<byte[]>, String>, HttpResponse<byte[]>> invalidResponseAndRejected = EventType.of(
-        "Invalid response received, request rejected",
-        UUID.fromString("402f9bf4-855c-4383-ac54-3375f9d156d1"),
-        DataType.unknown(),
-        HttpDataType.forResponse()
-    );
-    EventType<Void, HttpResponse<byte[]>> invalidResponseAndRejectedTransiently = EventType.of(
-        "Invalid response received, request rejected transiently",
-        UUID.fromString("9f121370-4b8d-4a08-a7ef-30555c1e1f48"),
-        DataType.unknown(),
-        HttpDataType.forResponse()
-    );
-    // Leaf
-    EventType<Void, HttpResponse<byte[]>> invalidResponseAndUnknown = EventType.of(
-        "Invalid response received with unknown status",
-        UUID.fromString("ecfb2c9d-178b-4c3e-b09e-c580e09b01b4"),
-        DataType.unknown(),
-        HttpDataType.forResponse()
-    );
     return Map.of(
         InFlight, List.of(
             onEvent(ConnectionFailed).to(Intermediate)
@@ -390,15 +382,15 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
                         d.t2().validValue()
                     )
                 ).otherwise(
-                    onEvent(invalidResponse).to(Intermediate)
+                    onEvent(shape.eventTypes().invalidResponse()).to(Intermediate)
                         .assembleInput()
                         .when(shape.isRejectedByInvalidResponse)
                         .then(
-                            onEvent(invalidResponseAndRejected).to(Dead)
+                            onEvent(shape.eventTypes().invalidResponseAndRejected()).to(Dead)
                                 .assembleInput()
                                 .when(shape.isFailureByInvalidResponseTransient)
                                 .then(
-                                    onEvent(invalidResponseAndRejectedTransiently).to(Intermediate)
+                                    onEvent(shape.eventTypes().invalidResponseAndRejectedTransiently()).to(Intermediate)
                                         .assemble(shape.retry())
                                         .when(shape.isAttemptAvailable())
                                         .then(
@@ -419,7 +411,7 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
                                 )
                         )
                         .otherwise(
-                            onEvent(invalidResponseAndUnknown).to(Intermediate)
+                            onEvent(shape.eventTypes().invalidResponseAndUnknown()).to(Intermediate)
                                 .assemble(shape.retry())
                                 .when(shape.isAttemptAvailable())
                                 .then(

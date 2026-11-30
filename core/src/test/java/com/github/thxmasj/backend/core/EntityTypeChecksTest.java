@@ -89,15 +89,20 @@ public class EntityTypeChecksTest {
     assertEquals(e.getMessage().indexOf(refusal), e.getMessage().lastIndexOf(refusal), e.getMessage());
   }
 
-  /// A failure in checking the ids of the event types, e.g. of a transition on an event type which is null, is reported
-  /// with the entity type and the other refusals, rather than escaping on its own
+  /// A transition on an event type which is null, e.g. a constant which isn't created yet, is refused with its entity
+  /// type, and the other transitions are still checked, so their refusals are reported with it
   @Test
-  public void aFailureOfCheckingTheIdsOfEventTypesIsReportedWithItsEntityType() {
+  public void aTransitionOnAnEventTypeWhichIsNullIsRefusedWithTheOtherRefusals() {
     var broken = EntityType.of("Broken", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a17"), () -> Map.of(
-        Begin, List.of(onEvent((EventType<Void, Void>) null).to(States.Accepted).output())
+        Begin, List.of(
+            onEvent((EventType<Void, Void>) null).to(States.Accepted).output(),
+            onEvent(Requested).toSelf().output()
+        )
     ));
     var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(broken)));
-    assertTrue(e.getMessage().startsWith("The transitions of entity type Broken can't be "), e.getMessage());
+    assertTrue(e.getMessage().startsWith("The transitions of entity type Broken are refused: "), e.getMessage());
+    assertTrue(e.getMessage().contains("A transition from Begin is on an event type which is null"), e.getMessage());
+    assertTrue(e.getMessage().contains("Requested"), e.getMessage());
   }
 
   /// An id or index entity type whose event types can't be found is reported under its own name, and doesn't hide the
@@ -110,7 +115,7 @@ public class EntityTypeChecksTest {
     var nicknames = IdEntityType.of("Nicknames", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a1e"), EventType.of("Name claimed", id, DataType.string()));
     var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(broken, names, nicknames)));
     assertTrue(e.getMessage().contains("of an event type of Names, which the id and index events are told apart by"), e.getMessage());
-    assertTrue(e.getMessage().contains("entity type Broken can't be "), e.getMessage());
+    assertTrue(e.getMessage().contains("entity type Broken are refused: "), e.getMessage());
   }
 
   /// The events of the id and index entity types are found by their types alone, so two of them can't have event types

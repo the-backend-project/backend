@@ -97,8 +97,8 @@ public final class ResolvedEntityTypes {
   }
 
   /// The event type with the id of any entity type, or null if none has it, for an event type whose entity type isn't
-  /// known, e.g. the reference type of a conditional trigger, which is of the entity it refers to. It is only to be used
-  /// for its id and name, as event types of other entity types may have the same id.
+  /// known, e.g. the reference type of a conditional trigger, which is of the entity it refers to. It is only to be
+  /// used for its id and name, as event types of other entity types may have the same id.
   public EventType<?, ?> anyEventType(UUID id) {
     return anyEventTypes.get(id);
   }

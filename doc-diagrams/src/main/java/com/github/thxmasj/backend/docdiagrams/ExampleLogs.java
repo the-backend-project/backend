@@ -9,7 +9,6 @@ import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.TransitionModel;
-import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -56,7 +55,7 @@ final class ExampleLogs {
                   .distinct()
                   .collect(joining(", "))
           )));
-      if (!EventTypes.stored(transition.eventType()))
+      if (transition.eventType() instanceof EventType.NotStored)
         throw new IllegalArgumentException(entityType.name() + " never stores " + name + ", whose type isn't stored");
       events.add(event(entityId, events.size() + 1, transition.eventType(), entry.transaction()));
       if (transition.toState() != null)

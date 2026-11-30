@@ -106,7 +106,6 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
       ShapeEventTypes<RQ, RS> eventTypes
   ) {
 
-
     /// The request as stored, masked as bytes. A body which can't be read as the payload once masked is stored as none.
     HttpRequest<RQ> maskedRequest(HttpRequest<RQ> request) {
       if (!masking.appliesTo(request))
@@ -134,22 +133,15 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
       }
     }
 
-
-
     /// The request message and the process id of the dispatched request, whether batched or not.
     Tuple2<HttpRequest<RQ>, UUID> dispatched(EventLog log) {
       return log.one(eventTypes.requestDispatched(), eventTypes.batchedRequestDispatched());
     }
-    // Intermediate
-    // Intermediate
-    // Leaf
-    // Leaf
-    // Leaf
-    // Leaf
-    // Leaf
 
-
-    /// Made once, as the transitions of an entity type share its event types
+    /// Made once, as the transitions of an entity type share its event types. The intermediate event types are
+    /// `validResponse` and `invalidResponse`, which choose one of the leaves: `requestAccepted`,
+    /// `validResponseAndRejected`, `validResponseAndUnknown`, `invalidResponseAndRejected` and
+    /// `invalidResponseAndUnknown`.
     record ShapeEventTypes<RQ, RS>(
         EventType<HttpRequest<RQ>, Tuple2<HttpRequest<RQ>, UUID>> requestDispatched,
         EventType<BatchedRequest<RQ>, Tuple2<HttpRequest<RQ>, UUID>> batchedRequestDispatched,

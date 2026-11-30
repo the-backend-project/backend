@@ -40,9 +40,6 @@ final class Graph {
   private final String schema;
   private final Map<UUID, EntityType> entityTypes;
   private final ResolvedEntityTypes resolved;
-  /// The event types of any entity type by their ids, for those whose entity type isn't known. The ids of event types
-  /// are unique within an entity type only, e.g. every outbox request has event types with the same ids, so it is one
-  /// of them.
   /// The event types of the id and index entity types by their ids, for the id and index events of an entity, whose
   /// entity types aren't stored with them
   private final Function<UUID, EventType<?, ?>> idAndIndexEventTypes;

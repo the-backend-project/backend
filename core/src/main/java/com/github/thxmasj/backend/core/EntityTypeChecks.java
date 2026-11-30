@@ -32,7 +32,25 @@ final class EntityTypeChecks {
 
   private EntityTypeChecks(EntityType entityType) {
     this.entityType = entityType;
-    this.transitions = entityType.transitions();
+    this.transitions = withoutNullEventTypes(entityType.transitions());
+  }
+
+  /// The transitions without those on an event type which is null, e.g. a constant which isn't created yet, which are
+  /// refused, so that the other checks, which read the event types, still run on the rest and report their refusals
+  private Map<State, List<TransitionModel<?, ?>>> withoutNullEventTypes(Map<State, List<TransitionModel<?, ?>>> all) {
+    var checked = new LinkedHashMap<State, List<TransitionModel<?, ?>>>();
+    all.forEach((from, fromState) -> {
+      var kept = new ArrayList<TransitionModel<?, ?>>();
+      for (var transition : fromState) {
+        if (EventTypes.eventTypesFor(transition).contains(null))
+          refuse("A transition from " + from.name() + " is on an event type which is null, e.g. a constant which isn't " +
+              "created yet, or chooses one which is");
+        else
+          kept.add(transition);
+      }
+      checked.put(from, kept);
+    });
+    return checked;
   }
 
   /// The entity types given, and those their transitions trigger events on, and so on (see
@@ -41,8 +59,8 @@ final class EntityTypeChecks {
   /// @throws IllegalArgumentException with the refusals of the transitions of every entity type, and the failures of
   ///                                  the entity types whose transitions can't be created or checked, e.g. as their
   ///                                  supplier fails, each named, and the event types of an entity type with the same
-  ///                                  id. The failures are suppressed exceptions of it, with their stack traces. Also if
-  ///                                  one of the entity types given is an [EntityTypeGroup], or if two of the entity
+  ///                                  id. The failures are suppressed exceptions of it, with their stack traces. Also
+  ///                                  if one of the entity types given is an [EntityTypeGroup], or if two of the entity
   ///                                  types have the same id.
   /// @throws NullPointerException if one of the entity types given is null, e.g. a constant not created yet
   static List<EntityType> check(List<? extends EntityType> entityTypes) {
