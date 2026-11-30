@@ -55,7 +55,7 @@ import java.util.regex.Pattern;
 /// ```
 ///
 /// @param <T> the type of the body of the request
-public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxRequest.NotStoredRequest {
+public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxRequest.NotStored {
 
   private final String name;
   private final UUID id;
@@ -124,9 +124,9 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
   /// An inbox request whose requests are not stored, built with [Builder#notStored()]. A request which is not stored
   /// is an entity of the session only, as every `RequestRouting` entity is (see [EntityType.NotStored]), while the
   /// events its process triggers on the application are stored if they are of stored types.
-  public static final class NotStoredRequest<T> extends HttpInboxRequest<T> implements EntityType.NotStored {
+  public static final class NotStored<T> extends HttpInboxRequest<T> implements EntityType.NotStored {
 
-    private NotStoredRequest(Steps<T, ?> builder, String name, UUID id) {
+    private NotStored(Steps<T, ?> builder, String name, UUID id) {
       super(builder, name, id);
     }
   }
@@ -592,8 +592,8 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
       super(builder);
     }
 
-    public NotStoredRequest<T> build(String name, UUID id) {
-      return new NotStoredRequest<>(this, name, id);
+    public NotStored<T> build(String name, UUID id) {
+      return new NotStored<>(this, name, id);
     }
 
   }
