@@ -36,6 +36,7 @@ The project aims for stable, robust and long-lived systems, and it judges change
 | [deploy](deploy)                                    | Deployment of the apps to Azure Functions with Pulumi                            |
 | [docs](docs)                                        | The documentation site, see [Documentation](#documentation)                      |
 | [bin](bin), [test](test)                            | Scripts to start the test databases and serve the docs, and the databases' setup |
+| [.agents](.agents)                                  | The skills of the coding agents, and the kits for [running them in a sandbox](#running-the-agents-in-a-sandbox) |
 | [.mvn/checksums](.mvn/checksums)                    | The pinned checksums of all dependencies, see [below](#dependency-checksums)     |
 
 The [Modules](docs/modules.md) page describes what an application depends on.
@@ -145,3 +146,126 @@ the network, such as `perl`, `python` or `curl`, still ask, so agents look up de
   applied to it, so that Vibe doesn't rewrite it. Put your own settings in `~/.vibe/config.toml`, and your own
   instructions, such as how tools get on the PATH, in `~/.vibe/AGENTS.md`. Vibe can't keep the docs server running, so
   `/serve-docs` only does the strict build there; run `bin/serve-docs.sh` yourself for live reload.
+
+### Running the agents in a sandbox
+
+The lists of allowed commands are a convenience, not a boundary: an allowed `mvn` runs whatever the build runs, and Vibe
+matches commands by their beginning only. To limit what an agent can do, run it in a
+[Docker Sandbox](https://docs.docker.com/ai/sandboxes/), a microVM of its own that can write only to the directories
+it is given and reach only the hosts that are allowed. Both agents run in it the same way, with the kit in
+[.agents/sandbox/backend](.agents/sandbox/backend), which adds the JDK, Maven and Graphviz to the agent's image and
+allows the hosts the `/fix` workflow needs: Maven Central, GitHub, PyPI (for the docs) and the test databases on the
+host. Each agent's kit allows its own API.
+
+Docker Sandboxes run on macOS 14 or later on Apple silicon, Windows 11 and Ubuntu 24.04 or later, and need neither
+Docker Desktop nor Docker Engine. Once per machine:
+
+1. Install `sbx` and sign in with a Docker account, see
+   [Install Docker Sandboxes](https://docs.docker.com/ai/sandboxes/install/) (on macOS: `brew trust docker/tap`,
+   `brew install docker/tap/sbx`, `sbx login`). Local sandboxes are free, also for commercial work, but every sandbox
+   needs a signed-in Docker account: Docker ties each sandbox to a person, which its paid organization governance
+   builds on, and the sign-in authenticates the pulls of the agents' images from Docker Hub (see
+   [Why do I need to sign in?](https://docs.docker.com/ai/sandboxes/faq/)). The CLI sends Docker which commands you
+   run, whether they succeeded, how long they took and your Docker username, but not your prompts or code. Turn that
+   off with `sbx settings set telemetry.disabled true` and `sbx daemon restart`.
+2. Block every host that isn't allowed, and allow kits from this repository:
+
+   ```shell
+   sbx policy init deny-all
+   sbx settings set kit.allowedSources '["docker.io/","dhi.io/","git+https://github.com/the-backend-project/"]'
+   ```
+
+3. Start the test databases on the host with `bin/start-mssql.sh` and `bin/start-postgres.sh`, with Docker or Podman.
+   They run on the host, not in the sandbox, because SQL Server can't run in the sandbox on Apple silicon. The kit
+   forwards ports 11433 and 15432 in the sandbox to the same ports on the host's `127.0.0.1`, so nothing else on the
+   host may listen on them there, such as the port forwarding of another container runtime.
+
+Then create a sandbox for each agent, from the main checkout (`~/src/backend` below). It mounts the main checkout,
+because the worktrees under `.worktrees` need its `.git`:
+
+```shell
+kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
+sbx create --name backend-claude --kit "$kit" claude ~/src/backend
+sbx create --name backend-vibe --kit "$kit" docker.io/sbx/vibe:latest ~/src/backend
+```
+
+The kit is taken from `main` on GitHub rather than from the checkout, which the agent can change. A local path such as
+`./.agents/sandbox/backend` works too, e.g. to try a change to the kit, but then an agent in an earlier sandbox could
+have changed it.
+
+Give each sandbox the GitHub token of the account its agent works as. The sandbox's proxy adds the token to requests to
+GitHub, so `git` and `gh` work in the sandbox, but the token itself never enters it and your own login stays out of
+reach. `--command` takes a command run on the host that prints the token, for example from a `gh` login of the agent's
+account in a configuration directory of its own:
+
+```shell
+sbx secret set github --sandbox backend-claude --command 'GH_CONFIG_DIR=$HOME/.config/gh-claude gh auth token'
+sbx secret set github --sandbox backend-vibe --command 'GH_CONFIG_DIR=$HOME/.config/gh-vibe gh auth token'
+```
+
+Each agent also needs access to its model:
+
+- **Claude Code** with a Claude subscription: run `/login` in Claude Code the first time it starts in the sandbox. The
+  sign-in is done on the host, and the sandbox doesn't get the token. With an API key instead:
+  `sbx secret set anthropic --sandbox backend-claude`.
+- **Mistral Vibe**: `sbx secret set mistral --sandbox backend-vibe`, with a key created under Code > Vibe CLI in the
+  [Mistral console](https://console.mistral.ai), which uses your Mistral plan before any pay-as-you-go charges. Vibe's
+  sign-in in the browser isn't used in the sandbox.
+
+The commits are made as the user git is configured with in the sandbox, which starts out without one. Set the agent's
+account once, in each sandbox:
+
+```shell
+sbx exec backend-claude git config --global user.name <account>
+sbx exec backend-claude git config --global user.email <id>+<account>@users.noreply.github.com
+```
+
+Run the agent with `sbx run --name backend-claude` (or `backend-vibe`), stop it with `sbx stop`, and remove it with
+`sbx rm`, which also removes the Maven repository that the sandbox keeps in its own `~/.m2`.
+
+To use an agent in the sandbox from an editor that talks to agents over the
+[Agent Client Protocol](https://agentclientprotocol.com), such as JetBrains Air or Zed, let the editor start the agent's
+ACP server in the sandbox with `sbx exec -i`. Each agent has a kit for this, which you add when creating the sandbox
+(a second `--kit`), or later with `sbx kit add <sandbox> <kit>`:
+
+- [.agents/sandbox/claude-acp](.agents/sandbox/claude-acp) adds Claude Code's adapter, `claude-agent-acp`, and Node.js
+  to run it.
+- [.agents/sandbox/vibe-acp](.agents/sandbox/vibe-acp) adds Vibe's server, `/opt/vibe-acp/vibe-acp`, in the release
+  JetBrains Air uses. Vibe's image has an older `vibe-acp` of its own, which comes first on the PATH. The kit also makes
+  `auto-approve` Vibe's default agent in the sandbox, as `vibe-acp` has no option for it.
+
+In Air, add the agents to `~/.jetbrains/acp.json`:
+
+```json
+{
+  "agent_servers": {
+    "Claude (sandbox)": {
+      "command": "/opt/homebrew/bin/sbx",
+      "args": ["exec", "-i", "backend-claude", "claude-agent-acp"],
+      "env": {"PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
+      "use_idea_mcp": false,
+      "use_custom_mcp": false
+    },
+    "Vibe (sandbox)": {
+      "command": "/opt/homebrew/bin/sbx",
+      "args": ["exec", "-i", "backend-vibe", "/opt/vibe-acp/vibe-acp"],
+      "env": {"PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
+      "use_idea_mcp": false,
+      "use_custom_mcp": false
+    }
+  }
+}
+```
+
+`command` is where `sbx` is installed, here with Homebrew on macOS, and `PATH` has its directory. Open the main checkout
+or one of its worktrees in the editor, as the sandbox has only those. The IDE's own tools for agents (`use_idea_mcp`)
+and the MCP servers you added to Air (`use_custom_mcp`) are turned off, as they run on the host, outside the sandbox.
+Air still passes the agent its server for Air's tools, `jetbrains_air_ide`, a program on the host, which fails to start
+in the sandbox (`ENOENT`). The agent works without it, and `/fix` then doesn't name the session after the issue.
+
+In the sandbox both agents start without asking before they run a command, Claude Code with
+`--dangerously-skip-permissions` and Vibe with its `auto-approve` agent, as the sandbox is what limits them. What the
+agent's GitHub account can do still matters: the rules of `main` require a pull request and refuse force pushes, but a
+branch that has been pushed can be force-pushed by any account that can write to the repository. `mvn deploy` fails, as
+the sandbox can't reach where the artifacts are deployed. `sbx policy log <sandbox>` shows the requests the sandbox
+made and those it blocked, and `sbx policy allow network --sandbox <sandbox> <host>:443` allows another host.
