@@ -8,6 +8,12 @@ on:
     - cron: '0 5 * * *'
   workflow_dispatch:
 
+env:
+  # Updates that are not to be listed, one per line: <groupId>:<artifactId> <regex of the versions to ignore> <why>,
+  # for example: com.pulumi:pulumi 2\..* Needs the Pulumi CLI 4 on the build agents
+  # An older version that is not ignored is still listed. The issue names the ignored updates, so they are not forgotten.
+  IGNORED: |
+
 jobs:
   list:
     runs-on: ubuntu-latest
@@ -23,39 +29,90 @@ jobs:
           java-version: '25'
           distribution: 'temurin'
           cache: maven
-      # Pre-releases are left out. The wide lines keep each update on a line of its own.
+      # The rules of the versions plugin leave out pre-releases and the ignored updates. The wide lines keep each
+      # update on a line of its own.
       - name: Find newer versions
-        run: >-
-          mvn -B versions:display-dependency-updates versions:display-plugin-updates
-          -DprocessDependencyManagementTransitive=false -Dversions.outputLineWidth=200
-          '-Dmaven.version.ignore=(?i).+-(alpha|beta|m|rc|cr|ea)[-.]?[0-9]*'
-          | tee maven.log
+        run: |
+          xml() { sed -e 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/"/\&quot;/g'; }
+          {
+            echo '<ruleset comparisonMethod="maven" xmlns="https://www.mojohaus.org/VERSIONS/RULE/2.1.0">'
+            echo '  <ignoreVersions><ignoreVersion type="regex">(?i).+-(alpha|beta|m|rc|cr|ea)[-.]?[0-9]*</ignoreVersion></ignoreVersions>'
+            echo '  <rules>'
+            sed -E '/^\s*(#|$)/d' <<< "$IGNORED" | while read -r artifact versions why; do
+              group=$(cut -d: -f1 <<< "$artifact" | xml)
+              name=$(cut -d: -f2 <<< "$artifact" | xml)
+              versions=$(xml <<< "$versions")
+              echo "    <rule groupId=\"$group\" artifactId=\"$name\"><ignoreVersions><ignoreVersion type=\"regex\">$versions</ignoreVersion></ignoreVersions></rule>"
+            done
+            echo '  </rules>'
+            echo '</ruleset>'
+          } > "$RUNNER_TEMP/rules.xml"
+          cat "$RUNNER_TEMP/rules.xml"
+          mvn -B versions:display-dependency-updates versions:display-plugin-updates \
+            -DprocessDependencyManagementTransitive=false -Dversions.outputLineWidth=200 \
+            "-Dmaven.version.rules=file://$RUNNER_TEMP/rules.xml" | tee "$RUNNER_TEMP/maven.log"
       # Keeps a single open issue: creates it, or updates its list if the list changed. Without updates nothing is done,
       # and an open issue is left to the pull request that resolves it.
       - name: Create or update the issue
+        id: issue
         env:
           GH_TOKEN: ${{ github.token }}
+          WORKFLOW: https://github.com/${{ github.repository }}/blob/main/.github/workflows/dependency-updates.yml
+          CHECKSUMS: https://github.com/${{ github.repository }}/blob/main/CONTRIBUTING.md#dependency-checksums
         run: |
-          grep -E ' -> ' maven.log \
-            | sed -E 's/^\[INFO\] +//; s/^([^ ]+) \.+ ([^ ]+) -> ([^ ]+)$/- `\1` \2 → \3/' \
-            | sort -u > updates.md
-          if [ ! -s updates.md ]; then
+          sed -nE 's/^\[INFO\] +([^ ]+) \.+ ([^ ]+) -> ([^ ]+)$/- `\1` \2 → \3/p' "$RUNNER_TEMP/maven.log" \
+            | sort -u > "$RUNNER_TEMP/updates.md"
+          if [ ! -s "$RUNNER_TEMP/updates.md" ]; then
             echo "No updates"
             exit 0
           fi
           {
             echo 'Newer versions of these dependencies and plugins are available:'
             echo
-            cat updates.md
+            cat "$RUNNER_TEMP/updates.md"
             echo
-            echo 'Update them, record their checksums and sort the checksums file, as described in [Dependency checksums](https://github.com/${{ github.repository }}/blob/main/CONTRIBUTING.md#dependency-checksums). Look for updates again first, as the list is refreshed only daily by the [Dependency updates](https://github.com/${{ github.repository }}/actions/workflows/dependency-updates.yml) workflow.'
-          } > body.md
+            echo "Update them, record their checksums and sort the checksums file, as described in [Dependency checksums]($CHECKSUMS). Look for updates again first, as this list is refreshed only daily."
+            echo
+            echo "To leave out an update that is not to be made now, add it to \`IGNORED\` in the [workflow]($WORKFLOW) that lists them, with the reason, in the pull request that resolves this issue."
+            if grep -qvE '^\s*(#|$)' <<< "$IGNORED"; then
+              echo
+              echo "These versions are ignored, and older versions of them that are not are still listed above:"
+              echo
+              sed -E '/^\s*(#|$)/d' <<< "$IGNORED" | while read -r artifact versions why; do
+                echo "- \`$artifact\` versions matching \`$versions\`: $why"
+              done
+              echo
+              echo "To stop ignoring one, remove its line from \`IGNORED\` in the [workflow]($WORKFLOW). The next run lists its updates."
+            fi
+          } > "$RUNNER_TEMP/body.md"
           gh label create dependencies --color 0366d6 --description 'Updates of dependencies and plugins' 2>/dev/null || true
           issue=$(gh issue list --label dependencies --state open --json number --jq '.[0].number // empty')
           if [ -z "$issue" ]; then
-            gh issue create --title 'Update dependencies' --label dependencies --body-file body.md
-          elif [ "$(gh issue view "$issue" --json body --jq .body)" != "$(cat body.md)" ]; then
-            gh issue edit "$issue" --body-file body.md
+            url=$(gh issue create --title 'Update dependencies' --label dependencies --body-file "$RUNNER_TEMP/body.md")
+            echo "created=$url" >> "$GITHUB_OUTPUT"
+          elif [ "$(gh issue view "$issue" --json body --jq .body)" != "$(cat "$RUNNER_TEMP/body.md")" ]; then
+            gh issue edit "$issue" --body-file "$RUNNER_TEMP/body.md"
           else
             echo "Issue #$issue is up to date"
           fi
+      # A new issue goes to the top of Todo on the project board. The job's own token can't write to the board of the
+      # organization, so this takes a token that can, in the secret PROJECT_TOKEN.
+      - name: Put a new issue at the top of Todo
+        if: steps.issue.outputs.created
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          URL: ${{ steps.issue.outputs.created }}
+          PROJECT: PVT_kwDOCtCyDc4An_-_
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::No PROJECT_TOKEN secret, so $URL is not added to the project board"
+            exit 0
+          fi
+          item=$(gh project item-add 1 --owner the-backend-project --url "$URL" --format json --jq .id)
+          gh project item-edit --id "$item" --project-id "$PROJECT" \
+            --field-id PVTSSF_lADOCtCyDc4An_-_zgfpLXU --single-select-option-id f75ad846
+          # Without an item to follow, the item moves to the top
+          gh api graphql -f project="$PROJECT" -f item="$item" -f query='
+            mutation($project: ID!, $item: ID!) {
+              updateProjectV2ItemPosition(input: {projectId: $project, itemId: $item}) { clientMutationId }
+            }'

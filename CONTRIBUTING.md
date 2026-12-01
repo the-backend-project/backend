@@ -71,7 +71,11 @@ for unpinned artifacts locally like CI does, add `-Daether.artifactResolver.post
 The [Dependency updates](.github/workflows/dependency-updates.yml) workflow looks for newer versions daily and lists
 them in an issue labelled `dependencies`, which it keeps up to date while it is open. Updating them takes recording the
 checksums, which Dependabot's pull requests can't do, so the project doesn't use Dependabot. `/fix N` on that issue
-updates them (see [Working on issues with a coding agent](#working-on-issues-with-a-coding-agent)).
+updates them (see [Working on issues with a coding agent](#working-on-issues-with-a-coding-agent)). A new issue is put
+at the top of Todo on the project board, with the token in the repository secret `PROJECT_TOKEN`: a fine-grained
+personal access token of the organization with read and write access to its projects. To leave out updates that are
+not to be made now, add them to `IGNORED` in the workflow, with the reason. The issue lists them, with how to stop
+ignoring them.
 
 To find newer versions of the dependencies and plugins than the poms use (leave out the last option to list the
 artifacts in the imported BOMs as well):
