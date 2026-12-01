@@ -297,10 +297,14 @@ other kits, when you create the sandbox or later, and accept the wider network r
 sbx kit add backend-claude 'git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/internet'
 ```
 
-The rule can't be limited to reading, so it lets the agent send requests anywhere too. But the tokens and API keys
-don't enter the sandbox, and the code it could send is public. What the kit adds is more pages that can tell the agent
-what to do, and the agent does it without asking. Two ways lead from the sandbox to the host, and they are where such
-instructions could do harm:
+`sbx kit add` recreates the sandbox's container, so the rule applies without a restart. The `deny-all` policy of step 2
+doesn't stand in its way: it only refuses the requests that no rule allows.
+
+The rule can't be limited to reading, so it lets the agent send requests anywhere too. The tokens and API keys don't
+enter the sandbox, but everything in the mounted checkout does, not only the code that has been pushed: unpushed
+branches and worktrees, and untracked files such as an `.env` or the IDE's settings. Keep secrets out of the checkout.
+What the kit adds is more pages that can tell the agent what to do, and the agent does it without asking. Three ways
+lead from the sandbox to the host, and they are where such instructions could do harm:
 
 - The checkout is mounted, `.git` included, and the agent can write files there that the host runs later: a hook in
   `.git/hooks`, which git runs at your next commit or checkout, the scripts in `bin`, the settings in `.mvn`, or run
@@ -310,3 +314,8 @@ instructions could do harm:
   only shell commands and run configurations, not the tools that change files or run SQL queries. Leave out the tools
   you don't want the agent to have under Settings > AI > MCP Server > Exposed Tools, or add the kit only while you need
   it.
+- The internet kit's rule matches the host's `localhost` too, which the sandbox reaches as `host.docker.internal`, on
+  every port, where the other kits allow one port each. Whatever listens there is open to the agent: dev servers, the
+  IDE's ports, and a container runtime's API if it listens on TCP. A deny rule for `localhost` can't take it out
+  again, because a deny wins over every allow, also the ports of the databases and of IntelliJ's MCP server. Add the
+  kit only while you need it if something on the host's `localhost` acts without asking for credentials.
