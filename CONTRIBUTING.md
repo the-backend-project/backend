@@ -286,3 +286,20 @@ agent's GitHub account can do still matters: the rules of `main` require a pull 
 branch that has been pushed can be force-pushed by any account that can write to the repository. `mvn deploy` fails, as
 the sandbox can't reach where the artifacts are deployed. `sbx policy log <sandbox>` shows the requests the sandbox
 made and those it blocked, and `sbx policy allow network --sandbox <sandbox> <host>:443` allows another host.
+
+The sandbox keeps the host safe, and the agent's GitHub token limits what it can do on GitHub: give it a fine-grained
+token for this repository only, without the administration permission, so that it can't change the rules of `main`.
+Then letting the sandbox reach the whole internet, so that the agent can read documentation without your approving each
+site, adds little risk (`sbx policy allow network --sandbox <sandbox> "**"`). The tokens and API keys don't enter the
+sandbox, and the code it could send anywhere is public. What it adds is more pages that can tell the agent what to do,
+and the agent does it without asking. Two ways lead from the sandbox to the host, and they are where such instructions
+could do harm:
+
+- The checkout is mounted, `.git` included, and the agent can write files there that the host runs later: a hook in
+  `.git/hooks`, which git runs at your next commit or checkout, the scripts in `bin`, the settings in `.mvn`, or run
+  configurations in `.idea`. Read an agent's changes before you run anything from its branch, and look at `.git/hooks`
+  now and then.
+- The [intellij-mcp](.agents/sandbox/intellij-mcp) kit lets the agent use the IDE on the host. Brave mode covers
+  only shell commands and run configurations, not the tools that change files or run SQL queries. Leave out the tools
+  you don't want the agent to have under Settings > AI > MCP Server > Exposed Tools, or add the kit only while you need
+  it.
