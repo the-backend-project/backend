@@ -2,7 +2,9 @@
 schemaVersion: "3"
 kind: mixin
 displayName: The whole internet
-description: Lets the agent in the sandbox reach every host, e.g. to read documentation, not only the hosts other kits allow
+description: >-
+  Lets the agent in the sandbox reach every host, e.g. to read documentation, not only the hosts other kits allow. Not
+  for a sandbox that you use from JetBrains Air.
 
 capabilities:
   - type: com.docker.sandbox/network-policy@1
@@ -17,5 +19,10 @@ capabilities:
         # can't be taken out with a deny rule, because a deny wins over every allow, also the single ports the other
         # kits allow on localhost for the databases and IntelliJ's MCP server, and a rule has one port or all of them, not
         # a range. CONTRIBUTING.md says what that opens, and how to deny a single port.
+        #
+        # That includes the port of IntelliJ's private MCP server, 64442, which runs commands on the host without
+        # asking. JetBrains Air gives the sandbox a token for it in every session, so the kit is not for a sandbox
+        # that you use from Air: a deny rule for the port doesn't reliably keep it out, as the rules match the names
+        # that connections give for hosts, not their addresses, and "**" allows every name.
         allow:
           - "**"
