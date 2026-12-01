@@ -1,0 +1,15 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: The whole internet
+description: Lets the agent in the sandbox reach every host, e.g. to read documentation, not only the hosts other kits allow
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        # Every host, on every port and for every request. The policy can't limit all hosts to reading, as a request
+        # method can only be bounded for hosts named one by one, so this is a kit of its own, which you add when you
+        # want it, rather than part of the backend kit. Hosts that a deny rule names stay refused.
+        allow:
+          - "**"
