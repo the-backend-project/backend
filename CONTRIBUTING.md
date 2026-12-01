@@ -228,7 +228,8 @@ ACP server in the sandbox with `sbx exec -i`. Each agent has a kit for this, whi
 (a second `--kit`), or later with `sbx kit add <sandbox> <kit>`:
 
 - [.agents/sandbox/claude-acp](.agents/sandbox/claude-acp) adds Claude Code's adapter, `claude-agent-acp`, and Node.js
-  to run it.
+  to run it. The kit also denies Air's server `jetbrains_air_ide` in Claude Code's managed settings, in
+  `/etc/claude-code/managed-settings.d`, as it can't start in the sandbox (see below).
 - [.agents/sandbox/vibe-acp](.agents/sandbox/vibe-acp) adds Vibe's server, `/opt/vibe-acp/vibe-acp`, in the release
   JetBrains Air uses. Vibe's image has an older `vibe-acp` of its own, which comes first on the PATH. The kit also makes
   `auto-approve` Vibe's default agent in the sandbox, as `vibe-acp` has no option for it.
@@ -259,8 +260,10 @@ In Air, add the agents to `~/.jetbrains/acp.json`:
 `command` is where `sbx` is installed, here with Homebrew on macOS, and `PATH` has its directory. Open the main checkout
 or one of its worktrees in the editor, as the sandbox has only those. The IDE's own tools for agents (`use_idea_mcp`)
 and the MCP servers you added to Air (`use_custom_mcp`) are turned off, as they run on the host, outside the sandbox.
-Air still passes the agent its server for Air's tools, `jetbrains_air_ide`, a program on the host, which fails to start
-in the sandbox (`ENOENT`). The agent works without it, and `/fix` then doesn't name the session after the issue.
+Air still passes the agent its server for Air's tools, `jetbrains_air_ide`, a program on the host, which can't start in
+the sandbox, and `acp.json` has no option to leave it out. Claude Code starts without it, as the claude-acp kit denies
+it, instead of warning in every session that it failed to start. The agent works without it, and `/fix` then doesn't
+name the session after the issue.
 
 IntelliJ IDEA's MCP server (Settings > AI > MCP Server) gives agents the IDE's tools, such as finding symbols, the
 problems of a file, inspections, renaming, run configurations, the debugger and the database tools. Besides the
