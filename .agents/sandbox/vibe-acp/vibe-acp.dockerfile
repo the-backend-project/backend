@@ -1,7 +1,11 @@
 # Adds Vibe's ACP server in the release that JetBrains Air uses, so that an editor can talk to Vibe in the sandbox with
 # the same version as outside it. Vibe's image has an older vibe-acp in ~/.local/bin, which comes first on the PATH, so
 # this one is started by its full path, /opt/vibe-acp/vibe-acp. The release is unpacked in a build stage and copied
-# into an empty stage, so the kit adds only it.
+# into an empty stage, so the kit adds only it and a filter in front of it.
+#
+# The release goes to /opt/vibe-acp/dist, and /opt/vibe-acp/vibe-acp starts it through air-filter.py, which leaves out
+# JetBrains Air's server for Air's tools, jetbrains_air_ide (see the script for why). The filter runs on the python3 of
+# Vibe's image.
 FROM debian:trixie-slim AS build
 ARG TARGETARCH
 ARG VIBE_VERSION=3.1.4
@@ -16,8 +20,12 @@ RUN case "$TARGETARCH" in \
     && curl -fsSL -o vibe-acp.tar.gz \
        "https://github.com/mistralai/mistral-vibe/releases/download/v$VIBE_VERSION/vibe-acp-linux-$arch-$VIBE_VERSION.tar.gz" \
     && echo "$sha256  vibe-acp.tar.gz" | sha256sum -c - \
-    && mkdir -p /out/opt/vibe-acp \
-    && tar -xzf vibe-acp.tar.gz -C /out/opt/vibe-acp
+    && mkdir -p /out/opt/vibe-acp/dist \
+    && tar -xzf vibe-acp.tar.gz -C /out/opt/vibe-acp/dist \
+    && printf '#!/bin/sh\nexec /opt/vibe-acp/air-filter.py /opt/vibe-acp/dist/vibe-acp "$@"\n' \
+       > /out/opt/vibe-acp/vibe-acp \
+    && chmod 755 /out/opt/vibe-acp/vibe-acp
+COPY air-filter.py /out/opt/vibe-acp/air-filter.py
 
 FROM scratch
 COPY --from=build /out/ /

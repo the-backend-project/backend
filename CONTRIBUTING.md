@@ -228,8 +228,7 @@ ACP server in the sandbox with `sbx exec -i`. Each agent has a kit for this, whi
 (a second `--kit`), or later with `sbx kit add <sandbox> <kit>`:
 
 - [.agents/sandbox/claude-acp](.agents/sandbox/claude-acp) adds Claude Code's adapter, `claude-agent-acp`, and Node.js
-  to run it. The kit also denies Air's server `jetbrains_air_ide` in Claude Code's managed settings, in
-  `/etc/claude-code/managed-settings.d`, as it can't start in the sandbox (see below).
+  to run it.
 - [.agents/sandbox/vibe-acp](.agents/sandbox/vibe-acp) adds Vibe's server, `/opt/vibe-acp/vibe-acp`, in the release
   JetBrains Air uses. Vibe's image has an older `vibe-acp` of its own, which comes first on the PATH. The kit also makes
   `auto-approve` Vibe's default agent in the sandbox, as `vibe-acp` has no option for it.
@@ -260,10 +259,19 @@ In Air, add the agents to `~/.jetbrains/acp.json`:
 `command` is where `sbx` is installed, here with Homebrew on macOS, and `PATH` has its directory. Open the main checkout
 or one of its worktrees in the editor, as the sandbox has only those. The IDE's own tools for agents (`use_idea_mcp`)
 and the MCP servers you added to Air (`use_custom_mcp`) are turned off, as they run on the host, outside the sandbox.
-Air still passes the agent its server for Air's tools, `jetbrains_air_ide`, a program on the host, which can't start in
-the sandbox, and `acp.json` has no option to leave it out. Claude Code starts without it, as the claude-acp kit denies
-it, instead of warning in every session that it failed to start. The agent works without it, and `/fix` then doesn't
-name the session after the issue.
+Air still passes the agent its server for Air's tools, `jetbrains_air_ide`, and `acp.json` has no option to leave it
+out. It is `idea stdioMcpServer`, a program on the host, which can't start in the sandbox, so the agent would warn in
+every session that it failed to start. Both ACP kits start the agent's ACP server behind a filter, `air-filter.py`,
+that removes the server from Air's requests before the agent sees them, as neither agent has a setting that keeps a
+server Air passes from starting. The agent works without it, and `/fix` then doesn't name the session after the issue.
+
+Making it work in the sandbox instead would open a way out of it. The program only relays to a private MCP server of
+IntelliJ, on the port of IntelliJ's MCP server plus 100 (64442), with a token for the session. The sandbox could reach
+that server over HTTP, but Air opens its sessions there in a mode in which the IDE runs shell commands and run
+configurations without asking, whatever the brave mode setting, as Air asks you before each tool call instead. In the
+sandbox the agent calls its tools without asking, so it could run any command on the host. This is why the filter
+removes the server, token and all, rather than making it reach the private server. The
+[intellij-mcp](.agents/sandbox/intellij-mcp) kit below gives the agent the IDE's tools through the server that asks.
 
 IntelliJ IDEA's MCP server (Settings > AI > MCP Server) gives agents the IDE's tools, such as finding symbols, the
 problems of a file, inspections, renaming, run configurations, the debugger and the database tools. Besides the
@@ -313,10 +321,12 @@ lead from the sandbox to the host, and they are where such instructions could do
   `.git/hooks`, which git runs at your next commit or checkout, the scripts in `bin`, the settings in `.mvn`, or run
   configurations in `.idea`. Read an agent's changes before you run anything from its branch, and look at `.git/hooks`
   now and then.
-- The [intellij-mcp](.agents/sandbox/intellij-mcp) kit lets the agent use the IDE on the host. Brave mode covers
-  only shell commands and run configurations, not the tools that change files or run SQL queries. Leave out the tools
-  you don't want the agent to have under Settings > AI > MCP Server > Exposed Tools, or add the kit only while you need
-  it.
+- The [intellij-mcp](.agents/sandbox/intellij-mcp) kit lets the agent use the IDE on the host. Brave mode covers only
+  shell commands and run configurations, not the tools that change files or run SQL queries. Air's private MCP server,
+  which runs them without asking (see above), stays out of reach as long as the agent has no token for it: the internet
+  kit's rule covers its port too, but the ACP kits' filter keeps the tokens Air passes from the agent. Leave out the
+  tools you don't want the agent to have under Settings > AI > MCP Server > Exposed Tools, or add the kit only while you
+  need it.
 - The internet kit's rule matches the host's `localhost` too, which the sandbox reaches as `host.docker.internal`, on
   every port, where the other kits allow one port each. Whatever listens there is open to the agent: dev servers, the
   IDE's ports, and a container runtime's API if it listens on TCP. A deny rule for `localhost`, or `localhost:*`, can't
