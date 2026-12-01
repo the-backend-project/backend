@@ -95,24 +95,23 @@ jobs:
           else
             echo "Issue #$issue is up to date"
           fi
-      # A new issue goes to the top of Todo on the project board. The job's own token can't write to the board of the
-      # organization, so this takes a token that can, in the secret PROJECT_TOKEN.
-      - name: Put a new issue at the top of Todo
+      # The board's built-in workflows add a new issue and set its status to Todo, but can't move it, so this moves it
+      # to the top. The job's own token can't write to the board of the organization, so this takes a token that can,
+      # in the secret PROJECT_TOKEN.
+      - name: Put a new issue at the top of the project board
         if: steps.issue.outputs.created
         env:
           GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
           URL: ${{ steps.issue.outputs.created }}
-          PROJECT: PVT_kwDOCtCyDc4An_-_
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::warning::No PROJECT_TOKEN secret, so $URL is not added to the project board"
+            echo "::warning::No PROJECT_TOKEN secret, so $URL is not moved to the top of the project board"
             exit 0
           fi
+          # Gives the item the built-in workflow added, or adds it if that hasn't happened yet
           item=$(gh project item-add 1 --owner the-backend-project --url "$URL" --format json --jq .id)
-          gh project item-edit --id "$item" --project-id "$PROJECT" \
-            --field-id PVTSSF_lADOCtCyDc4An_-_zgfpLXU --single-select-option-id f75ad846
           # Without an item to follow, the item moves to the top
-          gh api graphql -f project="$PROJECT" -f item="$item" -f query='
+          gh api graphql -f project=PVT_kwDOCtCyDc4An_-_ -f item="$item" -f query='
             mutation($project: ID!, $item: ID!) {
               updateProjectV2ItemPosition(input: {projectId: $project, itemId: $item}) { clientMutationId }
             }'
