@@ -262,6 +262,24 @@ and the MCP servers you added to Air (`use_custom_mcp`) are turned off, as they 
 Air still passes the agent its server for Air's tools, `jetbrains_air_ide`, a program on the host, which fails to start
 in the sandbox (`ENOENT`). The agent works without it, and `/fix` then doesn't name the session after the issue.
 
+IntelliJ IDEA's MCP server (Settings > AI > MCP Server) gives agents the IDE's tools, such as finding symbols, the
+problems of a file, inspections, renaming, run configurations, the debugger and the database tools. Besides the
+program that `use_idea_mcp` starts, it answers over HTTP on the host, which the sandbox can reach. The kit
+[.agents/sandbox/intellij-mcp](.agents/sandbox/intellij-mcp) allows its port, 64342, and at every start of the sandbox
+adds it as `intellij`, at `http://host.docker.internal:64342/stream`, to the user configuration of the agent the sandbox
+has: with `claude mcp add` for Claude Code, and in `~/.vibe/config.toml` for Vibe. Add it to either sandbox like the
+ACP kits, and restart the sandbox:
+
+```shell
+sbx kit add backend-claude 'git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/intellij-mcp'
+```
+
+The tools act in the IDE on the host, outside the sandbox: they can change the project's files, run its run
+configurations and database queries, and debug. Keep "Run shell commands or run configurations without confirmation
+(brave mode)" on that settings page turned off, so the IDE asks you before it runs one. IntelliJ takes another port
+when 64342 is in use, and the kit then can't reach the server: "Copy HTTP Stream Config" on the settings page shows the
+port it has.
+
 In the sandbox both agents start without asking before they run a command, Claude Code with
 `--dangerously-skip-permissions` and Vibe with its `auto-approve` agent, as the sandbox is what limits them. What the
 agent's GitHub account can do still matters: the rules of `main` require a pull request and refuse force pushes, but a

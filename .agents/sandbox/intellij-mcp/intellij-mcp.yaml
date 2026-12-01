@@ -1,0 +1,41 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: IntelliJ's MCP server
+description: Lets the agent in the sandbox use the IDE tools of IntelliJ IDEA's MCP server, which runs on the host
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        allow:
+          # IntelliJ's MCP server (Settings > AI > MCP Server), which answers on the host's localhost, on port 64342
+          # unless that port is taken. The proxy takes connections to host.docker.internal to the host's localhost.
+          - localhost:64342
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      startup:
+        # The server is added to the user configuration of whichever agent the sandbox has, at every start, so it comes
+        # back if the configuration was replaced, e.g. by the vibe-acp kit, which writes Vibe's config.toml. The hooks
+        # run as the agent's user, so the configuration stays the agent's.
+        #
+        # Claude Code keeps its own state in ~/.claude.json too, so the server is added with Claude Code's command
+        # rather than by writing the file. Removing it first makes the URL the kit's again.
+        - command: >-
+            claude=/home/agent/.local/bin/claude;
+            if [ -x "$claude" ]; then
+            "$claude" mcp remove --scope user intellij > /dev/null 2>&1;
+            "$claude" mcp add --scope user --transport http intellij http://host.docker.internal:64342/stream > /dev/null;
+            fi
+          user: "1000"
+        # Vibe has no command for adding an MCP server, so the entry is appended to its config.toml, unless the file
+        # has it already. A table appended at the end keeps the settings above it valid TOML.
+        - command: >-
+            config=/home/agent/.vibe/config.toml;
+            if [ -x /home/agent/.local/bin/vibe ] || [ -x /home/agent/.local/bin/vibe-acp ] || [ -x /opt/vibe-acp/vibe-acp ]; then
+            mkdir -p /home/agent/.vibe;
+            grep -qs '^name = "intellij"$' "$config" ||
+            printf '\n[[mcp_servers]]\nname = "intellij"\ntransport = "streamable-http"\nurl = "http://host.docker.internal:64342/stream"\n' >> "$config";
+            fi
+          user: "1000"
