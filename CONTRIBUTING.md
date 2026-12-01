@@ -290,10 +290,17 @@ made and those it blocked, and `sbx policy allow network --sandbox <sandbox> <ho
 The sandbox keeps the host safe, and the agent's GitHub token limits what it can do on GitHub: give it a fine-grained
 token for this repository only, without the administration permission, so that it can't change the rules of `main`.
 Then letting the sandbox reach the whole internet, so that the agent can read documentation without your approving each
-site, adds little risk (`sbx policy allow network --sandbox <sandbox> "**"`). The tokens and API keys don't enter the
-sandbox, and the code it could send anywhere is public. What it adds is more pages that can tell the agent what to do,
-and the agent does it without asking. Two ways lead from the sandbox to the host, and they are where such instructions
-could do harm:
+site, adds little risk. The kit [.agents/sandbox/internet](.agents/sandbox/internet) allows every host. Add it like the
+other kits, when you create the sandbox or later, and accept the wider network rule that `sbx` shows you:
+
+```shell
+sbx kit add backend-claude 'git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/internet'
+```
+
+The rule can't be limited to reading, so it lets the agent send requests anywhere too. But the tokens and API keys
+don't enter the sandbox, and the code it could send is public. What the kit adds is more pages that can tell the agent
+what to do, and the agent does it without asking. Two ways lead from the sandbox to the host, and they are where such
+instructions could do harm:
 
 - The checkout is mounted, `.git` included, and the agent can write files there that the host runs later: a hook in
   `.git/hooks`, which git runs at your next commit or checkout, the scripts in `bin`, the settings in `.mvn`, or run
