@@ -277,8 +277,8 @@ sbx kit add backend-claude 'git+https://github.com/the-backend-project/backend.g
 The tools act in the IDE on the host, outside the sandbox: they can change the project's files, run its run
 configurations and database queries, and debug. Keep "Run shell commands or run configurations without confirmation
 (brave mode)" on that settings page turned off, so the IDE asks you before it runs one. IntelliJ takes another port
-when 64342 is in use, and the kit then can't reach the server: "Copy HTTP Stream Config" on the settings page shows the
-port it has.
+when 64342 is in use: "Copy HTTP Stream Config" on the settings page shows the port it has, which you give the kit with
+`--kit-arg port=<port>` when you create the sandbox.
 
 In the sandbox both agents start without asking before they run a command, Claude Code with
 `--dangerously-skip-permissions` and Vibe with its `auto-approve` agent, as the sandbox is what limits them. What the
