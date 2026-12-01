@@ -34,28 +34,37 @@ capabilities:
         # Vibe has no command for adding an MCP server, so the hook edits config.toml: awk copies the file without an
         # [[mcp_servers]] table named intellij, and the table with the kit's URL is appended. A table appended at the end
         # keeps the settings above it valid TOML. Blank lines at the end of a table are dropped, so that every start
-        # gives the same file, and the file is overwritten rather than moved, to keep its mode.
-        - command: >-
-            url=http://host.docker.internal:${{ kit.args.port }}/stream;
-            bin="$HOME/.local/bin";
-            vibe_config="$HOME/.vibe/config.toml";
+        # gives the same file, and the file is overwritten rather than moved, to keep its mode. The hook stops at the first
+        # command that fails, so a failed awk leaves the file as it was.
+        - command: |
+            set -e
+            url=http://host.docker.internal:${{ kit.args.port }}/stream
+            bin="$HOME/.local/bin"
+            vibe_config="$HOME/.vibe/config.toml"
             if [ -x "$bin/claude" ]; then
-            "$bin/claude" mcp remove --scope user intellij > /dev/null 2>&1;
-            "$bin/claude" mcp add --scope user --transport http intellij "$url" > /dev/null;
-            fi;
+              "$bin/claude" mcp remove --scope user intellij > /dev/null 2>&1 || true
+              "$bin/claude" mcp add --scope user --transport http intellij "$url" > /dev/null
+            fi
             if [ -x "$bin/vibe" ] || [ -x "$bin/vibe-acp" ] || [ -x /opt/vibe-acp/vibe-acp ]; then
-            mkdir -p "$(dirname "$vibe_config")";
-            touch "$vibe_config";
-            awk '
-            function out(s) { printf "%s%s", pend, s; pend = "" }
-            function flush() { if (blk != "") { sub(/\n+$/, "\n", blk); if (blk !~ /\nname = "intellij"\n/) { out(blk); pend = "\n" } blk = "" } }
-            /^\[/ { flush(); inb = ($0 == "[[mcp_servers]]") }
-            inb { blk = blk $0 "\n"; next }
-            /^[ \t]*$/ { pend = pend "\n"; next }
-            { out($0 "\n") }
-            END { flush() }
-            ' "$vibe_config" > "$vibe_config.new" &&
-            printf '\n[[mcp_servers]]\nname = "intellij"\ntransport = "streamable-http"\nurl = "%s"\n' "$url" >> "$vibe_config.new" &&
-            cat "$vibe_config.new" > "$vibe_config" &&
-            rm "$vibe_config.new";
+              mkdir -p "$(dirname "$vibe_config")"
+              touch "$vibe_config"
+              awk '
+                function out(s) { printf "%s%s", pend, s; pend = "" }
+                function flush() {
+                  if (blk != "") {
+                    sub(/\n+$/, "\n", blk)
+                    if (blk !~ /\nname = "intellij"\n/) { out(blk); pend = "\n" }
+                    blk = ""
+                  }
+                }
+                /^\[/ { flush(); inb = ($0 == "[[mcp_servers]]") }
+                inb { blk = blk $0 "\n"; next }
+                /^[ \t]*$/ { pend = pend "\n"; next }
+                { out($0 "\n") }
+                END { flush() }
+              ' "$vibe_config" > "$vibe_config.new"
+              printf '\n[[mcp_servers]]\nname = "intellij"\ntransport = "streamable-http"\nurl = "%s"\n' "$url" \
+                >> "$vibe_config.new"
+              cat "$vibe_config.new" > "$vibe_config"
+              rm "$vibe_config.new"
             fi
