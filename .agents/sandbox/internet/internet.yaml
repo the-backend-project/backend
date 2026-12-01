@@ -10,6 +10,12 @@ capabilities:
       runtime:
         # Every host, on every port and for every request. The policy can't limit all hosts to reading, as a request
         # method can only be bounded for hosts named one by one, so this is a kit of its own, which you add when you
-        # want it, rather than part of the backend kit. Hosts that a deny rule names stay refused.
+        # want it, rather than part of the backend kit. Hosts that a deny rule names stay refused; the deny-all policy is
+        # no such rule, only the fallback for requests no rule allows.
+        #
+        # "**" matches the host's localhost too, which the sandbox reaches as host.docker.internal, on every port. It
+        # can't be taken out with a deny rule, because a deny wins over every allow, also the single ports the other
+        # kits allow on localhost for the databases and IntelliJ's MCP server, and a rule has one port or all of them, not
+        # a range. CONTRIBUTING.md says what that opens, and how to deny a single port.
         allow:
           - "**"
