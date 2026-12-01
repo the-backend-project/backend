@@ -351,7 +351,7 @@ lead from the sandbox to the host, and they are where such instructions could do
   ```
 
   Air's private MCP server is the exception: Air gives the sandbox its token in every session, and the server runs
-  commands without asking (see above). Don't add the kit to a sandbox that you use from Air. A deny rule for the server's port
-  doesn't reliably keep it out, as the rules match the names that connections give for hosts, not their addresses, and
-  the kit allows every name: `sbx policy --help` lists the ways in which a denied host can still be reached through an
-  allowed name for the same address.
+  commands without asking (see above). Don't add the kit to a sandbox that you use from Air. A deny rule for the
+  server's port doesn't reliably keep it out, as the rules match the names that connections give for hosts, not their
+  addresses, and the kit allows every name: `sbx policy --help` lists the ways in which a denied host can still be
+  reached through an allowed name for the same address.
