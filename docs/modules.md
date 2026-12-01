@@ -18,6 +18,10 @@ http-outbox depend on and pass on to the application. The [backoffice](backoffic
 application of its own, which depends on the application and on backoffice. See the [apps](apps.md) for complete
 applications.
 
+What a module or package exports is its abstraction, and what lies behind it stays in non-exported or `internal`
+packages, as [Layers speak their own language](principles.md#layers-speak-their-own-language) puts it: a layer doesn't
+leak the concepts of the layer below through its abstraction.
+
 Core exports only what applications use: the packages `com.github.thxmasj.backend.core` (the state machine and the
 building of entity types) and `core.database` (the databases, their clients and `DataSourceBuilder`). The http module
 exports `com.github.thxmasj.backend.http`: the HTTP messages (`HttpRequest`, `HttpResponse`, `Headers`), the HTTP clients

@@ -27,6 +27,26 @@ The model is written in the language of the domain, and nothing else goes into i
   [entity relationship diagrams](diagrams.md#entity-relationship-diagrams-of-bounded-contexts) are generated from the
   model, so developers and domain experts look at the same picture, and it is never out of date.
 
+## Layers speak their own language
+
+Each layer talks to the others in its own concepts, and doesn't leak the concepts of the layer below through its
+abstraction. The state machine speaks of entity types, entities and events, and the storage layer translates tables,
+keys and database errors into those. An application speaks of HTTP requests and responses at its
+[inboxes](http-inbox.md) and [outboxes](http-outbox.md), and the HTTP clients behind them stay in the
+[http module](modules.md).
+
+Java packages and modules encapsulate the abstractions: what a module or package exports is its abstraction, and what
+lies behind it, such as the queries and updates of a schema, a JDBC client or a driver, stays in non-exported or
+`internal` packages (see [Modules](modules.md)). The exports name their own layer's concepts on purpose: the database
+interface of core speaks of databases, their clients and SQL, and the http module of HTTP messages and clients, so an
+exported `DatabaseClient.sql(...)` or `HttpClient` is no leak. A leak is the other way round, the layer above speaking
+of the layer below: the state machine doesn't speak of tables, keys, SQL or JDBC. Between modules the module system
+enforces this, because a module only reaches the packages another one exports. Within a module it doesn't, so the
+compiled classes are checked with [ArchUnit](https://www.archunit.org/) tests where rules are worth checking, such
+as in core that the state machine doesn't depend on the JDBC implementation of the storage. Names leaking as plain
+strings, such as a table name in an exception, are no dependency between classes, so neither the module system nor
+ArchUnit catches them; they rely on this rule and on review.
+
 ## The event log is the source of truth
 
 The [event log](data-model.md) is immutable: events are appended to it and never changed. The current state of an

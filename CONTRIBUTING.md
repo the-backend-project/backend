@@ -115,7 +115,8 @@ where N is the number of the issue. The agent then:
    continues there only if you say so, since it may belong to another agent working on the issue.
 3. Presents its plan. If the task is large or the plan is not obvious, it waits for you to confirm or correct the plan
    before starting the work; a trivial fix goes ahead right away.
-4. Makes the change and runs the tests of the affected modules, and updates `docs`, the README and this guide to match.
+4. Makes the change, checks it against the architecture rules in [Design principles](docs/principles.md), runs the tests
+   of the affected modules, and updates `docs`, the README and this guide to match.
 5. Merges or rebases what has landed on main, pushes the branch and opens a pull request that closes the issue.
 
 The agent tells you the worktree's path when it presents its plan and again with the pull request, so you can open
