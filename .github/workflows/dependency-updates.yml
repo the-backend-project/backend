@@ -1,0 +1,61 @@
+# Lists the newer versions of the dependencies and plugins in an issue labelled dependencies, for a contributor or a
+# coding agent to update them and record their checksums (see Dependency checksums in CONTRIBUTING.md). This replaces
+# Dependabot, whose pull requests change the versions without the checksums and therefore fail the build.
+name: Dependency updates
+
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: maven
+      # Pre-releases are left out. The wide lines keep each update on a line of its own.
+      - name: Find newer versions
+        run: >-
+          mvn -B versions:display-dependency-updates versions:display-plugin-updates
+          -DprocessDependencyManagementTransitive=false -Dversions.outputLineWidth=200
+          '-Dmaven.version.ignore=(?i).+-(alpha|beta|m|rc|cr|ea)[-.]?[0-9]*'
+          | tee maven.log
+      # Keeps a single open issue: creates it, or updates its list if the list changed. Without updates nothing is done,
+      # and an open issue is left to the pull request that resolves it.
+      - name: Create or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -E ' -> ' maven.log \
+            | sed -E 's/^\[INFO\] +//; s/^([^ ]+) \.+ ([^ ]+) -> ([^ ]+)$/- `\1` \2 → \3/' \
+            | sort -u > updates.md
+          if [ ! -s updates.md ]; then
+            echo "No updates"
+            exit 0
+          fi
+          {
+            echo 'Newer versions of these dependencies and plugins are available:'
+            echo
+            cat updates.md
+            echo
+            echo 'Update them, record their checksums and sort the checksums file, as described in [Dependency checksums](https://github.com/${{ github.repository }}/blob/main/CONTRIBUTING.md#dependency-checksums). Look for updates again first, as the list is refreshed only daily by the [Dependency updates](https://github.com/${{ github.repository }}/actions/workflows/dependency-updates.yml) workflow.'
+          } > body.md
+          gh label create dependencies --color 0366d6 --description 'Updates of dependencies and plugins' 2>/dev/null || true
+          issue=$(gh issue list --label dependencies --state open --json number --jq '.[0].number // empty')
+          if [ -z "$issue" ]; then
+            gh issue create --title 'Update dependencies' --label dependencies --body-file body.md
+          elif [ "$(gh issue view "$issue" --json body --jq .body)" != "$(cat body.md)" ]; then
+            gh issue edit "$issue" --body-file body.md
+          else
+            echo "Issue #$issue is up to date"
+          fi

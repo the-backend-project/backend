@@ -68,6 +68,11 @@ checksum; locally such artifacts are allowed, so IntelliJ IDEA can sync the proj
 `${maven.multiModuleProjectDirectory}` in `.mvn/maven.config` and therefore never finds the checksums file). To check
 for unpinned artifacts locally like CI does, add `-Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true`.
 
+The [Dependency updates](.github/workflows/dependency-updates.yml) workflow looks for newer versions daily and lists
+them in an issue labelled `dependencies`, which it keeps up to date while it is open. Updating them takes recording the
+checksums, which Dependabot's pull requests can't do, so the project doesn't use Dependabot. `/fix N` on that issue
+updates them (see [Working on issues with a coding agent](#working-on-issues-with-a-coding-agent)).
+
 To find newer versions of the dependencies and plugins than the poms use (leave out the last option to list the
 artifacts in the imported BOMs as well):
 
