@@ -316,6 +316,12 @@ lead from the sandbox to the host, and they are where such instructions could do
   it.
 - The internet kit's rule matches the host's `localhost` too, which the sandbox reaches as `host.docker.internal`, on
   every port, where the other kits allow one port each. Whatever listens there is open to the agent: dev servers, the
-  IDE's ports, and a container runtime's API if it listens on TCP. A deny rule for `localhost` can't take it out
-  again, because a deny wins over every allow, also the ports of the databases and of IntelliJ's MCP server. Add the
-  kit only while you need it if something on the host's `localhost` acts without asking for credentials.
+  IDE's ports, and a container runtime's API if it listens on TCP. A deny rule for `localhost`, or `localhost:*`, can't
+  take it out again, because a deny wins over every allow, also the ports of the databases and of IntelliJ's MCP
+  server, and a rule has one port or all of them, not a range. Add the kit only while you need it if something on the
+  host's `localhost` acts without asking for credentials, or deny its port, for `localhost` and for `127.0.0.1`, which
+  the rules match separately:
+
+  ```shell
+  sbx policy deny network --sandbox backend-claude localhost:8080,127.0.0.1:8080
+  ```
