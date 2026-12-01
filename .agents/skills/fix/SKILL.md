@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Start work on a GitHub issue. Use when the user says "Fix #N" (or invokes /fix N) — assigns the issue to the user and moves it to In Progress on the project board (if they have write access), creates a fresh branch off main in a worktree of its own, asks for confirmation of the plan unless the task is trivial, brings the documentation in line with the change, checks the change against the architecture rules, syncs with main, and opens a PR when the fix is complete.
+description: Start work on a GitHub issue. Use when the user says "Fix #N" (or invokes /fix N) — assigns the issue to the user and moves it to In Progress on the project board (if they have write access), creates a fresh branch off main in a worktree of its own, asks for confirmation of the plan unless the task is trivial, checks the change against the architecture rules, brings the documentation in line with the change, syncs with main, and opens a PR when the fix is complete.
 argument-hint: <issue-number>
 ---
 
@@ -126,7 +126,17 @@ git remote -v
    If the work turns out to be bigger or different than planned, stop and confirm
    the new plan before continuing.
 
-7. **Make the documentation match the change.** Before pushing, check that the
+7. **Check the change against the architecture rules.** Before committing, check the diff (`git diff <base>/main`)
+   against the architecture rules in [docs/principles.md](../../../docs/principles.md): each layer talks to the
+   others in its own concepts, and doesn't leak the concepts of the layer below through its abstraction. Between
+   modules the module system already stops a new dependency on a package that isn't exported, and within a module
+   the ArchUnit tests check the compiled classes where they exist. What no tool catches is a concept leaking as a
+   name or a string, such as a table name in an exception or in a log message: look for the concepts of a lower
+   layer, such as tables, keys, SQL, drivers or HTTP clients, appearing in a layer above them. If the change would
+   leak a concept, redesign it before committing the change, or tell the user what would leak and why it can't be
+   avoided.
+
+8. **Make the documentation match the change.** Before pushing, check that the
    documentation describes what the branch does now:
 
    - Look up what the change touches (`git diff <base>/main --stat`) and grep
@@ -143,16 +153,6 @@ git remote -v
    description, name the pages that were updated, or say why no documentation
    needed to change.
 
-8. **Check the change against the architecture rules.** Before pushing, check the diff (`git diff <base>/main`)
-   against the architecture rules in [docs/principles.md](../../../docs/principles.md): each layer talks to the
-   others in its own concepts, and doesn't leak the concepts of the layer below through its abstraction. Between
-   modules the module system already stops a new dependency on a package that isn't exported, and within a module
-   the ArchUnit tests check the compiled classes where they exist. What no tool catches is a concept leaking as a
-   name or a string, such as a table name in an exception or in a log message: look for the concepts of a lower
-   layer, such as tables, keys, SQL, drivers or HTTP clients, appearing in a layer above them. If the change would
-   leak a concept, redesign it, or tell the user what would leak and why it can't be avoided, instead of opening
-   the pull request.
-
 9. **Sync with main before every push.** Before pushing the branch, whether to open
    the PR or to update it, bring in what has landed on main since:
 
@@ -166,28 +166,30 @@ git remote -v
    again before pushing.
 
 10. **Open a PR when the fix is complete.** Once the issue is resolved, the tests of
-   the affected modules pass and the documentation is up to date, commit, sync with
-   main (step 9), push the branch and open the PR without waiting to be asked:
+    the affected modules pass and the documentation is up to date, commit, sync with
+    main (step 9), push the branch and open the PR without waiting to be asked:
 
-   ```sh
-   git push -u origin issue-N-<slug>
-   gh pr create --repo the-backend-project/backend --title "<what the change does>" --body "Closes #N. ..."
-   ```
+    ```sh
+    git push -u origin issue-N-<slug>
+    gh pr create --repo the-backend-project/backend --title "<what the change does>" --body-file - <<'EOF'
+    Closes #N. Say which documentation was updated, or why none needed to change.
+    EOF
+    ```
 
-   When working from a fork, push to the fork's remote and add
-   `--head <fork-owner>:issue-N-<slug>` to `gh pr create`.
+    When working from a fork, push to the fork's remote and add
+    `--head <fork-owner>:issue-N-<slug>` to `gh pr create`.
 
-   Include `Closes #N` in the body so that merging closes the issue. Tell the user
-   the PR's URL and the absolute path of the worktree again, since this is the
-   message they read at the end. If the fix is not complete, for example
-   because a question is still open or tests fail, don't open a PR. Tell the
-   user what is left instead.
+    Include `Closes #N` in the body so that merging closes the issue. Tell the user
+    the PR's URL and the absolute path of the worktree again, since this is the
+    message they read at the end. If the fix is not complete, for example
+    because a question is still open or tests fail, don't open a PR. Tell the
+    user what is left instead.
 
-   Leave the worktree in place after opening the PR, since review changes are
-   made there. Once the PR is merged, remove it and the local branch from the
-   root of the main checkout:
+    Leave the worktree in place after opening the PR, since review changes are
+    made there. Once the PR is merged, remove it and the local branch from the
+    root of the main checkout:
 
-   ```sh
-   git worktree remove .worktrees/issue-N-<slug>
-   git branch -D issue-N-<slug>
-   ```
+    ```sh
+    git worktree remove .worktrees/issue-N-<slug>
+    git branch -D issue-N-<slug>
+    ```
