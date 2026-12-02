@@ -76,6 +76,9 @@ public class BackofficeTest {
   private static StateMachine stateMachine;
   private static StateMachine backofficeStateMachine;
   private static StateMachine shortLivedStateMachine;
+  /// The time of the backoffice with short-lived sessions, which a test moves forward to expire a session rather than
+  /// waiting for it to expire
+  private static final AdjustableClock shortLivedClock = new AdjustableClock();
   private static DisposableServer application;
   private static DisposableServer server;
   private static DisposableServer shortLived;
@@ -94,7 +97,7 @@ public class BackofficeTest {
     server = new HttpInboxListener(backofficeStateMachine, backoffice.inbox()).listen(port);
     int shortLivedPort = freePort();
     var shortLivedBackoffice = backoffice(config(shortLivedPort, Duration.ofSeconds(1)));
-    shortLivedStateMachine = backofficeStateMachine(shortLivedSchema, shortLivedBackoffice);
+    shortLivedStateMachine = backofficeStateMachine(shortLivedSchema, shortLivedBackoffice, shortLivedClock);
     shortLived = new HttpInboxListener(shortLivedStateMachine, shortLivedBackoffice.inbox()).listen(shortLivedPort);
   }
 
@@ -120,6 +123,10 @@ public class BackofficeTest {
   /// database client of its own, as when it is deployed: closing a state machine closes its client, which must not be
   /// the one of the application's state machine.
   private static StateMachine backofficeStateMachine(String backofficeSchema, Backoffice backoffice) {
+    return backofficeStateMachine(backofficeSchema, backoffice, Clock.systemUTC());
+  }
+
+  private static StateMachine backofficeStateMachine(String backofficeSchema, Backoffice backoffice, Clock clock) {
     return new StateMachine(
         _ -> Mono.empty(),
         backoffice.inbox().entityTypes(),
@@ -128,10 +135,36 @@ public class BackofficeTest {
         Init.migrationDataSource(),
         backofficeSchema,
         "Test",
-        Clock.systemUTC(),
+        clock,
         null,
         true
     );
+  }
+
+  /// The system clock, moved forward as a test tells it to
+  private static final class AdjustableClock extends Clock {
+
+    private final java.util.concurrent.atomic.AtomicReference<Duration> offset =
+        new java.util.concurrent.atomic.AtomicReference<>(Duration.ZERO);
+
+    void advance(Duration duration) {
+      offset.updateAndGet(o -> o.plus(duration));
+    }
+
+    @Override
+    public java.time.ZoneId getZone() {
+      return java.time.ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(java.time.ZoneId zone) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public java.time.Instant instant() {
+      return Clock.systemUTC().instant().plus(offset.get());
+    }
   }
 
   private static int freePort() {
@@ -303,7 +336,8 @@ public class BackofficeTest {
   void expiredSessionSignsInAgain() throws Exception {
     provider.signInAs(ada);
     String cookie = sessionCookie(signIn(shortLived, "/backoffice/"));
-    Thread.sleep(2000);
+    // Past the session lifetime of a second, which is compared in whole seconds
+    shortLivedClock.advance(Duration.ofSeconds(2));
     var expired = get(shortLived, "/backoffice/", cookie);
     assertThat(expired.statusCode()).isEqualTo(303);
     assertThat(expired.headers().firstValue("Location")).hasValue("/backoffice/");
