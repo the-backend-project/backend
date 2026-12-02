@@ -317,12 +317,12 @@ made and those it blocked, and `sbx policy allow network --sandbox <sandbox> <ho
 The sandbox keeps the host safe, and the agent's GitHub token limits what it can do on GitHub: give it a fine-grained
 token for this repository only, without the administration permission, so that it can't change the rules of `main`.
 Then letting the sandbox reach the web, so that the agent can read documentation without your approving each
-site, adds little risk. The kit [.agents/sandbox/internet](.agents/sandbox/internet) allows every host on ports 443 and
+site, adds little risk. The kit [.agents/sandbox/web](.agents/sandbox/web) allows every host on ports 443 and
 80, the ports of the web. Add it like the other kits, when you create the sandbox or later, and accept the wider network
 rules that `sbx` shows you:
 
 ```shell
-sbx kit add backend-claude 'git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/internet'
+sbx kit add backend-claude 'git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/web'
 ```
 
 `sbx kit add` recreates the sandbox's container, so the rules apply without a restart. The `deny-all` policy of step 2
@@ -342,7 +342,7 @@ lead from the sandbox to the host, and they are where such instructions could do
   only shell commands and run configurations, not the tools that change files or run SQL queries. Leave out the tools
   you don't want the agent to have under Settings > AI > MCP Server > Exposed Tools, or add the kit only while you need
   it.
-- The internet kit's rules match the host's `localhost` too, which the sandbox reaches as `host.docker.internal`, on
+- The web kit's rules match the host's `localhost` too, which the sandbox reaches as `host.docker.internal`, on
   ports 443 and 80, so whatever listens there on those ports is open to the agent, such as a local web server. The other
   ports of `localhost` stay closed, except those another kit allows, such as the databases' and IntelliJ's MCP server's.
   Add the kit only while you need it if something on the host listens on port 443 or 80 and acts without asking for
