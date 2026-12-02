@@ -34,7 +34,7 @@ public class HelloWorldTest {
 
   @BeforeAll
   public static void setUp() {
-    HelloWorld.migrate(config("sa", "A_Str0ng_Required_Password"));
+    HelloWorld.migrate(config("testadmin", "Please_hide_me_too!"));
     Config config = config("testlogin", "Please_hide_me!");
     stateMachine = HelloWorld.stateMachine(config);
     server = HelloWorld.serve(stateMachine, config.port());

@@ -56,7 +56,7 @@ public class IdentityProviderBackofficeTest {
       exchange.close();
     });
     provider.start();
-    var admin = env("sa", "A_Str0ng_Required_Password", issuer);
+    var admin = env("testadmin", "Please_hide_me_too!", issuer);
     // The application is migrated into its own schema, which the backoffice is given as APPLICATION_SCHEMA
     var applicationAdmin = new HashMap<>(admin);
     applicationAdmin.put("DATABASE_SCHEMA", applicationSchema);
@@ -118,7 +118,7 @@ public class IdentityProviderBackofficeTest {
   @Test
   public void whenMigratedAgainThenSchemaIsVerified() {
     // The migration of the backoffice can be run again, as with every deploy
-    BackofficeApp.migrate(BackofficeApp.Config.fromEnvironment(env("sa", "A_Str0ng_Required_Password", "http://localhost"), "identity_provider", false));
+    BackofficeApp.migrate(BackofficeApp.Config.fromEnvironment(env("testadmin", "Please_hide_me_too!", "http://localhost"), "identity_provider", false));
   }
 
   private static HttpResponse<String> get(String path) throws Exception {

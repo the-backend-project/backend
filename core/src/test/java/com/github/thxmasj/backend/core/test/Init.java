@@ -31,10 +31,9 @@ public class Init {
   private static final DataSource dataSource = new DataSourceBuilder(database, databaseConfig("testlogin", "Please_hide_me!")).build();
   // Shared by the state machines of the tests, which do not close them
   private static final DatabaseClient client = database.client(databaseConfig("testlogin", "Please_hide_me!"));
-  private static final DataSource migrationDataSource = new DataSourceBuilder(database, databaseConfig(
-      pgsql ? "postgres" : "sa",
-      "A_Str0ng_Required_Password"
-  )).build();
+  // Creates the schemas, without the rights of a superuser, which can run commands in the database's container
+  private static final DataSource migrationDataSource =
+      new DataSourceBuilder(database, databaseConfig("testadmin", "Please_hide_me_too!")).build();
 
   public static Database database() {
     return database;

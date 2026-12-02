@@ -12,23 +12,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    services:
-      mssql:
-        image: mcr.microsoft.com/azure-sql-edge:2.0.0
-        ports:
-          - 11433:1433
-        env:
-          ACCEPT_EULA: Y
-          SA_PASSWORD: A_Str0ng_Required_Password
+    # Fails a hanging build, e.g. a database that doesn't start, rather than waiting for GitHub's limit of 6 hours
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Initialize test database
-        run: |
-          docker run --rm \
-            --network ${{ job.services.mssql.network }} \
-            --env=SA_PASSWORD=A_Str0ng_Required_Password \
-            "$(docker build -q test/mssql)"
+      # As locally, with a random password for sa, and the tests logging in as roles that can't run commands
+      - name: Start test database
+        run: bin/start-mssql.sh
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
@@ -37,6 +28,10 @@ jobs:
           cache: maven
       - name: Build Java artifacts and run any verifications
         run: mvn -B verify --file pom.xml -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+      # The container is removed when it stops, so its log is shown while it runs
+      - name: Show the database's log
+        if: failure()
+        run: docker logs mssql
 
   # Finds out which jobs the pull request affects. Changes to documentation only (docs/, Markdown files, the Zensical
   # configuration) skip the Maven builds. Both apps and their backoffices are built from the same modules, so only changes
@@ -166,25 +161,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18.4@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
-        ports:
-          - 15432:5432
-        env:
-          POSTGRES_PASSWORD: A_Str0ng_Required_Password
+    # Fails a hanging build, e.g. a database that doesn't start, rather than waiting for GitHub's limit of 6 hours
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Initialize test database
-        env:
-          PGPASSWORD: A_Str0ng_Required_Password
-        run: |
-          until psql -h localhost -p 15432 -U postgres -c 'SELECT 1' > /dev/null 2>&1; do
-            echo "postgres init: server not yet ready"
-            sleep 1
-          done
-          psql -h localhost -p 15432 -U postgres -v ON_ERROR_STOP=1 -f test/postgres/init.sql
+      # As locally, with a random password for postgres, and the tests logging in as roles that can't run commands
+      - name: Start test database
+        run: bin/start-postgres.sh
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
@@ -194,30 +178,23 @@ jobs:
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL
         run: mvn -B verify --file pom.xml -pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams' -Ddatabase=pgsql-jdbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+      # The container is removed when it stops, so its log is shown while it runs
+      - name: Show the database's log
+        if: failure()
+        run: docker logs postgres
 
   build-postgres-r2dbc:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18.4@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
-        ports:
-          - 15432:5432
-        env:
-          POSTGRES_PASSWORD: A_Str0ng_Required_Password
+    # Fails a hanging build, e.g. a database that doesn't start, rather than waiting for GitHub's limit of 6 hours
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Initialize test database
-        env:
-          PGPASSWORD: A_Str0ng_Required_Password
-        run: |
-          until psql -h localhost -p 15432 -U postgres -c 'SELECT 1' > /dev/null 2>&1; do
-            echo "postgres init: server not yet ready"
-            sleep 1
-          done
-          psql -h localhost -p 15432 -U postgres -v ON_ERROR_STOP=1 -f test/postgres/init.sql
+      # As locally, with a random password for postgres, and the tests logging in as roles that can't run commands
+      - name: Start test database
+        run: bin/start-postgres.sh
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
@@ -227,30 +204,23 @@ jobs:
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL through R2DBC
         run: mvn -B verify --file pom.xml -pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams' -Ddatabase=pgsql-r2dbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+      # The container is removed when it stops, so its log is shown while it runs
+      - name: Show the database's log
+        if: failure()
+        run: docker logs postgres
 
   build-postgres-vertx:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18.4@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
-        ports:
-          - 15432:5432
-        env:
-          POSTGRES_PASSWORD: A_Str0ng_Required_Password
+    # Fails a hanging build, e.g. a database that doesn't start, rather than waiting for GitHub's limit of 6 hours
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Initialize test database
-        env:
-          PGPASSWORD: A_Str0ng_Required_Password
-        run: |
-          until psql -h localhost -p 15432 -U postgres -c 'SELECT 1' > /dev/null 2>&1; do
-            echo "postgres init: server not yet ready"
-            sleep 1
-          done
-          psql -h localhost -p 15432 -U postgres -v ON_ERROR_STOP=1 -f test/postgres/init.sql
+      # As locally, with a random password for postgres, and the tests logging in as roles that can't run commands
+      - name: Start test database
+        run: bin/start-postgres.sh
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
@@ -260,3 +230,7 @@ jobs:
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL through the Vert.x client
         run: mvn -B verify --file pom.xml -pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams' -Ddatabase=pgsql-vertx -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+      # The container is removed when it stops, so its log is shown while it runs
+      - name: Show the database's log
+        if: failure()
+        run: docker logs postgres
