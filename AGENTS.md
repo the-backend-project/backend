@@ -40,8 +40,11 @@ user-level instructions or memory.
 
 ## Git and GitHub
 
-- Work on an issue in a worktree of its own under `.worktrees` (ignored by git), never by switching branches in the
-  main checkout. The branch is named `issue-N-<slug>` after the issue.
+- Work on an issue in a worktree of its own, outside the main checkout, never by switching branches in the main
+  checkout. The user creates the worktree, by hand or with JetBrains Air, and starts the agent in it. The branch is
+  named `issue-N-<slug>` after the issue.
+- Don't rely on IntelliJ's MCP tools for code in a worktree: they only work on projects open in the IDE, which a
+  worktree isn't, and answer from the main checkout or fail.
 - Rebase onto `main` before the first push, and merge `main` into the branch after that. Don't force-push a branch that
   has been pushed.
 - Don't add `Co-Authored-By` trailers for coding agents to commit messages.

@@ -113,30 +113,73 @@ diagrams already generated in `docs/images`, or pass `--build` to do a strict bu
 The [fix](.agents/skills/fix/SKILL.md) skill takes a GitHub issue from the board to a pull request. It works with
 [Claude Code](https://claude.com/claude-code) and [Mistral Vibe](https://github.com/mistralai/mistral-vibe), and needs
 the [GitHub CLI](https://cli.github.com) (`gh`), logged in with your account. Run it with `/fix N` (or say "Fix #N"),
-where N is the number of the issue. The agent then:
+where N is the number of the issue, in a worktree of its own (see [Worktrees](#worktrees) below). The agent then:
 
 1. Assigns the issue to you (the user `gh` is logged in as) and moves it to In Progress on the board. If someone else,
    such as another agent's account, is already assigned, it asks you first. Without write access to the repository it
    skips this step, and you work from a fork instead. In JetBrains Air, it also names its session
-   `N - <issue title>`, so you can tell the sessions apart in Air's list of agent sessions.
-2. Creates the branch `issue-N-<slug>` off `main` in a worktree of its own, `.worktrees/issue-N-<slug>` (ignored by
-   git), so the branch and local changes of the main checkout are left alone and several issues can be worked on at the
-   same time. If a worktree or branch for the issue already exists, it asks whether that is your earlier work and
-   continues there only if you say so, since it may belong to another agent working on the issue.
+   `N - <issue title>`, so you can tell the sessions apart in Air's list of agent sessions, or tells you why it
+   couldn't.
+2. Names the worktree's branch `issue-N-<slug>` and bases it on `main`, if the branch has no commits or changes yet. If
+   another worktree or branch for the issue already exists, it asks whether that is your earlier work, since it may
+   belong to another agent working on the issue.
 3. Presents its plan. If the task is large or the plan is not obvious, it waits for you to confirm or correct the plan
    before starting the work; a trivial fix goes ahead right away.
 4. Makes the change and runs the tests of the affected modules, and updates `docs`, the README and this guide to match.
 5. Merges or rebases what has landed on main, pushes the branch and opens a pull request that closes the issue.
 
 The agent tells you the worktree's path when it presents its plan and again with the pull request, so you can open
-it in your editor; `git worktree list` lists them all. The worktree stays in place for review changes. Once the pull
-request is merged, the agent can remove the worktree and the local branch. In IntelliJ IDEA, mark `.worktrees` as
-excluded so the worktrees aren't indexed with the main checkout.
+it in your editor; `git worktree list` lists them all. The worktree stays in place for review changes. Remove it once
+the pull request is merged.
+
+### Worktrees
+
+`/fix` works in a worktree that you create and start the agent in. It doesn't switch branches in the main checkout,
+where you may have work in progress, and each issue gets a directory of its own, so several can be worked on at the
+same time. Started in the main checkout, the agent stops and asks you to start it in a worktree.
+
+Keep the worktrees in a directory outside the main checkout, one directory per repository:
+
+- **In JetBrains Air**, choose to work in a new worktree when you start the session. Air creates it in its own
+  worktree directory, under `~/.air/worktrees` by default, and the agent names its branch after the issue.
+- **Otherwise**, create the worktree from the main checkout, for example in `~/src/backend.worktrees` next to a
+  checkout in `~/src/backend`, and start the agent in it:
+
+  ```shell
+  git fetch origin
+  git worktree add --no-track -b issue-N-<slug> ~/src/backend.worktrees/issue-N-<slug> origin/main
+  ```
+
+  Remove it with `git worktree remove ~/src/backend.worktrees/issue-N-<slug>` and `git branch -D issue-N-<slug>` once
+  the pull request is merged.
+
+The worktrees don't belong inside the main checkout, not even in an ignored directory such as `.worktrees`:
+
+- IntelliJ IDEA's MCP tools (see [Running the agents in a sandbox](#running-the-agents-in-a-sandbox)) only work on
+  projects open in the IDE, and send a call to the open project that contains the path. A worktree under the main
+  checkout gets answers from the main checkout, without a word, such as searches that miss classes only the branch has.
+  Outside it, the tools fail with "Unable to determine the target project", which is better than a wrong answer. They
+  work in a worktree only once it is open as a project of its own, which Air doesn't do, so the agent doesn't rely on
+  them for the worktree's code.
+- Everything that walks the main checkout also sees a copy of the code for every worktree in it: `grep -r` and `find`,
+  the IDE's index and searches, and `git status`, unless each is told to leave the directory out, with `.gitignore`,
+  by excluding it in the IDE, and so on.
+- Git itself puts worktrees next to the main worktree, not in it: the examples of
+  [git worktree](https://git-scm.com/docs/git-worktree) create them with `git worktree add ../hotfix` and `../temp`.
+
+Worktrees made earlier under `.worktrees` in the main checkout, as `/fix` used to, can stay there until their pull
+requests are merged. To move one, run `git worktree move .worktrees/issue-N-<slug> ~/src/backend.worktrees/` from the
+main checkout, on the host, with no agent working in it.
+
+Claude Code and Mistral Vibe ask before they edit files outside the directory they were started in. Started in the
+worktree, they don't ask for its files. If you start one elsewhere on the host, add the worktree directory to your own
+settings, e.g. `permissions.additionalDirectories` in `~/.claude/settings.json`, since its path differs between
+machines. In the sandbox, the agents don't ask.
 
 The skills are in [.agents/skills](.agents/skills), and both agents read the project's conventions from
 [AGENTS.md](AGENTS.md). The project's settings for each agent allow the common commands without asking: Maven (except
 deploying), the scripts in [bin](bin), the `git` and `gh` commands that only read, and those the `/fix` workflow
-uses to change things: `git worktree add`, `add`, `commit`, `rebase`, `merge` and `push` (but not a force push),
+uses to change things: `git branch -m`, `add`, `commit`, `rebase`, `merge` and `push` (but not a force push),
 `gh issue edit`, `gh project item-add` and `item-edit`, and `gh pr create`. Commands that can run any code or reach
 the network, such as `perl`, `python` or `curl`, still ask, so agents look up dependency updates with the
 [versions plugin](#dependency-checksums) instead.
@@ -189,14 +232,22 @@ Docker Desktop nor Docker Engine. Once per machine:
    forwards ports 11433 and 15432 in the sandbox to the same ports on the host's `127.0.0.1`, so nothing else on the
    host may listen on them there, such as the port forwarding of another container runtime.
 
-Then create a sandbox for each agent, from the main checkout (`~/src/backend` below). It mounts the main checkout,
-because the worktrees under `.worktrees` need its `.git`:
+Then create a sandbox for each agent. It mounts two directories, at the same paths as on the host: the main checkout
+(`~/src/backend` below), because the worktrees need its `.git`, and the directory of the [worktrees](#worktrees), for
+which the main checkout's `.git` holds the paths. With Air that is Air's worktree directory, `~/.air/worktrees` by
+default, otherwise your own, e.g. `~/src/backend.worktrees`. Everything in it is visible in the sandbox, including
+worktrees of other repositories. Create the directory first if it doesn't exist:
 
 ```shell
 kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
-sbx create --name backend-claude --kit "$kit" claude ~/src/backend
-sbx create --name backend-vibe --kit "$kit" docker.io/sbx/vibe:latest ~/src/backend
+mkdir -p ~/src/backend.worktrees
+sbx create --name backend-claude --kit "$kit" claude ~/src/backend ~/src/backend.worktrees
+sbx create --name backend-vibe --kit "$kit" docker.io/sbx/vibe:latest ~/src/backend ~/src/backend.worktrees
 ```
+
+A sandbox's workspaces are fixed when it is created. To add the worktree directory to a sandbox created with only the
+main checkout, remove it with `sbx rm` and create it again, then repeat the steps below that set its secrets, git user
+and kits. It starts with an empty Maven repository.
 
 The kit is taken from `main` on GitHub rather than from the checkout, which the agent can change. A local path such as
 `./.agents/sandbox/backend` works too, e.g. to try a change to the kit, but then an agent in an earlier sandbox could
@@ -267,10 +318,10 @@ In Air, add the agents to `~/.jetbrains/acp.json`:
 ```
 
 `bash` starts `sbx`, here installed with Homebrew on macOS, with `PATH` having its directory, and `jq` in front of it,
-which comes with macOS from version 15 (on macOS 14, `brew install jq` and use `/opt/homebrew/bin/jq`). Open the main
-checkout or one of its worktrees in the editor, as the sandbox has only those. The IDE's own tools for agents
-(`use_idea_mcp`) and the MCP servers you added to Air (`use_custom_mcp`) are turned off, as they run on the host,
-outside the sandbox.
+which comes with macOS from version 15 (on macOS 14, `brew install jq` and use `/opt/homebrew/bin/jq`). Start the
+session in a worktree in the directory the sandbox mounts, as the sandbox has only that and the main checkout. The
+IDE's own tools for agents (`use_idea_mcp`) and the MCP servers you added to Air (`use_custom_mcp`) are turned off, as
+they run on the host, outside the sandbox.
 
 Air passes the agent its own server for Air's tools, `jetbrains_air_ide`, all the same, and `acp.json` has no option to
 leave it out. It is a program on the host, `idea stdioMcpServer`, which relays to a private MCP server of IntelliJ, on
@@ -279,8 +330,8 @@ configurations without the IDE asking, whatever the brave mode setting, and the 
 without asking, so with the token and a way to that port it could run any command on the host. Nothing in the sandbox
 could keep the token from the agent, which has `sudo` there. So `jq` empties `mcpServers` in Air's messages on the host,
 before `sbx` takes them into the sandbox: neither the server nor its token gets there. The agent works without the
-server, without warning that it failed to start, and `/fix` doesn't name the session after the issue. A message that
-isn't valid JSON stops `jq`, which ends the session rather than letting it through.
+server, without warning that it failed to start, and `/fix` can't name the session after the issue, which it tells
+you. A message that isn't valid JSON stops `jq`, which ends the session rather than letting it through.
 
 Keep the filter in `acp.json`, rather than in a script in the checkout: Air runs it on the host, and the agent can
 change the checkout. Starting `sbx` without it would bring the token into the sandbox. The network policy is a second
