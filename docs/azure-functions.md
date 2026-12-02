@@ -16,21 +16,27 @@ All resources are created in a resource group of their own:
 - A function app on the Flex Consumption plan, with a storage account for the Functions host and the deployment
   package, which the app accesses with its system-assigned managed identity.
 - A user-assigned managed identity, which the application logs in to the database as.
+- Another user-assigned managed identity, which the migrate admin process logs in to the database as, and a container
+  registry of the Basic tier, which it pulls the application's image from.
+- A container group in Azure Container Instances, which runs the migrate admin process once for each image.
 - Application Insights with a Log Analytics workspace, which collects what the application writes to stdout.
 - Alert rules in Azure Monitor on the events the application writes for [monitoring](monitoring.md#on-azure), one for
   each of the severities warning, error and critical, and an action group which sends the alerts by email, if there
   are addresses to send them to.
 
-Deploying then runs three steps on the deploying machine:
+Deploying then runs three steps:
 
-1. Provisions the database: a contained database user for the application's managed identity, and the role which the
-   migrate admin process grants access to the schema. This is the counterpart of the `database/init.sql` of the apps
-   for local runs.
-2. Runs the migrate admin process from the application's image, as the server administrator.
+1. Provisions the database, from the deploying machine: contained database users for the managed identities of the
+   application and of the migrate admin process, and the role which the migrate admin process grants access to the
+   schema. This is the counterpart of the `database/init.sql` of the apps for local runs.
+2. Pushes the application's image to the registry, and runs the migrate admin process from it in Azure Container
+   Instances, as its managed identity. The deploying machine waits for it to exit, and prints what it wrote.
 3. Deploys the application to the function app.
 
-The first two steps log in to the database with an access token of the server administrator, from
-`az account get-access-token`.
+Only the first step logs in to the database as the server administrator, with an access token from
+`az account get-access-token`. Code from the application's image, which is built from its dependencies, never runs
+with the rights of the administrator: the migrate admin process may only create schemas and tables, see
+[who runs what](#who-runs-what).
 
 Each step runs again when its inputs change, so a new image is migrated and deployed by running `pulumi up` again.
 
@@ -42,7 +48,7 @@ linked with, and a launcher script which passes the port the Functions host choo
 ## Requirements
 
 - Java 25 and Maven 3.9 or later, as for the rest of the build
-- [Docker](https://docs.docker.com/get-docker/), to build the image and run the migrate admin process
+- [Docker](https://docs.docker.com/get-docker/), to build the image and push it to the registry
 - The [Pulumi CLI](https://www.pulumi.com/docs/iac/download-install/)
 - The [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), logged in with `az login` to a subscription
   where you may create role assignments, for example as Owner. Pulumi uses the same login. The user or service
@@ -53,7 +59,7 @@ linked with, and a launcher script which passes the port the Functions host choo
 
   ```shell
   for namespace in Microsoft.Sql Microsoft.Web Microsoft.Storage Microsoft.ManagedIdentity \
-      Microsoft.OperationalInsights Microsoft.Insights; do
+      Microsoft.ContainerRegistry Microsoft.ContainerInstance Microsoft.OperationalInsights Microsoft.Insights; do
     az provider register --namespace "$namespace" --wait
   done
   ```
@@ -167,7 +173,8 @@ Another application is deployed the same way, as long as it follows the conventi
   `DATABASE_AUTHENTICATION` is `ActiveDirectoryManagedIdentity`, and with the access token in `DATABASE_ACCESS_TOKEN`
   when it is `ActiveDirectoryAccessToken`, see the [configuration of the demo](hello-world.md#configuration).
 - Running the entry point with the arguments in `migrateArgs` creates or verifies the schema, granting access to the
-  role in `DATABASE_ROLE`, and exits.
+  role in `DATABASE_ROLE`, and exits. It needs no more rights in the database than creating schemas and tables, and
+  logs in as the managed identity in `DATABASE_USER` like the application.
 - It writes its events to stdout with `JsonLinesListener`, which is what the alerts count (see
   [monitoring](monitoring.md)).
 
@@ -186,14 +193,31 @@ login presents an Entra access token for Azure SQL, whose resource is `https://d
 
 The administrator of the server is the principal the Azure CLI is logged in as when deploying: a user, or a service
 principal, e.g. in CI. Its name and type come from `az account show`, and its object id and tenant from the login
-Pulumi uses, which is the same. Provisioning and migration log in as the administrator with a token from
-`az account get-access-token`, which is valid for about an hour and is not renewed. That is enough for these short
-steps, as each step gets a token of its own.
+Pulumi uses, which is the same. Provisioning logs in as the administrator with a token from
+`az account get-access-token`, which is valid for about an hour and is not renewed. That is enough for this short step.
 
-### The application's database user
+### Who runs what
 
-The application logs in as a user-assigned managed identity, which the deployment creates along with the function app.
-Its database user is created by the provisioning step with
+| Step | Runs | Where | Logs in to the database as | May |
+|---|---|---|---|---|
+| Provisioning | `ProvisionDatabase` of the `deploy` module | The deploying machine | The server administrator | Anything |
+| Migration | The application's image, with `migrateArgs` | Azure Container Instances | The user `migrate`, a managed identity | Create schemas and tables, and grant access to what it owns |
+| The application | The application's image | The function app | The user `app`, a managed identity | What the migrate admin process granted its role |
+
+The migrate admin process runs in Azure because the deploying machine can't get tokens for a managed identity: Azure
+gives them to the resources the identity is assigned to only. Its identity pulls the image from the registry with the
+`AcrPull` role, and its user in the database has `CREATE SCHEMA` and `CREATE TABLE` and nothing else, as the
+`migrate` services of the apps have for local runs. It owns the schemas it creates, which lets it create tables in them
+and grant the application's role access to them.
+
+Stacks deployed before the migrate admin process had an identity of its own migrated as the administrator, so `dbo`
+owns their schemas. Provisioning transfers every schema `dbo` owns, but `dbo` itself, to the user `migrate`, which then
+verifies and grants them as it does those it created. The permissions granted on the tables are kept.
+
+### The database users of the managed identities
+
+The application logs in as a user-assigned managed identity, which the deployment creates along with the function app,
+and the migrate admin process as another. Their database users are created by the provisioning step with
 
 ```sql
 CREATE USER [app] WITH SID = <the client id of the identity>, TYPE = E
@@ -202,8 +226,9 @@ CREATE USER [app] WITH SID = <the client id of the identity>, TYPE = E
 rather than `CREATE USER ... FROM EXTERNAL PROVIDER`. That would have the server look the identity up in Microsoft
 Graph, which requires giving the server's own identity permissions in Entra ID, such as the Directory Readers role.
 With the client id as the SID, nothing is looked up. This is why the identity is user-assigned: the client id of the
-function app's system-assigned identity is not known to the deployment. If the identity is replaced, and with it its
-client id, the provisioning step creates the user again.
+function app's system-assigned identity is not known to the deployment. If an identity is replaced, and with it its
+client id, the provisioning step creates the user again, and hands the schemas the user `migrate` owned on to the new
+one.
 
 ### Tokens in the application
 
@@ -285,6 +310,10 @@ az monitor app-insights query \
 - `Exception while executing function: Functions.http-handler1` comes with the inner exception in the `details` of
   the exception, e.g. the status the application answered the host with.
 - Failed logins to the database appear in the application's lines as exceptions of the SQL Server driver.
+- What the migrate admin process wrote is printed by `pulumi up` when it has exited, and can be read again with
+  `az container logs --resource-group "$(pulumi stack output resourceGroupName)" --name <container group>`, where
+  `az container list --resource-group "$(pulumi stack output resourceGroupName)" --output table` lists the container
+  group.
 - The events of the application are among its lines, as JSON. See [finding the events](monitoring.md#finding-the-events).
   Every line is collected, as the deployment excludes traces from the sampling of the Functions host.
 
@@ -307,8 +336,14 @@ az monitor app-insights query \
 - **The database is public.** It is reachable from all of Azure and from the deploying machine, protected by its
   firewall and Entra authentication. Virtual network integration of the function app and a private endpoint for the
   database would avoid that, at a cost.
-- **The deploying machine needs access.** Provisioning and migration run on the deploying machine, which must reach
-  the database on port 1433.
+- **The deploying machine needs access.** Provisioning runs on the deploying machine, which must reach the database on
+  port 1433.
+- **The registry costs, and keeps every image.** Unlike the rest of the deployment, the container registry does not
+  scale to zero: the Basic tier has a fixed daily price, see
+  [the pricing of Azure Container Registry](https://azure.microsoft.com/pricing/details/container-registry/), and
+  includes 10 GB of storage. Each deployment of a new image
+  pushes it to the registry, and nothing deletes the old ones. Delete them with `az acr repository delete` if the
+  storage runs out.
 - **Stacks deployed with SQL authentication may lose their database.** Earlier versions of the deployment created the
   server with a SQL administrator and password. Deploying such a stack again switches the server to Entra
   authentication only, which may make Pulumi replace the server, and with it the database. This has not been tried.

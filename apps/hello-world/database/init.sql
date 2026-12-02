@@ -25,8 +25,8 @@ IF DATABASE_PRINCIPAL_ID('HelloWorldBackoffice') IS NULL
 ALTER ROLE [HelloWorldBackoffice] ADD MEMBER [hello_world_backoffice]
 GO
 -- The migrate admin processes, which create the schemas and their tables, and grant the roles access to them. They own
--- what they create, which lets them grant it, and need no other rights. On Azure the migrate admin process runs as the
--- server administrator instead (see docs/azure-functions.md and issue #412).
+-- what they create, which lets them grant it, and need no other rights. The deployment to Azure gives the migrate
+-- admin process the same rights (see docs/azure-functions.md).
 IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = 'hello_world_admin')
     CREATE LOGIN [hello_world_admin] WITH PASSWORD = '$(HELLO_WORLD_ADMIN_PASSWORD)'
 GO
