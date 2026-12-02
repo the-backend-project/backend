@@ -40,12 +40,31 @@ git remote -v
    each issue needs a directory of its own so that several can be worked on at
    the same time. Ask them to start you again in a worktree, created with Air's
    worktree option or by hand from the main checkout, in a directory outside it
-   (see CONTRIBUTING.md, "Working on issues with a coding agent"):
+   (see CONTRIBUTING.md, "Worktrees"):
 
    ```sh
    git fetch <base>
    git worktree add --no-track -b issue-N-<slug> <worktree-dir>/issue-N-<slug> <base>/main
    ```
+
+   Tell them too why the worktree belongs outside the main checkout, not in a
+   directory inside it such as `.worktrees`:
+
+   - IntelliJ's MCP tools send a call to the open project that contains the
+     path. For a worktree inside the main checkout that is the main checkout, so
+     they answer from `main`'s code without saying so; outside it they fail with
+     a clear error instead.
+   - Everything that walks the main checkout, such as `grep -r`, `find`, the
+     IDE's index or `git status`, also sees every worktree's copy of the code,
+     unless each tool is told to leave the directory out.
+   - Git's own documentation (`git help worktree`) puts worktrees next to the
+     main one in its examples, as in `git worktree add ../hotfix`, never inside
+     it.
+
+   If you are in a worktree, but its path is inside the main checkout (the
+   parent of the `--git-common-dir` above), tell the user the same reasons and
+   that they can move it with `git worktree move`, from the main checkout, once
+   no agent works in it. Then go on there.
 
    Then look for a worktree or branch from an earlier start on the issue:
 

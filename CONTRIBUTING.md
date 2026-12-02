@@ -153,12 +153,19 @@ Keep the worktrees in a directory outside the main checkout, one directory per r
   Remove it with `git worktree remove ~/src/backend.worktrees/issue-N-<slug>` and `git branch -D issue-N-<slug>` once
   the pull request is merged.
 
-Keep them out of the main checkout because of IntelliJ IDEA's MCP tools (see
-[Running the agents in a sandbox](#running-the-agents-in-a-sandbox)). They only work on projects open in the IDE, and
-send a call to the open project that contains the path. A worktree under the main checkout gets answers from the main
-checkout, without a word, such as searches that miss classes only the branch has. Outside it, the tools fail with
-"Unable to determine the target project", which is better than a wrong answer. They work in a worktree only once it is
-open as a project of its own, which Air doesn't do, so the agent doesn't rely on them for the worktree's code.
+The worktrees don't belong inside the main checkout, not even in an ignored directory such as `.worktrees`:
+
+- IntelliJ IDEA's MCP tools (see [Running the agents in a sandbox](#running-the-agents-in-a-sandbox)) only work on
+  projects open in the IDE, and send a call to the open project that contains the path. A worktree under the main
+  checkout gets answers from the main checkout, without a word, such as searches that miss classes only the branch has.
+  Outside it, the tools fail with "Unable to determine the target project", which is better than a wrong answer. They
+  work in a worktree only once it is open as a project of its own, which Air doesn't do, so the agent doesn't rely on
+  them for the worktree's code.
+- Everything that walks the main checkout also sees a copy of the code for every worktree in it: `grep -r` and `find`,
+  the IDE's index and searches, and `git status`, unless each is told to leave the directory out, with `.gitignore`,
+  by excluding it in the IDE, and so on.
+- Git itself puts worktrees next to the main worktree, not in it: the examples of
+  [git worktree](https://git-scm.com/docs/git-worktree) create them with `git worktree add ../hotfix` and `../temp`.
 
 Worktrees made earlier under `.worktrees` in the main checkout, as `/fix` used to, can stay there until their pull
 requests are merged. To move one, run `git worktree move .worktrees/issue-N-<slug> ~/src/backend.worktrees/` from the
