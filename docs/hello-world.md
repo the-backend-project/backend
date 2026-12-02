@@ -172,9 +172,8 @@ work around.
   trusted blindly with `DATABASE_TRUST_SERVER_CERTIFICATE`. The certificate host name should be configurable, and
   a connection URL, the common way to attach a backing service, is not supported.
 - **SQL Server only.** The state machine also supports PostgreSQL, but the demo's configuration and deployment are
-  for SQL Server only. Locally on arm64 the only option for SQL Server is Azure SQL Edge 1.0.7, which Microsoft has
-  retired, while the build uses version 2.0.0, which is amd64-only, so local development and the build do not run the
-  same database.
+  for SQL Server only. The tests run on Azure SQL Edge 1.0.7, locally and in the build, as it is the only SQL Server
+  image that also runs on arm64. Microsoft has retired it.
 
 ### Admin processes
 

@@ -12,6 +12,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    # Fails a hanging build, e.g. a database that doesn't start, rather than waiting for GitHub's limit of 6 hours
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -26,6 +28,10 @@ jobs:
           cache: maven
       - name: Build Java artifacts and run any verifications
         run: mvn -B verify --file pom.xml -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+      # The container is removed when it stops, so its log is shown while it runs
+      - name: Show the database's log
+        if: failure()
+        run: docker logs mssql
 
   # Finds out which jobs the pull request affects. Changes to documentation only (docs/, Markdown files, the Zensical
   # configuration) skip the Maven builds. Both apps and their backoffices are built from the same modules, so only changes
@@ -155,6 +161,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    # Fails a hanging build, e.g. a database that doesn't start, rather than waiting for GitHub's limit of 6 hours
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -170,11 +178,17 @@ jobs:
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL
         run: mvn -B verify --file pom.xml -pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams' -Ddatabase=pgsql-jdbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+      # The container is removed when it stops, so its log is shown while it runs
+      - name: Show the database's log
+        if: failure()
+        run: docker logs postgres
 
   build-postgres-r2dbc:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    # Fails a hanging build, e.g. a database that doesn't start, rather than waiting for GitHub's limit of 6 hours
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -190,11 +204,17 @@ jobs:
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL through R2DBC
         run: mvn -B verify --file pom.xml -pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams' -Ddatabase=pgsql-r2dbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+      # The container is removed when it stops, so its log is shown while it runs
+      - name: Show the database's log
+        if: failure()
+        run: docker logs postgres
 
   build-postgres-vertx:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    # Fails a hanging build, e.g. a database that doesn't start, rather than waiting for GitHub's limit of 6 hours
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -210,3 +230,7 @@ jobs:
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL through the Vert.x client
         run: mvn -B verify --file pom.xml -pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams' -Ddatabase=pgsql-vertx -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+      # The container is removed when it stops, so its log is shown while it runs
+      - name: Show the database's log
+        if: failure()
+        run: docker logs postgres

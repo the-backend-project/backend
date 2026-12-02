@@ -185,7 +185,8 @@ Docker Desktop nor Docker Engine. Once per machine:
    ```
 
 3. Start the test databases on the host with `bin/start-mssql.sh` and `bin/start-postgres.sh`, with Docker or Podman.
-   They run on the host, not in the sandbox, because SQL Server can't run in the sandbox on Apple silicon. The kit
+   They run on the host, not in the sandbox, because SQL Server can't run in the sandbox on Apple silicon. A script
+   run again asks before it replaces the database it started earlier. The kit
    forwards ports 11433 and 15432 in the sandbox to the same ports on the host's `127.0.0.1`, so nothing else on the
    host may listen on them there, such as the port forwarding of another container runtime.
 
@@ -335,9 +336,9 @@ What the kit adds is more pages that can tell the agent what to do, and the agen
 lead from the sandbox to the host, and they are where such instructions could do harm:
 
 - The checkout is mounted, `.git` included, and the agent can write files there that the host runs later: a hook in
-  `.git/hooks`, which git runs at your next commit or checkout, the scripts in `bin`, the settings in `.mvn`, or run
-  configurations in `.idea`. Read an agent's changes before you run anything from its branch, and look at `.git/hooks`
-  now and then.
+  `.git/hooks`, which git runs at your next commit or checkout, the scripts in `bin`, the files in `test` that set up
+  the test databases, the settings in `.mvn`, or run configurations in `.idea`. Read an agent's changes before you run
+  anything from its branch, and look at `.git/hooks` now and then.
 - The [intellij-mcp](.agents/sandbox/intellij-mcp) kit lets the agent use the IDE on the host. Brave mode covers
   only shell commands and run configurations, not the tools that change files or run SQL queries. Leave out the tools
   you don't want the agent to have under Settings > AI > MCP Server > Exposed Tools, or add the kit only while you need
@@ -349,8 +350,12 @@ lead from the sandbox to the host, and they are where such instructions could do
   credentials, or deny the port, for `localhost` and for the address `127.0.0.1`, which also catches other names for
   that address (see `sbx policy deny network --help`). A kit can't be taken out of a sandbox again: that takes `sbx rm`
   and creating the sandbox anew.
-- The test databases run on the host, and the backend kit allows their ports. A superuser could run commands in the
-  database's container (`xp_cmdshell`, `COPY ... TO PROGRAM`), which reaches every port of the host's `localhost`
-  through the container runtime, past the sandbox's network policy. So the tests log in as `testadmin` and
-  `testlogin`, which own or use the `work` database only, and `bin/start-mssql.sh` and `bin/start-postgres.sh` give
-  `sa` and `postgres` a random password that is used to set up the database and kept nowhere.
+- The test databases run on the host, and the backend kit allows their ports. A superuser could reach out of the
+  database's container, e.g. with `COPY ... TO PROGRAM` in PostgreSQL, or with streaming jobs in Azure SQL Edge, and
+  the container reaches every port of the host's `localhost` through the container runtime, past the sandbox's network
+  policy. So the tests log in as `testadmin` and `testlogin`, which may only create schemas and tables in the `work`
+  database or use them, and `bin/start-mssql.sh` and `bin/start-postgres.sh` give `sa` and `postgres` a random
+  password, used to set up the database and kept only in the container's configuration on the host. This holds only
+  while the scripts in `bin` and the files in `test` are as on `main`: changed, they could give the tests' logins more
+  rights. The scripts show such changes and ask before they start a database, but an agent could change that check
+  too, so read the changes.
