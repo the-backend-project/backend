@@ -349,8 +349,8 @@ lead from the sandbox to the host, and they are where such instructions could do
   credentials, or deny the port, for `localhost` and for the address `127.0.0.1`, which also catches other names for
   that address (see `sbx policy deny network --help`). A kit can't be taken out of a sandbox again: that takes `sbx rm`
   and creating the sandbox anew.
-- The test databases run on the host, and the backend kit allows their ports. The tests log in as the superusers `sa`
-  and `postgres`, whose password is in the checkout, and a superuser can run commands in the database's container
-  (`xp_cmdshell`, `COPY ... TO PROGRAM`), which reaches every port of the host's `localhost` through the container
-  runtime, past the sandbox's network policy. Don't leave anything on the host's `localhost` that acts without asking
-  for credentials while the databases run, and stop them when you don't need them.
+- The test databases run on the host, and the backend kit allows their ports. A superuser could run commands in the
+  database's container (`xp_cmdshell`, `COPY ... TO PROGRAM`), which reaches every port of the host's `localhost`
+  through the container runtime, past the sandbox's network policy. So the tests log in as `testadmin` and
+  `testlogin`, which own or use the `work` database only, and `bin/start-mssql.sh` and `bin/start-postgres.sh` give
+  `sa` and `postgres` a random password that is used to set up the database and kept nowhere.

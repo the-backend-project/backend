@@ -24,3 +24,13 @@ IF DATABASE_PRINCIPAL_ID('HelloWorldBackoffice') IS NULL
     CREATE ROLE [HelloWorldBackoffice]
 ALTER ROLE [HelloWorldBackoffice] ADD MEMBER [hello_world_backoffice]
 GO
+-- The migrate admin processes, which create the schemas and grant the roles access to them. Owner of the database
+-- only, not sysadmin like sa, as in other environments.
+IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = 'hello_world_admin')
+    CREATE LOGIN [hello_world_admin] WITH PASSWORD = '$(HELLO_WORLD_ADMIN_PASSWORD)'
+GO
+USE [hello_world]
+IF DATABASE_PRINCIPAL_ID('hello_world_admin') IS NULL
+    CREATE USER [hello_world_admin] FOR LOGIN [hello_world_admin]
+ALTER ROLE [db_owner] ADD MEMBER [hello_world_admin]
+GO

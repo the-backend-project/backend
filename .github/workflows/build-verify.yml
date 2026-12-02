@@ -12,23 +12,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    services:
-      mssql:
-        image: mcr.microsoft.com/azure-sql-edge:2.0.0
-        ports:
-          - 11433:1433
-        env:
-          ACCEPT_EULA: Y
-          SA_PASSWORD: A_Str0ng_Required_Password
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Initialize test database
-        run: |
-          docker run --rm \
-            --network ${{ job.services.mssql.network }} \
-            --env=SA_PASSWORD=A_Str0ng_Required_Password \
-            "$(docker build -q test/mssql)"
+      # As locally, with a random password for sa, and the tests logging in as roles that can't run commands
+      - name: Start test database
+        run: bin/start-mssql.sh
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
@@ -166,25 +155,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18.4@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
-        ports:
-          - 15432:5432
-        env:
-          POSTGRES_PASSWORD: A_Str0ng_Required_Password
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Initialize test database
-        env:
-          PGPASSWORD: A_Str0ng_Required_Password
-        run: |
-          until psql -h localhost -p 15432 -U postgres -c 'SELECT 1' > /dev/null 2>&1; do
-            echo "postgres init: server not yet ready"
-            sleep 1
-          done
-          psql -h localhost -p 15432 -U postgres -v ON_ERROR_STOP=1 -f test/postgres/init.sql
+      # As locally, with a random password for postgres, and the tests logging in as roles that can't run commands
+      - name: Start test database
+        run: bin/start-postgres.sh
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
@@ -199,25 +175,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18.4@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
-        ports:
-          - 15432:5432
-        env:
-          POSTGRES_PASSWORD: A_Str0ng_Required_Password
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Initialize test database
-        env:
-          PGPASSWORD: A_Str0ng_Required_Password
-        run: |
-          until psql -h localhost -p 15432 -U postgres -c 'SELECT 1' > /dev/null 2>&1; do
-            echo "postgres init: server not yet ready"
-            sleep 1
-          done
-          psql -h localhost -p 15432 -U postgres -v ON_ERROR_STOP=1 -f test/postgres/init.sql
+      # As locally, with a random password for postgres, and the tests logging in as roles that can't run commands
+      - name: Start test database
+        run: bin/start-postgres.sh
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
@@ -232,25 +195,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18.4@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
-        ports:
-          - 15432:5432
-        env:
-          POSTGRES_PASSWORD: A_Str0ng_Required_Password
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Initialize test database
-        env:
-          PGPASSWORD: A_Str0ng_Required_Password
-        run: |
-          until psql -h localhost -p 15432 -U postgres -c 'SELECT 1' > /dev/null 2>&1; do
-            echo "postgres init: server not yet ready"
-            sleep 1
-          done
-          psql -h localhost -p 15432 -U postgres -v ON_ERROR_STOP=1 -f test/postgres/init.sql
+      # As locally, with a random password for postgres, and the tests logging in as roles that can't run commands
+      - name: Start test database
+        run: bin/start-postgres.sh
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
