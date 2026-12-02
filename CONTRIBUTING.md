@@ -60,6 +60,19 @@ them on PostgreSQL, start it with `bin/start-postgres.sh` and run the build with
 only, and its backoffice and the doc-diagrams module depend on it, so all three are left out. The tests of the core module that
 need a database are run by the database modules, each on its own database.
 
+The modules are built in parallel, one thread per CPU core, as `.mvn/maven.config` sets `-T 1C`. Add `-T 1` to build
+them one after the other, e.g. to read the output of one module at a time.
+
+A change seldom needs the whole build. To build and test only what it affects:
+
+- `-pl http-inbox -am` builds the module and the modules it depends on, and runs the tests of all of them. Add `-amd`
+  to build and test the modules that depend on it too.
+- `-Dtest=HttpInboxTest -Dsurefire.failIfNoSpecifiedTests=false` runs only that test class, or
+  `-Dtest='HttpInboxTest#whenRejected*'` some of its methods. The tests of the core module that need a database run in
+  the database modules, so run them with e.g. `-pl database-mssql -am -Dtest=ConditionalTriggerTest
+  -Dsurefire.failIfNoSpecifiedTests=false`.
+- `-rf :http-inbox` resumes a failed build from that module, once the modules before it are installed.
+
 ### Dependency checksums
 
 Every artifact Maven resolves (dependencies and plugins) is verified against the SHA-256 checksums pinned in

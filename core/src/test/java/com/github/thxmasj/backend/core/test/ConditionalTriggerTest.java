@@ -20,13 +20,21 @@ import com.github.thxmasj.backend.core.IndexEntityType;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.TransitionModel;
+import com.github.thxmasj.backend.core.database.DatabaseClient;
+import com.github.thxmasj.backend.core.database.Parameter;
+import com.github.thxmasj.backend.core.database.Row;
+import com.github.thxmasj.backend.core.internal.database.ConditionalTriggers;
 import com.github.thxmasj.backend.core.internal.database.EventsByEntityId;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 @Tag("database")
 public class ConditionalTriggerTest {
@@ -119,11 +127,18 @@ public class ConditionalTriggerTest {
 
   private String schema;
   private EventsByEntityId eventsByEntityId;
+  private ConditionalTriggers conditionalTriggers;
 
   private StateMachine stateMachine(String schema) {
-    this.schema = schema;
-    eventsByEntityId = Init.storage(schema, entityTypes()).eventsByEntityId();
+    storage(schema);
     return Init.stateMachine(schema, entityTypes());
+  }
+
+  private void storage(String schema) {
+    this.schema = schema;
+    var storage = Init.storage(schema, entityTypes());
+    eventsByEntityId = storage.eventsByEntityId();
+    conditionalTriggers = storage.conditionalTriggers();
   }
 
   private static List<EntityType> entityTypes() {
@@ -236,6 +251,12 @@ public class ConditionalTriggerTest {
     while (System.currentTimeMillis() < deadline && batchEventCount(machine, batchId) < expected) Thread.sleep(200);
   }
 
+  /// The waiting conditional triggers whose condition is met, which are the ones the worker fires as it polls. None
+  /// means that nothing fires, which the tests check like this rather than by waiting for the worker to poll.
+  private long metConditionalTriggerCount() {
+    return conditionalTriggers.execute(100).count().block();
+  }
+
   private int conditionalTriggerCount() {
     return Init.client().sql("SELECT CAST(COUNT(*) AS INT) AS N FROM \"" + schema + "\".\"ConditionalTrigger\"")
         .name("Test.ConditionalTriggers")
@@ -268,12 +289,15 @@ public class ConditionalTriggerTest {
   /// taken once: the transaction finding it gone when stored fails, rather than storing the events it triggers again
   @Test
   public void conditionalTriggerFiredByAnotherTransactionFirstIsTakenOnce() throws Exception {
-    this.schema = UUID.randomUUID().toString();
-    eventsByEntityId = Init.storage(schema, entityTypes()).eventsByEntityId();
+    storage(UUID.randomUUID().toString());
+    var polls = new AtomicInteger();
+    var pollsAtDeletion = new AtomicInteger(-1);
     // Deletes the trigger just before the transaction it fired is stored, as the other transaction would
-    var machine = Init.stateMachine(schema, entityTypes(), java.time.Clock.systemUTC(), new com.github.thxmasj.backend.core.JsonLinesListener(_ -> {}, java.time.Clock.systemUTC()), keys ->
+    var machine = Init.stateMachine(schema, entityTypes(), countingPolls(Init.client(), polls), java.time.Clock.systemUTC(), new com.github.thxmasj.backend.core.JsonLinesListener(_ -> {}, java.time.Clock.systemUTC()), keys ->
         keys.stream().anyMatch(key -> key.endsWith(BatchChecked.id().toString())) ?
-            Init.client().sql("DELETE FROM \"" + schema + "\".\"ConditionalTrigger\"").name("Test.DeleteConditionalTriggers").update().then() :
+            Init.client().sql("DELETE FROM \"" + schema + "\".\"ConditionalTrigger\"").name("Test.DeleteConditionalTriggers").update()
+                .doOnSuccess(_ -> pollsAtDeletion.set(polls.get()))
+                .then() :
             reactor.core.publisher.Mono.empty()
     );
     UUID key = UUID.randomUUID();
@@ -283,9 +307,11 @@ public class ConditionalTriggerTest {
     assertEquals(1, conditionalTriggerCount());
 
     machine.onEvent(trigger(OrderShipped, Order, order.entityId())).blockFirst();
+    // The worker polls again once it is done with the transaction which found the trigger gone
     long deadline = System.currentTimeMillis() + Duration.ofSeconds(10).toMillis();
-    while (System.currentTimeMillis() < deadline && conditionalTriggerCount() > 0) Thread.sleep(200);
-    Thread.sleep(2500);
+    while (System.currentTimeMillis() < deadline && (pollsAtDeletion.get() < 0 || polls.get() <= pollsAtDeletion.get()))
+      Thread.sleep(50);
+    assertTrue(pollsAtDeletion.get() >= 0 && polls.get() > pollsAtDeletion.get());
     assertEquals(0, conditionalTriggerCount());
     // Batch noted, which the fired Batch checked triggers, is not stored, as the transaction failed
     assertEquals(2, batchEventCount(machine, batch.entityId()));
@@ -306,7 +332,6 @@ public class ConditionalTriggerTest {
     // The check notes the batch once, which is stored
     awaitBatchEvents(machine, batch.entityId(), 3);
     assertEquals(0, conditionalTriggerCount());
-    Thread.sleep(2500);
     assertEquals(3, batchEventCount(machine, batch.entityId()));
   }
 
@@ -324,12 +349,12 @@ public class ConditionalTriggerTest {
 
     // Condition not met: no order is shipped, so the close event must wait
     machine.onEvent(trigger(BatchCloseRequestedWhenShipped, Batch, batchId), key).blockFirst();
-    Thread.sleep(2500);
+    assertEquals(0, metConditionalTriggerCount());
     assertEquals(2, batchEventCount(machine, batchId));
 
     // Condition still not met: only one of two orders is shipped
     machine.onEvent(trigger(OrderShipped, Order, order1.entityId())).blockFirst();
-    Thread.sleep(2500);
+    assertEquals(0, metConditionalTriggerCount());
     assertEquals(2, batchEventCount(machine, batchId));
 
     // Condition met: the waiting event fires within about a second
@@ -340,7 +365,7 @@ public class ConditionalTriggerTest {
     assertEquals(BatchClosed.name(), log.events().getLast().typeName());
 
     // The row was deleted with the fired event's change, so it is not fired again
-    Thread.sleep(2500);
+    assertEquals(0, conditionalTriggerCount());
     assertEquals(3, batchEventCount(machine, batchId));
   }
 
@@ -356,7 +381,7 @@ public class ConditionalTriggerTest {
 
     // Condition not met: the order is not shipped, so the close event waits
     machine.onEvent(trigger(SessionBatchCloseRequestedWhenShipped, Batch, batchId), key).blockFirst();
-    Thread.sleep(2500);
+    assertEquals(0, metConditionalTriggerCount());
     assertEquals(2, batchEventCount(machine, batchId));
 
     // Condition met: the event fires on the session's own entity
@@ -366,8 +391,8 @@ public class ConditionalTriggerTest {
     assertEquals(3, log.events().size());
     assertEquals(BatchClosed.name(), log.events().getLast().typeName());
 
-    // Not fired again
-    Thread.sleep(2500);
+    // Not fired again, as the row was deleted with the fired event's change
+    assertEquals(0, conditionalTriggerCount());
     assertEquals(3, batchEventCount(machine, batchId));
   }
 
@@ -386,7 +411,7 @@ public class ConditionalTriggerTest {
     // Condition not met: one order is cancelled, the other is neither shipped nor cancelled
     machine.onEvent(trigger(OrderCancelled, Order, order1.entityId())).blockFirst();
     machine.onEvent(trigger(BatchCloseRequestedWhenShippedOrCancelled, Batch, batchId), key).blockFirst();
-    Thread.sleep(2500);
+    assertEquals(0, metConditionalTriggerCount());
     assertEquals(2, batchEventCount(machine, batchId));
 
     // Condition met: one order is cancelled and the other is shipped
@@ -429,6 +454,32 @@ public class ConditionalTriggerTest {
 
     awaitBatchEvents(machine, batchId, 3);
     assertTrue(batchEventCount(machine, batchId) >= 3);
+  }
+
+  /// A client which counts the polls of the conditional trigger worker, the queries for the triggers whose condition
+  /// is met. The worker polls again only once it is done with the triggers it found.
+  private static DatabaseClient countingPolls(DatabaseClient client, AtomicInteger polls) {
+    return new DatabaseClient() {
+      @Override
+      public <T> Mono<T> one(String name, String sql, Map<String, Parameter<?>> parameters, Function<Row, T> rowMapper) {
+        return client.one(name, sql, parameters, rowMapper);
+      }
+
+      @Override
+      public <T> Flux<T> all(String name, String sql, Map<String, Parameter<?>> parameters, Function<Row, T> rowMapper) {
+        if (name.equals("ConditionalTriggers"))
+          return Flux.defer(() -> {
+            polls.incrementAndGet();
+            return client.all(name, sql, parameters, rowMapper);
+          });
+        return client.all(name, sql, parameters, rowMapper);
+      }
+
+      @Override
+      public Mono<Integer> update(String name, String sql, Map<String, Parameter<?>> parameters) {
+        return client.update(name, sql, parameters);
+      }
+    };
   }
 
 }

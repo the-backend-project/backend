@@ -131,8 +131,9 @@ public class CutOffReconciliationTest {
     // Payment request with automatic capture: authentication, authorisation (approved by the acquirer)
     request(machine, "/payments");
     await("payment authorisation to be sent to the acquirer", () -> receivedPaths.contains(authorisationPath()));
-    // Give the acquirer response time to be processed, so the authorisation request has its final event
-    Thread.sleep(3000);
+    // The approved authorisation is notified once the acquirer response is processed, so the authorisation request has
+    // its final event
+    await("approved authorisation to be notified", () -> receivedPaths.contains(ApprovedAuthorisation.name()));
 
     // Cut-off
     receivedPaths.clear();

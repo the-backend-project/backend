@@ -99,6 +99,19 @@ public class Init {
       Listener listener,
       java.util.function.Function<List<String>, Mono<Void>> delayer
   ) {
+    return stateMachine(schemaName, entityTypes, client, clock, listener, delayer);
+  }
+
+  /// @param client the client of the state machine, e.g. one wrapping [#client()] to see the queries it runs
+  /// @param delayer delays the storing of a transaction's changes, see [StateMachine]
+  public static StateMachine stateMachine(
+      String schemaName,
+      List<? extends EntityType> entityTypes,
+      DatabaseClient client,
+      Clock clock,
+      Listener listener,
+      java.util.function.Function<List<String>, Mono<Void>> delayer
+  ) {
     return new StateMachine(
         delayer,
         entityTypes,
