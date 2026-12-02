@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Start work on a GitHub issue. Use when the user says "Fix #N" (or invokes /fix N) — assigns the issue to the user and moves it to In Progress on the project board (if they have write access), creates a fresh branch off main in a worktree of its own, asks for confirmation of the plan unless the task is trivial, brings the documentation in line with the change, syncs with main, and opens a PR when the fix is complete.
+description: Start work on a GitHub issue. Use when the user says "Fix #N" (or invokes /fix N) — assigns the issue to the user and moves it to In Progress on the project board (if they have write access), names the branch of the worktree it was started in after the issue and bases it on main, asks for confirmation of the plan unless the task is trivial, brings the documentation in line with the change, syncs with main, and opens a PR when the fix is complete.
 argument-hint: <issue-number>
 ---
 
@@ -24,21 +24,42 @@ git remote -v
   with `git remote add upstream https://github.com/the-backend-project/backend.git` if
   it is missing), and branches are pushed to the fork (usually `origin`).
 
-1. **Check for earlier work on the issue.** The work happens in a worktree of its
-   own (step 5), so local changes in the main checkout don't matter and must be
-   left alone. Instead, look for a worktree or branch from an earlier start on the
-   issue:
+1. **Check that you were started in a worktree.** The skill doesn't create
+   worktrees: the user creates one, by hand or with the worktree option of
+   JetBrains Air, and starts the agent in it. Compare the two directories git
+   reports:
+
+   ```sh
+   git rev-parse --path-format=absolute --git-dir --git-common-dir
+   ```
+
+   If they are the same, you are in the main checkout. Stop there, without
+   creating a branch or switching to one, and tell the user why a worktree is
+   needed: the main checkout may hold their work in progress and is where other
+   issues' worktrees come from, so switching its branch would disturb them, and
+   each issue needs a directory of its own so that several can be worked on at
+   the same time. Ask them to start you again in a worktree, created with Air's
+   worktree option or by hand from the main checkout, in a directory outside it
+   (see CONTRIBUTING.md, "Working on issues with a coding agent"):
+
+   ```sh
+   git fetch <base>
+   git worktree add --no-track -b issue-N-<slug> <worktree-dir>/issue-N-<slug> <base>/main
+   ```
+
+   Then look for a worktree or branch from an earlier start on the issue:
 
    ```sh
    git worktree list
    git branch --list 'issue-N-*'
    ```
 
-   A worktree or branch found here may belong to another agent working on the issue
-   right now, in this checkout or another one. Never continue in it on your own:
-   tell the user what you found (path, branch, last commit, uncommitted changes) and
-   ask whether it is their earlier work. Continue in it (skip step 5) only if they
-   say so. Otherwise leave it untouched and work in a new worktree.
+   If the worktree you are in is on a branch for the issue, the user started you
+   there to continue it: continue. A different worktree or branch for the issue
+   may belong to another agent working on it right now. Never continue in it on
+   your own: tell the user what you found (path, branch, last commit, uncommitted
+   changes) and ask whether it is their earlier work. If they want to continue
+   there, ask them to start you in that worktree. Otherwise leave it untouched.
 
 2. **Read the issue:**
    `gh issue view N --json number,title,body,state,comments,assignees`.
@@ -52,7 +73,9 @@ git remote -v
    `air_set_session_title` with the title `N - <issue title>`, shortened if the
    issue title is long. The agent may reach Air's IDE tools through a tool that runs
    them by name (e.g. `air_set_session_title --title '360 - Fix the timeout'`).
-   Outside Air, or if the tool is unavailable, skip this.
+   If the call fails, or Air's tools are missing although you run in Air, as in a
+   sandbox that keeps Air's `jetbrains_air_ide` server out, tell the user that the
+   session wasn't named and why. Outside Air, skip this.
 
 3. **Assign it** to the user `gh` is logged in as:
    `gh issue edit N --add-assignee @me`
@@ -87,25 +110,36 @@ git remote -v
    the-backend-project --format json`. If the user can't write to the board, skip
    this step and say so.
 
-5. **Branch off `<base>/main` in a new worktree.** Never switch branches in the main
-   checkout: the user may have work in progress there, and other issues may be
-   worked on at the same time. From the root of the main checkout, create the
-   branch in a worktree under `.worktrees` (ignored by git):
+5. **Put the worktree's branch on `<base>/main`, named after the issue.** The
+   branch is `issue-N-<slug>`, where `<slug>` is the issue title lowercased,
+   non-alphanumerics replaced by `-`, trimmed to a few words (e.g.
+   `issue-136-timeout-rows-not-deleted`). Skip this step if the worktree is
+   already on a branch for the issue (step 1).
+
+   A worktree created with Air is on a branch Air named, starting from whatever
+   the main checkout had. If that branch has no commits of its own
+   (`git log <base>/main..HEAD` prints nothing) and `git status` shows no
+   changes, rename it and bring it up to date:
 
    ```sh
    git fetch <base>
-   git worktree add --no-track -b issue-N-<slug> .worktrees/issue-N-<slug> <base>/main
-   cd .worktrees/issue-N-<slug>
+   git branch -m issue-N-<slug>
+   git rebase <base>/main
    ```
 
-   `<slug>` is the issue title lowercased, non-alphanumerics replaced by `-`,
-   trimmed to a few words (e.g. `issue-136-timeout-rows-not-deleted`). If that
-   branch or worktree already exists and the user did not say it is theirs (step 1),
-   choose a different slug instead of reusing it.
+   If it has commits or changes, they may be the user's: ask before going on. If
+   a branch `issue-N-<slug>` already exists and the user did not say it is
+   theirs (step 1), choose a different slug instead of reusing it.
 
-   Do all the remaining steps in that worktree: edit files under its path and
-   run git, Maven and the docs build there. When searching the main checkout,
-   exclude `.worktrees` so other issues' worktrees don't show up.
+   Do all the remaining steps in this worktree: edit files under its path and
+   run git, Maven and the docs build there.
+
+   Don't rely on IntelliJ's MCP tools (`intellij`) for the code in the worktree.
+   They only work on projects open in the IDE, and nothing opens a worktree as a
+   project of its own, Air's worktree sessions included: for a worktree inside
+   the main checkout they quietly answer from the main checkout, and for one
+   outside it they fail. Read and search the worktree's files with the agent's
+   own tools instead.
 
 6. **Plan, and confirm the plan if it needs it.** Tell the user the branch name
    and the absolute path of the worktree, on a line of their own before any
@@ -179,16 +213,12 @@ git remote -v
    `--head <fork-owner>:issue-N-<slug>` to `gh pr create`.
 
    Include `Closes #N` in the body so that merging closes the issue. Tell the user
-   the PR's URL and the absolute path of the worktree again, since this is the
+   the PR's URL and the absolute path of the worktree, since this is the
    message they read at the end. If the fix is not complete, for example
    because a question is still open or tests fail, don't open a PR. Tell the
    user what is left instead.
 
    Leave the worktree in place after opening the PR, since review changes are
-   made there. Once the PR is merged, remove it and the local branch from the
-   root of the main checkout:
-
-   ```sh
-   git worktree remove .worktrees/issue-N-<slug>
-   git branch -D issue-N-<slug>
-   ```
+   made there. Removing it is up to the user once the PR is merged, in Air or
+   from the main checkout with `git worktree remove <path>` and
+   `git branch -D issue-N-<slug>`.
