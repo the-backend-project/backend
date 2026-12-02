@@ -191,8 +191,7 @@ the network, such as `perl`, `python` or `curl`, still ask, so agents look up de
   up to an hour, because builds with tests take longer than Vibe's default of five minutes, and lets Vibe edit and
   create files in the working directory without asking, as its `accept-edits` profile does. Vibe loads the project's
   settings and skills only once you trust the folder. It matches commands by their beginning, so it refuses
-  `mvn deploy` and `git push --force`, but not a deploy after other goals or options, e.g. `mvn clean deploy`, nor a
-  force push with the option after the remote, e.g. `git push origin --force`. Vibe checks each command of a chain
+  `git push --force`, but not a force push with the option after the remote, e.g. `git push origin --force`. Vibe checks each command of a chain
   such as `a && b` against the list, but asks for any command that uses shell variables or command substitution
   (`$(...)`), which is why the `/fix` skill passes values between commands literally. The file lists the migrations Vibe has
   applied to it, so that Vibe doesn't rewrite it. Put your own settings in `~/.vibe/config.toml`, and your own

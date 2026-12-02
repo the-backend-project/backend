@@ -39,7 +39,6 @@
       "Bash(gh pr create *)"
     ],
     "deny": [
-      "Bash(mvn *deploy*)",
       "Bash(git push *--force*)",
       "Bash(git push *-f)",
       "Bash(git push *-f *)"
