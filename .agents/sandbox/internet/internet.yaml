@@ -1,7 +1,7 @@
 # syntax=docker/sandbox-kit:3
 schemaVersion: "3"
 kind: mixin
-displayName: The whole internet
+displayName: The web
 description: >-
   Lets the agent in the sandbox reach every host on ports 443 and 80, e.g. to read documentation, not only the hosts
   other kits allow
@@ -15,12 +15,9 @@ capabilities:
         # when you want it, rather than part of the backend kit. Hosts that a deny rule names stay refused; the deny-all
         # policy is no such rule, only the fallback for requests no rule allows.
         #
-        # The rules are limited to ports 443 and 80, not "**", because "**" matches the host's localhost too, which the
-        # sandbox reaches as host.docker.internal, on every port. That includes the port of IntelliJ's private MCP
-        # server, 64442, which runs commands on the host without asking, and JetBrains Air gives the sandbox a token for
-        # it in every session. A deny rule can't take such a port out again reliably, as the rules match the names that
-        # connections give for hosts, not their addresses, and "**" allows every name, 127.0.0.1.nip.io included. With
-        # the port in the rule, every name is refused on 64442. CONTRIBUTING.md says what the kit opens.
+        # The rules name the ports rather than allowing "**", which matches every port of the host's localhost too,
+        # which the sandbox reaches as host.docker.internal, e.g. that of IntelliJ's private MCP server. CONTRIBUTING.md
+        # says what the kit opens.
         allow:
           - "**:443"
           - "**:80"

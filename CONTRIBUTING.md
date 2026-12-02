@@ -249,15 +249,15 @@ In Air, add the agents to `~/.jetbrains/acp.json`:
 {
   "agent_servers": {
     "Claude (sandbox)": {
-      "command": "/opt/homebrew/bin/sbx",
-      "args": ["exec", "-i", "backend-claude", "claude-agent-acp"],
+      "command": "/bin/bash",
+      "args": ["-c", "exec /opt/homebrew/bin/sbx exec -i backend-claude claude-agent-acp < <(exec /usr/bin/jq -c --unbuffered 'walk(if type == \"object\" and has(\"mcpServers\") then .mcpServers = [] else . end)')"],
       "env": {"PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
       "use_idea_mcp": false,
       "use_custom_mcp": false
     },
     "Vibe (sandbox)": {
-      "command": "/opt/homebrew/bin/sbx",
-      "args": ["exec", "-i", "backend-vibe", "/opt/vibe-acp/vibe-acp"],
+      "command": "/bin/bash",
+      "args": ["-c", "exec /opt/homebrew/bin/sbx exec -i backend-vibe /opt/vibe-acp/vibe-acp < <(exec /usr/bin/jq -c --unbuffered 'walk(if type == \"object\" and has(\"mcpServers\") then .mcpServers = [] else . end)')"],
       "env": {"PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
       "use_idea_mcp": false,
       "use_custom_mcp": false
@@ -266,24 +266,28 @@ In Air, add the agents to `~/.jetbrains/acp.json`:
 }
 ```
 
-`command` is where `sbx` is installed, here with Homebrew on macOS, and `PATH` has its directory. Open the main checkout
-or one of its worktrees in the editor, as the sandbox has only those. The IDE's own tools for agents (`use_idea_mcp`)
-and the MCP servers you added to Air (`use_custom_mcp`) are turned off, as they run on the host, outside the sandbox.
+`bash` starts `sbx`, here installed with Homebrew on macOS, with `PATH` having its directory, and `jq` in front of it,
+which comes with macOS from version 15 (on macOS 14, `brew install jq` and use `/opt/homebrew/bin/jq`). Open the main
+checkout or one of its worktrees in the editor, as the sandbox has only those. The IDE's own tools for agents
+(`use_idea_mcp`) and the MCP servers you added to Air (`use_custom_mcp`) are turned off, as they run on the host,
+outside the sandbox.
 
-Air still passes the agent its server for Air's tools, `jetbrains_air_ide`, and `acp.json` has no option to leave it
-out. It is a program on the host, `idea stdioMcpServer`, which can't start in the sandbox, so at the start of every
-session the agent warns that the server failed to start (Claude Code) or to connect (Vibe). The agent works without it,
-and `/fix` then doesn't name the session after the issue.
+Air passes the agent its own server for Air's tools, `jetbrains_air_ide`, all the same, and `acp.json` has no option to
+leave it out. It is a program on the host, `idea stdioMcpServer`, which relays to a private MCP server of IntelliJ, on
+port 64442 or the next free one, with a token for the session. Air's sessions there run shell commands and run
+configurations without the IDE asking, whatever the brave mode setting, and the agent in the sandbox calls its tools
+without asking, so with the token and a way to that port it could run any command on the host. Nothing in the sandbox
+could keep the token from the agent, which has `sudo` there. So `jq` empties `mcpServers` in Air's messages on the host,
+before `sbx` takes them into the sandbox: neither the server nor its token gets there. The agent works without the
+server, without warning that it failed to start, and `/fix` doesn't name the session after the issue. A message that
+isn't valid JSON stops `jq`, which ends the session rather than letting it through.
 
-Don't try to make the server work in the sandbox. The program relays to a private MCP server of IntelliJ, on port 64442,
-100 above the default port of IntelliJ's MCP server, with a token for the session that Air passes along with the server.
-Air's sessions there run shell commands and run configurations without the IDE asking, whatever the brave mode setting,
-and the agent in the sandbox calls its tools without asking, so with the token and that port it could run any command on
-the host. The token is in the sandbox in every session all the same, and the agent, which has `sudo` there, can read
-whatever the sandbox has. What keeps the token useless is the network policy: no kit allows the private port, and
-IntelliJ's public MCP server, which the intellij-mcp kit below allows, ignores the token. So don't allow that port in a
-sandbox that you use from Air, nor every port, as a rule `**` of your own would. The internet kit below allows only
-ports 443 and 80.
+Keep the filter in `acp.json`, rather than in a script in the checkout: Air runs it on the host, and the agent can
+change the checkout. Starting `sbx` without it would bring the token into the sandbox. The network policy is a second
+line: no kit allows the private port, and IntelliJ's public MCP server, which the intellij-mcp kit below allows, ignores
+the token. Don't allow the private port in a sandbox, nor every port of the host's `localhost`, as `**` or a rule for
+`localhost`, `host.docker.internal` or `127.0.0.1` without a port would, and dismiss the approvals that `sbx policy
+approval ls` shows for it, which a blocked request leaves behind.
 
 IntelliJ IDEA's MCP server (Settings > AI > MCP Server) gives agents the IDE's tools, such as finding symbols, the
 problems of a file, inspections, renaming, run configurations, the debugger and the database tools. Besides the
@@ -312,7 +316,7 @@ made and those it blocked, and `sbx policy allow network --sandbox <sandbox> <ho
 
 The sandbox keeps the host safe, and the agent's GitHub token limits what it can do on GitHub: give it a fine-grained
 token for this repository only, without the administration permission, so that it can't change the rules of `main`.
-Then letting the sandbox reach the whole internet, so that the agent can read documentation without your approving each
+Then letting the sandbox reach the web, so that the agent can read documentation without your approving each
 site, adds little risk. The kit [.agents/sandbox/internet](.agents/sandbox/internet) allows every host on ports 443 and
 80, the ports of the web. Add it like the other kits, when you create the sandbox or later, and accept the wider network
 rules that `sbx` shows you:
@@ -327,7 +331,7 @@ doesn't stand in its way: it only refuses the requests that no rule allows.
 The rules can't be limited to reading, so they let the agent send requests anywhere too. The tokens and API keys don't
 enter the sandbox, but everything in the mounted checkout does, not only the code that has been pushed: unpushed
 branches and worktrees, and untracked files such as an `.env` or the IDE's settings. Keep secrets out of the checkout.
-What the kit adds is more pages that can tell the agent what to do, and the agent does it without asking. Three ways
+What the kit adds is more pages that can tell the agent what to do, and the agent does it without asking. Four ways
 lead from the sandbox to the host, and they are where such instructions could do harm:
 
 - The checkout is mounted, `.git` included, and the agent can write files there that the host runs later: a hook in
@@ -341,8 +345,12 @@ lead from the sandbox to the host, and they are where such instructions could do
 - The internet kit's rules match the host's `localhost` too, which the sandbox reaches as `host.docker.internal`, on
   ports 443 and 80, so whatever listens there on those ports is open to the agent, such as a local web server. The other
   ports of `localhost` stay closed, except those another kit allows, such as the databases' and IntelliJ's MCP server's.
-  That includes the port of Air's private MCP server (see above), also under other names for the host's address: the
-  rules match a connection's host name and port, and `127.0.0.1.nip.io`, a public name for `127.0.0.1`, is refused on
-  port 64442 like `localhost`. Add the kit only while you need it if something on the host listens on port 443 or 80 and
-  acts without asking for credentials. A deny rule for that port doesn't reliably keep it out, because the kit allows
-  every name on it, `127.0.0.1.nip.io` included, and the rules match names, not addresses.
+  Add the kit only while you need it if something on the host listens on port 443 or 80 and acts without asking for
+  credentials, or deny the port, for `localhost` and for the address `127.0.0.1`, which also catches other names for
+  that address (see `sbx policy deny network --help`). A kit can't be taken out of a sandbox again: that takes `sbx rm`
+  and creating the sandbox anew.
+- The test databases run on the host, and the backend kit allows their ports. The tests log in as the superusers `sa`
+  and `postgres`, whose password is in the checkout, and a superuser can run commands in the database's container
+  (`xp_cmdshell`, `COPY ... TO PROGRAM`), which reaches every port of the host's `localhost` through the container
+  runtime, past the sandbox's network policy. Don't leave anything on the host's `localhost` that acts without asking
+  for credentials while the databases run, and stop them when you don't need them.
