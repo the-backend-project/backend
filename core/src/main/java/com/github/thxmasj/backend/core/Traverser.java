@@ -60,16 +60,6 @@ class Traverser {
     return currentState;
   }
 
-  /// Whether the last event of the log moved the entity to another state than the one it was in before the event.
-  /// False for an empty log.
-  boolean lastEventChangedState(EventLog eventLog) {
-    var events = eventLog.events();
-    if (events.isEmpty())
-      return false;
-    var before = new EventLog(eventLog.entityType(), eventLog.entityId(), events.subList(0, events.size() - 1));
-    return !currentState(before).equals(currentState(eventLog));
-  }
-
   private State targetState(State currentState, TransitionModel<?, ?> transition) {
     return transition.toState() != null ? transition.toState() : currentState; // toSelf
   }

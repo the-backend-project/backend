@@ -1172,21 +1172,17 @@ public class StateMachine implements AutoCloseable {
             .map(tuple -> {
               if (tuple.t2() != null)
                 return tuple;
-              var rejected = new RejectedEvent(
+              // The event may be accepted shortly, if the last event of the entity triggered an action, whose outcome
+              // is its next event
+              throw new RejectedEvent(
                   eventTrigger.eventType(),
                   tuple.t1(),
-                  tuple.t3()
+                  tuple.t3(),
+                  !tuple.t1().events().isEmpty() && !Replay.of(tuple.t1()).steps().getLast().performed().isEmpty()
               );
-              // The entity may not have reached a state accepting the event yet, so it is read again a few times. The
-              // event is rejected at once if the last event of the entity moved it to another state, as another event
-              // won the race for it, or if the entity is a new one, which nothing else can reach.
-              if (eventTrigger.entitySelector().apply(data).creationMode() == EntitySelector.CreationMode.AlwaysCreate
-                  || traversers.get(tuple.t1().entityType()).lastEventChangedState(tuple.t1()))
-                throw new FinalRejection(rejected);
-              throw rejected;
             })
             .retryWhen(RetrySpec.fixedDelay(3, Duration.ofMillis(500))
-                .filter(e -> e instanceof RejectedEvent)
+                .filter(e -> e instanceof RejectedEvent rejected && rejected.canRetry())
                 // Avoid the "Thundering Herd" problem
                 .jitter(1.0)
                 .doAfterRetry(signal -> Debug.log(
@@ -1195,7 +1191,6 @@ public class StateMachine implements AutoCloseable {
                 // Rethrow the exception on exhaustion so it can be handled downstream
                 .onRetryExhaustedThrow((_, signal) -> signal.failure())
             )
-            .onErrorMap(FinalRejection.class, FinalRejection::rejected)
             .map(tuple -> new InputStep<>(
                 null,
                 tail,
@@ -1211,21 +1206,6 @@ public class StateMachine implements AutoCloseable {
                 tail.inputStep().transaction()
             ))
     );
-  }
-
-  /// A rejection of a triggered event which reading the entity again can't change, so it is not retried
-  private static final class FinalRejection extends RuntimeException {
-
-    private final RejectedEvent rejected;
-
-    FinalRejection(RejectedEvent rejected) {
-      super(rejected.getMessage(), rejected, false, false);
-      this.rejected = rejected;
-    }
-
-    RejectedEvent rejected() {
-      return rejected;
-    }
   }
 
   public static class CircularChange extends RuntimeException {
@@ -1269,6 +1249,7 @@ public class StateMachine implements AutoCloseable {
     private final EntityType entityType;
     private final UUID entityId;
     private final State currentState;
+    private final boolean canRetry;
 
     private static String prefixMessage(EventType<?, ?> eventType, EntityType entityType, UUID entityId) {
       return String.format(
@@ -1280,6 +1261,12 @@ public class StateMachine implements AutoCloseable {
     }
 
     public RejectedEvent(EventType<?, ?> eventType, EventLog eventLog, State currentState) {
+      this(eventType, eventLog, currentState, false);
+    }
+
+    /// @param canRetry whether the state of the entity is expected to change shortly, so the event may be accepted if
+    ///                 it is tried again
+    public RejectedEvent(EventType<?, ?> eventType, EventLog eventLog, State currentState, boolean canRetry) {
       super(String.format(
           "%s for state [%s] (%s)",
           prefixMessage(eventType, eventLog.entityType(), eventLog.entityId()),
@@ -1291,6 +1278,7 @@ public class StateMachine implements AutoCloseable {
       this.entityType = eventLog.entityType();
       this.entityId = eventLog.entityId();
       this.currentState = currentState;
+      this.canRetry = canRetry;
     }
 
     public RejectedEvent(
@@ -1311,6 +1299,7 @@ public class StateMachine implements AutoCloseable {
       this.entityType = entityType;
       this.entityId = entityId;
       this.currentState = currentState;
+      this.canRetry = false;
     }
 
     RejectedEvent(EventType<?, ?> eventType, UnknownEntity unknownEntity) {
@@ -1324,10 +1313,17 @@ public class StateMachine implements AutoCloseable {
       this.entityType = unknownEntity.entityType();
       this.entityId = unknownEntity.id();
       this.currentState = null;
+      this.canRetry = false;
     }
 
     public Reason reason() {
       return reason;
+    }
+
+    /// Whether the event may be accepted if it is tried again shortly, as the state of the entity is expected to
+    /// change: its last event triggered an action, whose outcome is the entity's next event
+    public boolean canRetry() {
+      return canRetry;
     }
 
     public EventType<?, ?> eventType() {
