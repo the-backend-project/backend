@@ -1173,12 +1173,15 @@ public class StateMachine implements AutoCloseable {
               if (tuple.t2() != null)
                 return tuple;
               // The event may be accepted shortly, if the last event of the entity triggered an action, whose outcome
-              // is its next event
+              // is its next event. The last event is found by its number, as the steps of a replay are in the order of
+              // the events' timestamps, which may differ from that of their numbers if the clocks of instances differ.
+              EventLog log = tuple.t1();
               throw new RejectedEvent(
                   eventTrigger.eventType(),
-                  tuple.t1(),
+                  log,
                   tuple.t3(),
-                  !tuple.t1().events().isEmpty() && !Replay.of(tuple.t1()).steps().getLast().performed().isEmpty()
+                  Replay.of(log).steps().stream()
+                      .anyMatch(step -> step.event().eventNumber() == log.lastEventNumber() && !step.performed().isEmpty())
               );
             })
             .retryWhen(RetrySpec.fixedDelay(3, Duration.ofMillis(500))
