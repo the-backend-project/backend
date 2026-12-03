@@ -100,7 +100,11 @@ retried on the new event logs.
 
 A transition has four kinds of triggers:
 
-* **Event triggers** trigger an event on another entity, in the same transaction.
+* **Event triggers** trigger an event on another entity, in the same transaction. If the other entity's current state
+  has no transition on the event, the entity may not have reached a state that has one yet, so its event log is read
+  again, up to three times, about half a second apart, before the event is rejected. The event is rejected at once,
+  though, if the last event of the entity moved it to another state, as another event got there first, or if the
+  entity is a new one (`AlwaysCreate`), which no other event can reach.
 * **Delayed triggers** (`.after(delay)`) trigger an event on the entity after a delay, unless it has received another
   event first. They are stored in the database and fired by a worker of every state machine instance. Timeouts and
   retries are built from them. An entity has at most one pending delayed trigger, which the next event stored on it

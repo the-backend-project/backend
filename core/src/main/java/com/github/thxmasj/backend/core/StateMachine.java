@@ -1172,11 +1172,18 @@ public class StateMachine implements AutoCloseable {
             .map(tuple -> {
               if (tuple.t2() != null)
                 return tuple;
-              throw new RejectedEvent(
+              var rejected = new RejectedEvent(
                   eventTrigger.eventType(),
                   tuple.t1(),
                   tuple.t3()
               );
+              // The entity may not have reached a state accepting the event yet, so it is read again a few times. The
+              // event is rejected at once if the last event of the entity moved it to another state, as another event
+              // won the race for it, or if the entity is a new one, which nothing else can reach.
+              if (eventTrigger.entitySelector().apply(data).creationMode() == EntitySelector.CreationMode.AlwaysCreate
+                  || traversers.get(tuple.t1().entityType()).lastEventChangedState(tuple.t1()))
+                throw new FinalRejection(rejected);
+              throw rejected;
             })
             .retryWhen(RetrySpec.fixedDelay(3, Duration.ofMillis(500))
                 .filter(e -> e instanceof RejectedEvent)
@@ -1188,6 +1195,7 @@ public class StateMachine implements AutoCloseable {
                 // Rethrow the exception on exhaustion so it can be handled downstream
                 .onRetryExhaustedThrow((_, signal) -> signal.failure())
             )
+            .onErrorMap(FinalRejection.class, FinalRejection::rejected)
             .map(tuple -> new InputStep<>(
                 null,
                 tail,
@@ -1203,6 +1211,21 @@ public class StateMachine implements AutoCloseable {
                 tail.inputStep().transaction()
             ))
     );
+  }
+
+  /// A rejection of a triggered event which reading the entity again can't change, so it is not retried
+  private static final class FinalRejection extends RuntimeException {
+
+    private final RejectedEvent rejected;
+
+    FinalRejection(RejectedEvent rejected) {
+      super(rejected.getMessage(), rejected, false, false);
+      this.rejected = rejected;
+    }
+
+    RejectedEvent rejected() {
+      return rejected;
+    }
   }
 
   public static class CircularChange extends RuntimeException {
