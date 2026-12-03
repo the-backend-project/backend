@@ -188,3 +188,31 @@ details.related > summary .by { color: rgba(0, 0, 0, 0.6); }
 details.related > .body { padding: 0.2rem 0.9rem 0.8rem; }
 
 .message { max-width: 40rem; margin: 2rem auto; }
+
+/* The sequence diagram of an entity, an inline SVG whose colours are set here, so they follow the dark scheme */
+div.sequence { overflow-x: auto; padding: 0.4rem 0; }
+svg.sequence { display: block; font: 13px Roboto, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif; }
+svg.sequence rect.participant { fill: var(--pale); stroke: var(--primary); }
+svg.sequence text.participant { fill: #000000; }
+svg.sequence line.lifeline { stroke: var(--primary); stroke-dasharray: 4 4; }
+svg.sequence rect.band { fill: color-mix(in srgb, var(--pale) 25%, transparent); stroke: var(--primary-light); }
+svg.sequence text.band { fill: var(--fg-light); font-size: 11px; }
+svg.sequence .message { fill: none; stroke: var(--fg); stroke-width: 1.2; }
+svg.sequence .message.async { stroke-dasharray: 5 3; }
+svg.sequence path.head { fill: var(--fg); }
+svg.sequence path.open { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+svg.sequence text.label { fill: var(--fg); }
+svg.sequence text.deduced { font-style: italic; }
+svg.sequence text.rolled-back { text-decoration: line-through; }
+/* The colours of the diagrams of the documentation site */
+svg.sequence text.reversal { fill: #7A0000; }
+svg.sequence text.warning { fill: #7A5200; }
+svg.sequence text.error { fill: #C45200; }
+svg.sequence text.critical { fill: #B00000; }
+
+@media (prefers-color-scheme: dark) {
+  svg.sequence text.reversal { fill: #FF8A80; }
+  svg.sequence text.warning { fill: #F2C94C; }
+  svg.sequence text.error { fill: #FF9640; }
+  svg.sequence text.critical { fill: #FF5C5C; }
+}

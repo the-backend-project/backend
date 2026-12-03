@@ -101,6 +101,7 @@ and role are not shared with it.
 | `/backoffice/search?q=` | The entities found by a text: the entity with it as entity id, the entities having it as an id, e.g. a client id, and the entities indexed by it |
 | `/backoffice/models/{id}` | The latest entities of an entity type, 25 at a time. Entity ids are time ordered, so they are listed in the order they were created. |
 | `/backoffice/entities/{id}` | An entity: its events with their data, its ids and index keys, the event it waits for and the entities it refers to and is referred to by |
+| `/backoffice/entities/{id}/sequence` | The [sequence diagram](#sequence-diagram-of-an-entity) of an entity, loaded into its page when opened |
 
 The data of an event is shown as its data type marshalled it: JSON indented, HTTP messages as text, and other bytes as
 text if they are UTF-8 and as hexadecimal otherwise. Entity ids in the data are links to the entities. The data is
@@ -118,6 +119,26 @@ Content-Security-Policy allowing scripts, styles and images of the backoffice on
 sites, and htmx is
 configured not to evaluate scripts or add styles. The sign-out is a form posted to `/backoffice/signout`, which the
 `SameSite=Lax` session cookie protects from other sites.
+
+### Sequence diagram of an entity
+
+The page of an entity has its sequence diagram, as the [diagram module](diagrams.md#sequence-diagrams-of-event-logs)
+draws it: what happened to the entity and the entities referring to it, such as its inbox and outbox requests,
+transaction by transaction, with the events they triggered on each other and the actions they ran. The logs are
+replayed with `Replay` of the core library and the entity types the backoffice was given, so the steps of the entities
+which aren't stored, such as the routing of an inbox request, are deduced as well. Replaying takes a while for a long
+log, so the diagram is loaded by htmx when its section is opened, not with the page.
+
+The backoffice draws the diagram as SVG itself rather than with PlantUML, which is never a dependency of the libraries
+or apps, and measures text with AWT, which the native image built from `scratch` doesn't have. A sequence diagram needs
+no layout engine: the lifelines are columns and the messages rows, so it is drawn in the same way, with the sessions
+named in the label of each transaction rather than drawn as boxes.
+
+- The logs of the first 20 entities referring to the entity are replayed with its own. The diagram tells how many more
+  there are.
+- An entity whose log has events of types the backoffice doesn't know, e.g. of another version of the application,
+  can't be replayed, so there is no diagram, and the section tells which types are unknown. The same goes for a log
+  which has no transition for one of its events, and for more than 500 events, which would be too long to read.
 
 ## Signing in
 
