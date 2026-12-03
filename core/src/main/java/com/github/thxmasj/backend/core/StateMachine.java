@@ -82,14 +82,20 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 import reactor.core.publisher.Sinks.Many;
+import reactor.util.retry.Retry;
 import reactor.util.retry.RetrySpec;
 
 public class StateMachine implements AutoCloseable {
 
   private static final int MAX_CONDITIONAL_TRIGGERS_PER_POLL = 10;
-  /// The longest time triggering an event rejected for the state of its entity is retried, whatever the timeout of
-  /// the action which may change the state (see [RejectedEvent#canRetry()])
+  /// The longest time triggering events rejected for the state of their entities is retried in the processing of an
+  /// event given to [#onEvent(Immediate, Object)], whatever the timeouts of the actions which may change the states
+  /// (see [RejectedEvent#canRetry()]), and however often the event is calculated again
   private static final Duration MAX_RETRY_DURATION = Duration.ofSeconds(10);
+  /// The key in the Reactor context of the [System#nanoTime()] until which triggering an event rejected for the state
+  /// of its entity may be retried. Without it, as for the events fired by the workers, which handle one trigger at a
+  /// time, it isn't retried.
+  private static final String RETRY_DEADLINE = "RetryDeadline";
 
   private final Function<List<String>, Mono<Void>> delayer;
   private final Clock clock;
@@ -452,7 +458,9 @@ public class StateMachine implements AutoCloseable {
     EntityType target = eventTrigger.entityType();
     if (target != null && !(target instanceof EntityTypeGroup) && !runs(target))
       return Flux.error(resolved.notRun(target, "the state machine"));
-    return Flux.defer(() -> onEvent(eventTrigger.correlationId(input), eventTrigger, input, null));
+    return Flux.defer(() -> onEvent(eventTrigger.correlationId(input), eventTrigger, input, null))
+        // Outside the retry of the event on the event number, so its attempts share the deadline
+        .contextWrite(ctx -> ctx.put(RETRY_DEADLINE, System.nanoTime() + MAX_RETRY_DURATION.toNanos()));
   }
 
   /// Whether the state machine runs the entity type, the same instance as it was given or found. Another instance
@@ -1170,8 +1178,8 @@ public class StateMachine implements AutoCloseable {
           }
           return Mono.just(ctx);
         }
-    ).flatMap(_ -> {
-      long started = System.nanoTime();
+    ).flatMap(ctx -> {
+      Long retryDeadline = ctx.getOrDefault(RETRY_DEADLINE, null);
       return eventLog(eventTrigger, data, tail)
             .map(eventLog -> transitionModel(eventLog, eventTrigger.eventType()))
             .map(tuple -> {
@@ -1194,13 +1202,14 @@ public class StateMachine implements AutoCloseable {
                       .anyMatch(deadline -> deadline.map(now::isBefore).orElse(true))
               );
             })
-            // Triggered again until the event is accepted, or its rejection can't be retried, e.g. once the timeout of
-            // the action has passed, but for at most MAX_RETRY_DURATION in all
-            .retryWhen(RetrySpec.fixedDelay(Long.MAX_VALUE, Duration.ofMillis(500))
+            // Triggered again, with a growing delay, until the event is accepted, its rejection can't be retried, e.g.
+            // once the timeout of the action has passed, or the deadline of the processing has passed
+            .retryWhen(Retry.backoff(Long.MAX_VALUE, Duration.ofMillis(500))
+                .maxBackoff(Duration.ofSeconds(2))
                 .filter(e -> e instanceof RejectedEvent rejected && rejected.canRetry()
-                    && System.nanoTime() - started < MAX_RETRY_DURATION.toNanos())
+                    && retryDeadline != null && System.nanoTime() - retryDeadline < 0)
                 // Avoid the "Thundering Herd" problem
-                .jitter(1.0)
+                .jitter(0.5)
                 .doAfterRetry(signal -> Debug.log(
                     System.currentTimeMillis() + ": Retried (" + signal.totalRetries() + ") due to " + signal.failure()
                         .getMessage()))
@@ -1337,7 +1346,7 @@ public class StateMachine implements AutoCloseable {
     /// Whether the event may be accepted if it is tried again shortly, as the state of the entity is expected to
     /// change: its last event triggered an action, whose outcome is the entity's next event, and the timeout of the
     /// action (see [Action#timeout()]), if it has one, hasn't passed since the event. Triggering the event is retried
-    /// for at most 10 s in all.
+    /// only in the processing of an event given to [StateMachine#onEvent(Immediate, Object)], for at most 10 s in all.
     public boolean canRetry() {
       return canRetry;
     }

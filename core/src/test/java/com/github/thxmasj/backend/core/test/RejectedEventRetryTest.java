@@ -6,7 +6,9 @@ import static com.github.thxmasj.backend.core.EventTrigger.trigger;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.DataType;
@@ -45,7 +47,7 @@ import reactor.core.publisher.Mono;
 @Tag("database")
 public class RejectedEventRetryTest {
 
-  enum States implements State { Shut, Opening, Open, Inside }
+  enum States implements State { Shut, Opening, Open, Waiting, Inside }
 
   static EventType<Void, Void> Installed = EventType.of("Installed", UUID.fromString("7c1e5a3b-2d4f-4e8a-9b6c-0f2e4a6c8d11"));
   /// Runs the action opening the gate
@@ -55,6 +57,8 @@ public class RejectedEventRetryTest {
   /// The outcome of the actions
   static EventType<String, String> Opened = EventType.of("Opened", UUID.fromString("b05c9e7f-6a8d-4c2e-9f4a-4d6e8a0c2b33"), DataType.string());
   static EventType<Void, Void> Passed = EventType.of("Passed", UUID.fromString("d27e0a9b-8c0f-4e4a-8b6c-6f8a0c2e4d44"));
+  /// Triggers [#Arrived] at once, fired by the worker of delayed triggers
+  static EventType<UUID, UUID> ArrivalScheduled = EventType.of("Arrival scheduled", UUID.fromString("6e8a0c2b-4d6f-4b8a-9c0e-3a5c7e9b1d99"), DataType.uuid());
   /// Triggers [#Passed] on the gate of the id
   static EventType<UUID, UUID> Arrived = EventType.of("Arrived", UUID.fromString("f49a2c0d-0e2b-4a6c-9d8e-8b0c2e4a6f55"), DataType.uuid());
 
@@ -86,6 +90,16 @@ public class RejectedEventRetryTest {
 
   static EntityType Visitor = EntityType.of("Visitor", UUID.fromString("3c8e6a4b-4d6f-4a0e-9c2a-2f4b6d8e0a77"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
       Begin, List.of(
+          onEvent(Arrived).to(States.Inside)
+              .assembleInput()
+              .trigger(Passed).on(Gate).identifiedBy(gateId -> entityId(gateId))
+              .output(d -> d.t1()),
+          onEvent(ArrivalScheduled).to(States.Waiting)
+              .assembleInput()
+              .trigger(Arrived).with(gateId -> gateId).after(_ -> Duration.ZERO)
+              .output(d -> d)
+      ),
+      States.Waiting, List.of(
           onEvent(Arrived).to(States.Inside)
               .assembleInput()
               .trigger(Passed).on(Gate).identifiedBy(gateId -> entityId(gateId))
@@ -225,6 +239,42 @@ public class RejectedEventRetryTest {
 
       assertEquals(Passed, rejected.eventType());
       assertFalse(rejected.canRetry());
+      assertEquals(readsBefore + 1, reads.of(gateId));
+    } finally {
+      released.complete(null);
+    }
+  }
+
+  /// The workers handle one trigger at a time, so an event they fire isn't triggered again while the outcome of an
+  /// action is pending, which could hold up the other triggers. The delayed trigger is tried again later instead.
+  @Test
+  public void eventRejectedInTheProcessingOfADelayedTriggerIsNotTriedAgain() throws Exception {
+    String correlationId = UUID.randomUUID().toString();
+    Reads reads = new Reads();
+    CompletableFuture<Throwable> failed = new CompletableFuture<>();
+    // The outcome of the action is held until the end of the test, so it is pending when the event is triggered
+    CompletableFuture<Void> released = new CompletableFuture<>();
+    StateMachine machine = Init.stateMachine(
+        UUID.randomUUID().toString(),
+        List.of(Gate, Visitor),
+        reads.counting(Init.client()),
+        Clock.systemUTC(),
+        new Listener() {
+          @Override public void processNextDelayedTriggerFailed(Throwable t) {failed.complete(t);}
+        },
+        keys -> keys.contains(correlationId + "-" + Opened.id()) ? Mono.fromFuture(released) : Mono.empty()
+    );
+    UUID gateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
+    machine.onEvent(trigger(OpeningRequested, Gate, gateId).withCorrelationId(correlationId), "open").blockFirst(Duration.ofSeconds(20));
+    int readsBefore = reads.of(gateId);
+
+    try {
+      machine.onEvent(trigger(ArrivalScheduled, Visitor), gateId).blockFirst(Duration.ofSeconds(20));
+
+      RejectedEvent rejected = assertInstanceOf(RejectedEvent.class, failed.get(20, TimeUnit.SECONDS));
+      assertEquals(Passed, rejected.eventType());
+      // It could be retried, as the outcome of the action is pending, but not by a worker
+      assertTrue(rejected.canRetry());
       assertEquals(readsBefore + 1, reads.of(gateId));
     } finally {
       released.complete(null);
