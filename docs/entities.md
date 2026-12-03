@@ -102,8 +102,8 @@ A transition has four kinds of triggers:
 
 * **Event triggers** trigger an event on another entity, in the same transaction. If the other entity's current state
   has no transition on the event, the event is rejected (`RejectedEvent`). If the last event of the entity triggered
-  an action, though, the entity's state will change shortly, with the outcome of the action, so its event log is read
-  again up to three times, about half a second apart, before the event is rejected (`RejectedEvent.canRetry()`).
+  an action, though, the entity's state will change shortly, with the outcome of the action, so triggering the event
+  is retried up to three times, about half a second apart, before it is rejected (`RejectedEvent.canRetry()`).
 * **Delayed triggers** (`.after(delay)`) trigger an event on the entity after a delay, unless it has received another
   event first. They are stored in the database and fired by a worker of every state machine instance. Timeouts and
   retries are built from them. An entity has at most one pending delayed trigger, which the next event stored on it
