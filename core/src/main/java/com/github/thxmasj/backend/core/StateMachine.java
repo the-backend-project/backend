@@ -1172,27 +1172,31 @@ public class StateMachine implements AutoCloseable {
             .map(tuple -> {
               if (tuple.t2() != null)
                 return tuple;
-              // The event may be accepted shortly, if the last event of the entity triggered an action, whose outcome
-              // is its next event. The last event is found by its number, as the steps of a replay are in the order of
-              // the events' timestamps, which may differ from that of their numbers if the clocks of instances differ.
+              // The event may be accepted shortly, if the last event of the entity triggered an action whose timeout
+              // hasn't passed since, as its outcome is the entity's next event. The last event is found by its number,
+              // as the steps of a replay are in the order of the events' timestamps, which may differ from that of
+              // their numbers if the clocks of instances differ.
               EventLog log = tuple.t1();
+              ZonedDateTime now = ZonedDateTime.now(clock);
               throw new RejectedEvent(
                   eventTrigger.eventType(),
                   log,
                   tuple.t3(),
                   Replay.of(log).steps().stream()
-                      .anyMatch(step -> step.event().eventNumber() == log.lastEventNumber() && !step.performed().isEmpty())
+                      .filter(step -> step.event().eventNumber() == log.lastEventNumber())
+                      .flatMap(step -> step.performed().stream().map(p -> step.event().timestamp().plus(p.action().timeout())))
+                      .anyMatch(now::isBefore)
               );
             })
-            .retryWhen(RetrySpec.fixedDelay(3, Duration.ofMillis(500))
+            // Triggered again until the event is accepted, or its rejection can't be retried, e.g. once the timeout of
+            // the action has passed
+            .retryWhen(RetrySpec.fixedDelay(Long.MAX_VALUE, Duration.ofMillis(500))
                 .filter(e -> e instanceof RejectedEvent rejected && rejected.canRetry())
                 // Avoid the "Thundering Herd" problem
                 .jitter(1.0)
                 .doAfterRetry(signal -> Debug.log(
                     System.currentTimeMillis() + ": Retried (" + signal.totalRetries() + ") due to " + signal.failure()
                         .getMessage()))
-                // Rethrow the exception on exhaustion so it can be handled downstream
-                .onRetryExhaustedThrow((_, signal) -> signal.failure())
             )
             .map(tuple -> new InputStep<>(
                 null,
@@ -1324,7 +1328,8 @@ public class StateMachine implements AutoCloseable {
     }
 
     /// Whether the event may be accepted if it is tried again shortly, as the state of the entity is expected to
-    /// change: its last event triggered an action, whose outcome is the entity's next event
+    /// change: its last event triggered an action, whose outcome is the entity's next event, and the timeout of the
+    /// action (see [Action#timeout()]) hasn't passed since the event
     public boolean canRetry() {
       return canRetry;
     }

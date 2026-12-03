@@ -5,6 +5,7 @@ import io.netty.handler.codec.http.HttpMethod;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import reactor.core.publisher.Mono;
@@ -37,6 +38,12 @@ public class NettyHttpClient implements HttpClient {
   @Override
   public Set<String> fixedHeaders() {
     return fixedHeaderNames;
+  }
+
+  /// The response timeout of the Netty client, if it has one (see `NettyHttpClientBuilder#responseTimeout(Duration)`)
+  @Override
+  public Optional<Duration> timeout() {
+    return Optional.ofNullable(nettyHttpClient.configuration().responseTimeout());
   }
 
   @Override

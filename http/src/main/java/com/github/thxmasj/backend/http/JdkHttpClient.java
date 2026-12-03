@@ -5,6 +5,7 @@ import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
 import reactor.core.publisher.Mono;
@@ -25,6 +26,12 @@ public final class JdkHttpClient implements HttpClient {
   private static final Set<String> restrictedHeaders = Set.of("connection", "content-length", "expect", "host", "upgrade");
 
   private final java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder().connectTimeout(timeout).build();
+
+  /// 10 s, the timeout of each request
+  @Override
+  public Optional<Duration> timeout() {
+    return Optional.of(timeout);
+  }
 
   @Override
   public Mono<HttpResponse<byte[]>> exchange(HttpRequest<byte[]> message) {

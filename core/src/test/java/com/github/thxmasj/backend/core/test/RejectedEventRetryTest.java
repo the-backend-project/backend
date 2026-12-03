@@ -38,9 +38,9 @@ import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-/// A triggered event rejected for the state of its entity is tried again only if the last event of the entity
-/// triggered an action, whose outcome, the entity's next event, may take it to a state accepting the event. Otherwise
-/// it is rejected at once.
+/// Triggering an event rejected for the state of its entity is retried only if the last event of the entity triggered
+/// an action whose timeout hasn't passed, as its outcome, the entity's next event, may take the entity to a state
+/// accepting the event. Otherwise it is rejected at once.
 @Tag("database")
 public class RejectedEventRetryTest {
 
@@ -49,7 +49,9 @@ public class RejectedEventRetryTest {
   static EventType<Void, Void> Installed = EventType.of("Installed", UUID.fromString("7c1e5a3b-2d4f-4e8a-9b6c-0f2e4a6c8d11"));
   /// Runs the action opening the gate
   static EventType<String, String> OpeningRequested = EventType.of("Opening requested", UUID.fromString("9e3a7c5d-4f6b-4a0c-8d2e-2b4c6e8a0f22"), DataType.string());
-  /// The outcome of the action
+  /// Runs the action opening the gate, with a timeout which has passed as soon as the action is triggered
+  static EventType<String, String> HastyOpeningRequested = EventType.of("Hasty opening requested", UUID.fromString("5b7d9f1a-3c5e-4f7a-8b9c-1d3e5f7a9b88"), DataType.string());
+  /// The outcome of the actions
   static EventType<String, String> Opened = EventType.of("Opened", UUID.fromString("b05c9e7f-6a8d-4c2e-9f4a-4d6e8a0c2b33"), DataType.string());
   static EventType<Void, Void> Passed = EventType.of("Passed", UUID.fromString("d27e0a9b-8c0f-4e4a-8b6c-6f8a0c2e4d44"));
   /// Triggers [#Passed] on the gate of the id
@@ -62,9 +64,20 @@ public class RejectedEventRetryTest {
     }
   };
 
+  static Action<String> hastyOpening = new Action<>() {
+    @Override public String name() {return "Hasty opening";}
+    @Override public Mono<InputEvent<?>> execute(String data) {
+      return Mono.just(new InputEvent<>(Opened, data));
+    }
+    @Override public Duration timeout() {return Duration.ZERO;}
+  };
+
   static EntityType Gate = EntityType.of("Gate", UUID.fromString("1a6c4e2f-2b4d-4f8c-8a0e-0d2f4b6c8e66"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
       Begin, List.of(onEvent(Installed).to(States.Shut).output()),
-      States.Shut, List.of(onEvent(OpeningRequested).to(States.Opening).assembleInput().trigger(opening).with(d -> d).output(d -> d)),
+      States.Shut, List.of(
+          onEvent(OpeningRequested).to(States.Opening).assembleInput().trigger(opening).with(d -> d).output(d -> d),
+          onEvent(HastyOpeningRequested).to(States.Opening).assembleInput().trigger(hastyOpening).with(d -> d).output(d -> d)
+      ),
       States.Opening, List.of(onEvent(Opened).to(States.Open).assembleInput().output(d -> d)),
       States.Open, List.of(onEvent(Passed).to(States.Open).output())
   ));
@@ -182,6 +195,38 @@ public class RejectedEventRetryTest {
     assertEquals(Passed, rejected.eventType());
     assertFalse(rejected.canRetry());
     assertEquals(readsBefore + 1, reads.of(gateId));
+  }
+
+  @Test
+  public void eventRejectedOnceTheTimeoutOfThePendingActionHasPassedIsNotTriedAgain() {
+    String correlationId = UUID.randomUUID().toString();
+    Reads reads = new Reads();
+    // The outcome of the action is held until the end of the test, so it is pending when the event is triggered
+    CompletableFuture<Void> released = new CompletableFuture<>();
+    StateMachine machine = Init.stateMachine(
+        UUID.randomUUID().toString(),
+        List.of(Gate, Visitor),
+        reads.counting(Init.client()),
+        Clock.systemUTC(),
+        new Logger("Test"),
+        keys -> keys.contains(correlationId + "-" + Opened.id()) ? Mono.fromFuture(released) : Mono.empty()
+    );
+    UUID gateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
+    machine.onEvent(trigger(HastyOpeningRequested, Gate, gateId).withCorrelationId(correlationId), "open").blockFirst(Duration.ofSeconds(20));
+    int readsBefore = reads.of(gateId);
+
+    try {
+      RejectedEvent rejected = assertThrows(
+          RejectedEvent.class,
+          () -> machine.onEvent(trigger(Arrived, Visitor), gateId).blockFirst(Duration.ofSeconds(20))
+      );
+
+      assertEquals(Passed, rejected.eventType());
+      assertFalse(rejected.canRetry());
+      assertEquals(readsBefore + 1, reads.of(gateId));
+    } finally {
+      released.complete(null);
+    }
   }
 
 }

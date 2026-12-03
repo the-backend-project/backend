@@ -6,6 +6,7 @@ import com.github.thxmasj.backend.core.*;
 import com.github.thxmasj.backend.http.*;
 import com.github.thxmasj.backend.core.internal.Debug;
 import java.net.*;
+import java.time.Duration;
 import java.time.ZonedDateTime;
 import reactor.core.publisher.*;
 
@@ -19,6 +20,12 @@ class ForwardAction implements Action<HttpRequest<byte[]>> {
 
   @Override
   public String name() {return "Forward";}
+
+  /// The timeout of the forwarder, if it has one, and else the default of an action
+  @Override
+  public Duration timeout() {
+    return forwarder.timeout().orElseGet(Action.super::timeout);
+  }
 
   /// The request message, made in the transition dispatching it, so that one which can't be sent fails the transition,
   /// before it is stored or sent
