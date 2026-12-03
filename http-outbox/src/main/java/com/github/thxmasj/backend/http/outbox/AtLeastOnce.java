@@ -304,7 +304,7 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
         requestPayloadType,
         responsePayloadType,
         repeatMessageCreator,
-        new ForwardAction(forwarder),
+        ForwardAction.of(forwarder, inflightTimeout),
         inflightTimeout,
         processType,
         onSuccess,

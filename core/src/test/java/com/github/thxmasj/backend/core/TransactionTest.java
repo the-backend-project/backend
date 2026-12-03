@@ -25,7 +25,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
-import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
@@ -53,7 +52,7 @@ public class TransactionTest {
   public void everyStepOfATransitionIsAStepOfTheTransaction() {
     Action<String> notify = new Action<>() {
       @Override public String name() {return "Notify";}
-      @Override public Optional<Duration> timeout() {return Optional.empty();}
+      @Override public Duration timeout() {return Duration.ofSeconds(1);}
       @Override public Mono<InputEvent<?>> execute(String data) {return Mono.empty();}
     };
     TransitionModel<String, String> transition = onEvent(OrderPlaced).to(States.Placed)

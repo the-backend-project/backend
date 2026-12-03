@@ -2,7 +2,6 @@ package com.github.thxmasj.backend.http;
 
 import reactor.core.publisher.Mono;
 import java.time.Duration;
-import java.util.Optional;
 import java.util.Set;
 
 public interface HttpClient {
@@ -14,12 +13,6 @@ public interface HttpClient {
   /// a request message with one of them, before the request is stored or sent.
   default Set<String> fixedHeaders() {
     return Set.of();
-  }
-
-  /// How long an exchange may take before it fails with a timeout, if the client has a timeout. An outbox forwarding
-  /// requests with the client takes it as the timeout of its action (see `Action#timeout()`).
-  default Optional<Duration> timeout() {
-    return Optional.empty();
   }
 
   class TimeoutException extends RuntimeException {

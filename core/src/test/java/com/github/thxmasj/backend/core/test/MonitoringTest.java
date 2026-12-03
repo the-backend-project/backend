@@ -31,7 +31,6 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
-import java.util.Optional;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
@@ -63,7 +62,7 @@ public class MonitoringTest {
   /// The courier arrives a while after it is called, when the one who called it has stopped listening
   static Action<String> arrival = new Action<>() {
     @Override public String name() {return "Arrival";}
-    @Override public Optional<Duration> timeout() {return Optional.empty();}
+    @Override public Duration timeout() {return Duration.ofSeconds(1);}
     @Override public Mono<InputEvent<?>> execute(String data) {
       return Mono.delay(Duration.ofMillis(200)).<InputEvent<?>>map(_ -> new InputEvent<>(CourierArrived, null));
     }

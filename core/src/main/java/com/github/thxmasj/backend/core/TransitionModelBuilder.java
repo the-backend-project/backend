@@ -505,6 +505,11 @@ public class TransitionModelBuilder<I, T, O> {
 
   public record WithAction<I, T, O, I1>(TransitionModelBuilder<I, T, O> builder, Action<I1> action) {
 
+    /// @throws NullPointerException if the timeout of the action is null
+    public WithAction {
+      requireNonNull(action.timeout(), () -> "The timeout of the action " + action.name() + " is null");
+    }
+
     public TransitionModelBuilder<I, T, O> with(Function<T, I1> dataAdapter) {
       var modelContext = this.builder.modelContext.withActions(join(this.builder.modelContext.actions, action));
       return new TransitionModelBuilder<>(

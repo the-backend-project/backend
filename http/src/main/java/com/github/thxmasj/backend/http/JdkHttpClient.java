@@ -5,7 +5,6 @@ import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
 import reactor.core.publisher.Mono;
@@ -27,10 +26,14 @@ public final class JdkHttpClient implements HttpClient {
 
   private final java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder().connectTimeout(timeout).build();
 
-  /// 10 s, the timeout of each request
-  @Override
-  public Optional<Duration> timeout() {
-    return Optional.of(timeout);
+  /// How long connecting may take: 10 s
+  public Duration connectTimeout() {
+    return timeout;
+  }
+
+  /// How long a request may take until its response is received, once connected: 10 s
+  public Duration requestTimeout() {
+    return timeout;
   }
 
   @Override

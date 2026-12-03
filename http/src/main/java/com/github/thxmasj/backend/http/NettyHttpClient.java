@@ -1,6 +1,7 @@
 package com.github.thxmasj.backend.http;
 
 import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelOption;
 import io.netty.handler.codec.http.HttpMethod;
 import java.time.Duration;
 import java.util.Base64;
@@ -9,8 +10,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import reactor.core.publisher.Mono;
+import reactor.netty.resources.ConnectionProvider;
 
 public class NettyHttpClient implements HttpClient {
+
+  /// Netty's default connect timeout, used when the client doesn't set one
+  private static final int DEFAULT_CONNECT_TIMEOUT_MILLIS = 30_000;
 
   private final reactor.netty.http.client.HttpClient nettyHttpClient;
   private final Supplier<Map<String, String>> fixedHeaders;
@@ -40,9 +45,22 @@ public class NettyHttpClient implements HttpClient {
     return fixedHeaderNames;
   }
 
-  /// The response timeout of the Netty client, if it has one (see `NettyHttpClientBuilder#responseTimeout(Duration)`)
-  @Override
-  public Optional<Duration> timeout() {
+  /// How long connecting may take: the connect timeout of the Netty client, 30 s unless it is set
+  public Duration connectTimeout() {
+    return nettyHttpClient.configuration().options().get(ChannelOption.CONNECT_TIMEOUT_MILLIS) instanceof Integer millis ?
+        Duration.ofMillis(millis) :
+        Duration.ofMillis(DEFAULT_CONNECT_TIMEOUT_MILLIS);
+  }
+
+  /// How long acquiring a connection from the pool may take, when all of its connections are in use: that of the
+  /// default pool of Reactor Netty, which the client uses (see [NettyHttpClientBuilder])
+  public Duration poolAcquireTimeout() {
+    return Duration.ofMillis(ConnectionProvider.DEFAULT_POOL_ACQUIRE_TIMEOUT);
+  }
+
+  /// How long a response may take once the request is sent, if the client has a response timeout (see
+  /// [NettyHttpClientBuilder#responseTimeout(Duration)]), and otherwise it may take any time
+  public Optional<Duration> responseTimeout() {
     return Optional.ofNullable(nettyHttpClient.configuration().responseTimeout());
   }
 

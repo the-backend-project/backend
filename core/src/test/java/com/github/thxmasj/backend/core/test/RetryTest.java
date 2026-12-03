@@ -33,7 +33,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.Optional;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
@@ -63,7 +62,7 @@ public class RetryTest {
 
   static Action<UUID> reporting = new Action<>() {
     @Override public String name() {return "Reporting";}
-    @Override public Optional<Duration> timeout() {return Optional.empty();}
+    @Override public Duration timeout() {return Duration.ofSeconds(1);}
     @Override public Mono<InputEvent<?>> execute(UUID tallyId) {
       return Mono.just(new InputEvent<>(CountReported, tallyId));
     }
@@ -71,7 +70,7 @@ public class RetryTest {
 
   static Action<UUID> indexing = new Action<>() {
     @Override public String name() {return "Indexing";}
-    @Override public Optional<Duration> timeout() {return Optional.empty();}
+    @Override public Duration timeout() {return Duration.ofSeconds(1);}
     @Override public Mono<InputEvent<?>> execute(UUID counterId) {
       return Mono.just(new InputEvent<>(CountIndexed, counterId));
     }

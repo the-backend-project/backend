@@ -2,6 +2,7 @@ package com.github.thxmasj.backend.http;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.netty.channel.ChannelOption;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
@@ -19,10 +20,20 @@ public class NettyHttpClientTest {
     assertEquals(Set.of(), new NettyHttpClient(netty).fixedHeaders());
   }
 
-  /// An outbox takes the timeout of its client as the timeout of its forward action
+  /// An outbox computes the timeout of its forward action from the timeouts of its client
   @Test
-  public void timeoutIsTheResponseTimeoutIfAny() {
-    assertEquals(Optional.of(Duration.ofSeconds(3)), new NettyHttpClient(new NettyHttpClientBuilder().responseTimeout(Duration.ofSeconds(3)).build()).timeout());
-    assertEquals(Optional.empty(), new NettyHttpClient(new NettyHttpClientBuilder().build()).timeout());
+  public void timeoutsAreThoseOfTheNettyClient() {
+    var client = new NettyHttpClient(new NettyHttpClientBuilder().responseTimeout(Duration.ofSeconds(3)).build()
+        .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 2000));
+    assertEquals(Duration.ofSeconds(2), client.connectTimeout());
+    assertEquals(Optional.of(Duration.ofSeconds(3)), client.responseTimeout());
+    assertEquals(Duration.ofSeconds(45), client.poolAcquireTimeout());
+  }
+
+  @Test
+  public void timeoutsAreNettysDefaultsUnlessSet() {
+    var client = new NettyHttpClient(new NettyHttpClientBuilder().build());
+    assertEquals(Duration.ofSeconds(30), client.connectTimeout());
+    assertEquals(Optional.empty(), client.responseTimeout());
   }
 }
