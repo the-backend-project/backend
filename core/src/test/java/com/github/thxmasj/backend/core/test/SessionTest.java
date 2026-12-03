@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Optional;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
@@ -74,6 +75,7 @@ public class SessionTest {
   private static Action<Void> action(String name, EventType<Void, Void> outcome) {
     return new Action<>() {
       @Override public String name() {return name;}
+      @Override public Optional<Duration> timeout() {return Optional.empty();}
       @Override public Mono<InputEvent<?>> execute(Void data) {return Mono.just(new InputEvent<>(outcome, null));}
     };
   }

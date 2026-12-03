@@ -33,6 +33,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
+import java.util.Optional;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
@@ -59,6 +60,7 @@ public class RejectedEventRetryTest {
 
   static Action<String> opening = new Action<>() {
     @Override public String name() {return "Opening";}
+    @Override public Optional<Duration> timeout() {return Optional.empty();}
     @Override public Mono<InputEvent<?>> execute(String data) {
       return Mono.just(new InputEvent<>(Opened, data));
     }
@@ -69,7 +71,7 @@ public class RejectedEventRetryTest {
     @Override public Mono<InputEvent<?>> execute(String data) {
       return Mono.just(new InputEvent<>(Opened, data));
     }
-    @Override public Duration timeout() {return Duration.ZERO;}
+    @Override public Optional<Duration> timeout() {return Optional.of(Duration.ZERO);}
   };
 
   static EntityType Gate = EntityType.of("Gate", UUID.fromString("1a6c4e2f-2b4d-4f8c-8a0e-0d2f4b6c8e66"), () -> Map.<State, List<TransitionModel<?, ?>>>of(

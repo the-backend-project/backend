@@ -27,9 +27,9 @@ change causing it, and sending it afterwards. The state machine does this for ev
    the action sending the request.
 3. After the transaction is committed, the action sends the request. Its outcome, a response or a failure to
    connect, is fed back to the outbox request as an event, in a transaction of its own. The action has the timeout of
-   the HTTP client (`HttpClient.timeout()`: 10 s for `JdkHttpClient`, the response timeout of a `NettyHttpClient`),
-   during which an event triggered on the outbox request which its state rejects is triggered again (see
-   [Processing an event](entities.md#processing-an-event)).
+   the HTTP client (`HttpClient.timeout()`: 10 s for `JdkHttpClient`, the response timeout of a `NettyHttpClient`, if
+   it has one), during which an event triggered on the outbox request which its state rejects is triggered again, for
+   at most 10 s (see [Processing an event](entities.md#processing-an-event)).
 4. The outbox request triggers an event on the entity which dispatched it, e.g. with the response.
 
 ```mermaid

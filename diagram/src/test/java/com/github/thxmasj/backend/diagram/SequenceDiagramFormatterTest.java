@@ -34,6 +34,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.time.Duration;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import reactor.core.publisher.Mono;
@@ -62,6 +64,7 @@ class SequenceDiagramFormatterTest {
 
   static final Action<String> Notify = new Action<>() {
     @Override public String name() {return "Notify customer";}
+    @Override public Optional<Duration> timeout() {return Optional.empty();}
     @Override public Mono<InputEvent<?>> execute(String data) {return Mono.empty();}
   };
 

@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
@@ -128,6 +129,7 @@ class ReplayTest {
 
   static final Action<Void> Forward = new Action<>() {
     @Override public String name() {return "Forward";}
+    @Override public Optional<Duration> timeout() {return Optional.empty();}
     @Override public Mono<InputEvent<?>> execute(Void data) {return Mono.just(new InputEvent<>(Replied, null));}
   };
 

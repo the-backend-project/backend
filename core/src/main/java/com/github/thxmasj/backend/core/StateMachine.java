@@ -87,6 +87,9 @@ import reactor.util.retry.RetrySpec;
 public class StateMachine implements AutoCloseable {
 
   private static final int MAX_CONDITIONAL_TRIGGERS_PER_POLL = 10;
+  /// The longest time triggering an event rejected for the state of its entity is retried, whatever the timeout of
+  /// the action which may change the state (see [RejectedEvent#canRetry()])
+  private static final Duration MAX_RETRY_DURATION = Duration.ofSeconds(10);
 
   private final Function<List<String>, Mono<Void>> delayer;
   private final Clock clock;
@@ -1167,15 +1170,17 @@ public class StateMachine implements AutoCloseable {
           }
           return Mono.just(ctx);
         }
-    ).flatMap(_ -> eventLog(eventTrigger, data, tail)
+    ).flatMap(_ -> {
+      long started = System.nanoTime();
+      return eventLog(eventTrigger, data, tail)
             .map(eventLog -> transitionModel(eventLog, eventTrigger.eventType()))
             .map(tuple -> {
               if (tuple.t2() != null)
                 return tuple;
-              // The event may be accepted shortly, if the last event of the entity triggered an action whose timeout
-              // hasn't passed since, as its outcome is the entity's next event. The last event is found by its number,
-              // as the steps of a replay are in the order of the events' timestamps, which may differ from that of
-              // their numbers if the clocks of instances differ.
+              // The event may be accepted shortly, if the last event of the entity triggered an action whose timeout,
+              // if it has one, hasn't passed since, as its outcome is the entity's next event. The last event is found
+              // by its number, as the steps of a replay are in the order of the events' timestamps, which may differ
+              // from that of their numbers if the clocks of instances differ.
               EventLog log = tuple.t1();
               ZonedDateTime now = ZonedDateTime.now(clock);
               throw new RejectedEvent(
@@ -1184,14 +1189,16 @@ public class StateMachine implements AutoCloseable {
                   tuple.t3(),
                   Replay.of(log).steps().stream()
                       .filter(step -> step.event().eventNumber() == log.lastEventNumber())
-                      .flatMap(step -> step.performed().stream().map(p -> step.event().timestamp().plus(p.action().timeout())))
-                      .anyMatch(now::isBefore)
+                      .flatMap(step -> step.performed().stream()
+                          .map(p -> p.action().timeout().map(timeout -> step.event().timestamp().plus(timeout))))
+                      .anyMatch(deadline -> deadline.map(now::isBefore).orElse(true))
               );
             })
             // Triggered again until the event is accepted, or its rejection can't be retried, e.g. once the timeout of
-            // the action has passed
+            // the action has passed, but for at most MAX_RETRY_DURATION in all
             .retryWhen(RetrySpec.fixedDelay(Long.MAX_VALUE, Duration.ofMillis(500))
-                .filter(e -> e instanceof RejectedEvent rejected && rejected.canRetry())
+                .filter(e -> e instanceof RejectedEvent rejected && rejected.canRetry()
+                    && System.nanoTime() - started < MAX_RETRY_DURATION.toNanos())
                 // Avoid the "Thundering Herd" problem
                 .jitter(1.0)
                 .doAfterRetry(signal -> Debug.log(
@@ -1211,8 +1218,8 @@ public class StateMachine implements AutoCloseable {
                 adaptedData,
                 tail.inputStep().stateMachine(),
                 tail.inputStep().transaction()
-            ))
-    );
+            ));
+    });
   }
 
   public static class CircularChange extends RuntimeException {
@@ -1329,7 +1336,8 @@ public class StateMachine implements AutoCloseable {
 
     /// Whether the event may be accepted if it is tried again shortly, as the state of the entity is expected to
     /// change: its last event triggered an action, whose outcome is the entity's next event, and the timeout of the
-    /// action (see [Action#timeout()]) hasn't passed since the event
+    /// action (see [Action#timeout()]), if it has one, hasn't passed since the event. Triggering the event is retried
+    /// for at most 10 s in all.
     public boolean canRetry() {
       return canRetry;
     }

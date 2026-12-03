@@ -19,12 +19,8 @@ public class ForwardActionTest {
   /// The forward action gives its outcome within the timeout of its client, if the client has one
   @Test
   public void timeoutIsTheTimeoutOfTheForwarder() {
-    assertEquals(Duration.ofSeconds(3), new ForwardAction(new Client(Optional.of(Duration.ofSeconds(3)))).timeout());
-  }
-
-  @Test
-  public void timeoutIsTheDefaultOfAnActionIfTheForwarderHasNone() {
-    assertEquals(Duration.ofMillis(1500), new ForwardAction(new Client(Optional.empty())).timeout());
+    assertEquals(Optional.of(Duration.ofSeconds(3)), new ForwardAction(new Client(Optional.of(Duration.ofSeconds(3)))).timeout());
+    assertEquals(Optional.empty(), new ForwardAction(new Client(Optional.empty())).timeout());
   }
 
 }
