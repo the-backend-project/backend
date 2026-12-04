@@ -29,8 +29,9 @@ change causing it, and sending it afterwards. The state machine does this for ev
    connect, is fed back to the outbox request as an event, in a transaction of its own. The outbox request moves on
    by its inflight timeout at the latest: a timeout of the HTTP client gives no outcome, and an outcome which comes
    after `TimeoutExpired` is dropped. Until then, an event which the state of the outbox request rejects is tried
-   again, and so is one which the state of the entity that dispatched it rejects, as long as the dispatch was its last
-   event, as the response may change it (see [Processing an event](entities.md#processing-an-event)).
+   again. So is one which the state of the entity that dispatched it rejects, as long as the dispatch was its last
+   event, if a response may trigger a callback on it, such as the success callback (see
+   [Processing an event](entities.md#processing-an-event)).
 4. The outbox request triggers an event on the entity which dispatched it, e.g. with the response.
 
 ```mermaid

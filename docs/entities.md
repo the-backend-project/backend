@@ -121,9 +121,13 @@ A transition has four kinds of triggers:
 
   An action of the same transaction doesn't count, as it runs only after the transaction is stored. An action of
   another entity is found from the transitions of its entity type for the event triggered on it, without reading its
-  log, so it counts whether its outcome triggers an event on the entity or not, and only if it is run by the transition
-  of the event triggered, not by a later one, e.g. of a request queued behind others. The action of an outbox has the
-  inflight timeout of the outbox.
+  log. It counts only if it is run by the transition of the event triggered, not by a later one, e.g. of a request
+  queued behind others, and only if its outcome may trigger an event on an entity of the entity's type at once. The
+  outcome isn't declared, so a transition from the state the action's transition leads to is taken for one of the
+  outcome if no transition triggers its event. Which entity the outcome triggers an event on isn't known without its
+  data, so it may be another one of the same type. The action of an outbox has the inflight timeout of the outbox, and
+  counts for the process that dispatched the request if a response may trigger a callback on the process, such as
+  the success callback.
 * **Delayed triggers** (`.after(delay)`) trigger an event on the entity after a delay, unless it has received another
   event first. They are stored in the database and fired by a worker of every state machine instance. Timeouts and
   retries are built from them. An entity has at most one pending delayed trigger, which the next event stored on it

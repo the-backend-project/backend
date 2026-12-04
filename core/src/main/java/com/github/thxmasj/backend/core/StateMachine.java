@@ -143,6 +143,9 @@ public class StateMachine implements AutoCloseable {
   private final ResolvedEntityTypes resolved;
   private final Map<EntityType, Traverser> traversers;
   private final Map<EntityType, List<EventType<?, ?>>> eventTypesByEntityType;
+  /// The types of the events the transitions of the entity types trigger, at once, conditionally, delayed or when
+  /// reversed. An event of another type can only be the outcome of an action, or be given from outside.
+  private final Set<EventType<?, ?>> triggeredTypes;
 
   public StateMachine(
       List<? extends EntityType> entityTypes,
@@ -216,6 +219,7 @@ public class StateMachine implements AutoCloseable {
     this.resolved = ResolvedEntityTypes.ofResolved(checked);
     Debug.log("Supported entity types:\n" + checked.stream().map(EntityType::name).collect(joining("\n")));
     this.eventTypesByEntityType = resolved.eventTypesByEntityType();
+    this.triggeredTypes = Replay.triggeredTypes(resolved.entityTypes());
     this.delayer = delayer != null ? delayer : _ -> Mono.empty();
     if (schemaDataSource != null) {
       database.createSchema(schemaDataSource, schemaName, role)
@@ -1297,9 +1301,8 @@ public class StateMachine implements AutoCloseable {
   /// - an action of an entity it triggered an event on in the same transaction, whose outcome may trigger the entity's
   ///   next event, e.g. the forward action of an outbox request dispatched by a process, whose response triggers the
   ///   success or failure callback on the process. The action is found from the transitions of the other entity's
-  ///   type for the event triggered, without reading its log, so it is counted whether the other entity took one of
-  ///   them or not, and whether its outcome triggers an event on the entity or not. Its timeout is counted from the
-  ///   entity's last event, which has the timestamp of the other entity's event, as both are of the same transaction.
+  ///   type, without reading its log (see [#actionsTriggered]). Its timeout is counted from the entity's last event,
+  ///   which has the timestamp of the other entity's event, as both are of the same transaction.
   ///
   /// Not if the entity's log is taken from the transaction or the session, as an action of it runs only after the
   /// transaction is stored. The last event is found by its number, as the steps of a replay are in the order of the
@@ -1318,7 +1321,7 @@ public class StateMachine implements AutoCloseable {
                     step.performed().stream().map(Replay.Performed::action),
                     step.triggered().stream()
                         .filter(triggered -> !triggered.reversal())
-                        .flatMap(triggered -> actionsTriggered(triggered.trigger()))
+                        .flatMap(triggered -> actionsTriggered(triggered.trigger(), log.entityType()))
                 )
                 .anyMatch(action -> since.compareTo(action.timeout()) < 0);
           });
@@ -1329,19 +1332,49 @@ public class StateMachine implements AutoCloseable {
   }
 
   /// The actions the transitions of the entity types run by the state machine that the event of the trigger is
-  /// triggered on may run, from any state. None for a delayed or conditional trigger, whose event isn't triggered in the
-  /// same transaction.
-  private Stream<Action<?>> actionsTriggered(EventTrigger<?, ?, ?> trigger) {
+  /// triggered on may run, from any state, whose outcomes may trigger an event on an entity of the target's entity
+  /// type. None for a delayed or conditional trigger, whose event isn't triggered in the same transaction.
+  ///
+  /// The outcome of an action isn't declared, so a transition from the state the action's transition takes its entity
+  /// to is taken for one of its outcome if no transition triggers its event, as [Replay] does (see
+  /// [#triggeredTypes]). The outcome may trigger an event on the target if a transition of it, or of one of its
+  /// choices, triggers an event on the target's entity type at once. Which entity it triggers it on isn't known
+  /// without the data, so it may be another one of that type.
+  private Stream<Action<?>> actionsTriggered(EventTrigger<?, ?, ?> trigger, EntityType target) {
     if (!(trigger instanceof Immediate<?, ?, ?>) || trigger.entityType() == null)
       return Stream.empty();
     return resolved.entityTypes().stream()
         .filter(entityType -> EntityTypeGroup.targets(trigger.entityType(), entityType))
-        .flatMap(entityType -> entityType.transitions().values().stream())
-        .flatMap(List::stream)
-        .filter(transition -> transition.eventType().equals(trigger.eventType()))
+        .flatMap(entityType -> entityType.transitions().entrySet().stream().flatMap(fromState -> fromState.getValue().stream()
+            .filter(transition -> transition.eventType().equals(trigger.eventType()))
+            .flatMap(Replay::paths)
+            .filter(path -> outcomeMayTriggerOn(entityType, stateAfter(fromState.getKey(), path), target))
+            .flatMap(List::stream)
+            .flatMap(transition -> transition.actions().stream())
+        ));
+  }
+
+  /// The state an entity in the state is taken to by the path of transitions, whose last one gives the state, unless
+  /// it stays in the state it is in
+  private static State stateAfter(State from, List<TransitionModel<?, ?>> path) {
+    State state = from;
+    for (TransitionModel<?, ?> transition : path)
+      if (transition.toState() != null)
+        state = transition.toState();
+    return state;
+  }
+
+  /// Whether the outcome of an action of an entity of the entity type in the state may trigger an event on an entity
+  /// of the target's entity type at once
+  private boolean outcomeMayTriggerOn(EntityType entityType, State state, EntityType target) {
+    return entityType.transitions().getOrDefault(state, List.of()).stream()
+        .filter(transition -> !triggeredTypes.contains(transition.eventType()))
         .flatMap(Replay::paths)
         .flatMap(List::stream)
-        .flatMap(transition -> transition.actions().stream());
+        .flatMap(transition -> transition.triggers().stream())
+        .anyMatch(outcomeTrigger -> outcomeTrigger instanceof Immediate<?, ?, ?>
+            && outcomeTrigger.entityType() != null
+            && EntityTypeGroup.targets(outcomeTrigger.entityType(), target));
   }
 
   /// Processes an event again: up to three times, after up to a second, if another transaction stored an event on one

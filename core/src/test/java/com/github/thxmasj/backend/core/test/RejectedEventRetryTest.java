@@ -77,6 +77,11 @@ public class RejectedEventRetryTest {
   static EventType<UUID, UUID> KeeperAsked = EventType.of("Keeper asked", UUID.fromString("2f4b6d8f-0c2e-4a4b-9d6f-8a0c2e4a6b88"), DataType.uuid());
   /// The outcome of the action asking the keeper, which triggers [#Opened] on the gate of the id
   static EventType<UUID, UUID> KeeperAnswered = EventType.of("Keeper answered", UUID.fromString("3a5c7e9a-1d3f-4b5c-8e7a-9b1d3f5b7c99"), DataType.uuid());
+  /// The gate calls a bystander with [#BystanderAsked], which runs an action whose outcome, [#BystanderAnswered],
+  /// triggers nothing on the gate
+  static EventType<Void, Void> BystanderCalled = EventType.of("Bystander called", UUID.fromString("7e9a1c3e-5b7d-4f9a-8c1e-3f5b7d9f1acc"));
+  static EventType<UUID, UUID> BystanderAsked = EventType.of("Bystander asked", UUID.fromString("8f0b2d4f-6c8e-4a0b-9d2f-4a6c8e0a2bdd"), DataType.uuid());
+  static EventType<UUID, UUID> BystanderAnswered = EventType.of("Bystander answered", UUID.fromString("9a1c3e5a-7d9f-4b1c-8e3a-5b7d9f1b3cee"), DataType.uuid());
   /// References a gate by its id, for the conditions of the conditional triggers
   static EventType<UUID, UUID> GateReferenced = IndexEntityType.referenceEventType("Gate referenced", UUID.fromString("4b6d8f0b-2e4a-4c6d-9f8b-0c2e4a6c8daa"));
 
@@ -104,6 +109,20 @@ public class RejectedEventRetryTest {
     }
   };
 
+  static Action<UUID> askingBystander = new Action<>() {
+    @Override public String name() {return "Asking bystander";}
+    @Override public Duration timeout() {return Duration.ofSeconds(10);}
+    @Override public Mono<InputEvent<?>> execute(UUID gateId) {
+      return Mono.just(new InputEvent<>(BystanderAnswered, gateId));
+    }
+  };
+
+  static EntityType Bystander = EntityType.of("Bystander", UUID.fromString("0b2d4f6b-8e0a-4c2d-9f4b-6c8e0a2c4dff"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
+      Begin, List.of(onEvent(BystanderAsked).to(States.Opening).assembleInput().trigger(askingBystander).with(d -> d).output(d -> d)),
+      States.Opening, List.of(onEvent(BystanderAnswered).to(States.Open).assembleInput().output(d -> d)),
+      States.Open, List.of()
+  ));
+
   static IndexEntityType Index = IndexEntityType.of("Index", UUID.fromString("5c7e9a1c-3f5b-4d7e-8a9c-1d3f5b7d9ebb"), GateReferenced);
 
   /// Has no action of its own, but runs one by triggering an event on the keeper
@@ -128,6 +147,10 @@ public class RejectedEventRetryTest {
       States.Shut, List.of(
           onEvent(OpeningRequested).to(States.Opening).assembleInput().trigger(opening).with(d -> d).output(d -> d),
           onEvent(HastyOpeningRequested).to(States.Opening).assembleInput().trigger(hastyOpening).with(d -> d).output(d -> d),
+          onEvent(BystanderCalled).to(States.Opening)
+              .assemble(c -> c.log().entityId())
+              .trigger(BystanderAsked).with(gateId -> gateId).on(Bystander).identifiedBy(newEntityId())
+              .output(),
           onEvent(KeeperCalled).to(States.Opening)
               .assemble(c -> c.log().entityId())
               .trigger(KeeperAsked).with(gateId -> gateId).on(Keeper).identifiedBy(newEntityId())
@@ -479,6 +502,39 @@ public class RejectedEventRetryTest {
       assertEquals(gateId, arrived.getUnmarshalledData());
       // Read twice for the visitor. The keeper's outcome takes the gate's log from its session, which called the keeper.
       assertEquals(readsBefore + 2, reads.of(gateId));
+    } finally {
+      released.complete(null);
+    }
+  }
+
+  /// An action of another entity whose outcome triggers nothing on the gate can't change the gate's state, so an event
+  /// the gate rejects isn't tried again while it is pending
+  @Test
+  public void eventRejectedWhileTheOutcomeOfAnActionOfAnotherEntityWhichTriggersNothingBackIsPendingIsNotTriedAgain() {
+    String correlationId = UUID.randomUUID().toString();
+    Reads reads = new Reads();
+    CompletableFuture<Void> released = new CompletableFuture<>();
+    StateMachine machine = Init.stateMachine(
+        UUID.randomUUID().toString(),
+        List.of(Gate, Visitor),
+        reads.counting(Init.client()),
+        Clock.systemUTC(),
+        new Logger("Test"),
+        keys -> keys.contains(correlationId + "-" + BystanderAnswered.id()) ? Mono.fromFuture(released) : Mono.empty()
+    );
+    UUID gateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
+    machine.onEvent(trigger(BystanderCalled, Gate, gateId).withCorrelationId(correlationId)).blockFirst(Duration.ofSeconds(20));
+    int readsBefore = reads.of(gateId);
+
+    try {
+      RejectedEvent rejected = assertThrows(
+          RejectedEvent.class,
+          () -> machine.onEvent(trigger(Arrived, Visitor), gateId).blockFirst(Duration.ofSeconds(20))
+      );
+
+      assertEquals(Passed, rejected.eventType());
+      assertFalse(rejected.canRetry());
+      assertEquals(readsBefore + 1, reads.of(gateId));
     } finally {
       released.complete(null);
     }
