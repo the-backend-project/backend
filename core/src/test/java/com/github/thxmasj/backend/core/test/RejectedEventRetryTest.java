@@ -2,6 +2,8 @@ package com.github.thxmasj.backend.core.test;
 
 import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.EntitySelector.entityId;
+import static com.github.thxmasj.backend.core.EntitySelector.entityIdFromSession;
+import static com.github.thxmasj.backend.core.EntitySelector.newEntityId;
 import static com.github.thxmasj.backend.core.EventTrigger.trigger;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -14,6 +16,7 @@ import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventType;
+import com.github.thxmasj.backend.core.IndexEntityType;
 import com.github.thxmasj.backend.core.InputEvent;
 import com.github.thxmasj.backend.core.Listener;
 import com.github.thxmasj.backend.core.State;
@@ -25,6 +28,7 @@ import com.github.thxmasj.backend.core.database.Parameter;
 import com.github.thxmasj.backend.core.database.Row;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -41,7 +45,8 @@ import reactor.core.publisher.Mono;
 
 /// Triggering an event rejected for the state of its entity is retried only if the last event of the entity triggered
 /// an action whose timeout hasn't passed, as its outcome, the entity's next event, may take the entity to a state
-/// accepting the event. Otherwise it is rejected at once.
+/// accepting the event, or triggered an event running such an action on another entity, whose outcome may trigger the
+/// entity's next event. Otherwise it is rejected at once.
 @Tag("database")
 public class RejectedEventRetryTest {
 
@@ -64,6 +69,16 @@ public class RejectedEventRetryTest {
   static EventType<Void, Void> TurnedAway = EventType.of("Turned away", UUID.fromString("ac2e4a6f-8b0d-4f2a-9c4e-7d9f1b3c5e33"));
   /// Triggers [#Passed] on the gate of the id
   static EventType<UUID, UUID> Arrived = EventType.of("Arrived", UUID.fromString("f49a2c0d-0e2b-4a6c-9d8e-8b0c2e4a6f55"), DataType.uuid());
+  /// Triggers [#Arrived] on the visitor once the gate of the id is opening or open, fired by the worker of conditional
+  /// triggers
+  static EventType<UUID, UUID> ArrivalAtSignal = EventType.of("Arrival at signal", UUID.fromString("0d2f4b6c-8e0a-4c2e-9a4c-6e8a0c2e4f66"), DataType.uuid());
+  /// The gate is opened by a keeper, whom it calls with [#KeeperAsked], which runs the action asking the keeper
+  static EventType<Void, Void> KeeperCalled = EventType.of("Keeper called", UUID.fromString("1e3a5c7e-9b1d-4f3a-8c5e-7f9b1d3f5a77"));
+  static EventType<UUID, UUID> KeeperAsked = EventType.of("Keeper asked", UUID.fromString("2f4b6d8f-0c2e-4a4b-9d6f-8a0c2e4a6b88"), DataType.uuid());
+  /// The outcome of the action asking the keeper, which triggers [#Opened] on the gate of the id
+  static EventType<UUID, UUID> KeeperAnswered = EventType.of("Keeper answered", UUID.fromString("3a5c7e9a-1d3f-4b5c-8e7a-9b1d3f5b7c99"), DataType.uuid());
+  /// References a gate by its id, for the conditions of the conditional triggers
+  static EventType<UUID, UUID> GateReferenced = IndexEntityType.referenceEventType("Gate referenced", UUID.fromString("4b6d8f0b-2e4a-4c6d-9f8b-0c2e4a6c8daa"));
 
   static Action<String> opening = new Action<>() {
     @Override public String name() {return "Opening";}
@@ -81,11 +96,42 @@ public class RejectedEventRetryTest {
     @Override public Duration timeout() {return Duration.ZERO;}
   };
 
+  static Action<UUID> askingKeeper = new Action<>() {
+    @Override public String name() {return "Asking keeper";}
+    @Override public Duration timeout() {return Duration.ofSeconds(10);}
+    @Override public Mono<InputEvent<?>> execute(UUID gateId) {
+      return Mono.just(new InputEvent<>(KeeperAnswered, gateId));
+    }
+  };
+
+  static IndexEntityType Index = IndexEntityType.of("Index", UUID.fromString("5c7e9a1c-3f5b-4d7e-8a9c-1d3f5b7d9ebb"), GateReferenced);
+
+  /// Has no action of its own, but runs one by triggering an event on the keeper
+  static EntityType Keeper = EntityType.of("Keeper", UUID.fromString("6d8f0b2d-4a6c-4e8f-9b0d-2e4a6c8eaf0c"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
+      Begin, List.of(onEvent(KeeperAsked).to(States.Opening).assembleInput().trigger(askingKeeper).with(d -> d).output(d -> d)),
+      States.Opening, List.of(
+          onEvent(KeeperAnswered).to(States.Open)
+              .assembleInput()
+              .trigger(Opened).with(_ -> "open").on(RejectedEventRetryTest.Gate).identifiedBy(gateId -> entityId(gateId))
+              .output(d -> d.t1())
+      ),
+      States.Open, List.of()
+  ));
+
   static EntityType Gate = EntityType.of("Gate", UUID.fromString("1a6c4e2f-2b4d-4f8c-8a0e-0d2f4b6c8e66"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
-      Begin, List.of(onEvent(Installed).to(States.Shut).output()),
+      Begin, List.of(
+          onEvent(Installed).to(States.Shut)
+              .assemble(c -> c.entityId())
+              .trigger(GateReferenced).with(id -> id.value()).on(Index).identifiedBy(id -> newEntityId(id))
+              .output()
+      ),
       States.Shut, List.of(
           onEvent(OpeningRequested).to(States.Opening).assembleInput().trigger(opening).with(d -> d).output(d -> d),
-          onEvent(HastyOpeningRequested).to(States.Opening).assembleInput().trigger(hastyOpening).with(d -> d).output(d -> d)
+          onEvent(HastyOpeningRequested).to(States.Opening).assembleInput().trigger(hastyOpening).with(d -> d).output(d -> d),
+          onEvent(KeeperCalled).to(States.Opening)
+              .assemble(c -> c.log().entityId())
+              .trigger(KeeperAsked).with(gateId -> gateId).on(Keeper).identifiedBy(newEntityId())
+              .output()
       ),
       States.Opening, List.of(onEvent(Opened).to(States.Open).assembleInput().output(d -> d)),
       States.Open, List.of(onEvent(Passed).to(States.Open).output())
@@ -100,6 +146,15 @@ public class RejectedEventRetryTest {
           onEvent(ArrivalScheduled).to(States.Waiting)
               .assembleInput()
               .trigger(Arrived).with(gateId -> gateId).after(_ -> Duration.ZERO)
+              .output(d -> d),
+          onEvent(ArrivalAtSignal).to(States.Waiting)
+              .assembleInput()
+              .trigger(Arrived)
+              .when(GateReferenced, gateId -> gateId)
+              .is(OpeningRequested, Opened)
+              .with(gateId -> gateId)
+              .on(RejectedEventRetryTest.Visitor)
+              .identifiedBy(entityIdFromSession())
               .output(d -> d),
           onEvent(Escorted).to(States.Inside)
               .assembleInput()
@@ -126,6 +181,21 @@ public class RejectedEventRetryTest {
     @Override public void changeAccepted(String id, List<Change> changes) {
       if (id.equals(correlationId) && changes.stream().anyMatch(c -> c.event() != null && c.event().type().equals(eventType)))
         stored.complete(null);
+    }
+  }
+
+  /// Completes a future for each entity an event of the type is stored on
+  record StoredOn(String eventType, Map<UUID, CompletableFuture<Void>> stored) implements Listener {
+    StoredOn(String eventType) {
+      this(eventType, new ConcurrentHashMap<>());
+    }
+    CompletableFuture<Void> on(UUID entityId) {
+      return stored.computeIfAbsent(entityId, _ -> new CompletableFuture<>());
+    }
+    @Override public void changeAccepted(String id, List<Change> changes) {
+      changes.stream()
+          .filter(c -> c.event() != null && c.event().type().equals(eventType))
+          .forEach(c -> on(c.entity().id()).complete(null));
     }
   }
 
@@ -263,15 +333,16 @@ public class RejectedEventRetryTest {
 
   /// The workers handle one trigger at a time, so an event they fire isn't triggered again while the outcome of an
   /// action is pending, which could hold up the other triggers. Nor does the transition handle the rejection, which it
-  /// does otherwise: the delayed trigger is left to be fired again later, which isn't a failure.
+  /// does otherwise: the delayed trigger is held back, which isn't a failure, and fired again soon, not after the
+  /// backoff of a failed trigger, which is at least 10 s, until the outcome is stored.
   @Test
-  public void eventRejectedInTheProcessingOfADelayedTriggerIsLeftToBeFiredAgain() throws Exception {
+  public void eventRejectedInTheProcessingOfADelayedTriggerIsFiredAgainSoon() throws Exception {
     String schema = UUID.randomUUID().toString();
     String correlationId = UUID.randomUUID().toString();
     Reads reads = new Reads();
     CompletableFuture<Throwable> failed = new CompletableFuture<>();
-    Stored admitted = new Stored("*", Admitted.name());
-    // The outcome of the first gate's action is held until the end of the test, so it is pending when the event is
+    StoredOn admitted = new StoredOn(Admitted.name());
+    // The outcome of the first gate's action is held until it is released, so it is pending when the event is
     // triggered
     CompletableFuture<Void> released = new CompletableFuture<>();
     StateMachine machine = Init.stateMachine(
@@ -281,7 +352,7 @@ public class RejectedEventRetryTest {
         Clock.systemUTC(),
         new Listener() {
           @Override public void processNextDelayedTriggerFailed(Throwable t) {failed.complete(t);}
-          @Override public void changeAccepted(String id, List<Change> changes) {admitted.changeAccepted("*", changes);}
+          @Override public void changeAccepted(String id, List<Change> changes) {admitted.changeAccepted(id, changes);}
         },
         keys -> keys.contains(correlationId + "-" + Opened.id()) ? Mono.fromFuture(released) : Mono.empty()
     );
@@ -291,9 +362,68 @@ public class RejectedEventRetryTest {
     UUID openGateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
     machine.onEvent(trigger(OpeningRequested, Gate, openGateId), "open").blockFirst(Duration.ofSeconds(20));
     int readsBefore = reads.of(gateId);
-    // Once the worker has read the first gate for the first visitor, a second visitor is scheduled at the open gate.
-    // The worker handles one trigger at a time, so the second visitor is admitted after the first visitor's trigger
-    // is done with.
+    // Once the worker has read the first gate for the first visitor, a second visitor is scheduled at the open gate,
+    // who is admitted after the first visitor's trigger is done with
+    CompletableFuture<Instant> firstRead = new CompletableFuture<>();
+    CompletableFuture<Instant> secondRead = new CompletableFuture<>();
+    reads.onRead().put(gateId, count -> {
+      if (count == readsBefore + 1)
+        firstRead.complete(Instant.now());
+      else if (count == readsBefore + 2)
+        secondRead.complete(Instant.now());
+    });
+
+    try {
+      UUID visitorId = machine.onEvent(trigger(ArrivalScheduled, Visitor), gateId).blockFirst(Duration.ofSeconds(20)).entityId();
+      Instant firstReadAt = firstRead.get(20, TimeUnit.SECONDS);
+      UUID secondVisitorId = machine.onEvent(trigger(ArrivalScheduled, Visitor), openGateId).blockFirst(Duration.ofSeconds(20)).entityId();
+      admitted.on(secondVisitorId).get(20, TimeUnit.SECONDS);
+      Instant secondReadAt = secondRead.get(20, TimeUnit.SECONDS);
+
+      // The rejection wasn't handled, so the trigger wasn't fired: it is held back
+      assertEquals(1, delayedTriggerCount(schema, visitorId));
+      // Which isn't a failure
+      assertFalse(failed.isDone(), () -> "Failed: " + failed.join());
+      // It is fired again after at most 500 ms, and the worker polls at once after a trigger, far from 10 s
+      assertTrue(
+          Duration.between(firstReadAt, secondReadAt).compareTo(Duration.ofSeconds(5)) < 0,
+          () -> "Fired again after " + Duration.between(firstReadAt, secondReadAt)
+      );
+
+      released.complete(null);
+
+      // Once the outcome is stored, the event is accepted
+      admitted.on(visitorId).get(20, TimeUnit.SECONDS);
+    } finally {
+      released.complete(null);
+    }
+  }
+
+  /// The worker of conditional triggers doesn't wait for the event either, but holds the trigger back, which it fires
+  /// again until the event is accepted, without the transition handling the rejection meanwhile
+  @Test
+  public void eventRejectedInTheProcessingOfAConditionalTriggerIsHeldBack() throws Exception {
+    String correlationId = UUID.randomUUID().toString();
+    Reads reads = new Reads();
+    StoredOn admitted = new StoredOn(Admitted.name());
+    StoredOn turnedAway = new StoredOn(TurnedAway.name());
+    CompletableFuture<Void> released = new CompletableFuture<>();
+    StateMachine machine = Init.stateMachine(
+        UUID.randomUUID().toString(),
+        List.of(Gate, Visitor),
+        reads.counting(Init.client()),
+        Clock.systemUTC(),
+        new Listener() {
+          @Override public void changeAccepted(String id, List<Change> changes) {
+            admitted.changeAccepted(id, changes);
+            turnedAway.changeAccepted(id, changes);
+          }
+        },
+        keys -> keys.contains(correlationId + "-" + Opened.id()) ? Mono.fromFuture(released) : Mono.empty()
+    );
+    UUID gateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
+    machine.onEvent(trigger(OpeningRequested, Gate, gateId).withCorrelationId(correlationId), "open").blockFirst(Duration.ofSeconds(20));
+    int readsBefore = reads.of(gateId);
     CompletableFuture<Void> firstRead = new CompletableFuture<>();
     reads.onRead().put(gateId, count -> {
       if (count == readsBefore + 1)
@@ -301,16 +431,54 @@ public class RejectedEventRetryTest {
     });
 
     try {
-      UUID visitorId = machine.onEvent(trigger(ArrivalScheduled, Visitor), gateId).blockFirst(Duration.ofSeconds(20)).entityId();
+      // The gate is opening, so the condition is met, and the worker fires the trigger
+      UUID visitorId = machine.onEvent(trigger(ArrivalAtSignal, Visitor), gateId).blockFirst(Duration.ofSeconds(20)).entityId();
       firstRead.get(20, TimeUnit.SECONDS);
-      machine.onEvent(trigger(ArrivalScheduled, Visitor), openGateId).blockFirst(Duration.ofSeconds(20));
-      admitted.stored().get(20, TimeUnit.SECONDS);
 
-      assertEquals(readsBefore + 1, reads.of(gateId));
-      // The rejection wasn't handled, so the trigger wasn't fired: it is left to be fired again
-      assertEquals(1, delayedTriggerCount(schema, visitorId));
-      // Which isn't a failure
-      assertFalse(failed.isDone(), () -> "Failed: " + failed.join());
+      released.complete(null);
+
+      admitted.on(visitorId).get(20, TimeUnit.SECONDS);
+      assertFalse(turnedAway.on(visitorId).isDone());
+    } finally {
+      released.complete(null);
+    }
+  }
+
+  /// An entity whose last event triggered an event running an action on another entity, whose outcome triggers its
+  /// next event, waits for that action as for one of its own
+  @Test
+  public void eventRejectedWhileTheOutcomeOfAnActionOfAnotherEntityIsPendingIsAcceptedOnceTheOutcomeIsStored() {
+    String correlationId = UUID.randomUUID().toString();
+    Stored opened = new Stored(correlationId, Opened.name());
+    Reads reads = new Reads();
+    // The outcome of the keeper's action is held until it is released
+    CompletableFuture<Void> released = new CompletableFuture<>();
+    StateMachine machine = Init.stateMachine(
+        UUID.randomUUID().toString(),
+        List.of(Gate, Visitor),
+        reads.counting(Init.client()),
+        Clock.systemUTC(),
+        opened,
+        keys -> keys.contains(correlationId + "-" + KeeperAnswered.id()) ? Mono.fromFuture(released) : Mono.empty()
+    );
+    UUID gateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
+    machine.onEvent(trigger(KeeperCalled, Gate, gateId).withCorrelationId(correlationId)).blockFirst(Duration.ofSeconds(20));
+    int readsBefore = reads.of(gateId);
+    // The first read for the visitor finds the gate opening, so the event is rejected. The second one, the first
+    // retry, releases the outcome of the keeper's action, and reads the log once the gate is opened.
+    reads.onRead().put(gateId, count -> {
+      if (count == readsBefore + 2) {
+        released.complete(null);
+        opened.stored().orTimeout(20, TimeUnit.SECONDS).join();
+      }
+    });
+
+    try {
+      Event<?> arrived = machine.onEvent(trigger(Arrived, Visitor), gateId).blockFirst(Duration.ofSeconds(20));
+
+      assertEquals(gateId, arrived.getUnmarshalledData());
+      // Read twice for the visitor. The keeper's outcome takes the gate's log from its session, which called the keeper.
+      assertEquals(readsBefore + 2, reads.of(gateId));
     } finally {
       released.complete(null);
     }

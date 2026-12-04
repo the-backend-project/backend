@@ -43,16 +43,32 @@ public class ProcessingRetryTest {
     assertEquals(1, attempts(Context.empty()));
   }
 
+  /// A rejection which may be accepted shortly comes after the deadline if it passed while the attempt read the log of
+  /// the entity. The processing is done again once, at once, for the transition to handle the rejection, which the
+  /// attempt after the deadline does, but not more, whatever the rejection.
   @Test
-  public void processingAfterItsDeadlineIsNotDoneAgain() {
-    assertEquals(1, attempts(Context.of(StateMachine.RETRY_DEADLINE, System.nanoTime() - 1)));
+  public void processingAfterItsDeadlineIsDoneAgainOnce() {
+    long start = System.nanoTime();
+    assertEquals(2, attempts(Context.of(StateMachine.RETRY_DEADLINE, System.nanoTime() - 1)));
+    assertTrue(System.nanoTime() - start < Duration.ofMillis(200).toNanos());
   }
 
-  /// The first delay is at least 250 ms, but no delay goes past the deadline, so the second attempt comes after it, and
-  /// is the last
+  /// The first delay is at least 250 ms, but no delay goes past the deadline, so the second attempt comes after it.
+  /// Its rejection, which here may still be accepted shortly, is done again once, at once.
   @Test
   public void processingIsDoneAgainUntilItsDeadline() {
-    assertEquals(2, attempts(Context.of(StateMachine.RETRY_DEADLINE, System.nanoTime() + Duration.ofMillis(100).toNanos())));
+    assertEquals(3, attempts(Context.of(StateMachine.RETRY_DEADLINE, System.nanoTime() + Duration.ofMillis(100).toNanos())));
+  }
+
+  @Test
+  public void delaysOfTriggersHeldBackGrowFromAtMostHalfASecondToAtMostTenSeconds() {
+    long[] maxima = {500, 1000, 2000, 4000, 8000, 10000, 10000, 10000};
+    for (int times = 0; times < maxima.length; times++) {
+      for (int i = 0; i < 1000; i++) {
+        Duration delay = StateMachine.heldBackDelay(times);
+        assertTrue(delay.toMillis() >= maxima[times] / 2 && delay.toMillis() <= maxima[times], times + ": " + delay);
+      }
+    }
   }
 
   @Test

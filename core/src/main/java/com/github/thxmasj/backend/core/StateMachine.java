@@ -74,16 +74,20 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 import reactor.core.publisher.Sinks.Many;
 import reactor.util.context.Context;
+import reactor.util.context.ContextView;
 import reactor.util.retry.Retry;
 
 public class StateMachine implements AutoCloseable {
@@ -102,15 +106,33 @@ public class StateMachine implements AutoCloseable {
   /// trigger at a time, so it doesn't wait for a triggered event to be accepted, but leaves the trigger to be fired
   /// again later, without letting the transition handle the rejection.
   private static final String FIRED_BY_WORKER = "FiredByWorker";
-  /// The key in the Reactor context of the response sink of a call of [#onEvent(Immediate, Object)], which the events
-  /// stored on its entity are emitted to, also those stored with the outcomes of actions, whose processing gets a
-  /// context with the sink only
-  private static final String RESPONSE_SINK = "ResponseSink";
-  /// The sink of the events stored on the entity, to the caller of [#onEvent(Immediate, Object)]
-  private record ResponseSink(UUID entityId, Many<Event<?>> sink) {}
-  /// The number of conditional triggers the last poll held back, as their events may be accepted shortly, which the
-  /// next poll fetches more of, so that they can't fill its window. Only the worker's thread uses it.
-  private int heldBackConditionalTriggers;
+  /// The key in the Reactor context of the response sinks of the calls of [#onEvent(Immediate, Object)] the processing
+  /// is part of, by the id of the entity whose stored events are emitted to each, also those stored with the outcomes
+  /// of actions, whose processing gets a context with the sinks only. A call made by an action, or by the processing
+  /// of another call, adds its sink to those of the calls it is part of.
+  private static final String RESPONSE_SINKS = "ResponseSinks";
+  /// The longest time a worker leaves a trigger before firing it again, when its event was rejected but may be
+  /// accepted shortly (see [RejectedEvent#canRetry()])
+  private static final Duration MAX_HELD_BACK_DELAY = Duration.ofSeconds(10);
+  /// How many times in a row a worker held a trigger back, as its event may be accepted shortly, and the
+  /// [System#nanoTime()] until which it isn't fired again
+  private record HeldBack(int times, long until) {
+    HeldBack next() {
+      return new HeldBack(times + 1, System.nanoTime() + heldBackDelay(times).toNanos());
+    }
+    boolean isDue() {
+      return System.nanoTime() - until >= 0;
+    }
+    /// Whether it has been due so long that the trigger must have been fired, by another instance
+    boolean isStale() {
+      return System.nanoTime() - until > MAX_HELD_BACK_DELAY.toNanos();
+    }
+  }
+  /// The conditional triggers held back, by their ids
+  private final Map<UUID, HeldBack> heldBackConditionalTriggers = new ConcurrentHashMap<>();
+  /// The delayed triggers held back, by the ids of their entities, which have one at a time. A trigger which another
+  /// instance fires is forgotten once it is stale.
+  private final Map<UUID, HeldBack> heldBackDelayedTriggers = new ConcurrentHashMap<>();
 
   private final Function<List<String>, Mono<Void>> delayer;
   private final Clock clock;
@@ -276,6 +298,7 @@ public class StateMachine implements AutoCloseable {
    */
   Mono<ResolverStatus> resolveState() {
     var backoff = new DelaySpecification(ofSeconds(10), ofMinutes(10), ofHours(5), 1.5);
+    heldBackDelayedTriggers.values().removeIf(HeldBack::isStale);
     return storage.nextDelayedTrigger().execute(backoff)
         .doOnNext(d -> Debug.log(ZonedDateTime.now() + ": Next delayed trigger: " + d))
         .zipWhen(delayedTrigger -> storage.eventsByEntityId().execute(delayedTrigger.entityType(), eventTypesByEntityType.get(delayedTrigger.entityType()), delayedTrigger.entityId())
@@ -313,6 +336,23 @@ public class StateMachine implements AutoCloseable {
                     return Mono.just(ResolverStatus.Ok);
                   }
               )
+              .doOnSuccess(_ -> heldBackDelayedTriggers.remove(delayedTrigger.entityId()))
+              // A trigger whose event may be accepted shortly is left to be fired again soon, without holding up the
+              // other triggers, after a delay of its own which grows while it is held back, not after its backoff,
+              // and isn't a failure
+              .onErrorResume(
+                  e -> e instanceof RejectedEvent rejected && rejected.canRetry(),
+                  e -> {
+                    HeldBack heldBack = heldBackDelayedTriggers.getOrDefault(delayedTrigger.entityId(), new HeldBack(0, 0));
+                    Duration delay = heldBackDelay(heldBack.times());
+                    heldBackDelayedTriggers.put(delayedTrigger.entityId(), heldBack.next());
+                    Debug.log("A delayed trigger is left to be fired again in " + delay + ", as its event may be accepted shortly: " + e.getMessage());
+                    return storage.postponeDelayedTrigger()
+                        .execute(delayedTrigger.entityId(), delayedTrigger.eventNumber(), ZonedDateTime.now(clock).plus(delay).toLocalDateTime())
+                        .thenReturn(ResolverStatus.Ok);
+                  }
+              )
+              .doOnError(_ -> heldBackDelayedTriggers.remove(delayedTrigger.entityId()))
               .contextWrite(Correlation.contextOf(delayedTrigger.correlationId()));
         })
         // Another instance fired the trigger first, which is expected when several poll, so not a failure
@@ -320,15 +360,6 @@ public class StateMachine implements AutoCloseable {
           Debug.log(e.getMessage());
           return Mono.just(ResolverStatus.Ok);
         })
-        // A trigger whose event may be accepted shortly is left to be fired again after its backoff, without holding up
-        // the other triggers, and isn't a failure
-        .onErrorResume(
-            e -> e instanceof RejectedEvent rejected && rejected.canRetry(),
-            e -> {
-              Debug.log("A delayed trigger is left to be fired again, as its event may be accepted shortly: " + e.getMessage());
-              return Mono.just(ResolverStatus.Ok);
-            }
-        )
         .doOnError(e -> { if (listener != null) listener.processNextDelayedTriggerFailed(e); })
         .onErrorReturn(ResolverStatus.Error)
         .contextWrite(ctx -> ctx.put(FIRED_BY_WORKER, true))
@@ -521,7 +552,7 @@ public class StateMachine implements AutoCloseable {
               .onErrorMap(UnknownEntity.class, e -> new RejectedEvent(eventTrigger.eventType(), e))
               .flatMapMany(log ->
                   onEvent(correlationId, eventTrigger.eventType(), adaptedInput, log, null, triggerType, triggerId, triggerEvent)
-                      .contextWrite(ctx -> ctx.put(RESPONSE_SINK, new ResponseSink(log.entityId(), responseSink)))
+                      .contextWrite(ctx -> ctx.put(RESPONSE_SINKS, withSink(responseSinks(ctx), log.entityId(), responseSink)))
                       .thenMany(responseSink.asFlux())
               );
         })
@@ -795,35 +826,49 @@ public class StateMachine implements AutoCloseable {
         .contextWrite(Correlation.contextOf(conditionalTrigger.correlationId()));
   }
 
-  /**
-   * Fire waiting conditional triggers whose condition is now met. The waiting row is deleted together with the change
-   * of the fired event. Returns Ok if an event was fired, otherwise Empty (or Error).
-   */
+  /// Fires the waiting conditional triggers whose conditions are now met, each in a transaction which deletes it with
+  /// the change of its event. Ok if an event was fired, otherwise Empty (or Error).
+  ///
+  /// A trigger whose event was rejected, but may be accepted shortly, is held back: it isn't fired again until a
+  /// delay of its own has passed, which grows while it is held back, so that it isn't processed at every poll. The
+  /// window of the poll is widened by the number of triggers held back, which are the oldest, so that they don't fill
+  /// it.
   Mono<ResolverStatus> fireConditionalTriggers() {
     Debug.log("fireConditionalTriggers()");
-    var heldBack = new java.util.concurrent.atomic.AtomicInteger();
-    return storage.conditionalTriggers().execute(MAX_CONDITIONAL_TRIGGERS_PER_POLL + heldBackConditionalTriggers)
+    long notDue = heldBackConditionalTriggers.values().stream().filter(heldBack -> !heldBack.isDue()).count();
+    Set<UUID> fetched = ConcurrentHashMap.newKeySet();
+    return storage.conditionalTriggers().execute(MAX_CONDITIONAL_TRIGGERS_PER_POLL + (int) notDue)
         .doOnNext(t -> Debug.log("fireConditionalTriggers() found trigger: " + t))
-        .concatMap(event -> fireConditionalTrigger(event)
+        .doOnNext(t -> fetched.add(t.id()))
+        .filter(t -> {
+          HeldBack heldBack = heldBackConditionalTriggers.get(t.id());
+          return heldBack == null || heldBack.isDue();
+        })
+        .concatMap(trigger -> fireConditionalTrigger(trigger)
             .hasElements()
+            .doOnSuccess(_ -> heldBackConditionalTriggers.remove(trigger.id()))
             .onErrorResume(e -> {
-              if (e instanceof RejectedEvent rejected && rejected.canRetry())
-                // Held back, to be fired again at the next poll, which fetches more triggers so it isn't filled by
-                // the held back ones, the oldest
-                heldBack.incrementAndGet();
-              else if (e instanceof TriggerFiredElsewhere)
+              if (e instanceof RejectedEvent rejected && rejected.canRetry()) {
+                heldBackConditionalTriggers.compute(trigger.id(), (_, heldBack) -> (heldBack != null ? heldBack : new HeldBack(0, 0)).next());
+                Debug.log("Conditional trigger " + trigger.type().name() + " on " + trigger.entityId() + " is held back, as its event may be accepted shortly");
+                return Mono.just(false);
+              }
+              heldBackConditionalTriggers.remove(trigger.id());
+              if (e instanceof TriggerFiredElsewhere)
                 // Another instance fired it first, which is expected when several poll
-                Debug.log("Conditional trigger " + event.type().name() + " on " + event.entityId() + " was fired by another transaction first");
+                Debug.log("Conditional trigger " + trigger.type().name() + " on " + trigger.entityId() + " was fired by another transaction first");
               else
-                Debug.log("Failed to fire conditional trigger " + event.type().name() + " on " + event.entityId(), e);
-              return Mono.empty();
+                Debug.log("Failed to fire conditional trigger " + trigger.type().name() + " on " + trigger.entityId(), e);
+              return Mono.just(false);
             })
         )
-        .any(fired -> fired)
-        .doOnSuccess(_ -> heldBackConditionalTriggers = heldBack.get())
+        // Every trigger of the poll is fired, not just the first
+        .reduce(false, Boolean::logicalOr)
+        // A trigger held back which isn't waiting any more, as it was fired or deleted, or its condition isn't met, is
+        // forgotten
+        .doOnSuccess(_ -> heldBackConditionalTriggers.keySet().retainAll(fetched))
         .map(fired -> fired ? ResolverStatus.Ok : ResolverStatus.Empty)
         .onErrorReturn(ResolverStatus.Error)
-        // A trigger whose event may be accepted shortly stays, and is fired again at the next poll
         .contextWrite(ctx -> ctx.put(FIRED_BY_WORKER, true));
   }
 
@@ -1206,14 +1251,6 @@ public class StateMachine implements AutoCloseable {
           return Mono.just(ctx);
         }
     ).flatMap(ctx -> {
-      // Whether the event is tried again later if it is rejected but may be accepted shortly, so that the transition
-      // doesn't handle the rejection now: a worker fires its trigger again later, without waiting, and the processing
-      // of an event given to onEvent, or of the outcome of an action, is done again until its deadline (see retry()).
-      // Once the deadline has passed, the rejection is handled as any other.
-      Long retryDeadline = ctx.getOrDefault(RETRY_DEADLINE, null);
-      boolean postponedByWorker = ctx.getOrDefault(FIRED_BY_WORKER, false);
-      boolean doneAgainBeforeDeadline = retryDeadline != null && System.nanoTime() - retryDeadline < 0;
-      boolean triedAgainLater = postponedByWorker || doneAgainBeforeDeadline;
       return eventLog(eventTrigger, data, tail)
             .map(eventLog -> transitionModel(eventLog, eventTrigger.eventType()))
             .map(tuple -> {
@@ -1223,7 +1260,7 @@ public class StateMachine implements AutoCloseable {
                   eventTrigger.eventType(),
                   tuple.t1(),
                   tuple.t3(),
-                  triedAgainLater && actionPending(tuple.t1(), tail)
+                  isTriedAgainLater(ctx) && actionPending(tuple.t1(), tail)
               );
             })
             .map(tuple -> new InputStep<>(
@@ -1243,12 +1280,31 @@ public class StateMachine implements AutoCloseable {
     });
   }
 
-  /// Whether the last event of the entity triggered an action whose timeout hasn't passed since, so that its outcome,
-  /// the entity's next event, may change the state of the entity shortly. Not if the entity's log is taken from the
-  /// transaction or the session, as an action of it runs only after the transaction is stored. The last event is found
-  /// by its number, as the steps of a replay are in the order of the events' timestamps, which may differ from that of
-  /// their numbers if the clocks of instances differ. A log which can't be replayed, e.g. with a rolled back event of
-  /// an earlier version of the application, has no action pending.
+  /// Whether the event is tried again later if it is rejected but may be accepted shortly, so that the transition
+  /// doesn't handle the rejection now: a worker fires its trigger again later, without waiting, and the processing of
+  /// an event given to onEvent, or of the outcome of an action, is done again until its deadline (see [#retry()]).
+  /// Once the deadline has passed, the rejection is handled as any other. Told once the log of the entity is read, as
+  /// the deadline may pass while it is.
+  private static boolean isTriedAgainLater(ContextView ctx) {
+    Long retryDeadline = ctx.getOrDefault(RETRY_DEADLINE, null);
+    return ctx.getOrDefault(FIRED_BY_WORKER, false) || retryDeadline != null && System.nanoTime() - retryDeadline < 0;
+  }
+
+  /// Whether the last event of the entity triggered an action whose timeout hasn't passed since, so that its outcome
+  /// may change the state of the entity shortly:
+  ///
+  /// - an action of the entity itself, whose outcome is the entity's next event, or
+  /// - an action of an entity it triggered an event on in the same transaction, whose outcome may trigger the entity's
+  ///   next event, e.g. the forward action of an outbox request dispatched by a process, whose response triggers the
+  ///   success or failure callback on the process. The action is found from the transitions of the other entity's
+  ///   type for the event triggered, without reading its log, so it is counted whether the other entity took one of
+  ///   them or not, and whether its outcome triggers an event on the entity or not. Its timeout is counted from the
+  ///   entity's last event, which has the timestamp of the other entity's event, as both are of the same transaction.
+  ///
+  /// Not if the entity's log is taken from the transaction or the session, as an action of it runs only after the
+  /// transaction is stored. The last event is found by its number, as the steps of a replay are in the order of the
+  /// events' timestamps, which may differ from that of their numbers if the clocks of instances differ. A log which
+  /// can't be replayed, e.g. with a rolled back event of an earlier version of the application, has no action pending.
   private boolean actionPending(EventLog log, TransitionStep<?> tail) {
     if (logFromNestedChanges(log.entityId(), log.entityType(), tail) != null)
       return false;
@@ -1256,12 +1312,36 @@ public class StateMachine implements AutoCloseable {
     try {
       return Replay.of(log).steps().stream()
           .filter(step -> step.event().eventNumber() == log.lastEventNumber())
-          .anyMatch(step -> step.performed().stream()
-              .anyMatch(p -> Duration.between(step.event().timestamp(), now).compareTo(p.action().timeout()) < 0));
+          .anyMatch(step -> {
+            Duration since = Duration.between(step.event().timestamp(), now);
+            return Stream.concat(
+                    step.performed().stream().map(Replay.Performed::action),
+                    step.triggered().stream()
+                        .filter(triggered -> !triggered.reversal())
+                        .flatMap(triggered -> actionsTriggered(triggered.trigger()))
+                )
+                .anyMatch(action -> since.compareTo(action.timeout()) < 0);
+          });
     } catch (RuntimeException e) {
       Debug.log("Can't tell whether an action of the last event of " + log.entityType().name() + " " + log.entityId() + " is pending", e);
       return false;
     }
+  }
+
+  /// The actions the transitions of the entity types run by the state machine that the event of the trigger is
+  /// triggered on may run, from any state. None for a delayed or conditional trigger, whose event isn't triggered in the
+  /// same transaction.
+  private Stream<Action<?>> actionsTriggered(EventTrigger<?, ?, ?> trigger) {
+    if (!(trigger instanceof Immediate<?, ?, ?>) || trigger.entityType() == null)
+      return Stream.empty();
+    return resolved.entityTypes().stream()
+        .filter(entityType -> EntityTypeGroup.targets(trigger.entityType(), entityType))
+        .flatMap(entityType -> entityType.transitions().values().stream())
+        .flatMap(List::stream)
+        .filter(transition -> transition.eventType().equals(trigger.eventType()))
+        .flatMap(Replay::paths)
+        .flatMap(List::stream)
+        .flatMap(transition -> transition.actions().stream());
   }
 
   /// Processes an event again: up to three times, after up to a second, if another transaction stored an event on one
@@ -1269,19 +1349,21 @@ public class StateMachine implements AutoCloseable {
   /// if it triggered an event which was rejected but may be accepted shortly ([RejectedEvent#canRetry()]). Only a
   /// processing with a deadline is done again for such a rejection, not that of a worker's trigger, which has none. No
   /// delay goes past the deadline, so the last attempt comes after it, and handles the rejection. A rejection which
-  /// may still be accepted after the deadline isn't retried either.
+  /// may be accepted shortly can come after the deadline too, if it passed while the attempt read the log, which is
+  /// done again once at once, for the transition to handle the rejection, not passed on unhandled.
   static Retry retry() {
     return Retry.from(signals -> {
-      var conflicts = new java.util.concurrent.atomic.AtomicInteger();
-      var rejections = new java.util.concurrent.atomic.AtomicInteger();
+      var conflicts = new AtomicInteger();
+      var rejections = new AtomicInteger();
+      var afterDeadline = new AtomicInteger();
       return signals.concatMap(signal -> Mono.deferContextual(ctx -> {
         Throwable failure = signal.failure();
         Duration delay;
         long left;
         if (failure instanceof RejectedEvent rejected && rejected.canRetry()
             && ctx.getOrDefault(RETRY_DEADLINE, null) instanceof Long deadline
-            && (left = deadline - System.nanoTime()) > 0)
-          delay = Duration.ofNanos(Math.min(retryDelay(rejections.getAndIncrement()).toNanos(), left));
+            && ((left = deadline - System.nanoTime()) > 0 || afterDeadline.getAndIncrement() < 1))
+          delay = Duration.ofNanos(Math.clamp(left, 0, retryDelay(rejections.getAndIncrement()).toNanos()));
         else if (failure instanceof EventAlreadyExists && conflicts.getAndIncrement() < 3)
           // Avoid the "Thundering Herd" problem
           delay = Duration.ofMillis(ThreadLocalRandom.current().nextLong(1000));
@@ -1297,7 +1379,18 @@ public class StateMachine implements AutoCloseable {
   /// state of its entity: at most 500 ms, doubled for each retry before, to at most 2 s, each shortened by up to half,
   /// so that the retries of several events don't come together
   static Duration retryDelay(long retries) {
-    long millis = retries < 2 ? 500L << retries : 2000;
+    return shortenedByUpToHalf(retries < 2 ? 500L << retries : 2000);
+  }
+
+  /// The delay before a worker fires a trigger again which it held back `times` times before in a row, as its event
+  /// may be accepted shortly: at most 500 ms, doubled for each time before, to at most 10 s (see
+  /// [#MAX_HELD_BACK_DELAY]), each shortened by up to half, so that it is fired again soon after the outcome of an
+  /// action is stored, without being processed often while one is pending for long
+  static Duration heldBackDelay(int times) {
+    return shortenedByUpToHalf(Math.min(500L << Math.min(times, 5), MAX_HELD_BACK_DELAY.toMillis()));
+  }
+
+  private static Duration shortenedByUpToHalf(long millis) {
     return Duration.ofMillis((long) (millis * (0.5 + 0.5 * ThreadLocalRandom.current().nextDouble())));
   }
 
@@ -1414,11 +1507,14 @@ public class StateMachine implements AutoCloseable {
     }
 
     /// Whether the event is tried again, as it may be accepted shortly: the state of the entity is expected to change,
-    /// as its last event, not one of the same transaction, triggered an action, whose outcome is the entity's next
-    /// event, and the timeout of the action (see [Action#timeout()]) hasn't passed since the event. The processing of
-    /// an event given to [StateMachine#onEvent(Immediate, Object)], or of the outcome of an action, is then done again,
-    /// for at most 10 s in all, and the trigger of an event fired by a worker is fired again later. The transition
-    /// triggering the event doesn't handle such a rejection.
+    /// as its last event, not one of the same transaction, triggered an action whose timeout (see [Action#timeout()])
+    /// hasn't passed since the event. The action is the entity's own, whose outcome is the entity's next event, or one
+    /// of an entity the event triggered an event on, whose outcome may trigger the entity's next event, e.g. the
+    /// forward action of an outbox request dispatched by a process. The processing of an event given to
+    /// [StateMachine#onEvent(Immediate, Object)], or of the outcome of an action, is then done again, for at most 10 s
+    /// in all. The trigger of an event fired by a worker is held back and fired again, after delays growing from at
+    /// most 500 ms to at most 10 s, until the event is accepted or the timeout has passed, however long the timeout
+    /// is. The transition triggering the event doesn't handle such a rejection.
     public boolean canRetry() {
       return canRetry;
     }
@@ -1514,7 +1610,7 @@ public class StateMachine implements AutoCloseable {
                 })
                 .flatMap(x -> Mono.just("")
                     .contextWrite(ctx -> {
-                          Optional<ResponseSink> responseSink = ctx.getOrEmpty(RESPONSE_SINK);
+                          Map<UUID, Many<Event<?>>> responseSinks = responseSinks(ctx);
                           changes.stream()
                               .filter(change -> change.newEvent() != null)
                               .collect(Collectors.groupingBy(
@@ -1523,9 +1619,10 @@ public class StateMachine implements AutoCloseable {
                               ))
                               .forEach((entityId, collected) -> {
                                 var changeList = inEmitOrder(collected);
-                                if (responseSink.isPresent() && responseSink.get().entityId().equals(entityId)) {
+                                Many<Event<?>> responseSink = responseSinks.get(entityId);
+                                if (responseSink != null) {
                                   Debug.log("Found response sink for " + changeList.stream().map(c -> c.entityType().name() + "/" + c.entityId() + "/" + c.newEvent().typeName()).toList());
-                                  changeList.forEach(change -> responseSink.get().sink().tryEmitNext(change.newEvent()).orThrow());
+                                  changeList.forEach(change -> responseSink.tryEmitNext(change.newEvent()).orThrow());
                                 }
                               });
                           return ctx;
@@ -1535,16 +1632,26 @@ public class StateMachine implements AutoCloseable {
                 // Forward outgoing requests (for guaranteed delivery this will be the first attempt)
                 .transformDeferredContextual((publisher, ctx) -> publisher
                     .doOnNext(_ -> actionTriggers(transitionStep).forEach(actionTrigger ->
-                        // A processing of its own, with a context of the response sink only, so that the events of
-                        // the outcome reach the caller, but nothing else of the processing which triggered the action
+                        // A processing of its own, with a context of the response sinks only, so that the events of
+                        // the outcome reach the callers, but nothing else of the processing which triggered the action
                         triggerAction(actionTrigger, correlationId, transitionStep)
-                            .contextWrite(ctx.<ResponseSink>getOrEmpty(RESPONSE_SINK)
-                                .map(sink -> Context.of(RESPONSE_SINK, sink))
-                                .orElse(Context.empty()))
+                            .contextWrite(Context.of(RESPONSE_SINKS, responseSinks(ctx)))
                             .subscribe()))
                 )
                 .then()
         );
+  }
+
+  /// The response sinks of the calls of [#onEvent(Immediate, Object)] the processing is part of, by entity id
+  private static Map<UUID, Many<Event<?>>> responseSinks(ContextView ctx) {
+    return ctx.getOrDefault(RESPONSE_SINKS, Map.of());
+  }
+
+  /// The response sinks with the one of the entity, which replaces any it had, e.g. of an attempt which failed
+  private static Map<UUID, Many<Event<?>>> withSink(Map<UUID, Many<Event<?>>> responseSinks, UUID entityId, Many<Event<?>> responseSink) {
+    var sinks = new HashMap<>(responseSinks);
+    sinks.put(entityId, responseSink);
+    return Map.copyOf(sinks);
   }
 
   /// Runs the action and passes its outcome to its entity as the next event after the one which triggered the action,

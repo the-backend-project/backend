@@ -481,7 +481,7 @@ public final class Replay {
   }
 
   /// The paths from the transition to each of the transitions whose event it may store
-  private static Stream<List<TransitionModel<?, ?>>> paths(TransitionModel<?, ?> transition) {
+  static Stream<List<TransitionModel<?, ?>>> paths(TransitionModel<?, ?> transition) {
     if (transition.filters().isEmpty())
       return Stream.of(List.of(transition));
     return transition.filters().stream()
