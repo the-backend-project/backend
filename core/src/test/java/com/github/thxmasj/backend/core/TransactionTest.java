@@ -52,7 +52,7 @@ public class TransactionTest {
   public void everyStepOfATransitionIsAStepOfTheTransaction() {
     Action<String> notify = new Action<>() {
       @Override public String name() {return "Notify";}
-      @Override public Duration timeout() {return Duration.ofSeconds(1);}
+      @Override public Duration timeout() {return Duration.ZERO;} // No outcome
       @Override public Mono<InputEvent<?>> execute(String data) {return Mono.empty();}
     };
     TransitionModel<String, String> transition = onEvent(OrderPlaced).to(States.Placed)

@@ -63,7 +63,7 @@ class SequenceDiagramFormatterTest {
 
   static final Action<String> Notify = new Action<>() {
     @Override public String name() {return "Notify customer";}
-    @Override public Duration timeout() {return Duration.ofSeconds(1);}
+    @Override public Duration timeout() {return Duration.ZERO;} // No outcome
     @Override public Mono<InputEvent<?>> execute(String data) {return Mono.empty();}
   };
 

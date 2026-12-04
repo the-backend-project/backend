@@ -6,7 +6,6 @@ import static com.github.thxmasj.backend.core.EventTrigger.trigger;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -264,14 +263,16 @@ public class RejectedEventRetryTest {
 
   /// The workers handle one trigger at a time, so an event they fire isn't triggered again while the outcome of an
   /// action is pending, which could hold up the other triggers. Nor does the transition handle the rejection, which it
-  /// does otherwise: the delayed trigger is left to be fired again later.
+  /// does otherwise: the delayed trigger is left to be fired again later, which isn't a failure.
   @Test
   public void eventRejectedInTheProcessingOfADelayedTriggerIsLeftToBeFiredAgain() throws Exception {
     String schema = UUID.randomUUID().toString();
     String correlationId = UUID.randomUUID().toString();
     Reads reads = new Reads();
     CompletableFuture<Throwable> failed = new CompletableFuture<>();
-    // The outcome of the action is held until the end of the test, so it is pending when the event is triggered
+    Stored admitted = new Stored("*", Admitted.name());
+    // The outcome of the first gate's action is held until the end of the test, so it is pending when the event is
+    // triggered
     CompletableFuture<Void> released = new CompletableFuture<>();
     StateMachine machine = Init.stateMachine(
         schema,
@@ -280,23 +281,36 @@ public class RejectedEventRetryTest {
         Clock.systemUTC(),
         new Listener() {
           @Override public void processNextDelayedTriggerFailed(Throwable t) {failed.complete(t);}
+          @Override public void changeAccepted(String id, List<Change> changes) {admitted.changeAccepted("*", changes);}
         },
         keys -> keys.contains(correlationId + "-" + Opened.id()) ? Mono.fromFuture(released) : Mono.empty()
     );
     UUID gateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
     machine.onEvent(trigger(OpeningRequested, Gate, gateId).withCorrelationId(correlationId), "open").blockFirst(Duration.ofSeconds(20));
+    // A second gate, which opens
+    UUID openGateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
+    machine.onEvent(trigger(OpeningRequested, Gate, openGateId), "open").blockFirst(Duration.ofSeconds(20));
     int readsBefore = reads.of(gateId);
+    // Once the worker has read the first gate for the first visitor, a second visitor is scheduled at the open gate.
+    // The worker handles one trigger at a time, so the second visitor is admitted after the first visitor's trigger
+    // is done with.
+    CompletableFuture<Void> firstRead = new CompletableFuture<>();
+    reads.onRead().put(gateId, count -> {
+      if (count == readsBefore + 1)
+        firstRead.complete(null);
+    });
 
     try {
       UUID visitorId = machine.onEvent(trigger(ArrivalScheduled, Visitor), gateId).blockFirst(Duration.ofSeconds(20)).entityId();
+      firstRead.get(20, TimeUnit.SECONDS);
+      machine.onEvent(trigger(ArrivalScheduled, Visitor), openGateId).blockFirst(Duration.ofSeconds(20));
+      admitted.stored().get(20, TimeUnit.SECONDS);
 
-      RejectedEvent rejected = assertInstanceOf(RejectedEvent.class, failed.get(20, TimeUnit.SECONDS));
-      assertEquals(Passed, rejected.eventType());
-      // To be tried again, as the outcome of the action is pending, but not by the worker now
-      assertTrue(rejected.canRetry());
       assertEquals(readsBefore + 1, reads.of(gateId));
       // The rejection wasn't handled, so the trigger wasn't fired: it is left to be fired again
       assertEquals(1, delayedTriggerCount(schema, visitorId));
+      // Which isn't a failure
+      assertFalse(failed.isDone(), () -> "Failed: " + failed.join());
     } finally {
       released.complete(null);
     }

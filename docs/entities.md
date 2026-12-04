@@ -110,8 +110,9 @@ A transition has four kinds of triggers:
       growing delay of at most 2 s, for at most 10 s in all. The caller waits as long. After that the rejection is
       handled as any other.
     * A delayed or conditional trigger is left to be fired again later, as the workers firing them handle one trigger
-      at a time: a delayed trigger after its backoff, a conditional one at the next poll. The transition doesn't handle
-      the rejection meanwhile.
+      at a time: a delayed trigger after its backoff, a conditional one at the next poll, which fetches as many more
+      triggers as it holds back, so that they don't keep the others waiting. The transition doesn't handle the
+      rejection meanwhile.
 
   Only an action of the entity's own last event counts, and not one of the same transaction, which runs only after the
   transaction is stored. An entity waiting for the outcome of an action of another entity, e.g. a process for the
@@ -132,9 +133,12 @@ A transition has four kinds of triggers:
   transaction is committed, and their outcome is fed back to the entity as a new event. The outcome is the next event
   after the one which triggered the action, like a delayed trigger: if another event is stored on the entity first,
   such as the timeout of an [outbox request](http-outbox.md), the outcome is dropped. It is not retried on the new event
-  log, where it could be taken for the outcome of a later action, e.g. the response of a retried request. It is only
-  retried if the transaction failed on the event number of another entity it triggers an event on, which may be the
-  id or index entity of its own entity, with the same entity id.
+  log, where it could be taken for the outcome of a later action, e.g. the response of a retried request. Its
+  processing is only done again if the transaction failed on the event number of another entity it triggers an event
+  on, which may be the id or index entity of its own entity, with the same entity id, or if an event it triggers was
+  rejected but may be accepted shortly (see event triggers above). The action itself is run at most once: only the
+  processing of its outcome is done again. An action which gives no outcome has a timeout (`Action.timeout()`) of
+  zero.
 
 Since side effects only happen after the events causing them are stored, an entity always knows what it has started.
 If the instance stops before an action completes, a delayed trigger stored with the action, such as the timeout of an
