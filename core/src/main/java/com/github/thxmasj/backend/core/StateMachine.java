@@ -84,19 +84,23 @@ import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 import reactor.core.publisher.Sinks.Many;
 import reactor.util.retry.Retry;
-import reactor.util.retry.RetrySpec;
 
 public class StateMachine implements AutoCloseable {
 
   private static final int MAX_CONDITIONAL_TRIGGERS_PER_POLL = 10;
-  /// The longest time triggering events rejected for the state of their entities is retried in the processing of an
-  /// event given to [#onEvent(Immediate, Object)], or of the outcome of an action, whatever the timeouts of the actions
-  /// which may change the states (see [RejectedEvent#canRetry()]), and however often the event is calculated again
+  /// The longest time the processing of an event given to [#onEvent(Immediate, Object)], or of the outcome of an
+  /// action, is retried as it triggered an event which the state of its entity rejects, but may accept shortly (see
+  /// [RejectedEvent#canRetry()]), whatever the timeouts of the actions which may change the states
   private static final Duration MAX_RETRY_DURATION = Duration.ofSeconds(10);
-  /// The key in the Reactor context of the [System#nanoTime()] until which triggering an event rejected for the state
-  /// of its entity may be retried. Without it, as for the events fired by the workers, which handle one trigger at a
-  /// time, it isn't retried. The outcome of an action, which is processed apart, has a deadline of its own.
+  /// The key in the Reactor context of the [System#nanoTime()] until which the processing of an event is retried as it
+  /// triggered an event which may be accepted shortly. The whole event is processed again, from a new timestamp and
+  /// the event logs as they are then, so that a transaction isn't stored with the timestamp of its first attempt. The
+  /// outcome of an action, which is processed apart, has a deadline of its own.
   private static final String RETRY_DEADLINE = "RetryDeadline";
+  /// The key in the Reactor context telling that the processing is of a trigger fired by a worker. A worker handles one
+  /// trigger at a time, so it doesn't wait for a triggered event to be accepted, but leaves the trigger to be fired
+  /// again later, without letting the transition handle the rejection.
+  private static final String FIRED_BY_WORKER = "FiredByWorker";
 
   private final Function<List<String>, Mono<Void>> delayer;
   private final Clock clock;
@@ -307,7 +311,10 @@ public class StateMachine implements AutoCloseable {
           return Mono.just(ResolverStatus.Ok);
         })
         .doOnError(e -> { if (listener != null) listener.processNextDelayedTriggerFailed(e); })
-        .onErrorReturn(ResolverStatus.Error)
+        // A trigger whose event may be accepted shortly is left to be fired again after its backoff, without holding up
+        // the other triggers
+        .onErrorResume(e -> Mono.just(e instanceof RejectedEvent rejected && rejected.canRetry() ? ResolverStatus.Ok : ResolverStatus.Error))
+        .contextWrite(ctx -> ctx.put(FIRED_BY_WORKER, true))
         .switchIfEmpty(Mono.just(ResolverStatus.Empty));
   }
 
@@ -500,16 +507,7 @@ public class StateMachine implements AutoCloseable {
                       .thenMany(responseSink.asFlux())
               );
         })
-        .retryWhen(RetrySpec.fixedDelay(3, Duration.ofMillis(500))
-            .filter(e -> e instanceof EventAlreadyExists)
-            // Avoid the "Thundering Herd" problem
-            .jitter(1.0)
-            .doAfterRetry(signal -> Debug.log(
-                System.currentTimeMillis() + ": Retried (" + signal.totalRetries() + ") due to "
-                    + signal.failure().getMessage()))
-            // Rethrow the exception on exhaustion so it can be handled downstream
-            .onRetryExhaustedThrow((_, signal) -> signal.failure())
-        )
+        .retryWhen(retry())
         .switchIfEmpty(Flux.error(new RuntimeException("onEvent: No response")));
   }
 
@@ -640,6 +638,9 @@ public class StateMachine implements AutoCloseable {
   /// Tells the listener that the transition from the input step failed, unless it was told of the failure already, by
   /// the transition triggered by this one which it was thrown in
   void transitionFailed(InputStep<?> inputStep, Throwable failure) {
+    // Not a rejection of a triggered event which is retried, or whose trigger is fired again
+    if (failure instanceof RejectedEvent rejected && rejected.canRetry())
+      return;
     if (listener != null && inputStep.transaction().isNewFailure(failure))
       listener.transitionFailed(
           inputStep.correlationId(),
@@ -798,7 +799,9 @@ public class StateMachine implements AutoCloseable {
         )
         .any(fired -> fired)
         .map(fired -> fired ? ResolverStatus.Ok : ResolverStatus.Empty)
-        .onErrorReturn(ResolverStatus.Error);
+        .onErrorReturn(ResolverStatus.Error)
+        // A trigger whose event may be accepted shortly stays, and is fired again at the next poll
+        .contextWrite(ctx -> ctx.put(FIRED_BY_WORKER, true));
   }
 
   private <T, I, O> Mono<EventLog> eventLog(
@@ -1180,38 +1183,23 @@ public class StateMachine implements AutoCloseable {
           return Mono.just(ctx);
         }
     ).flatMap(ctx -> {
+      // Whether the processing is retried, or its trigger fired again, if the event is rejected but may be accepted
+      // shortly. Once the deadline has passed, the rejection is handled as any other.
       Long retryDeadline = ctx.getOrDefault(RETRY_DEADLINE, null);
+      boolean retried = ctx.getOrDefault(FIRED_BY_WORKER, false)
+          || retryDeadline != null && System.nanoTime() - retryDeadline < 0;
       return eventLog(eventTrigger, data, tail)
             .map(eventLog -> transitionModel(eventLog, eventTrigger.eventType()))
             .map(tuple -> {
               if (tuple.t2() != null)
                 return tuple;
-              // The event may be accepted shortly, if the last event of the entity triggered an action whose timeout
-              // hasn't passed since, as its outcome is the entity's next event. The last event is found by its number,
-              // as the steps of a replay are in the order of the events' timestamps, which may differ from that of
-              // their numbers if the clocks of instances differ.
-              EventLog log = tuple.t1();
-              ZonedDateTime now = ZonedDateTime.now(clock);
               throw new RejectedEvent(
                   eventTrigger.eventType(),
-                  log,
+                  tuple.t1(),
                   tuple.t3(),
-                  Replay.of(log).steps().stream()
-                      .filter(step -> step.event().eventNumber() == log.lastEventNumber())
-                      .flatMap(step -> step.performed().stream().map(p -> step.event().timestamp().plus(p.action().timeout())))
-                      .anyMatch(now::isBefore)
+                  retried && actionPending(tuple.t1(), tail)
               );
             })
-            // Triggered again, with a growing delay, until the event is accepted, its rejection can't be retried, e.g.
-            // once the timeout of the action has passed, or the deadline of the processing is reached, which no delay
-            // goes past
-            .retryWhen(Retry.from(signals -> signals.concatMap(signal -> {
-              long left = retryDeadline != null ? retryDeadline - System.nanoTime() : 0;
-              if (!(signal.failure() instanceof RejectedEvent rejected && rejected.canRetry()) || left <= 0)
-                return Mono.error(signal.failure());
-              Debug.log(System.currentTimeMillis() + ": Retrying (" + (signal.totalRetries() + 1) + ") due to " + signal.failure().getMessage());
-              return Mono.delay(Duration.ofNanos(Math.min(retryDelay(signal.totalRetries()).toNanos(), left)));
-            })))
             .map(tuple -> new InputStep<>(
                 null,
                 tail,
@@ -1229,12 +1217,57 @@ public class StateMachine implements AutoCloseable {
     });
   }
 
-  /// The delay before retry number `retries + 1` of triggering an event rejected for the state of its entity: 500 ms,
-  /// doubled for each retry before, to at most 2 s, each varied by up to half of it either way, so that the retries of
-  /// several events don't come together
-  private static Duration retryDelay(long retries) {
+  /// Whether the last event of the entity triggered an action whose timeout hasn't passed since, so that its outcome,
+  /// the entity's next event, may change the state of the entity shortly. Not if the entity's log is taken from the
+  /// transaction or the session, as an action of it runs only after the transaction is stored. The last event is found
+  /// by its number, as the steps of a replay are in the order of the events' timestamps, which may differ from that of
+  /// their numbers if the clocks of instances differ. A log which can't be replayed, e.g. with a rolled back event of
+  /// an earlier version of the application, has no action pending.
+  private boolean actionPending(EventLog log, TransitionStep<?> tail) {
+    if (logFromNestedChanges(log.entityId(), log.entityType(), tail) != null)
+      return false;
+    ZonedDateTime now = ZonedDateTime.now(clock);
+    try {
+      return Replay.of(log).steps().stream()
+          .filter(step -> step.event().eventNumber() == log.lastEventNumber())
+          .anyMatch(step -> step.performed().stream()
+              .anyMatch(p -> Duration.between(step.event().timestamp(), now).compareTo(p.action().timeout()) < 0));
+    } catch (RuntimeException e) {
+      Debug.log("Can't tell whether an action of the last event of " + log.entityType().name() + " " + log.entityId() + " is pending", e);
+      return false;
+    }
+  }
+
+  /// Processes an event again: up to three times, after up to a second, if another transaction stored an event on one
+  /// of its entities first, and as long as its deadline (see [#RETRY_DEADLINE]) hasn't passed, with a growing delay,
+  /// if it triggered an event which was rejected but may be accepted shortly. No delay goes past the deadline, and
+  /// after it the processing handles the rejection.
+  private static Retry retry() {
+    return Retry.from(signals -> {
+      var conflicts = new java.util.concurrent.atomic.AtomicInteger();
+      var rejections = new java.util.concurrent.atomic.AtomicInteger();
+      return signals.concatMap(signal -> Mono.deferContextual(ctx -> {
+        Throwable failure = signal.failure();
+        Duration delay;
+        if (failure instanceof RejectedEvent rejected && rejected.canRetry() && ctx.getOrDefault(RETRY_DEADLINE, null) instanceof Long deadline)
+          delay = Duration.ofNanos(Math.min(retryDelay(rejections.getAndIncrement()).toNanos(), Math.max(0, deadline - System.nanoTime())));
+        else if (failure instanceof EventAlreadyExists && conflicts.getAndIncrement() < 3)
+          // Avoid the "Thundering Herd" problem
+          delay = Duration.ofMillis(ThreadLocalRandom.current().nextLong(1000));
+        else
+          return Mono.error(failure);
+        Debug.log(System.currentTimeMillis() + ": Retrying (" + (signal.totalRetries() + 1) + ") due to " + failure.getMessage());
+        return Mono.delay(delay);
+      }));
+    });
+  }
+
+  /// The delay before retry number `retries + 1` of processing an event which triggered an event rejected for the
+  /// state of its entity: at most 500 ms, doubled for each retry before, to at most 2 s, each shortened by up to half,
+  /// so that the retries of several events don't come together
+  static Duration retryDelay(long retries) {
     long millis = retries < 2 ? 500L << retries : 2000;
-    return Duration.ofMillis((long) (millis * (0.5 + ThreadLocalRandom.current().nextDouble())));
+    return Duration.ofMillis((long) (millis * (0.5 + 0.5 * ThreadLocalRandom.current().nextDouble())));
   }
 
   public static class CircularChange extends RuntimeException {
@@ -1349,11 +1382,12 @@ public class StateMachine implements AutoCloseable {
       return reason;
     }
 
-    /// Whether the event may be accepted if it is tried again shortly, as the state of the entity is expected to
-    /// change: its last event triggered an action, whose outcome is the entity's next event, and the timeout of the
-    /// action (see [Action#timeout()]) hasn't passed since the event. Triggering the event is retried
-    /// only in the processing of an event given to [StateMachine#onEvent(Immediate, Object)], or of the outcome of an
-    /// action, for at most 10 s in all.
+    /// Whether the event is tried again, as it may be accepted shortly: the state of the entity is expected to change,
+    /// as its last event, not one of the same transaction, triggered an action, whose outcome is the entity's next
+    /// event, and the timeout of the action (see [Action#timeout()]) hasn't passed since the event. The processing of
+    /// an event given to [StateMachine#onEvent(Immediate, Object)], or of the outcome of an action, is then done again,
+    /// for at most 10 s in all, and the trigger of an event fired by a worker is fired again later. The transition
+    /// triggering the event doesn't handle such a rejection.
     public boolean canRetry() {
       return canRetry;
     }
@@ -1502,16 +1536,7 @@ public class StateMachine implements AutoCloseable {
                   return Mono.empty();
                 }
             )
-            .retryWhen(RetrySpec.fixedDelay(3, Duration.ofMillis(500))
-                .filter(e -> e instanceof EventAlreadyExists)
-                // Avoid the "Thundering Herd" problem
-                .jitter(1.0)
-                .doAfterRetry(signal -> Debug.log(
-                    System.currentTimeMillis() + ": Retried (" + signal.totalRetries() + ") due to "
-                        + signal.failure().getMessage()))
-                // Rethrow the exception on exhaustion so it can be handled downstream
-                .onRetryExhaustedThrow((_, signal) -> signal.failure())
-            )
+            .retryWhen(retry())
             // A deadline of its own, from when the outcome is processed, not that of the event which triggered the
             // action, whose context the outcome is processed in
             .contextWrite(ctx -> ctx.put(RETRY_DEADLINE, System.nanoTime() + MAX_RETRY_DURATION.toNanos()))

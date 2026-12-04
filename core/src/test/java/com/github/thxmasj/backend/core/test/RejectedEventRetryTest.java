@@ -58,6 +58,11 @@ public class RejectedEventRetryTest {
   static EventType<Void, Void> Passed = EventType.of("Passed", UUID.fromString("d27e0a9b-8c0f-4e4a-8b6c-6f8a0c2e4d44"));
   /// Triggers [#Arrived] at once, fired by the worker of delayed triggers
   static EventType<UUID, UUID> ArrivalScheduled = EventType.of("Arrival scheduled", UUID.fromString("6e8a0c2b-4d6f-4b8a-9c0e-3a5c7e9b1d99"), DataType.uuid());
+  /// Triggers [#OpeningRequested] and then [#Passed] on the gate of the id, in one transaction
+  static EventType<UUID, UUID> Escorted = EventType.of("Escorted", UUID.fromString("8a0c2e4d-6f8b-4d0e-9a2c-5b7d9f1a3c11"), DataType.uuid());
+  /// The choices of [#Arrived] fired by the worker of delayed triggers, by whether the gate accepted [#Passed]
+  static EventType<Void, Void> Admitted = EventType.of("Admitted", UUID.fromString("9b1d3f5e-7a9c-4e1f-8b3d-6c8e0a2b4d22"));
+  static EventType<Void, Void> TurnedAway = EventType.of("Turned away", UUID.fromString("ac2e4a6f-8b0d-4f2a-9c4e-7d9f1b3c5e33"));
   /// Triggers [#Passed] on the gate of the id
   static EventType<UUID, UUID> Arrived = EventType.of("Arrived", UUID.fromString("f49a2c0d-0e2b-4a6c-9d8e-8b0c2e4a6f55"), DataType.uuid());
 
@@ -96,13 +101,20 @@ public class RejectedEventRetryTest {
           onEvent(ArrivalScheduled).to(States.Waiting)
               .assembleInput()
               .trigger(Arrived).with(gateId -> gateId).after(_ -> Duration.ZERO)
-              .output(d -> d)
+              .output(d -> d),
+          onEvent(Escorted).to(States.Inside)
+              .assembleInput()
+              .trigger(OpeningRequested).with(_ -> "open").on(Gate).identifiedBy(gateId -> entityId(gateId))
+              .trigger(Passed).on(Gate).identifiedBy(t -> entityId(t.t1()))
+              .output(d -> d.t1().t1())
       ),
+      // The transition handles the rejection of the event it triggers
       States.Waiting, List.of(
-          onEvent(Arrived).to(States.Inside)
+          onEvent(Arrived).toSelf()
               .assembleInput()
               .trigger(Passed).on(Gate).identifiedBy(gateId -> entityId(gateId))
-              .output(d -> d.t1())
+              .when(d -> d.t2().isRejected()).then(onEvent(TurnedAway).to(States.Inside).output(), _ -> null)
+              .otherwise(onEvent(Admitted).to(States.Inside).output(), _ -> null)
       ),
       States.Inside, List.of(onEvent(Arrived).to(States.Inside).assembleInput().output(d -> d))
   ));
@@ -175,7 +187,10 @@ public class RejectedEventRetryTest {
     int readsBefore = reads.of(gateId);
     // The first read for the visitor finds the gate opening, so the event is rejected. The second one, the first
     // retry, releases the outcome of the action, and reads the log once the outcome is stored.
+    var firstReadAt = new java.util.concurrent.atomic.AtomicReference<java.time.Instant>();
     reads.onRead().put(gateId, count -> {
+      if (count == readsBefore + 1)
+        firstReadAt.set(java.time.Instant.now());
       if (count == readsBefore + 2) {
         released.complete(null);
         opened.stored().orTimeout(20, TimeUnit.SECONDS).join();
@@ -186,6 +201,9 @@ public class RejectedEventRetryTest {
 
     assertEquals(gateId, arrived.getUnmarshalledData());
     assertEquals(readsBefore + 2, reads.of(gateId));
+    // The whole event is processed again, from a new timestamp, not that of the attempt which was rejected, which was
+    // taken before the gate was read for it
+    assertTrue(arrived.timestamp().toInstant().isAfter(firstReadAt.get()), arrived.timestamp() + " not after " + firstReadAt.get());
   }
 
   @Test
@@ -245,16 +263,18 @@ public class RejectedEventRetryTest {
   }
 
   /// The workers handle one trigger at a time, so an event they fire isn't triggered again while the outcome of an
-  /// action is pending, which could hold up the other triggers. The delayed trigger is tried again later instead.
+  /// action is pending, which could hold up the other triggers. Nor does the transition handle the rejection, which it
+  /// does otherwise: the delayed trigger is left to be fired again later.
   @Test
-  public void eventRejectedInTheProcessingOfADelayedTriggerIsNotTriedAgain() throws Exception {
+  public void eventRejectedInTheProcessingOfADelayedTriggerIsLeftToBeFiredAgain() throws Exception {
+    String schema = UUID.randomUUID().toString();
     String correlationId = UUID.randomUUID().toString();
     Reads reads = new Reads();
     CompletableFuture<Throwable> failed = new CompletableFuture<>();
     // The outcome of the action is held until the end of the test, so it is pending when the event is triggered
     CompletableFuture<Void> released = new CompletableFuture<>();
     StateMachine machine = Init.stateMachine(
-        UUID.randomUUID().toString(),
+        schema,
         List.of(Gate, Visitor),
         reads.counting(Init.client()),
         Clock.systemUTC(),
@@ -268,16 +288,54 @@ public class RejectedEventRetryTest {
     int readsBefore = reads.of(gateId);
 
     try {
-      machine.onEvent(trigger(ArrivalScheduled, Visitor), gateId).blockFirst(Duration.ofSeconds(20));
+      UUID visitorId = machine.onEvent(trigger(ArrivalScheduled, Visitor), gateId).blockFirst(Duration.ofSeconds(20)).entityId();
 
       RejectedEvent rejected = assertInstanceOf(RejectedEvent.class, failed.get(20, TimeUnit.SECONDS));
       assertEquals(Passed, rejected.eventType());
-      // It could be retried, as the outcome of the action is pending, but not by a worker
+      // To be tried again, as the outcome of the action is pending, but not by the worker now
       assertTrue(rejected.canRetry());
       assertEquals(readsBefore + 1, reads.of(gateId));
+      // The rejection wasn't handled, so the trigger wasn't fired: it is left to be fired again
+      assertEquals(1, delayedTriggerCount(schema, visitorId));
     } finally {
       released.complete(null);
     }
+  }
+
+  /// An action triggered in the same transaction runs only after the transaction is stored, so a rejected event
+  /// triggered on its entity isn't retried while waiting for its outcome, which can't come
+  @Test
+  public void eventRejectedForAnActionOfTheSameTransactionIsNotTriedAgain() {
+    Reads reads = new Reads();
+    StateMachine machine = Init.stateMachine(
+        UUID.randomUUID().toString(),
+        List.of(Gate, Visitor),
+        reads.counting(Init.client()),
+        Clock.systemUTC(),
+        new Logger("Test"),
+        _ -> Mono.empty()
+    );
+    UUID gateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
+    int readsBefore = reads.of(gateId);
+
+    RejectedEvent rejected = assertThrows(
+        RejectedEvent.class,
+        () -> machine.onEvent(trigger(Escorted, Visitor), gateId).blockFirst(Duration.ofSeconds(20))
+    );
+
+    assertEquals(Passed, rejected.eventType());
+    assertFalse(rejected.canRetry());
+    // Read once, for the opening, as the log is then taken from the transaction
+    assertEquals(readsBefore + 1, reads.of(gateId));
+  }
+
+  private static int delayedTriggerCount(String schema, UUID entityId) {
+    return Init.client().sql("SELECT CAST(COUNT(*) AS INT) AS N FROM \"" + schema + "\".\"DelayedTrigger\" WHERE EntityId=:entityId")
+        .name("Test.DelayedTriggers")
+        .bind("entityId", entityId)
+        .map(row -> row.get("N", Integer.class))
+        .one()
+        .block();
   }
 
 }

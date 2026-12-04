@@ -477,7 +477,7 @@ public final class AtMostOnceBuilder {
       var shape = new AtMostOnce.Shape<>(
           requestPayloadType,
           responsePayloadType,
-          ForwardAction.of(forwarder, inflightTimeout),
+          new ForwardAction(forwarder, inflightTimeout),
           inflightTimeout,
           processType,
           callbacks,

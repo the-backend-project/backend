@@ -101,15 +101,22 @@ retried on the new event logs.
 A transition has four kinds of triggers:
 
 * **Event triggers** trigger an event on another entity, in the same transaction. If the other entity's current state
-  has no transition on the event, the event is rejected (`RejectedEvent`). If the last event of the entity triggered
-  an action, though, the entity's state will change shortly, with the outcome of the action, so triggering the event
-  is retried, after half a second and then with a growing delay of at most 2 s, until the timeout of the action
-  (`Action.timeout()`) has passed since the event, before it is rejected (`RejectedEvent.canRetry()`). The action of an
-  [outbox](http-outbox.md) has a timeout computed from the timeouts of its HTTP client. The processing of an event
-  given to `StateMachine.onEvent` retries for at most 10 s in all, also if the event is calculated again, and the
-  caller waits as long. The processing of the outcome of an action retries for at most 10 s too, from when the outcome
-  is processed. The events fired by delayed and conditional triggers aren't retried, as the workers firing them handle
-  one trigger at a time: a delayed trigger whose event is rejected is fired again later.
+  has no transition on the event, the event is rejected (`RejectedEvent`), and the transition triggering it may handle
+  the rejection. If the last event of the entity triggered an action, though, and the timeout of the action
+  (`Action.timeout()`) hasn't passed since, the entity's state will change shortly, with the outcome of the action, so
+  the event is tried again (`RejectedEvent.canRetry()`):
+    * The processing of an event given to `StateMachine.onEvent`, or of the outcome of an action, is done again as a
+      whole, from a new timestamp and the event logs as they are then, after at most half a second and then with a
+      growing delay of at most 2 s, for at most 10 s in all. The caller waits as long. After that the rejection is
+      handled as any other.
+    * A delayed or conditional trigger is left to be fired again later, as the workers firing them handle one trigger
+      at a time: a delayed trigger after its backoff, a conditional one at the next poll. The transition doesn't handle
+      the rejection meanwhile.
+
+  Only an action of the entity's own last event counts, and not one of the same transaction, which runs only after the
+  transaction is stored. An entity waiting for the outcome of an action of another entity, e.g. a process for the
+  response to its [outbox](http-outbox.md) request, isn't tried again. The action of an outbox has the inflight timeout
+  of the outbox.
 * **Delayed triggers** (`.after(delay)`) trigger an event on the entity after a delay, unless it has received another
   event first. They are stored in the database and fired by a worker of every state machine instance. Timeouts and
   retries are built from them. An entity has at most one pending delayed trigger, which the next event stored on it

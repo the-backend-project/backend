@@ -756,11 +756,12 @@ public class TransitionModelBuilder<I, T, O> {
                             ProcessResult.pending(t, c.stepOutput(), e)
                         )))
                     )
+                    // Not a rejection which is retried, as the event may be accepted shortly
                     .onErrorResume(
-                        RejectedEvent.class,
+                        e -> e instanceof RejectedEvent rejected && !rejected.canRetry(),
                         e -> step(c, () -> Mono.just(new RejectedStep<>(
                             c,
-                            ProcessResult.rejected(eventTrigger.eventType(), e)
+                            ProcessResult.rejected(eventTrigger.eventType(), (RejectedEvent) e)
                         )))
                     )
                     .onErrorResume(

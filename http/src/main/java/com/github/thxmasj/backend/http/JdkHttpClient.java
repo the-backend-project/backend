@@ -26,16 +26,6 @@ public final class JdkHttpClient implements HttpClient {
 
   private final java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder().connectTimeout(timeout).build();
 
-  /// How long connecting may take: 10 s
-  public Duration connectTimeout() {
-    return timeout;
-  }
-
-  /// How long a request may take until its response is received, once connected: 10 s
-  public Duration requestTimeout() {
-    return timeout;
-  }
-
   @Override
   public Mono<HttpResponse<byte[]>> exchange(HttpRequest<byte[]> message) {
     var request = java.net.http.HttpRequest.newBuilder(message.uri()).timeout(timeout);
