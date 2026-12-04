@@ -6,19 +6,31 @@ import com.github.thxmasj.backend.core.*;
 import com.github.thxmasj.backend.http.*;
 import com.github.thxmasj.backend.core.internal.Debug;
 import java.net.*;
+import java.time.Duration;
 import java.time.ZonedDateTime;
 import reactor.core.publisher.*;
 
 class ForwardAction implements Action<HttpRequest<byte[]>> {
 
   private final HttpClient forwarder;
+  private final Duration inflightTimeout;
 
-  public ForwardAction(HttpClient forwarder) {
+  /// @param inflightTimeout the inflight timeout of the outbox, the timeout of the action
+  public ForwardAction(HttpClient forwarder, Duration inflightTimeout) {
     this.forwarder = forwarder;
+    this.inflightTimeout = inflightTimeout;
   }
 
   @Override
   public String name() {return "Forward";}
+
+  /// The inflight timeout of the outbox. An outbox request moves on by then at the latest: `TimeoutExpired` is stored
+  /// after it, unless an outcome was stored first, and an outcome which comes later is dropped, as the timeout took
+  /// its number. A timeout of the HTTP client alone doesn't move the request on, as it gives no outcome.
+  @Override
+  public Duration timeout() {
+    return inflightTimeout;
+  }
 
   /// The request message, made in the transition dispatching it, so that one which can't be sent fails the transition,
   /// before it is stored or sent

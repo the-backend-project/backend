@@ -100,7 +100,34 @@ retried on the new event logs.
 
 A transition has four kinds of triggers:
 
-* **Event triggers** trigger an event on another entity, in the same transaction.
+* **Event triggers** trigger an event on another entity, in the same transaction. If the other entity's current state
+  has no transition on the event, the event is rejected (`RejectedEvent`), and the transition triggering it may handle
+  the rejection. If the last event of the entity triggered an action, though, and the timeout of the action
+  (`Action.timeout()`) hasn't passed since, the entity's state may change shortly, so the event is tried again
+  (`RejectedEvent.canRetry()`). The action is one of the entity itself, whose outcome is the entity's next event, or
+  one of an entity that the last event triggered an event on, whose outcome may trigger the entity's next event, e.g.
+  the forward action of an [outbox](http-outbox.md) request, whose response triggers the success or failure callback
+  on the process which dispatched it:
+    * The processing of an event given to `StateMachine.onEvent`, or of the outcome of an action, is done again as a
+      whole, from a new timestamp and the event logs as they are then, after at most half a second and then with a
+      growing delay of at most 2 s, for at most 10 s in all. The caller waits as long. After that the rejection is
+      handled as any other.
+    * A delayed or conditional trigger is held back, as the workers firing them handle one trigger at a time, and fired
+      again after a delay of its own, from at most half a second, doubled each time it is held back, to at most 10 s,
+      until the event is accepted or the timeout of the action has passed, however long that is. A delayed trigger
+      held back doesn't count as a failed attempt, which would back it off by at least 10 s. A poll of conditional
+      triggers skips those held back until their delays have passed, and fetches as many more triggers, so that they
+      don't keep the others waiting. The transition doesn't handle the rejection meanwhile.
+
+  An action of the same transaction doesn't count, as it runs only after the transaction is stored. An action of
+  another entity is found from the transitions of its entity type for the event triggered on it, without reading its
+  log. It counts only if it is run by the transition of the event triggered, not by a later one, e.g. of a request
+  queued behind others, and only if its outcome may trigger an event on an entity of the entity's type at once. The
+  outcome isn't declared, so a transition from the state the action's transition leads to is taken for one of the
+  outcome if no transition triggers its event. Which entity the outcome triggers an event on isn't known without its
+  data, so it may be another one of the same type. The action of an outbox has the inflight timeout of the outbox, and
+  counts for the process that dispatched the request if a response may trigger a callback on the process, such as
+  the success callback.
 * **Delayed triggers** (`.after(delay)`) trigger an event on the entity after a delay, unless it has received another
   event first. They are stored in the database and fired by a worker of every state machine instance. Timeouts and
   retries are built from them. An entity has at most one pending delayed trigger, which the next event stored on it
@@ -116,9 +143,12 @@ A transition has four kinds of triggers:
   transaction is committed, and their outcome is fed back to the entity as a new event. The outcome is the next event
   after the one which triggered the action, like a delayed trigger: if another event is stored on the entity first,
   such as the timeout of an [outbox request](http-outbox.md), the outcome is dropped. It is not retried on the new event
-  log, where it could be taken for the outcome of a later action, e.g. the response of a retried request. It is only
-  retried if the transaction failed on the event number of another entity it triggers an event on, which may be the
-  id or index entity of its own entity, with the same entity id.
+  log, where it could be taken for the outcome of a later action, e.g. the response of a retried request. Its
+  processing is only done again if the transaction failed on the event number of another entity it triggers an event
+  on, which may be the id or index entity of its own entity, with the same entity id, or if an event it triggers was
+  rejected but may be accepted shortly (see event triggers above). The action itself is run at most once: only the
+  processing of its outcome is done again. An action which gives no outcome has a timeout (`Action.timeout()`) of
+  zero.
 
 Since side effects only happen after the events causing them are stored, an entity always knows what it has started.
 If the instance stops before an action completes, a delayed trigger stored with the action, such as the timeout of an

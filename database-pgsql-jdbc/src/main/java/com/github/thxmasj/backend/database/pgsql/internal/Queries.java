@@ -117,6 +117,16 @@ final class Queries {
         .replace("{DelayedTrigger}", table(schema, "DelayedTrigger"));
   }
 
+  static String postponeDelayedTrigger(String schema) {
+    return
+        """
+        UPDATE {DelayedTrigger} SET
+          Deadline=CAST(:nextAttemptAt AS TIMESTAMP),
+          Attempt=Attempt-1
+        WHERE EntityId = :entityId AND EventNumber = :eventNumber
+        """.replace("{DelayedTrigger}", table(schema, "DelayedTrigger"));
+  }
+
   // A condition is met when there are index events with the reference type for the index key, and the last event of
   // every entity referenced by those index events has one of the expected types.
   static String conditionalTriggers(String schema) {

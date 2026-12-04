@@ -13,6 +13,7 @@ public record Storage(
     EntitiesByIndex entitiesByIndex,
     NextDelayedTrigger nextDelayedTrigger,
     DeleteDelayedTrigger deleteDelayedTrigger,
+    PostponeDelayedTrigger postponeDelayedTrigger,
     ConditionalTriggers conditionalTriggers
 ) {
 
