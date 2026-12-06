@@ -112,12 +112,11 @@ A transition has four kinds of triggers:
       whole, from a new timestamp and the event logs as they are then, after at most half a second and then with a
       growing delay of at most 2 s, for at most 10 s in all. The caller waits as long. After that the rejection is
       handled as any other.
-    * A delayed or conditional trigger is held back, as the workers firing them handle one trigger at a time, and fired
-      again after a delay of its own, from at most half a second, doubled each time it is held back, to at most 10 s,
-      until the event is accepted or the timeout of the action has passed, however long that is. A delayed trigger
-      held back doesn't count as a failed attempt, which would back it off by at least 10 s. A poll of conditional
-      triggers skips those held back until their delays have passed, and fetches as many more triggers, so that they
-      don't keep the others waiting. The transition doesn't handle the rejection meanwhile.
+    * The processing of a delayed or conditional trigger, fired by a worker, is not done again. Nobody waits for it,
+      and the workers handle one trigger at a time. The transition handles the rejection at once, if it handles it.
+      If it doesn't, that is taken as the model's choice, not as a failure: the trigger is deleted, without its event,
+      and the listener is told with `Listener.triggerRejected` (see [monitoring](monitoring.md#the-lines)). The same
+      goes for a trigger whose own event its entity rejects.
 
   An action of the same transaction doesn't count, as it runs only after the transaction is stored. An action of
   another entity is found from the transitions of its entity type for the event triggered on it, without reading its

@@ -92,6 +92,28 @@ public class JsonLinesListener implements Listener {
     write(line);
   }
 
+  /// Written as a line of severity `INFO`, as the transition model chose not to handle the rejection. The message of
+  /// the rejection has the names of the event and entity types, the id of the entity and its state, but no data.
+  @Override
+  public void triggerRejected(
+      String correlationId,
+      EntityType entityType,
+      UUID entityId,
+      EventType<?, ?> eventType,
+      StateMachine.RejectedEvent rejection
+  ) {
+    Map<String, Object> line = line(
+        clock.instant(),
+        Severity.Info,
+        eventType.name() + " on " + entityType.name() + " " + entityId + " not fired, as it was rejected: " + rejection.getMessage()
+    );
+    line.put("entityType", entityType.name());
+    line.put("entityId", entityId.toString());
+    line.put("eventType", eventType.name());
+    line.put("correlationId", correlationId);
+    write(line);
+  }
+
   private static Map<String, Object> line(Instant time, Severity severity, String message) {
     Map<String, Object> line = new LinkedHashMap<>();
     line.put("time", time.toString());

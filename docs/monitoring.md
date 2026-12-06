@@ -122,6 +122,12 @@ Every accepted event is a line of JSON, here an outbox request which is given up
   and `message`, as there is no event to tell about. The message is the failure as it is, which may have data, e.g.
   the parameters of a query which failed. The worker tries again. If the transition of the delayed event failed, it
   is written as a failed transition too. No other failure is written, see the [limits](#limits).
+* **A rejected trigger** is written as a line of severity `INFO`. A delayed or conditional trigger is deleted without
+  its event when the event, or an event its transition triggers, is rejected and the transition doesn't handle the
+  rejection (see [event triggers](entities.md#processing-an-event)). That is the model's choice, so not a failure. The
+  line has the entity type, entity id and type of the trigger's event, and its correlation id, but no
+  `eventNumber`. The message ends with the rejection, which names the event and entity rejecting it and the entity's
+  state, without data.
 * **The other output can't pass for events.** The debug output of the libraries goes to stdout as well (see the
   [gaps](hello-world.md#logs) of the demo), and it has data which anyone can send, such as whole requests. So that no
   such data makes up a line of its own, every line after the first of a text is marked with `  | `. An application

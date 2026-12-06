@@ -37,7 +37,8 @@ public class ProcessingRetryTest {
     return attempts.get();
   }
 
-  /// As a worker's processing, which leaves its trigger to be fired again instead
+  /// As a worker's processing, which has no deadline, as the transition handles a rejection at once, or the trigger
+  /// is deleted
   @Test
   public void processingWithoutDeadlineIsNotDoneAgain() {
     assertEquals(1, attempts(Context.empty()));
@@ -58,17 +59,6 @@ public class ProcessingRetryTest {
   @Test
   public void processingIsDoneAgainUntilItsDeadline() {
     assertEquals(3, attempts(Context.of(StateMachine.RETRY_DEADLINE, System.nanoTime() + Duration.ofMillis(100).toNanos())));
-  }
-
-  @Test
-  public void delaysOfTriggersHeldBackGrowFromAtMostHalfASecondToAtMostTenSeconds() {
-    long[] maxima = {500, 1000, 2000, 4000, 8000, 10000, 10000, 10000};
-    for (int times = 0; times < maxima.length; times++) {
-      for (int i = 0; i < 1000; i++) {
-        Duration delay = StateMachine.heldBackDelay(times);
-        assertTrue(delay.toMillis() >= maxima[times] / 2 && delay.toMillis() <= maxima[times], times + ": " + delay);
-      }
-    }
   }
 
   @Test
