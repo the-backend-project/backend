@@ -836,6 +836,106 @@ public class HttpOutboxTest {
     return log.events().stream().map(e -> e.type().name()).toList();
   }
 
+  /// An event triggered on the process which it rejects while it waits for the response to a request it dispatched is
+  /// tried again, as the success callback may take the process to a state which accepts it. It is accepted once the
+  /// callback is stored.
+  @Test
+  public void eventRejectedWhileWaitingForTheSuccessCallbackIsAcceptedOnceTheCallbackIsStored() {
+    var fixture = WaitingProcess.create(true);
+    long start = System.nanoTime();
+    var visited = fixture.machine().onEvent(trigger(fixture.visited(), fixture.visitor()), fixture.processId())
+        .blockFirst(Duration.ofSeconds(10));
+    assertNotNull(visited);
+    assertEquals(fixture.visited(), visited.type());
+    // It was accepted after the response, which the server holds back, not before
+    assertTrue(System.nanoTime() - start >= WaitingProcess.RESPONSE_DELAY.toNanos() / 2);
+    assertEquals(States.Done, awaitProcessState(fixture.machine(), fixture.process(), fixture.processId(), States.Done));
+  }
+
+  /// Without a success callback, nothing the outbox does after the response changes the state of the process, so an
+  /// event triggered on the process which it rejects while the request is in flight is rejected at once, and not tried
+  /// again until the inflight timeout
+  @Test
+  public void eventRejectedWhileWaitingForAResponseWithoutCallbackIsRejectedAtOnce() {
+    var fixture = WaitingProcess.create(false);
+    long start = System.nanoTime();
+    assertThatThrownBy(() -> fixture.machine().onEvent(trigger(fixture.visited(), fixture.visitor()), fixture.processId())
+        .blockFirst(Duration.ofSeconds(10)))
+        .isInstanceOf(StateMachine.RejectedEvent.class);
+    assertTrue(System.nanoTime() - start < WaitingProcess.RESPONSE_DELAY.toNanos() / 2);
+  }
+
+  /// A process which has dispatched a request to an outbox, which the server holds back the response to, and accepts
+  /// the event "Arrived" only once it is done, i.e. after the success callback. A visitor's event [#visited()], given
+  /// the id of the process, triggers it.
+  record WaitingProcess(
+      StateMachine machine,
+      EntityType process,
+      UUID processId,
+      EntityType visitor,
+      EventType<UUID, UUID> visited
+  ) {
+
+    static final Duration RESPONSE_DELAY = Duration.ofSeconds(2);
+
+    static WaitingProcess create(boolean withCallback) {
+      // The transitions of the process are set after the outbox request built with it, which they trigger on
+      var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
+      EntityType process = EntityType.of("Process", UUID.randomUUID(), processTransitions::get);
+      EventType<Void, Void> processStarted = EventType.of("Process started", UUID.randomUUID());
+      EventType<Void, Void> processSucceeded = EventType.of("Process succeeded", UUID.randomUUID());
+      EventType<Void, Void> arrived = EventType.of("Arrived", UUID.randomUUID());
+      EventType<UUID, UUID> visited = EventType.of("Visited", UUID.randomUUID(), DataType.uuid());
+      EntityType visitor = EntityType.of("Visitor", UUID.randomUUID(), () -> Map.<State, List<TransitionModel<?, ?>>>of(
+          Begin, List.of(
+              onEvent(visited).to(States.Done)
+                  .assembleInput()
+                  .trigger(arrived).on(process).identifiedBy(processId -> entityId(processId))
+                  .output(d -> d.t1())
+          ),
+          States.Done, List.of()
+      ));
+      String path = "/" + UUID.randomUUID();
+      Init.addDelayContext(server, path, RESPONSE_DELAY);
+      var builder = HttpOutboxRequest.atLeastOnce()
+          .requestPayloadType(DataType.string())
+          .responsePayloadType(DataType.none())
+          .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
+          .inflightTimeout(Duration.ofSeconds(10))
+          .processType(process)
+          .contentParser(_ -> valid(null));
+      AtLeastOnce<String> notification = (withCallback ? builder.onSuccess(processSucceeded) : builder)
+          .isAccepted(r -> r.statusCode() == 200)
+          .isFailureTransient(_ -> false)
+          .isRejectedByInvalidResponse(_ -> false)
+          .isFailureByInvalidResponseTransient(_ -> false)
+          .isAttemptAvailable(_ -> true)
+          .backoffAlgorithm(_ -> Duration.ofSeconds(1))
+          .build("Notification", UUID.randomUUID());
+      var dispatcher = AtLeastOnceDispatcher.of(
+          notification,
+          (Void _) -> HttpRequest.create(POST, URI.create("http://localhost:" + server.getAddress().getPort() + path), Headers.of(), "payload")
+      );
+      processTransitions.set(Map.of(
+          Begin, List.of(
+              onEvent(processStarted).to(States.WaitingForResponse)
+                  .assemble(DispatchContext::of)
+                  .trigger(dispatcher.requestDispatched()).withReactive(d -> dispatcher.input(d, null)).on(dispatcher.outbox()).identifiedBy(newEntityId())
+                  .output()
+          ),
+          States.WaitingForResponse, List.of(
+              onEvent(processSucceeded).to(States.Done).output()
+          ),
+          States.Done, List.of(
+              onEvent(arrived).to(States.Done).output()
+          )
+      ));
+      var machine = Init.stateMachine(UUID.randomUUID().toString(), List.of(process, dispatcher.outbox(), visitor));
+      UUID processId = machine.onEvent(trigger(processStarted, process)).blockFirst(Duration.ofSeconds(10)).entityId();
+      return new WaitingProcess(machine, process, processId, visitor, visited);
+    }
+  }
+
   private static TransitionModel<?, ?> redispatchTransition(EventType<Void, Void> redispatchRequested, State state, AtLeastOnceDispatcher<?, ?> dispatcher) {
     return onEvent(redispatchRequested).to(state)
         .assemble(c -> c.entityId())
