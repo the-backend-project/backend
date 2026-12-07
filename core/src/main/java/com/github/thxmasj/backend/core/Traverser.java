@@ -18,12 +18,14 @@ import java.util.Map;
 class Traverser {
 
   private final Map<State, List<TransitionModel<?, ?>>> transitions;
+  private final LogWalker walker;
   /// Whether entities of the session only are of the entity type: all of them if it is not stored, and those an event
   /// not stored creates otherwise
   private final boolean hasEntitiesOfTheSessionOnly;
 
   Traverser(EntityType entityType) {
     this.transitions = entityType.transitions();
+    this.walker = new LogWalker(entityType, transitions);
     this.hasEntitiesOfTheSessionOnly = !EntityTypes.stored(entityType) || transitions.getOrDefault(Begin, List.of()).stream()
         .flatMap(transition -> transition.leaves().stream())
         .anyMatch(leaf -> !EventTypes.stored(leaf.eventType()));
@@ -35,46 +37,20 @@ class Traverser {
     return hasEntitiesOfTheSessionOnly;
   }
 
+  /// The steps of the log through the transitions, see [LogWalker]
+  LogWalker.Walk walk(EventLog eventLog) {
+    return walker.walk(eventLog);
+  }
+
   public State currentState(EventLog eventLog) {
-    var effectiveEvents = eventLog.effectiveEvents();
-    State currentState = Begin;
-    if (effectiveEvents.isEmpty()) {
-      return currentState;
-    }
-    TransitionModel<?, ?> lastTransition;
-    for (var loggedEvent : effectiveEvents.stream().map(Event::type).toList()) {
-      lastTransition = findTransitionForLoggedEvent(loggedEvent, currentState);
-      currentState = targetState(currentState, lastTransition);
-    }
-//    System.out.printf(
-//        """
-//        Traverser.currentState for %s: %s
-//        Effective events: %s
-//        Actual events:    %s
-//        """,
-//        eventLog.entityType().name(),
-//        currentState.name(),
-//        effectiveEvents.stream().map(e -> e.type().name() + "/" + e.type().id()).collect(joining(", ")),
-//        eventLog.events().stream().map(Event::typeName).collect(joining(", "))
-//    );
-    return currentState;
+    return walker.walk(eventLog).state();
   }
 
-  private State targetState(State currentState, TransitionModel<?, ?> transition) {
-    return transition.toState() != null ? transition.toState() : currentState; // toSelf
-  }
-
-//  public State targetState(State currentState, EventType<?, ?> eventType) {
-//    var model = accept(currentState, eventType);
-//    if (model == null) throw new IllegalStateException("No transition found for event " + eventType);
-//    return targetState(currentState, model);
-//  }
-
+  /// The current state of the entity, and the transition from it of an event of the type triggered on it, or null if
+  /// there is none
   public Tuple2<State, TransitionModel<?, ?>> accept(EventLog eventLog, EventType<?, ?> eventType) {
     var currentState = currentState(eventLog);
-    var availableTransitions = transitions.get(currentState);
-    if (availableTransitions == null) throw new IllegalStateException("No available transitions for current state " + currentState.name() + " on " + eventLog.entityType().name());
-    var t = findTransitionForTriggeredEvent(eventType, availableTransitions);
+    var t = findTransitionForTriggeredEvent(eventType, transitions.getOrDefault(currentState, List.of()));
     if (t != null && eventType == BuiltinEventTypes.EventsRolledBack)
       Debug.log("Using custom rollback transition for entity " + eventLog.entityType().name() + ": " + t + "\nAll transitions:\n" + transitions.values().stream().flatMap(List::stream).map(Object::toString).collect(joining("\n")));
     if (t == null && eventType == BuiltinEventTypes.EventsRolledBack)
@@ -84,39 +60,6 @@ class Traverser {
     return tuple(currentState, t);
   }
 
-  public State targetState(EventType<?, ?>... eventTypes) {
-    var currentState = Begin;
-    for (var eventType : eventTypes) {
-      var t = findTransitionForLoggedEvent(eventType, currentState);
-      currentState = t.toState();
-    }
-    return currentState;
-  }
-
-  public TransitionModel<?, ?> transitionForEventNumber(EventLog eventLog, int eventNumber) {
-    var events = eventLog.events();
-    if (events.isEmpty()) {
-      throw new IllegalStateException("Event log is empty");
-    }
-    State state = Begin;
-    for (var event : events) {
-      if (event.eventNumber() == eventNumber) {
-        return findTransitionForLoggedEvent(event.type(), state);
-      }
-      state = targetStateForLoggedEvent(state, event.type());
-    }
-    throw new IllegalStateException("Event number " + eventNumber + " not found in event log");
-  }
-
-  private TransitionModel<?, ?> modelForLoggedEvent(State currentState, EventType<?, ?> eventType) {
-    return findTransitionForLoggedEvent(eventType, currentState);
-  }
-
-  private State targetStateForLoggedEvent(State currentState, EventType<?, ?> eventType) {
-    return targetState(currentState, modelForLoggedEvent(currentState, eventType));
-  }
-
-
   private TransitionModel<?, ?> findTransitionForTriggeredEvent(EventType<?, ?> eventType, List<TransitionModel<?, ?>> transitions) {
     for (var transition : transitions) {
       if (transition.eventType().equals(eventType)) {
@@ -124,23 +67,5 @@ class Traverser {
       }
     }
     return null;
-  }
-
-  private TransitionModel<?, ?> findTransitionForLoggedEvent(EventType<?, ?> eventType, State fromState) {
-    for (var transition : transitions.get(fromState)) {
-      for (var leafTransition : transition.leaves()) {
-        if (leafTransition.eventType().equals(eventType)) {
-          return leafTransition;
-        }
-      }
-    }
-    // TODO: Avoid dynamic creation
-    if (eventType == BuiltinEventTypes.EventsRolledBack)
-      return rollbackOn(BuiltinEventTypes.EventsRolledBack);
-    throw new IllegalStateException(
-        "No transition found for logged event " + eventType.name() + " from " + fromState.name() + " (available: " + transitions.get(fromState).stream()
-            .flatMap(t -> t.leaves().stream())
-            .map(t -> t.eventType().name())
-            .collect(joining(", ")) + ")");
   }
 }

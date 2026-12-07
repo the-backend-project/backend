@@ -413,7 +413,7 @@ class SequenceDiagramFormatterTest {
     event(Accepted);
     assertThatThrownBy(this::diagram)
         .isInstanceOf(IllegalStateException.class)
-        .hasMessage("No transition of Order from Begin for logged event Accepted");
+        .hasMessage("No transition of Order from Begin for logged event Accepted (available: Placed)");
   }
 
   @Test

@@ -239,12 +239,14 @@ transitions they can choose. That has these consequences:
   choice.
 * **The path to a stored event must be unambiguous.** From any state, an event type can be on more than one
   transition, from that state or chosen, at any depth, by a transition from that state, and the first one found is
-  used. That is only safe if the log doesn't need to tell them apart, i.e. if they have the same target state and the
-  same reverse model. Otherwise, e.g. with two `RegistrationRejected` transitions going to different states, the
-  state machine rejects the model when it is created, with an `IllegalArgumentException` naming the event type, the
-  state and the two transitions. Give the transitions their own event types, or share one `TransitionModel` between
-  the choices. Reverse models are compared by identity, so transitions with a reverse model are only alike if they
-  share it.
+  used. That is only safe if the log doesn't need to tell them apart, i.e. if the paths to them have the same target
+  state, the same reverse model, and the same delayed triggers and actions, which tell what the event did later, e.g.
+  whether an action of it may still give an outcome. Otherwise, e.g. with two `RegistrationRejected` transitions going
+  to different states, or of which only one runs an action, the state machine rejects the model when it is created,
+  with an `IllegalArgumentException` naming the event type, the state, what differs and the two paths. Give the
+  transitions their own event types, or share one `TransitionModel` between the choices. Reverse models and actions
+  are compared by identity, so transitions with a reverse model or an action are only alike if they share it. The
+  immediate triggers of the paths may differ, as they are taken in the transaction of the event.
 * **The severity is the one of the chosen transition.** The [severity](monitoring.md#severity) declared on the
   choosing transition has no effect, as its own event is never stored.
 * **So is the mask.** An event is stored with the mask of the chosen transition, if it has one (see

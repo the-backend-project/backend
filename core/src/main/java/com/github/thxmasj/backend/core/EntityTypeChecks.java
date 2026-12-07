@@ -1,6 +1,7 @@
 package com.github.thxmasj.backend.core;
 
 import static com.github.thxmasj.backend.core.EntityType.Begin;
+import static java.util.stream.Collectors.joining;
 
 import com.github.thxmasj.backend.core.internal.EntityTypes;
 import com.github.thxmasj.backend.core.internal.EventTypes;
@@ -447,32 +448,55 @@ final class EntityTypeChecks {
     }
   }
 
-  /// Only the event of a chosen transition is stored, so a logged event is matched with the transitions from a state
-  /// with the choices expanded, taking the first match. Of the transition matched, the log only uses its target state,
-  /// to find the current state, and its reverse model, to roll the event back. Transitions on the same event type, from
-  /// the state or chosen from it, are rejected if those differ, since the log couldn't tell which one was taken.
+  /// Only the event of a chosen transition is stored, so the transition of a logged event is found from the paths from
+  /// the state, through the choices, to a transition of its type, of which the first is taken (see [LogWalker]). Paths
+  /// from the state to the same event type are refused if they differ in what the state machine finds from the log of
+  /// an entity: the target state, to find its current state, the reverse model, to roll the event back, and the delayed
+  /// triggers and actions of the path, to find what the event did, e.g. whether an action of it is pending. The log
+  /// couldn't tell which of them was taken. Their immediate triggers may differ, e.g. in the transitions before a choice
+  /// rejecting a request, as they are taken in the transaction of the event.
   private void requireUniquePaths(State from, List<TransitionModel<?, ?>> transitionsFromState) {
-    var byEventType = new HashMap<EventType<?, ?>, TransitionModel<?, ?>>();
+    var byEventType = new HashMap<EventType<?, ?>, List<TransitionModel<?, ?>>>();
     for (var transition : transitionsFromState) {
-      for (var leaf : transition.leaves()) {
-        var other = byEventType.putIfAbsent(leaf.eventType(), leaf);
-        if (other != null && isDistinguishable(other, leaf)) {
+      for (var path : LogWalker.paths(transition).toList()) {
+        var other = byEventType.putIfAbsent(path.getLast().eventType(), path);
+        String difference = other != null ? difference(other, path) : null;
+        if (difference != null) {
           refuse(String.format(
-              "Event type %s has transitions from %s with different target states or reverse models: %s and %s. " +
-                  "The event of a chosen transition is stored, so the transition of a logged event would be ambiguous",
-              leaf.eventType().name(),
+              "Event type %s has paths from %s with different %s: %s and %s. The event of a chosen transition is " +
+                  "stored, so the path of a logged event would be ambiguous. Give the alternatives event types of " +
+                  "their own, or share one transition between them.",
+              path.getLast().eventType().name(),
               from.name(),
-              other,
-              leaf
+              difference,
+              describe(other),
+              describe(path)
           ));
         }
       }
     }
   }
 
-  /// Whether the log would have to tell the transitions apart: by their target states, or by their reverse models,
-  /// which are compared by identity since separately built reverse models can't be compared
-  private static boolean isDistinguishable(TransitionModel<?, ?> a, TransitionModel<?, ?> b) {
-    return !Objects.equals(a.toState(), b.toState()) || a.reverseModel() != b.reverseModel();
+  /// What the log would have to tell the paths apart by, or null if nothing. Reverse models are compared by identity,
+  /// since separately built ones can't be compared, and actions by their `equals`, which is identity unless an action
+  /// defines it.
+  private static String difference(List<TransitionModel<?, ?>> a, List<TransitionModel<?, ?>> b) {
+    if (!Objects.equals(a.getLast().toState(), b.getLast().toState()))
+      return "target states";
+    if (a.getLast().reverseModel() != b.getLast().reverseModel())
+      return "reverse models";
+    if (!a.stream().flatMap(t -> t.delayedEventTypes().stream()).toList().equals(b.stream().flatMap(t -> t.delayedEventTypes().stream()).toList()))
+      return "delayed triggers";
+    if (!actions(a).equals(actions(b)))
+      return "actions";
+    return null;
+  }
+
+  private static List<Action<?>> actions(List<TransitionModel<?, ?>> path) {
+    return path.stream().<Action<?>>flatMap(t -> t.actions().stream()).toList();
+  }
+
+  private static String describe(List<TransitionModel<?, ?>> path) {
+    return path.stream().map(t -> t.eventType().name()).collect(joining(" -> ", "[", "]"));
   }
 }

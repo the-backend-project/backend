@@ -1323,9 +1323,9 @@ public class StateMachine implements AutoCloseable {
   ///   which has the timestamp of the other entity's event, as both are of the same transaction.
   ///
   /// Not if the entity's log is taken from the transaction or the session, as an action of it runs only after the
-  /// transaction is stored. The last event is found by its number, as the steps of a replay are in the order of the
-  /// events' timestamps, which may differ from that of their numbers if the clocks of instances differ. A log which
-  /// can't be replayed, e.g. with a rolled back event of an earlier version of the application, has no action pending.
+  /// transaction is stored. The path of transitions of the last event is found from the log alone (see [LogWalker]). A
+  /// log whose events have no transitions, e.g. a rolled back event of an earlier version of the application, has no
+  /// action pending.
   /// Whether the outcome is still on its way, or already processed, isn't known, so an outcome which won't come is
   /// waited for too ([#429](https://github.com/the-backend-project/backend/issues/429)). Not the action whose outcome
   /// is processed, or which is run, in the context (see [OutcomeOf]), which would wait for itself.
@@ -1335,21 +1335,20 @@ public class StateMachine implements AutoCloseable {
       return false;
     ZonedDateTime now = ZonedDateTime.now(clock);
     try {
-      return Replay.of(log).steps().stream()
-          .filter(step -> step.event().eventNumber() == log.lastEventNumber())
-          .anyMatch(step -> {
+      return traversers.get(log.entityType()).walk(log).step(log.lastEventNumber())
+          .map(step -> {
             Duration since = Duration.between(step.event().timestamp(), now);
-            return Stream.concat(
-                    step.performed().stream().map(Replay.Performed::action),
-                    step.triggered().stream()
-                        .filter(triggered -> !triggered.reversal())
-                        .flatMap(triggered -> actionsTriggered(triggered.trigger(), log.entityType()))
-                )
+            return step.path().stream()
+                .flatMap(transition -> Stream.concat(
+                    transition.actions().stream(),
+                    transition.triggers().stream().flatMap(trigger -> actionsTriggered(trigger, log.entityType()))
+                ))
                 // Not an action without an outcome, whose timeout is zero, even if the event's timestamp is ahead of
                 // this instance's clock, as another instance stored it
                 .filter(action -> outcomeOf == null || !outcomeOf.isOf(action, log))
                 .anyMatch(action -> action.timeout().isPositive() && since.compareTo(action.timeout()) < 0);
-          });
+          })
+          .orElse(false);
     } catch (RuntimeException e) {
       Debug.log("Can't tell whether an action of the last event of " + log.entityType().name() + " " + log.entityId() + " is pending", e);
       return false;
@@ -1372,7 +1371,7 @@ public class StateMachine implements AutoCloseable {
         .filter(entityType -> EntityTypeGroup.targets(trigger.entityType(), entityType))
         .flatMap(entityType -> entityType.transitions().entrySet().stream().flatMap(fromState -> fromState.getValue().stream()
             .filter(transition -> transition.eventType().equals(trigger.eventType()))
-            .flatMap(Replay::paths)
+            .flatMap(LogWalker::paths)
             .filter(path -> outcomeMayTriggerOn(entityType, stateAfter(fromState.getKey(), path), target))
             .flatMap(List::stream)
             .flatMap(transition -> transition.actions().stream())
@@ -1394,7 +1393,7 @@ public class StateMachine implements AutoCloseable {
   private boolean outcomeMayTriggerOn(EntityType entityType, State state, EntityType target) {
     return entityType.transitions().getOrDefault(state, List.of()).stream()
         .filter(transition -> !triggeredTypes.contains(transition.eventType()))
-        .flatMap(Replay::paths)
+        .flatMap(LogWalker::paths)
         .flatMap(List::stream)
         .flatMap(transition -> transition.triggers().stream())
         .anyMatch(outcomeTrigger -> outcomeTrigger instanceof Immediate<?, ?, ?>

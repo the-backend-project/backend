@@ -178,18 +178,12 @@ public class TransitionModelBuilder<I, T, O> {
             )));
           }
           EventLog log = i.log();
-          var effectiveEvents = log.effectiveEvents();
-          List<Event<?>> eventsToRollback = effectiveEvents.subList(actualRollbackTo, effectiveEvents.size());
-          Traverser traverser = i.stateMachine().traverser(log.entityType());
+          // The events effective now which weren't after the event rolled back to, latest first
+          List<LogWalker.Step> rollingBack = i.stateMachine().traverser(log.entityType()).walk(log).rollingBack(actualRollbackTo);
           Mono<TransitionStep<?>> currentContext = Mono.just(i);
-          for (var event : eventsToRollback.reversed()) {
-            var tm = traverser.transitionForEventNumber(log, event.eventNumber());
-            if (tm == null) {
-              throw new IllegalStateException(String.format(
-                  "No transition found for event number %d",
-                  event.eventNumber()
-              ));
-            }
+          for (var rolledBack : rollingBack) {
+            var event = rolledBack.event();
+            var tm = rolledBack.transition();
             if (tm.reverseModel() != null) {
               currentContext = currentContext.flatMap(c -> tm.reverseModel().calculateReverse(
                   step(c, () -> Mono.just(new InputStep<>(
