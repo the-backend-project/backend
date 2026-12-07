@@ -84,6 +84,7 @@ import javax.sql.DataSource;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
+import reactor.core.publisher.Sinks.EmitResult;
 import reactor.core.publisher.Sinks.Many;
 import reactor.util.context.Context;
 import reactor.util.context.ContextView;
@@ -1658,7 +1659,7 @@ public class StateMachine implements AutoCloseable {
                                 Many<Event<?>> responseSink = responseSinks.get(entityId);
                                 if (responseSink != null) {
                                   Debug.log("Found response sink for " + changeList.stream().map(c -> c.entityType().name() + "/" + c.entityId() + "/" + c.newEvent().typeName()).toList());
-                                  changeList.forEach(change -> responseSink.tryEmitNext(change.newEvent()).orThrow());
+                                  changeList.forEach(change -> emit(responseSink, change.newEvent()));
                                 }
                               });
                           return ctx;
@@ -1677,6 +1678,18 @@ public class StateMachine implements AutoCloseable {
                 )
                 .then()
         );
+  }
+
+  /// Emits the stored event to the caller of [#onEvent(Immediate, Object)] whose sink it is, unless the caller stopped
+  /// listening, e.g. after its first event or a timeout, which an event stored later, by the outcome of an action, may
+  /// find. Such an event is dropped, as it is stored already: failing would only keep the actions of its transition from
+  /// being run.
+  private static void emit(Many<Event<?>> responseSink, Event<?> event) {
+    EmitResult result = responseSink.tryEmitNext(event);
+    if (result == EmitResult.FAIL_CANCELLED || result == EmitResult.FAIL_TERMINATED)
+      Debug.log("Event " + event.typeName() + " not emitted, as its caller stopped listening (" + result + ")");
+    else
+      result.orThrow();
   }
 
   /// The response sinks of the calls of [#onEvent(Immediate, Object)] the processing is part of, by entity id
