@@ -107,6 +107,22 @@ public class StateMachine implements AutoCloseable {
   /// of actions, whose processing gets a context with the sinks only. A call made by an action, or by the processing
   /// of another call, adds its sink to those of the calls it is part of.
   private static final String RESPONSE_SINKS = "ResponseSinks";
+  /// The action run, and whose outcome is processed, in the context, see [OutcomeOf]
+  private static final String OUTCOME_OF = "OutcomeOf";
+
+  /// An action, which is run or whose outcome is processed, and the events stored by the transaction which triggered
+  /// it, by entity id and event number. An event of the transaction may be the last event of an entity which rejects an
+  /// event triggered in the processing, but this action's outcome doesn't count as pending for it, as it is the outcome
+  /// processed, or what the action itself waits for, e.g. an action whose `execute` gives an event to
+  /// [#onEvent(Immediate, Object)].
+  private record OutcomeOf(Action<?> action, Set<StoredEvent> events) {
+
+    boolean isOf(Action<?> action, EventLog log) {
+      return this.action == action && events.contains(new StoredEvent(log.entityId(), log.lastEventNumber()));
+    }
+  }
+
+  private record StoredEvent(UUID entityId, int eventNumber) {}
 
   private final Function<List<String>, Mono<Void>> delayer;
   private final Clock clock;
@@ -495,6 +511,10 @@ public class StateMachine implements AutoCloseable {
   /// Triggers the event with the correlation id the trigger gives the input (see
   /// [EventTrigger#correlationId(Object)]). Fails with an [IllegalArgumentException] if the state machine doesn't run
   /// the entity type triggered on, the same instance (see [#runs(EntityType)]).
+  ///
+  /// Not to be called from an assembler or a data adapter of a transition: an event for another entity is triggered by
+  /// the transition, and a transition may be calculated several times for one event (see the docs on event triggers).
+  /// An action may call it, as it is run once, after its transaction is stored.
   public <T, I, O> Flux<Event<?>> onEvent(Immediate<T, I, O> eventTrigger, T input) {
     EntityType target = eventTrigger.entityType();
     if (target != null && !(target instanceof EntityTypeGroup) && !runs(target))
@@ -1263,7 +1283,7 @@ public class StateMachine implements AutoCloseable {
                   eventTrigger.eventType(),
                   tuple.t1(),
                   tuple.t3(),
-                  isTriedAgainLater(ctx) && actionPending(tuple.t1(), tail)
+                  isTriedAgainLater(ctx) && actionPending(tuple.t1(), tail, ctx)
               );
             })
             .map(tuple -> new InputStep<>(
@@ -1308,8 +1328,10 @@ public class StateMachine implements AutoCloseable {
   /// events' timestamps, which may differ from that of their numbers if the clocks of instances differ. A log which
   /// can't be replayed, e.g. with a rolled back event of an earlier version of the application, has no action pending.
   /// Whether the outcome is still on its way, or already processed, isn't known, so an outcome which won't come is
-  /// waited for too ([#429](https://github.com/the-backend-project/backend/issues/429)).
-  private boolean actionPending(EventLog log, TransitionStep<?> tail) {
+  /// waited for too ([#429](https://github.com/the-backend-project/backend/issues/429)). Not the action whose outcome
+  /// is processed, or which is run, in the context (see [OutcomeOf]), which would wait for itself.
+  private boolean actionPending(EventLog log, TransitionStep<?> tail, ContextView ctx) {
+    OutcomeOf outcomeOf = ctx.getOrDefault(OUTCOME_OF, null);
     if (logFromNestedChanges(log.entityId(), log.entityType(), tail) != null)
       return false;
     ZonedDateTime now = ZonedDateTime.now(clock);
@@ -1326,6 +1348,7 @@ public class StateMachine implements AutoCloseable {
                 )
                 // Not an action without an outcome, whose timeout is zero, even if the event's timestamp is ahead of
                 // this instance's clock, as another instance stored it
+                .filter(action -> outcomeOf == null || !outcomeOf.isOf(action, log))
                 .anyMatch(action -> action.timeout().isPositive() && since.compareTo(action.timeout()) < 0);
           });
     } catch (RuntimeException e) {
@@ -1668,28 +1691,34 @@ public class StateMachine implements AutoCloseable {
                 )
                 // Forward outgoing requests (for guaranteed delivery this will be the first attempt)
                 .transformDeferredContextual((publisher, ctx) -> publisher
-                    .doOnNext(_ -> actionTriggers(transitionStep).forEach(actionTrigger ->
-                        // A processing of its own, with the caller's context, e.g. its correlation id and response
-                        // sinks, so that the events of the outcome reach the callers, but without the deadline of the
-                        // processing which triggered the action, as the outcome's processing gets one of its own
-                        triggerAction(actionTrigger, correlationId, transitionStep)
-                            .contextWrite(Context.of(ctx).delete(RETRY_DEADLINE))
-                            .subscribe()))
+                    .doOnNext(_ -> {
+                      Set<StoredEvent> stored = changes.stream()
+                          .filter(change -> change.newEvent() != null && storing.isStored(change))
+                          .map(change -> new StoredEvent(change.entityId(), change.newEvent().eventNumber()))
+                          .collect(Collectors.toUnmodifiableSet());
+                      actionTriggers(transitionStep).forEach(actionTrigger ->
+                          // A processing of its own, with the caller's context, e.g. its correlation id and response
+                          // sinks, so that the events of the outcome reach the callers, but without the deadline of the
+                          // processing which triggered the action, as the outcome's processing gets one of its own, and
+                          // with the action, which isn't pending for its own run and outcome
+                          triggerAction(actionTrigger, correlationId, transitionStep)
+                              .contextWrite(Context.of(ctx).delete(RETRY_DEADLINE).put(OUTCOME_OF, new OutcomeOf(actionTrigger.action(), stored)))
+                              .subscribe());
+                    })
                 )
                 .then()
         );
   }
 
-  /// Emits the stored event to the caller of [#onEvent(Immediate, Object)] whose sink it is, unless the caller stopped
-  /// listening, e.g. after its first event or a timeout, which an event stored later, by the outcome of an action, may
-  /// find. Such an event is dropped, as it is stored already: failing would only keep the actions of its transition from
-  /// being run.
+  /// Emits the stored event to the caller of [#onEvent(Immediate, Object)] whose sink it is. An event which can't be
+  /// emitted is logged and dropped, as it is stored already: failing would only keep the actions of its transition
+  /// from being run. That is the case if the caller stopped listening, e.g. after its first event or a timeout, which
+  /// an event stored later, by the outcome of an action, may find, or if another processing emits to the sink at the
+  /// same time, e.g. the outcome of another action triggered by the caller's event.
   private static void emit(Many<Event<?>> responseSink, Event<?> event) {
     EmitResult result = responseSink.tryEmitNext(event);
-    if (result == EmitResult.FAIL_CANCELLED || result == EmitResult.FAIL_TERMINATED)
-      Debug.log("Event " + event.typeName() + " not emitted, as its caller stopped listening (" + result + ")");
-    else
-      result.orThrow();
+    if (result.isFailure())
+      Debug.log("Event " + event.typeName() + " not emitted to its caller (" + result + ")");
   }
 
   /// The response sinks of the calls of [#onEvent(Immediate, Object)] the processing is part of, by entity id

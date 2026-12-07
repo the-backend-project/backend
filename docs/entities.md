@@ -114,7 +114,9 @@ A transition has four kinds of triggers:
       handled as any other. Every attempt runs the transition again, its assemblers and data adapters included, as
       does one done again as the event number was taken (see actions below). So they may run several times for one
       event, and shouldn't have side effects, such as a call to another system which changes something there: that
-      is what actions are for.
+      is what actions are for. Nor may they call `StateMachine.onEvent`: an event for another entity is triggered by
+      the transition, in the same transaction, and a rejection of an event given to `onEvent` from a transition fired
+      by a worker would be taken for a rejection the transition doesn't handle, which deletes the trigger.
     * The processing of a delayed or conditional trigger, fired by a worker, is not done again. Nobody waits for it,
       and the workers handle one trigger at a time. The transition handles the rejection at once, if it handles it.
       If it doesn't, that is taken as the model's choice, not as a failure: the trigger is deleted, without its event,

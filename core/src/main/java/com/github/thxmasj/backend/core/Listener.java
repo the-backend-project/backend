@@ -103,10 +103,11 @@ public interface Listener {
   /// rejection. That is the choice of the transition model, not a failure, so the trigger isn't fired again, and, as
   /// for any rejection, [#transitionFailed] isn't told.
   ///
-  /// @param entityType the entity type of the entity the trigger fires its event on
-  /// @param entityId   the id of that entity
-  /// @param eventType  the type of the trigger's event
-  /// @param rejection  the rejection, of the trigger's event or of an event its transition triggered
+  /// @param correlationId the correlation id of the trigger, as it was stored with it
+  /// @param entityType    the entity type of the entity the trigger fires its event on
+  /// @param entityId      the id of that entity
+  /// @param eventType     the type of the trigger's event
+  /// @param rejection     the rejection, of the trigger's event or of an event its transition triggered
   default void triggerRejected(
       String correlationId,
       EntityType entityType,

@@ -96,6 +96,11 @@ public class RejectedEventRetryTest {
   /// Triggers [#Arrived], which the visitor then rejects itself, once the gate of the id is opening or open, fired by
   /// the worker of conditional triggers
   static EventType<UUID, UUID> LostAtSignal = EventType.of("Lost at signal", UUID.fromString("de6a8c0e-2b4d-4f6a-9c8e-0a2c4e6a8c04"), DataType.uuid());
+  /// The gate calls a confused keeper with [#ConfusedKeeperAsked], which runs an action whose outcome,
+  /// [#ConfusedKeeperAnswered], triggers [#Passed] on the gate, which the opening gate rejects
+  static EventType<Void, Void> ConfusedKeeperCalled = EventType.of("Confused keeper called", UUID.fromString("ef7b9d1f-3c5e-4a7b-8d9f-1b3d5f7b9d05"), DataType.none());
+  static EventType<UUID, UUID> ConfusedKeeperAsked = EventType.of("Confused keeper asked", UUID.fromString("f08c0e2a-4d6f-4b8c-9e0a-2c4e6a8c0e06"), DataType.uuid());
+  static EventType<UUID, UUID> ConfusedKeeperAnswered = EventType.of("Confused keeper answered", UUID.fromString("019d1f3b-5e7a-4c9d-8f1b-3d5f7b9d1f07"), DataType.uuid());
   /// References a gate by its id, for the conditions of the conditional triggers
   static EventType<UUID, UUID> GateReferenced = IndexEntityType.referenceEventType("Gate referenced", UUID.fromString("4b6d8f0b-2e4a-4c6d-9f8b-0c2e4a6c8daa"));
 
@@ -120,6 +125,14 @@ public class RejectedEventRetryTest {
     @Override public Duration timeout() {return Duration.ofSeconds(10);}
     @Override public Mono<InputEvent<?>> execute(UUID gateId) {
       return Mono.just(new InputEvent<>(KeeperAnswered, gateId));
+    }
+  };
+
+  static Action<UUID> askingConfusedKeeper = new Action<>() {
+    @Override public String name() {return "Asking confused keeper";}
+    @Override public Duration timeout() {return Duration.ofSeconds(30);}
+    @Override public Mono<InputEvent<?>> execute(UUID gateId) {
+      return Mono.just(new InputEvent<>(ConfusedKeeperAnswered, gateId));
     }
   };
 
@@ -151,6 +164,18 @@ public class RejectedEventRetryTest {
       States.Open, List.of()
   ));
 
+  /// Its answer triggers [#Passed] on the gate which asked it, which the gate rejects, as it is still opening
+  static EntityType ConfusedKeeper = EntityType.of("Confused keeper", UUID.fromString("12ae2f4c-6f8b-4dae-9a2c-4e6a8c0e2a08"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
+      Begin, List.of(onEvent(ConfusedKeeperAsked).to(States.Opening).assembleInput().trigger(askingConfusedKeeper).with(d -> d).output(d -> d)),
+      States.Opening, List.of(
+          onEvent(ConfusedKeeperAnswered).to(States.Open)
+              .assembleInput()
+              .trigger(Passed).on(RejectedEventRetryTest.Gate).identifiedBy(gateId -> entityId(gateId))
+              .output(d -> d.t1())
+      ),
+      States.Open, List.of()
+  ));
+
   static EntityType Gate = EntityType.of("Gate", UUID.fromString("1a6c4e2f-2b4d-4f8c-8a0e-0d2f4b6c8e66"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
       Begin, List.of(
           onEvent(Installed).to(States.Shut)
@@ -168,6 +193,10 @@ public class RejectedEventRetryTest {
           onEvent(KeeperCalled).to(States.Opening)
               .assemble(c -> c.log().entityId())
               .trigger(KeeperAsked).with(gateId -> gateId).on(Keeper).identifiedBy(newEntityId())
+              .output(),
+          onEvent(ConfusedKeeperCalled).to(States.Opening)
+              .assemble(c -> c.log().entityId())
+              .trigger(ConfusedKeeperAsked).with(gateId -> gateId).on(ConfusedKeeper).identifiedBy(newEntityId())
               .output()
       ),
       States.Opening, List.of(onEvent(Opened).to(States.Open).assembleInput().output(d -> d)),
@@ -606,6 +635,30 @@ public class RejectedEventRetryTest {
         listener,
         keys -> keys.contains(correlationId + "-" + Opened.id()) ? Mono.fromFuture(released) : Mono.empty()
     );
+  }
+
+  /// The action whose outcome triggers the event rejected is the one the gate's last event ran, but its outcome is the
+  /// one processed, so it isn't waited for: the gate's log is read once for the outcome, which fails at once, and not
+  /// again and again for 10 s. The failure isn't told anyone, so the test waits, for longer than the first retries take.
+  @Test
+  public void eventRejectedInTheProcessingOfTheOutcomeOfThePendingActionIsNotTriedAgain() throws Exception {
+    Reads reads = new Reads();
+    StateMachine machine = Init.stateMachine(
+        UUID.randomUUID().toString(),
+        List.of(Gate, ConfusedKeeper),
+        reads.counting(Init.client()),
+        Clock.systemUTC(),
+        new Logger("Test"),
+        _ -> Mono.empty()
+    );
+    UUID gateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
+    int readsBefore = reads.of(gateId);
+
+    machine.onEvent(trigger(ConfusedKeeperCalled, Gate, gateId), null).blockFirst(Duration.ofSeconds(20));
+    Thread.sleep(2500);
+
+    // Once for the event given, and once for the event the outcome triggers
+    assertEquals(readsBefore + 2, reads.of(gateId));
   }
 
   /// An entity whose last event triggered an event running an action on another entity, whose outcome triggers its
