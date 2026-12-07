@@ -287,7 +287,7 @@ public class StateMachine implements AutoCloseable {
           if (eventLog.events().getLast().eventNumber() + 1 != delayedTrigger.eventNumber()) {
             Debug.log("Deleting scheduled event: Event number (" + delayedTrigger.eventNumber() + ") != event log's last number (" + eventLog.events().getLast().eventNumber() + ") + 1");
             // Race! The state has already been resolved by another resolver or incoming request. Which is OK!
-            return storage.deleteDelayedTrigger().execute(delayedTrigger.entityId(), delayedTrigger.eventNumber(), delayedTrigger.nextAttemptAt().toLocalDateTime()).map(_ -> ResolverStatus.Ok);
+            return storage.deleteDelayedTrigger().execute(delayedTrigger.entityId(), delayedTrigger.eventNumber(), delayedTrigger.nextAttemptAt()).map(_ -> ResolverStatus.Ok);
           }
           Debug.log("Delayed trigger eventNumber: " + delayedTrigger.eventNumber() + ", log's last event number: "
               + eventLog.lastEventNumber());
@@ -336,7 +336,7 @@ public class StateMachine implements AutoCloseable {
   private Mono<ResolverStatus> rejected(DelayedTrigger<?> delayedTrigger, RejectedEvent rejection) {
     Debug.log("Delayed trigger " + delayedTrigger + " is deleted, as its event was rejected: " + rejection.getMessage());
     return storage.deleteDelayedTrigger()
-        .execute(delayedTrigger.entityId(), delayedTrigger.eventNumber(), delayedTrigger.nextAttemptAt().toLocalDateTime())
+        .execute(delayedTrigger.entityId(), delayedTrigger.eventNumber(), delayedTrigger.nextAttemptAt())
         .filter(deleted -> deleted > 0)
         .doOnNext(_ -> {
           if (listener != null)
@@ -1552,6 +1552,11 @@ public class StateMachine implements AutoCloseable {
     public UUID entityId() {
       return entityId;
     }
+
+    /// The state of the entity which rejected the event, if known: none for an unknown entity
+    public State currentState() {
+      return currentState;
+    }
   }
 
   private <I, O> Tuple3<EventLog, TransitionModel<I, O>, State> transitionModel(
@@ -1654,10 +1659,11 @@ public class StateMachine implements AutoCloseable {
                 // Forward outgoing requests (for guaranteed delivery this will be the first attempt)
                 .transformDeferredContextual((publisher, ctx) -> publisher
                     .doOnNext(_ -> actionTriggers(transitionStep).forEach(actionTrigger ->
-                        // A processing of its own, with a context of the response sinks only, so that the events of
-                        // the outcome reach the callers, but nothing else of the processing which triggered the action
+                        // A processing of its own, with the caller's context, e.g. its correlation id and response
+                        // sinks, so that the events of the outcome reach the callers, but without the deadline of the
+                        // processing which triggered the action, as the outcome's processing gets one of its own
                         triggerAction(actionTrigger, correlationId, transitionStep)
-                            .contextWrite(Context.of(RESPONSE_SINKS, responseSinks(ctx)))
+                            .contextWrite(Context.of(ctx).delete(RETRY_DEADLINE))
                             .subscribe()))
                 )
                 .then()

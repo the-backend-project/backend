@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.thxmasj.backend.core.internal.database.DelayedTrigger;
-import java.time.ZonedDateTime;
+import java.time.LocalDateTime;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +23,7 @@ public class DebugOutputTest {
 
   @Test
   public void aDelayedTriggerIsWrittenWithoutItsData() {
-    var written = new DelayedTrigger<>(UUID.randomUUID(), Vault, 2, SecretSet, "s3cret", ZonedDateTime.now(), "c").toString();
+    var written = new DelayedTrigger<>(UUID.randomUUID(), Vault, 2, SecretSet, "s3cret", LocalDateTime.now(), "c").toString();
     assertTrue(written.contains("Secret set"), written);
     assertFalse(written.contains("s3cret"), written);
   }
