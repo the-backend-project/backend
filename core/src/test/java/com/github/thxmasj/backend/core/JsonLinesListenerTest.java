@@ -2,8 +2,11 @@ package com.github.thxmasj.backend.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.thxmasj.backend.core.Listener.Change;
+import com.github.thxmasj.backend.core.StateMachine.RejectedEvent;
+import com.github.thxmasj.backend.core.database.UnknownEntity;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -87,6 +90,45 @@ public class JsonLinesListenerTest {
                 + "\"message\":\"Processing the next delayed trigger failed: java.lang.IllegalStateException: No connection\"}"
         ),
         lines
+    );
+  }
+
+  private static final EntityType Notification = EntityType.of("Notification", UUID.fromString("2c7e4a1b-8d3f-4e6a-9b2c-5d1e7f3a8b40"), Map::of);
+  private static final EntityType Customer = EntityType.of("Customer", UUID.fromString("2c7e4a1b-8d3f-4e6a-9b2c-5d1e7f3a8b41"), Map::of);
+  private static final EventType<Void, Void> TimeoutExpired = EventType.of("Timeout expired", UUID.fromString("2c7e4a1b-8d3f-4e6a-9b2c-5d1e7f3a8b42"));
+  private static final EventType<Void, Void> Notified = EventType.of("Notified", UUID.fromString("2c7e4a1b-8d3f-4e6a-9b2c-5d1e7f3a8b43"));
+  private static final EventType<String, String> Email = EventType.of("Email", UUID.fromString("2c7e4a1b-8d3f-4e6a-9b2c-5d1e7f3a8b44"), DataType.string());
+
+  @Test
+  public void aRejectedTriggerIsWrittenAsInfoWithTheReasonAndStateOfTheRejection() {
+    UUID rejecting = UUID.fromString("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d");
+    listener.triggerRejected("SYS-1", Notification, entityId, TimeoutExpired,
+        new RejectedEvent(Notified, new EventLog(Customer, rejecting, List.of()), EntityType.Begin));
+
+    assertEquals(
+        List.of(
+            "{\"time\":\"2026-11-13T12:00:01Z\",\"severity\":\"INFO\","
+                + "\"message\":\"Timeout expired on Notification 9f0c5a2e-1b3d-4c5e-8f7a-6b5c4d3e2f1a not fired, as it was"
+                + " rejected: [Notified] on [Customer]/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d rejected (InvalidState) for state"
+                + " [" + EntityType.Begin.name() + "]\","
+                + "\"entityType\":\"Notification\",\"entityId\":\"9f0c5a2e-1b3d-4c5e-8f7a-6b5c4d3e2f1a\","
+                + "\"eventType\":\"Timeout expired\",\"correlationId\":\"SYS-1\"}"
+        ),
+        lines
+    );
+  }
+
+  /// The value of the index key the entity was looked up by may be personal data
+  @Test
+  public void aTriggerRejectedAsItsEntityIsUnknownIsWrittenWithoutTheKey() {
+    listener.triggerRejected("SYS-1", Notification, entityId, TimeoutExpired,
+        new RejectedEvent(Notified, new UnknownEntity(Customer, Email, "alice@example.com")));
+
+    assertEquals(1, lines.size());
+    assertFalse(lines.getFirst().contains("alice"), lines.getFirst());
+    assertTrue(
+        ((String) parse(lines.getFirst()).get("message")).endsWith("[Notified] on [Customer]/<no entity id> rejected (UnknownEntity) for state [<no current state>]"),
+        lines.getFirst()
     );
   }
 

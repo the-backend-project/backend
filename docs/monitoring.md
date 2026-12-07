@@ -122,6 +122,12 @@ Every accepted event is a line of JSON, here an outbox request which is given up
   and `message`, as there is no event to tell about. The message is the failure as it is, which may have data, e.g.
   the parameters of a query which failed. The worker tries again. If the transition of the delayed event failed, it
   is written as a failed transition too. No other failure is written, see the [limits](#limits).
+* **A rejected trigger** is written as a line of severity `INFO`. A delayed or conditional trigger is deleted without
+  its event when the event, or an event its transition triggers, is rejected and the transition doesn't handle the
+  rejection (see [event triggers](entities.md#processing-an-event)). That is the model's choice, so not a failure. The
+  line has the entity type, entity id and type of the trigger's event, and its correlation id, but no
+  `eventNumber`. The message ends with the rejection, which names the event and entity rejecting it, the reason and
+  the entity's state, without data or the events of the entity's log.
 * **The other output can't pass for events.** The debug output of the libraries goes to stdout as well (see the
   [gaps](hello-world.md#logs) of the demo), and it has data which anyone can send, such as whole requests. So that no
   such data makes up a line of its own, every line after the first of a text is marked with `  | `. An application
@@ -218,11 +224,13 @@ collected, so keep an eye on the size of the logs of an application with more th
 
 * **The alerts are only as good as the severities.** An event of a transition with no severity is `Info`, and raises
   nothing.
-* **Only events are monitored**, and failed transitions and failures to process a delayed trigger. Other failures
+* **Only events are monitored**, and failed transitions, failures to process a delayed trigger and rejected
+  triggers, the last as `INFO` lines, which raise nothing. Other failures
   raise no alert ([#216](https://github.com/the-backend-project/backend/issues/216)). A request failing outside a
   transition, e.g. as the database is unavailable, is answered with 500 by the HTTP inbox listener and is among the
   `requests` of Application Insights. A failure of the work in the background, other than a failed transition, is in
-  the debug output at best: a conditional trigger failing to fire, or an action failing. The same goes for a delayed trigger
+  the debug output at best: a conditional trigger failing to fire for another reason than a rejection, or an action
+  failing. The same goes for a delayed trigger
   which can't be read from the database, e.g. as its event type is no longer in the code.
 * **Background work stops when the app scales to zero**, see the [limitations](azure-functions.md#limitations) of
   the deployment. Its events, and their alerts, wait with it.

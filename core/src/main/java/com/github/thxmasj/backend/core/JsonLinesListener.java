@@ -92,6 +92,41 @@ public class JsonLinesListener implements Listener {
     write(line);
   }
 
+  /// Written as a line of severity `INFO`, as the transition model chose not to handle the rejection. The message
+  /// describes the rejection by the names of the event and entity types, the id of the entity, the reason and the
+  /// state of the entity, but not by the message of the rejection, which may have data, e.g. the value of the index key
+  /// of an unknown entity, and the types of all the events of the entity's log.
+  @Override
+  public void triggerRejected(
+      String correlationId,
+      EntityType entityType,
+      UUID entityId,
+      EventType<?, ?> eventType,
+      StateMachine.RejectedEvent rejection
+  ) {
+    Map<String, Object> line = line(
+        clock.instant(),
+        Severity.Info,
+        eventType.name() + " on " + entityType.name() + " " + entityId + " not fired, as it was rejected: " + rejected(rejection)
+    );
+    line.put("entityType", entityType.name());
+    line.put("entityId", entityId.toString());
+    line.put("eventType", eventType.name());
+    line.put("correlationId", correlationId);
+    write(line);
+  }
+
+  private static String rejected(StateMachine.RejectedEvent rejection) {
+    return String.format(
+        "[%s] on [%s]/%s rejected (%s) for state [%s]",
+        rejection.eventType() != null ? rejection.eventType().name() : "<no event type>",
+        rejection.entityType() != null ? rejection.entityType().name() : "<no entity type>",
+        rejection.entityId() != null ? rejection.entityId() : "<no entity id>",
+        rejection.reason(),
+        rejection.currentState() != null ? rejection.currentState().name() : "<no current state>"
+    );
+  }
+
   private static Map<String, Object> line(Instant time, Severity severity, String message) {
     Map<String, Object> line = new LinkedHashMap<>();
     line.put("time", time.toString());

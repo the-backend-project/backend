@@ -113,8 +113,13 @@ final class Queries {
   }
 
   static String deleteDelayedTrigger(String schema) {
-    return "DELETE FROM {DelayedTrigger} WHERE EntityId = :entityId AND EventNumber = :eventNumber"
+    return "DELETE FROM {DelayedTrigger} WHERE EntityId = :entityId AND EventNumber = :eventNumber AND Deadline = CAST(:deadline AS TIMESTAMP)"
         .replace("{DelayedTrigger}", table(schema, "DelayedTrigger"));
+  }
+
+  static String deleteConditionalTrigger(String schema) {
+    return "DELETE FROM {ConditionalTrigger} WHERE Id = :id"
+        .replace("{ConditionalTrigger}", table(schema, "ConditionalTrigger"));
   }
 
   // A condition is met when there are index events with the reference type for the index key, and the last event of

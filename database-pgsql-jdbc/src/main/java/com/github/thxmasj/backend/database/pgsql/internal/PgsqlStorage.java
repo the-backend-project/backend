@@ -6,6 +6,7 @@ import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.TableType;
 import com.github.thxmasj.backend.core.internal.ResolvedEntityTypes;
 import com.github.thxmasj.backend.core.internal.database.ConditionalTriggers;
+import com.github.thxmasj.backend.core.internal.database.DeleteConditionalTrigger;
 import com.github.thxmasj.backend.core.internal.database.DeleteDelayedTrigger;
 import com.github.thxmasj.backend.core.internal.database.EntitiesByIndex;
 import com.github.thxmasj.backend.core.internal.database.EventsByEntityId;
@@ -43,7 +44,8 @@ public class PgsqlStorage implements StorageProvider {
         new EntitiesByIndex(client, Queries.entitiesByIndex(schemaName), eventTypesByEntityType, clock),
         new NextDelayedTrigger(client, Queries.nextDelayedTrigger(schemaName), resolved, clock),
         new DeleteDelayedTrigger(client, Queries.deleteDelayedTrigger(schemaName)),
-        new ConditionalTriggers(client, Queries.conditionalTriggers(schemaName), resolved, clock)
+        new ConditionalTriggers(client, Queries.conditionalTriggers(schemaName), resolved, clock),
+        new DeleteConditionalTrigger(client, Queries.deleteConditionalTrigger(schemaName))
     );
   }
 }

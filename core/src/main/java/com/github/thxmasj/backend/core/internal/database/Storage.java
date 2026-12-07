@@ -13,7 +13,8 @@ public record Storage(
     EntitiesByIndex entitiesByIndex,
     NextDelayedTrigger nextDelayedTrigger,
     DeleteDelayedTrigger deleteDelayedTrigger,
-    ConditionalTriggers conditionalTriggers
+    ConditionalTriggers conditionalTriggers,
+    DeleteConditionalTrigger deleteConditionalTrigger
 ) {
 
   /// Creates the schema, or verifies the checksum of the existing one, in the database behind the data source.

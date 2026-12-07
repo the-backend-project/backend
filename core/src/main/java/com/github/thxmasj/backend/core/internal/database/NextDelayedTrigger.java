@@ -51,7 +51,7 @@ public class NextDelayedTrigger {
                   row.get("EventNumber", Integer.class),
                   eventType,
                   rawData,
-                  ZonedDateTime.of(row.get("NextAttemptAt", LocalDateTime.class), clock.getZone()),
+                  row.get("NextAttemptAt", LocalDateTime.class),
                   row.get("CorrelationId", String.class)
           );
         })
@@ -64,7 +64,7 @@ public class NextDelayedTrigger {
           int eventNumber,
           EventType<T, ?> eventType,
           byte[] data,
-          ZonedDateTime nextAttemptAt,
+          LocalDateTime nextAttemptAt,
           String correlationId
   ) {
     return new DelayedTrigger<>(

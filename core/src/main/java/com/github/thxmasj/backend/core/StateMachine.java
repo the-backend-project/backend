@@ -74,19 +74,54 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
+import reactor.core.publisher.Sinks.EmitResult;
 import reactor.core.publisher.Sinks.Many;
-import reactor.util.retry.RetrySpec;
+import reactor.util.context.Context;
+import reactor.util.context.ContextView;
+import reactor.util.retry.Retry;
 
 public class StateMachine implements AutoCloseable {
 
   private static final int MAX_CONDITIONAL_TRIGGERS_PER_POLL = 10;
+  /// The longest time the processing of an event given to [#onEvent(Immediate, Object)], or of the outcome of an
+  /// action, is retried as it triggered an event which the state of its entity rejects, but may accept shortly (see
+  /// [RejectedEvent#canRetry()]), whatever the timeouts of the actions which may change the states
+  private static final Duration MAX_RETRY_DURATION = Duration.ofSeconds(10);
+  /// The key in the Reactor context of the [System#nanoTime()] until which the processing of an event is retried as it
+  /// triggered an event which may be accepted shortly. The whole event is processed again, from a new timestamp and
+  /// the event logs as they are then, so that a transaction isn't stored with the timestamp of its first attempt. The
+  /// outcome of an action, which is processed apart, has a deadline of its own.
+  static final String RETRY_DEADLINE = "RetryDeadline";
+  /// The key in the Reactor context of the response sinks of the calls of [#onEvent(Immediate, Object)] the processing
+  /// is part of, by the id of the entity whose stored events are emitted to each, also those stored with the outcomes
+  /// of actions, whose processing gets a context with the sinks only. A call made by an action, or by the processing
+  /// of another call, adds its sink to those of the calls it is part of.
+  private static final String RESPONSE_SINKS = "ResponseSinks";
+  /// The action run, and whose outcome is processed, in the context, see [OutcomeOf]
+  private static final String OUTCOME_OF = "OutcomeOf";
+
+  /// An action, which is run or whose outcome is processed, and the events stored by the transaction which triggered
+  /// it, by entity id and event number. An event of the transaction may be the last event of an entity which rejects an
+  /// event triggered in the processing, but this action's outcome doesn't count as pending for it, as it is the outcome
+  /// processed.
+  private record OutcomeOf(Action<?> action, Set<StoredEvent> events) {
+
+    boolean isOf(Action<?> action, EventLog log) {
+      return this.action == action && events.contains(new StoredEvent(log.entityId(), log.lastEventNumber()));
+    }
+  }
+
+  private record StoredEvent(UUID entityId, int eventNumber) {}
 
   private final Function<List<String>, Mono<Void>> delayer;
   private final Clock clock;
@@ -97,6 +132,9 @@ public class StateMachine implements AutoCloseable {
   private final ResolvedEntityTypes resolved;
   private final Map<EntityType, Traverser> traversers;
   private final Map<EntityType, List<EventType<?, ?>>> eventTypesByEntityType;
+  /// The types of the events the transitions of the entity types trigger, at once, conditionally, delayed or when
+  /// reversed. An event of another type can only be the outcome of an action, or be given from outside.
+  private final Set<EventType<?, ?>> triggeredTypes;
 
   public StateMachine(
       List<? extends EntityType> entityTypes,
@@ -170,6 +208,7 @@ public class StateMachine implements AutoCloseable {
     this.resolved = ResolvedEntityTypes.ofResolved(checked);
     Debug.log("Supported entity types:\n" + checked.stream().map(EntityType::name).collect(joining("\n")));
     this.eventTypesByEntityType = resolved.eventTypesByEntityType();
+    this.triggeredTypes = Replay.triggeredTypes(resolved.entityTypes());
     this.delayer = delayer != null ? delayer : _ -> Mono.empty();
     if (schemaDataSource != null) {
       database.createSchema(schemaDataSource, schemaName, role)
@@ -263,7 +302,7 @@ public class StateMachine implements AutoCloseable {
           if (eventLog.events().getLast().eventNumber() + 1 != delayedTrigger.eventNumber()) {
             Debug.log("Deleting scheduled event: Event number (" + delayedTrigger.eventNumber() + ") != event log's last number (" + eventLog.events().getLast().eventNumber() + ") + 1");
             // Race! The state has already been resolved by another resolver or incoming request. Which is OK!
-            return storage.deleteDelayedTrigger().execute(delayedTrigger.entityId(), delayedTrigger.eventNumber()).map(_ -> ResolverStatus.Ok);
+            return storage.deleteDelayedTrigger().execute(delayedTrigger.entityId(), delayedTrigger.eventNumber(), delayedTrigger.nextAttemptAt()).map(_ -> ResolverStatus.Ok);
           }
           Debug.log("Delayed trigger eventNumber: " + delayedTrigger.eventNumber() + ", log's last event number: "
               + eventLog.lastEventNumber());
@@ -276,6 +315,7 @@ public class StateMachine implements AutoCloseable {
                     // State is resolved and delayed trigger already deleted by the change triggered by this event.
                     case Accepted<?> _ -> Mono.just(ResolverStatus.Ok);
                     case Completed<?> _ -> Mono.just(ResolverStatus.Ok);
+                    case Rejected<?> rejected -> rejected(delayedTrigger, rejected.exception());
                     case ProcessResult<?> r -> Mono.error(new IllegalStateException("Unexpected result for state resolving: " + r));
                   }
               )
@@ -289,6 +329,8 @@ public class StateMachine implements AutoCloseable {
                     return Mono.just(ResolverStatus.Ok);
                   }
               )
+              // An event the transition triggered was rejected, and the transition doesn't handle the rejection
+              .onErrorResume(RejectedEvent.class, e -> rejected(delayedTrigger, e))
               .contextWrite(Correlation.contextOf(delayedTrigger.correlationId()));
         })
         // Another instance fired the trigger first, which is expected when several poll, so not a failure
@@ -299,6 +341,29 @@ public class StateMachine implements AutoCloseable {
         .doOnError(e -> { if (listener != null) listener.processNextDelayedTriggerFailed(e); })
         .onErrorReturn(ResolverStatus.Error)
         .switchIfEmpty(Mono.just(ResolverStatus.Empty));
+  }
+
+  /// Deletes a delayed trigger whose event was rejected, by the state of its entity or as an event its transition
+  /// triggered was rejected, and the transition doesn't handle the rejection. That is the model's choice, not a
+  /// failure, so the trigger isn't fired again, and the listener is told that it was rejected. The trigger is the one
+  /// the worker took, by the deadline taking it gave it, not one which replaced it since with the same number, or which
+  /// another instance has taken again.
+  private Mono<ResolverStatus> rejected(DelayedTrigger<?> delayedTrigger, RejectedEvent rejection) {
+    Debug.log("Delayed trigger " + delayedTrigger + " is deleted, as its event was rejected: " + rejection.getMessage());
+    return storage.deleteDelayedTrigger()
+        .execute(delayedTrigger.entityId(), delayedTrigger.eventNumber(), delayedTrigger.nextAttemptAt())
+        .filter(deleted -> deleted > 0)
+        .doOnNext(_ -> {
+          if (listener != null)
+            listener.triggerRejected(
+                delayedTrigger.correlationId(),
+                delayedTrigger.entityType(),
+                delayedTrigger.entityId(),
+                delayedTrigger.eventType(),
+                rejection
+            );
+        })
+        .thenReturn(ResolverStatus.Ok);
   }
 
   public sealed interface ProcessResult<T> permits Accepted, Completed, IdExists, Pending, Rejected, UnknownId {
@@ -445,11 +510,17 @@ public class StateMachine implements AutoCloseable {
   /// Triggers the event with the correlation id the trigger gives the input (see
   /// [EventTrigger#correlationId(Object)]). Fails with an [IllegalArgumentException] if the state machine doesn't run
   /// the entity type triggered on, the same instance (see [#runs(EntityType)]).
+  ///
+  /// Not to be called from a transition, by an assembler, a data adapter or an action: an event for another entity is
+  /// triggered by the transition, or by the transition of the action's outcome, and a transition may be calculated
+  /// several times for one event (see the docs on event triggers).
   public <T, I, O> Flux<Event<?>> onEvent(Immediate<T, I, O> eventTrigger, T input) {
     EntityType target = eventTrigger.entityType();
     if (target != null && !(target instanceof EntityTypeGroup) && !runs(target))
       return Flux.error(resolved.notRun(target, "the state machine"));
-    return Flux.defer(() -> onEvent(eventTrigger.correlationId(input), eventTrigger, input, null));
+    return Flux.defer(() -> onEvent(eventTrigger.correlationId(input), eventTrigger, input, null))
+        // Outside the retry of the event on the event number, so its attempts share the deadline
+        .contextWrite(ctx -> ctx.put(RETRY_DEADLINE, System.nanoTime() + MAX_RETRY_DURATION.toNanos()));
   }
 
   /// Whether the state machine runs the entity type, the same instance as it was given or found. Another instance
@@ -484,20 +555,13 @@ public class StateMachine implements AutoCloseable {
               .onErrorMap(UnknownEntity.class, e -> new RejectedEvent(eventTrigger.eventType(), e))
               .flatMapMany(log ->
                   onEvent(correlationId, eventTrigger.eventType(), adaptedInput, log, null, triggerType, triggerId, triggerEvent)
-                      .contextWrite(ctx -> ctx.put("RS/" + log.entityId(), responseSink))
+                      .contextWrite(ctx -> ctx.put(RESPONSE_SINKS, withSink(responseSinks(ctx), log.entityId(), responseSink)))
+                      // An event its entity's state rejects fails the call, as nothing is emitted to the sink then
+                      .flatMap(result -> result instanceof Rejected<?> rejected ? Mono.error(rejected.exception()) : Mono.empty())
                       .thenMany(responseSink.asFlux())
               );
         })
-        .retryWhen(RetrySpec.fixedDelay(3, Duration.ofMillis(500))
-            .filter(e -> e instanceof EventAlreadyExists)
-            // Avoid the "Thundering Herd" problem
-            .jitter(1.0)
-            .doAfterRetry(signal -> Debug.log(
-                System.currentTimeMillis() + ": Retried (" + signal.totalRetries() + ") due to "
-                    + signal.failure().getMessage()))
-            // Rethrow the exception on exhaustion so it can be handled downstream
-            .onRetryExhaustedThrow((_, signal) -> signal.failure())
-        )
+        .retryWhen(retry())
         .switchIfEmpty(Flux.error(new RuntimeException("onEvent: No response")));
   }
 
@@ -591,7 +655,6 @@ public class StateMachine implements AutoCloseable {
       @Nullable EventReference triggerEvent
   ) {
     Debug.log(eventLog.entityType().name() + ": onEvent " + eventType.name() + " with log " + eventLog.events().stream().map(Event::typeName).collect(joining(",")));
-    var now = ZonedDateTime.now(clock);
     var tuple = transitionModel(eventLog, eventType);
     if (tuple.t2() == null) {
       Debug.log("onEvent " + eventType.name() + ": No transition model found");
@@ -603,7 +666,7 @@ public class StateMachine implements AutoCloseable {
     if (tuple.t3() != null) {
       Debug.log("onEvent " + eventType.name() + ": Current state: " +  tuple.t3());
     }
-    // Deferred, as a retry is a transaction of its own
+    // Deferred, as a retry is a transaction of its own, from a new timestamp
     return Mono.defer(() -> calculateAndStore(
         tuple.t2(),
         new InputStep<>(
@@ -614,7 +677,7 @@ public class StateMachine implements AutoCloseable {
             tuple.t3(),
             eventLog.lastEventNumber() + 1,
             tuple.t1(),
-            now,
+            ZonedDateTime.now(clock),
             correlationId,
             input,
             this,
@@ -628,6 +691,9 @@ public class StateMachine implements AutoCloseable {
   /// Tells the listener that the transition from the input step failed, unless it was told of the failure already, by
   /// the transition triggered by this one which it was thrown in
   void transitionFailed(InputStep<?> inputStep, Throwable failure) {
+    // Not a rejection of a triggered event which is retried
+    if (failure instanceof RejectedEvent rejected && rejected.canRetry())
+      return;
     if (listener != null && inputStep.transaction().isNewFailure(failure))
       listener.transitionFailed(
           inputStep.correlationId(),
@@ -744,14 +810,14 @@ public class StateMachine implements AutoCloseable {
         .onErrorResume(UnknownEntity.class, _ -> Mono.empty());
   }
 
-  private <T> Flux<Event<?>> fireConditionalTrigger(ConditionalTrigger<T> conditionalTrigger) {
-    return fireConditionalTrigger(conditionalTrigger, conditionalTrigger.type());
+  private <T> Mono<ProcessResult<?>> fire(ConditionalTrigger<T> conditionalTrigger) {
+    return fire(conditionalTrigger, conditionalTrigger.type());
   }
 
-  private <T, O> Flux<Event<?>> fireConditionalTrigger(
-      ConditionalTrigger<T> conditionalTrigger,
-      EventType<T, O> eventType
-  ) {
+  /// Fires the conditional trigger on the entity it selects. The trigger is deleted with the change of its event. The
+  /// event is processed again on the new log if another transaction appended an event to one of its entities first
+  /// (see [#retry()]).
+  private <T, O> Mono<ProcessResult<?>> fire(ConditionalTrigger<T> conditionalTrigger, EventType<T, O> eventType) {
     var eventTrigger = new ByConditional<>(
         conditionalTrigger.id(),
         eventType,
@@ -760,33 +826,72 @@ public class StateMachine implements AutoCloseable {
         conditionalTrigger.entityType(),
         conditionalTrigger.correlationId()
     );
-    // The conditional trigger is deleted together with the change of the fired event
-    return onEvent(eventTrigger.correlationId(null), eventTrigger, null, conditionalTrigger.triggerEvent())
+    String correlationId = eventTrigger.correlationId(null);
+    return Mono.defer(() -> eventLog(eventTrigger, null, null)
+            .onErrorMap(UnknownEntity.class, e -> new RejectedEvent(eventType, e))
+            .flatMap(log -> onEvent(
+                correlationId,
+                eventType,
+                eventTrigger.data().apply(null),
+                log,
+                null,
+                TriggerType.CONDITIONAL,
+                conditionalTrigger.id(),
+                conditionalTrigger.triggerEvent()
+            ))
+        )
+        .retryWhen(retry())
         .contextWrite(Correlation.contextOf(conditionalTrigger.correlationId()));
   }
 
-  /**
-   * Fire waiting conditional triggers whose condition is now met. The waiting row is deleted together with the change
-   * of the fired event. Returns Ok if an event was fired, otherwise Empty (or Error).
-   */
+  /// Fires the waiting conditional triggers whose conditions are now met, each in a transaction which deletes it with
+  /// the change of its event. Ok if an event was fired, otherwise Empty (or Error). A trigger whose event was rejected,
+  /// and not handled by the transition, is deleted (see [#rejected(ConditionalTrigger, RejectedEvent)]).
   Mono<ResolverStatus> fireConditionalTriggers() {
     Debug.log("fireConditionalTriggers()");
     return storage.conditionalTriggers().execute(MAX_CONDITIONAL_TRIGGERS_PER_POLL)
         .doOnNext(t -> Debug.log("fireConditionalTriggers() found trigger: " + t))
-        .concatMap(event -> fireConditionalTrigger(event)
-            .hasElements()
+        .concatMap(trigger -> fire(trigger)
+            .flatMap(result -> result instanceof Rejected<?> rejected ?
+                rejected(trigger, rejected.exception()) :
+                Mono.just(true)
+            )
+            // An event the transition triggered was rejected, and the transition doesn't handle the rejection
+            .onErrorResume(RejectedEvent.class, e -> rejected(trigger, e))
             .onErrorResume(e -> {
               if (e instanceof TriggerFiredElsewhere)
                 // Another instance fired it first, which is expected when several poll
-                Debug.log("Conditional trigger " + event.type().name() + " on " + event.entityId() + " was fired by another transaction first");
+                Debug.log("Conditional trigger " + trigger.type().name() + " on " + trigger.entityId() + " was fired by another transaction first");
               else
-                Debug.log("Failed to fire conditional trigger " + event.type().name() + " on " + event.entityId(), e);
-              return Mono.empty();
+                Debug.log("Failed to fire conditional trigger " + trigger.type().name() + " on " + trigger.entityId(), e);
+              return Mono.just(false);
             })
         )
-        .any(fired -> fired)
+        // Every trigger of the poll is fired, not just the first
+        .reduce(false, Boolean::logicalOr)
         .map(fired -> fired ? ResolverStatus.Ok : ResolverStatus.Empty)
         .onErrorReturn(ResolverStatus.Error);
+  }
+
+  /// Deletes a conditional trigger whose event was rejected, by the state of its entity or as an event its transition
+  /// triggered was rejected, and the transition doesn't handle the rejection. That is the model's choice, not a
+  /// failure, so the trigger isn't fired again, and the listener is told that it was rejected, unless another instance
+  /// deleted it first.
+  private Mono<Boolean> rejected(ConditionalTrigger<?> conditionalTrigger, RejectedEvent rejection) {
+    Debug.log("Conditional trigger " + conditionalTrigger + " is deleted, as its event was rejected: " + rejection.getMessage());
+    return storage.deleteConditionalTrigger().execute(conditionalTrigger.id())
+        .filter(deleted -> deleted > 0)
+        .doOnNext(_ -> {
+          if (listener != null)
+            listener.triggerRejected(
+                conditionalTrigger.correlationId(),
+                conditionalTrigger.entityType(),
+                conditionalTrigger.entityId(),
+                conditionalTrigger.type(),
+                rejection
+            );
+        })
+        .thenReturn(false);
   }
 
   private <T, I, O> Mono<EventLog> eventLog(
@@ -1167,7 +1272,8 @@ public class StateMachine implements AutoCloseable {
           }
           return Mono.just(ctx);
         }
-    ).flatMap(_ -> eventLog(eventTrigger, data, tail)
+    ).flatMap(ctx -> {
+      return eventLog(eventTrigger, data, tail)
             .map(eventLog -> transitionModel(eventLog, eventTrigger.eventType()))
             .map(tuple -> {
               if (tuple.t2() != null)
@@ -1175,19 +1281,10 @@ public class StateMachine implements AutoCloseable {
               throw new RejectedEvent(
                   eventTrigger.eventType(),
                   tuple.t1(),
-                  tuple.t3()
+                  tuple.t3(),
+                  isTriedAgainLater(ctx) && actionPending(tuple.t1(), tail, ctx)
               );
             })
-            .retryWhen(RetrySpec.fixedDelay(3, Duration.ofMillis(500))
-                .filter(e -> e instanceof RejectedEvent)
-                // Avoid the "Thundering Herd" problem
-                .jitter(1.0)
-                .doAfterRetry(signal -> Debug.log(
-                    System.currentTimeMillis() + ": Retried (" + signal.totalRetries() + ") due to " + signal.failure()
-                        .getMessage()))
-                // Rethrow the exception on exhaustion so it can be handled downstream
-                .onRetryExhaustedThrow((_, signal) -> signal.failure())
-            )
             .map(tuple -> new InputStep<>(
                 null,
                 tail,
@@ -1201,8 +1298,150 @@ public class StateMachine implements AutoCloseable {
                 adaptedData,
                 tail.inputStep().stateMachine(),
                 tail.inputStep().transaction()
-            ))
-    );
+            ));
+    });
+  }
+
+  /// Whether the event is tried again later if it is rejected but may be accepted shortly, so that the transition
+  /// doesn't handle the rejection now: the processing of an event given to onEvent, or of the outcome of an action, is
+  /// done again until its deadline (see [#retry()]). Once the deadline has passed, the rejection is handled as any
+  /// other. The processing of a worker's trigger has no deadline, so its rejection is handled at once. Told once the
+  /// log of the entity is read, as the deadline may pass while it is.
+  private static boolean isTriedAgainLater(ContextView ctx) {
+    Long retryDeadline = ctx.getOrDefault(RETRY_DEADLINE, null);
+    return retryDeadline != null && System.nanoTime() - retryDeadline < 0;
+  }
+
+  /// Whether the last event of the entity triggered an action whose timeout hasn't passed since, so that its outcome
+  /// may change the state of the entity shortly:
+  ///
+  /// - an action of the entity itself, whose outcome is the entity's next event, or
+  /// - an action of an entity it triggered an event on in the same transaction, whose outcome may trigger the entity's
+  ///   next event, e.g. the forward action of an outbox request dispatched by a process, whose response triggers the
+  ///   success or failure callback on the process. The action is found from the transitions of the other entity's
+  ///   type, without reading its log (see [#actionsTriggered]). Its timeout is counted from the entity's last event,
+  ///   which has the timestamp of the other entity's event, as both are of the same transaction.
+  ///
+  /// Not if the entity's log is taken from the transaction or the session, as an action of it runs only after the
+  /// transaction is stored. The last event is found by its number, as the steps of a replay are in the order of the
+  /// events' timestamps, which may differ from that of their numbers if the clocks of instances differ. A log which
+  /// can't be replayed, e.g. with a rolled back event of an earlier version of the application, has no action pending.
+  /// Whether the outcome is still on its way, or already processed, isn't known, so an outcome which won't come is
+  /// waited for too ([#429](https://github.com/the-backend-project/backend/issues/429)). Not the action whose outcome
+  /// is processed, or which is run, in the context (see [OutcomeOf]), which would wait for itself.
+  private boolean actionPending(EventLog log, TransitionStep<?> tail, ContextView ctx) {
+    OutcomeOf outcomeOf = ctx.getOrDefault(OUTCOME_OF, null);
+    if (logFromNestedChanges(log.entityId(), log.entityType(), tail) != null)
+      return false;
+    ZonedDateTime now = ZonedDateTime.now(clock);
+    try {
+      return Replay.of(log).steps().stream()
+          .filter(step -> step.event().eventNumber() == log.lastEventNumber())
+          .anyMatch(step -> {
+            Duration since = Duration.between(step.event().timestamp(), now);
+            return Stream.concat(
+                    step.performed().stream().map(Replay.Performed::action),
+                    step.triggered().stream()
+                        .filter(triggered -> !triggered.reversal())
+                        .flatMap(triggered -> actionsTriggered(triggered.trigger(), log.entityType()))
+                )
+                // Not an action without an outcome, whose timeout is zero, even if the event's timestamp is ahead of
+                // this instance's clock, as another instance stored it
+                .filter(action -> outcomeOf == null || !outcomeOf.isOf(action, log))
+                .anyMatch(action -> action.timeout().isPositive() && since.compareTo(action.timeout()) < 0);
+          });
+    } catch (RuntimeException e) {
+      Debug.log("Can't tell whether an action of the last event of " + log.entityType().name() + " " + log.entityId() + " is pending", e);
+      return false;
+    }
+  }
+
+  /// The actions the transitions of the entity types run by the state machine that the event of the trigger is
+  /// triggered on may run, from any state, whose outcomes may trigger an event on an entity of the target's entity
+  /// type. None for a delayed or conditional trigger, whose event isn't triggered in the same transaction.
+  ///
+  /// The outcome of an action isn't declared, so a transition from the state the action's transition takes its entity
+  /// to is taken for one of its outcome if no transition triggers its event, as [Replay] does (see
+  /// [#triggeredTypes]). The outcome may trigger an event on the target if a transition of it, or of one of its
+  /// choices, triggers an event on the target's entity type at once. Which entity it triggers it on isn't known
+  /// without the data, so it may be another one of that type.
+  private Stream<Action<?>> actionsTriggered(EventTrigger<?, ?, ?> trigger, EntityType target) {
+    if (!(trigger instanceof Immediate<?, ?, ?>) || trigger.entityType() == null)
+      return Stream.empty();
+    return resolved.entityTypes().stream()
+        .filter(entityType -> EntityTypeGroup.targets(trigger.entityType(), entityType))
+        .flatMap(entityType -> entityType.transitions().entrySet().stream().flatMap(fromState -> fromState.getValue().stream()
+            .filter(transition -> transition.eventType().equals(trigger.eventType()))
+            .flatMap(Replay::paths)
+            .filter(path -> outcomeMayTriggerOn(entityType, stateAfter(fromState.getKey(), path), target))
+            .flatMap(List::stream)
+            .flatMap(transition -> transition.actions().stream())
+        ));
+  }
+
+  /// The state an entity in the state is taken to by the path of transitions, whose last one gives the state, unless
+  /// it stays in the state it is in
+  private static State stateAfter(State from, List<TransitionModel<?, ?>> path) {
+    State state = from;
+    for (TransitionModel<?, ?> transition : path)
+      if (transition.toState() != null)
+        state = transition.toState();
+    return state;
+  }
+
+  /// Whether the outcome of an action of an entity of the entity type in the state may trigger an event on an entity
+  /// of the target's entity type at once
+  private boolean outcomeMayTriggerOn(EntityType entityType, State state, EntityType target) {
+    return entityType.transitions().getOrDefault(state, List.of()).stream()
+        .filter(transition -> !triggeredTypes.contains(transition.eventType()))
+        .flatMap(Replay::paths)
+        .flatMap(List::stream)
+        .flatMap(transition -> transition.triggers().stream())
+        .anyMatch(outcomeTrigger -> outcomeTrigger instanceof Immediate<?, ?, ?>
+            && outcomeTrigger.entityType() != null
+            && EntityTypeGroup.targets(outcomeTrigger.entityType(), target));
+  }
+
+  /// Processes an event again: up to three times, after up to a second, if another transaction stored an event on one
+  /// of its entities first, and as long as its deadline (see [#RETRY_DEADLINE]) hasn't passed, with a growing delay,
+  /// if it triggered an event which was rejected but may be accepted shortly ([RejectedEvent#canRetry()]). Only a
+  /// processing with a deadline is done again for such a rejection, not that of a worker's trigger, which has none. No
+  /// delay goes past the deadline, so the last attempt comes after it, and handles the rejection. A rejection which
+  /// may be accepted shortly can come after the deadline too, if it passed while the attempt read the log, which is
+  /// done again once at once, for the transition to handle the rejection, not passed on unhandled.
+  static Retry retry() {
+    return Retry.from(signals -> {
+      var conflicts = new AtomicInteger();
+      var rejections = new AtomicInteger();
+      var afterDeadline = new AtomicInteger();
+      return signals.concatMap(signal -> Mono.deferContextual(ctx -> {
+        Throwable failure = signal.failure();
+        Duration delay;
+        long left;
+        if (failure instanceof RejectedEvent rejected && rejected.canRetry()
+            && ctx.getOrDefault(RETRY_DEADLINE, null) instanceof Long deadline
+            && ((left = deadline - System.nanoTime()) > 0 || afterDeadline.getAndIncrement() < 1))
+          delay = Duration.ofNanos(Math.clamp(left, 0, retryDelay(rejections.getAndIncrement()).toNanos()));
+        else if (failure instanceof EventAlreadyExists && conflicts.getAndIncrement() < 3)
+          // Avoid the "Thundering Herd" problem
+          delay = Duration.ofMillis(ThreadLocalRandom.current().nextLong(1000));
+        else
+          return Mono.error(failure);
+        Debug.log(System.currentTimeMillis() + ": Retrying (" + (signal.totalRetries() + 1) + ") due to " + failure.getMessage());
+        return Mono.delay(delay);
+      }));
+    });
+  }
+
+  /// The delay before retry number `retries + 1` of processing an event which triggered an event rejected for the
+  /// state of its entity: at most 500 ms, doubled for each retry before, to at most 2 s, each shortened by up to half,
+  /// so that the retries of several events don't come together
+  static Duration retryDelay(long retries) {
+    return shortenedByUpToHalf(retries < 2 ? 500L << retries : 2000);
+  }
+
+  private static Duration shortenedByUpToHalf(long millis) {
+    return Duration.ofMillis((long) (millis * (0.5 + 0.5 * ThreadLocalRandom.current().nextDouble())));
   }
 
   public static class CircularChange extends RuntimeException {
@@ -1246,6 +1485,7 @@ public class StateMachine implements AutoCloseable {
     private final EntityType entityType;
     private final UUID entityId;
     private final State currentState;
+    private final boolean canRetry;
 
     private static String prefixMessage(EventType<?, ?> eventType, EntityType entityType, UUID entityId) {
       return String.format(
@@ -1257,6 +1497,12 @@ public class StateMachine implements AutoCloseable {
     }
 
     public RejectedEvent(EventType<?, ?> eventType, EventLog eventLog, State currentState) {
+      this(eventType, eventLog, currentState, false);
+    }
+
+    /// @param canRetry whether the state of the entity is expected to change shortly, so the event may be accepted if
+    ///                 it is tried again
+    public RejectedEvent(EventType<?, ?> eventType, EventLog eventLog, State currentState, boolean canRetry) {
       super(String.format(
           "%s for state [%s] (%s)",
           prefixMessage(eventType, eventLog.entityType(), eventLog.entityId()),
@@ -1268,6 +1514,7 @@ public class StateMachine implements AutoCloseable {
       this.entityType = eventLog.entityType();
       this.entityId = eventLog.entityId();
       this.currentState = currentState;
+      this.canRetry = canRetry;
     }
 
     public RejectedEvent(
@@ -1288,6 +1535,7 @@ public class StateMachine implements AutoCloseable {
       this.entityType = entityType;
       this.entityId = entityId;
       this.currentState = currentState;
+      this.canRetry = false;
     }
 
     RejectedEvent(EventType<?, ?> eventType, UnknownEntity unknownEntity) {
@@ -1301,10 +1549,27 @@ public class StateMachine implements AutoCloseable {
       this.entityType = unknownEntity.entityType();
       this.entityId = unknownEntity.id();
       this.currentState = null;
+      this.canRetry = false;
     }
 
     public Reason reason() {
       return reason;
+    }
+
+    /// Whether the event is tried again, as it may be accepted shortly: the state of the entity is expected to change,
+    /// as its last event, not one of the same transaction, triggered an action whose timeout (see [Action#timeout()])
+    /// hasn't passed since the event. The action is the entity's own, whose outcome is the entity's next event, or one
+    /// of an entity the event triggered an event on, whose outcome may trigger the entity's next event, e.g. the
+    /// forward action of an outbox request dispatched by a process. The processing of an event given to
+    /// [StateMachine#onEvent(Immediate, Object)], or of the outcome of an action, is then done again, for at most 10 s
+    /// in all, and the transition triggering the event doesn't handle such a rejection meanwhile. Whether the
+    /// outcome is still on its way isn't known, so it is done again for the 10 s too when the outcome won't come, as
+    /// it already arrived and was rejected, failed or was dropped (see
+    /// [#429](https://github.com/the-backend-project/backend/issues/429)). Never for the processing of a delayed or
+    /// conditional trigger fired by a worker, whose rejection the transition handles at once, or else the trigger is
+    /// deleted (see [Listener#triggerRejected]).
+    public boolean canRetry() {
+      return canRetry;
     }
 
     public EventType<?, ?> eventType() {
@@ -1317,6 +1582,11 @@ public class StateMachine implements AutoCloseable {
 
     public UUID entityId() {
       return entityId;
+    }
+
+    /// The state of the entity which rejected the event, if known: none for an unknown entity
+    public State currentState() {
+      return currentState;
     }
   }
 
@@ -1398,6 +1668,7 @@ public class StateMachine implements AutoCloseable {
                 })
                 .flatMap(x -> Mono.just("")
                     .contextWrite(ctx -> {
+                          Map<UUID, Many<Event<?>>> responseSinks = responseSinks(ctx);
                           changes.stream()
                               .filter(change -> change.newEvent() != null)
                               .collect(Collectors.groupingBy(
@@ -1406,10 +1677,10 @@ public class StateMachine implements AutoCloseable {
                               ))
                               .forEach((entityId, collected) -> {
                                 var changeList = inEmitOrder(collected);
-                                Optional<Many<Event<?>>> responseSink = ctx.getOrEmpty("RS/" + entityId);
-                                if (responseSink.isPresent()) {
+                                Many<Event<?>> responseSink = responseSinks.get(entityId);
+                                if (responseSink != null) {
                                   Debug.log("Found response sink for " + changeList.stream().map(c -> c.entityType().name() + "/" + c.entityId() + "/" + c.newEvent().typeName()).toList());
-                                  changeList.forEach(change -> responseSink.get().tryEmitNext(change.newEvent()).orThrow());
+                                  changeList.forEach(change -> emit(responseSink, change.newEvent()));
                                 }
                               });
                           return ctx;
@@ -1418,12 +1689,46 @@ public class StateMachine implements AutoCloseable {
                 )
                 // Forward outgoing requests (for guaranteed delivery this will be the first attempt)
                 .transformDeferredContextual((publisher, ctx) -> publisher
-                    .doOnNext(_ -> actionTriggers(transitionStep).forEach(actionTrigger ->
-                        triggerAction(actionTrigger, correlationId, transitionStep)
-                            .contextWrite(ctx).subscribe()))
+                    .doOnNext(_ -> {
+                      Set<StoredEvent> stored = changes.stream()
+                          .filter(change -> change.newEvent() != null && storing.isStored(change))
+                          .map(change -> new StoredEvent(change.entityId(), change.newEvent().eventNumber()))
+                          .collect(Collectors.toUnmodifiableSet());
+                      actionTriggers(transitionStep).forEach(actionTrigger ->
+                          // A processing of its own, with the caller's context, e.g. its correlation id and response
+                          // sinks, so that the events of the outcome reach the callers, but without the deadline of the
+                          // processing which triggered the action, as the outcome's processing gets one of its own, and
+                          // with the action, which isn't pending for its own run and outcome
+                          triggerAction(actionTrigger, correlationId, transitionStep)
+                              .contextWrite(Context.of(ctx).delete(RETRY_DEADLINE).put(OUTCOME_OF, new OutcomeOf(actionTrigger.action(), stored)))
+                              .subscribe());
+                    })
                 )
                 .then()
         );
+  }
+
+  /// Emits the stored event to the caller of [#onEvent(Immediate, Object)] whose sink it is. An event which can't be
+  /// emitted is logged and dropped, as it is stored already: failing would only keep the actions of its transition
+  /// from being run. That is the case if the caller stopped listening, e.g. after its first event or a timeout, which
+  /// an event stored later, by the outcome of an action, may find, or if another processing emits to the sink at the
+  /// same time, e.g. the outcome of another action triggered by the caller's event.
+  private static void emit(Many<Event<?>> responseSink, Event<?> event) {
+    EmitResult result = responseSink.tryEmitNext(event);
+    if (result.isFailure())
+      Debug.log("Event " + event.typeName() + " not emitted to its caller (" + result + ")");
+  }
+
+  /// The response sinks of the calls of [#onEvent(Immediate, Object)] the processing is part of, by entity id
+  private static Map<UUID, Many<Event<?>>> responseSinks(ContextView ctx) {
+    return ctx.getOrDefault(RESPONSE_SINKS, Map.of());
+  }
+
+  /// The response sinks with the one of the entity, which replaces any it had, e.g. of an attempt which failed
+  private static Map<UUID, Many<Event<?>>> withSink(Map<UUID, Many<Event<?>>> responseSinks, UUID entityId, Many<Event<?>> responseSink) {
+    var sinks = new HashMap<>(responseSinks);
+    sinks.put(entityId, responseSink);
+    return Map.copyOf(sinks);
   }
 
   /// Runs the action and passes its outcome to its entity as the next event after the one which triggered the action,
@@ -1451,17 +1756,10 @@ public class StateMachine implements AutoCloseable {
                   return Mono.empty();
                 }
             )
-            .retryWhen(RetrySpec.fixedDelay(3, Duration.ofMillis(500))
-                .filter(e -> e instanceof EventAlreadyExists)
-                // Avoid the "Thundering Herd" problem
-                .jitter(1.0)
-                .doAfterRetry(signal -> Debug.log(
-                    System.currentTimeMillis() + ": Retried (" + signal.totalRetries() + ") due to "
-                        + signal.failure().getMessage()))
-                // Rethrow the exception on exhaustion so it can be handled downstream
-                .onRetryExhaustedThrow((_, signal) -> signal.failure())
-            )
-
+            .retryWhen(retry())
+            // A deadline of its own, from when the outcome is processed, not that of the event which triggered the
+            // action, whose context the outcome is processed in
+            .contextWrite(ctx -> ctx.put(RETRY_DEADLINE, System.nanoTime() + MAX_RETRY_DURATION.toNanos()))
         );
   }
 

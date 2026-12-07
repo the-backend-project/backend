@@ -131,7 +131,12 @@ final class Queries {
   }
 
   static String deleteDelayedTrigger(String schema) {
-    return "DELETE FROM [{schema}].[DelayedTrigger] WHERE EntityId = :entityId AND EventNumber = :eventNumber"
+    return "DELETE FROM [{schema}].[DelayedTrigger] WHERE EntityId = :entityId AND EventNumber = :eventNumber AND Deadline = :deadline"
+        .replace("{schema}", schema);
+  }
+
+  static String deleteConditionalTrigger(String schema) {
+    return "DELETE FROM [{schema}].[ConditionalTrigger] WHERE Id = :id"
         .replace("{schema}", schema);
   }
 

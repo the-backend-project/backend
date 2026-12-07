@@ -41,6 +41,22 @@ public class EntityTypeChecksTest {
         : EntityType.notStored(Self.name(), Self.id(), () -> transitions));
   }
 
+  /// The timeout of an action is required, as a rejected event triggered on its entity is retried until it has passed
+  /// since the action was triggered, so a transition triggering an action whose timeout is null can't be created
+  @Test
+  public void aTransitionTriggeringAnActionWithoutATimeoutCantBeCreated() {
+    Action<Void> untimed = new Action<>() {
+      @Override public String name() {return "Untimed";}
+      @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data) {return reactor.core.publisher.Mono.empty();}
+      @Override public Duration timeout() {return null;}
+    };
+    var broken = EntityType.of("Untimed", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a30"), () -> Map.of(
+        Begin, List.of(onEvent(Requested).to(States.Accepted).assembleInput().trigger(untimed).with(d -> d).output(d -> d))
+    ));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(broken)));
+    assertTrue(e.getMessage().contains("The timeout of the action Untimed is null"), e.getMessage());
+  }
+
   /// Two event types of an entity type with the same id are refused, as its event log and its transitions tell its
   /// event types apart by their ids, while event types of different entity types may have the same id
   @Test
