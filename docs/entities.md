@@ -111,10 +111,7 @@ A transition has four kinds of triggers:
     * The processing of an event given to `StateMachine.onEvent`, or of the outcome of an action, is done again as a
       whole, from a new timestamp and the event logs as they are then, after at most half a second and then with a
       growing delay of at most 2 s, for at most 10 s in all. The caller waits as long. After that the rejection is
-      handled as any other. Whether the action's outcome is still on its way isn't known, only that its timeout hasn't
-      passed, so the caller waits the 10 s too when it won't come: when the outcome already arrived and was rejected,
-      failed or was dropped, or when the action itself waits for the caller, as an action whose `execute` gives
-      `StateMachine.onEvent` an event that is rejected by the action's own entity, which is best avoided.
+      handled as any other.
     * The processing of a delayed or conditional trigger, fired by a worker, is not done again. Nobody waits for it,
       and the workers handle one trigger at a time. The transition handles the rejection at once, if it handles it.
       If it doesn't, that is taken as the model's choice, not as a failure: the trigger is deleted, without its event,

@@ -1305,6 +1305,8 @@ public class StateMachine implements AutoCloseable {
   /// transaction is stored. The last event is found by its number, as the steps of a replay are in the order of the
   /// events' timestamps, which may differ from that of their numbers if the clocks of instances differ. A log which
   /// can't be replayed, e.g. with a rolled back event of an earlier version of the application, has no action pending.
+  /// Whether the outcome is still on its way, or already processed, isn't known, so an outcome which won't come is
+  /// waited for too ([#429](https://github.com/the-backend-project/backend/issues/429)).
   private boolean actionPending(EventLog log, TransitionStep<?> tail) {
     if (logFromNestedChanges(log.entityId(), log.entityType(), tail) != null)
       return false;
@@ -1537,9 +1539,10 @@ public class StateMachine implements AutoCloseable {
     /// in all, and the transition triggering the event doesn't handle such a rejection meanwhile. Whether the
     /// outcome is still on its way isn't known, so it is done again for the 10 s too when the outcome won't come: when
     /// it already arrived and was rejected, failed or was dropped, or when the action waits for the processing, as one
-    /// whose `execute` gives [StateMachine#onEvent(Immediate, Object)] an event that its own entity rejects. Never for the
-    /// processing of a delayed or conditional trigger fired by a worker, whose rejection the transition handles at
-    /// once, or else the trigger is deleted (see [Listener#triggerRejected]).
+    /// whose `execute` gives [StateMachine#onEvent(Immediate, Object)] an event that its own entity rejects (see
+    /// [#429](https://github.com/the-backend-project/backend/issues/429)). Never for the processing of a delayed or
+    /// conditional trigger fired by a worker, whose rejection the transition handles at once, or else the trigger is
+    /// deleted (see [Listener#triggerRejected]).
     public boolean canRetry() {
       return canRetry;
     }
