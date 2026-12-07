@@ -1534,7 +1534,10 @@ public class StateMachine implements AutoCloseable {
     /// of an entity the event triggered an event on, whose outcome may trigger the entity's next event, e.g. the
     /// forward action of an outbox request dispatched by a process. The processing of an event given to
     /// [StateMachine#onEvent(Immediate, Object)], or of the outcome of an action, is then done again, for at most 10 s
-    /// in all, and the transition triggering the event doesn't handle such a rejection meanwhile. Never for the
+    /// in all, and the transition triggering the event doesn't handle such a rejection meanwhile. Whether the
+    /// outcome is still on its way isn't known, so it is done again for the 10 s too when the outcome won't come: when
+    /// it already arrived and was rejected, failed or was dropped, or when the action waits for the processing, as one
+    /// whose `execute` gives [StateMachine#onEvent(Immediate, Object)] an event that its own entity rejects. Never for the
     /// processing of a delayed or conditional trigger fired by a worker, whose rejection the transition handles at
     /// once, or else the trigger is deleted (see [Listener#triggerRejected]).
     public boolean canRetry() {
