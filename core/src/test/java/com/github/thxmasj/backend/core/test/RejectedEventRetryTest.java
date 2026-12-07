@@ -393,6 +393,31 @@ public class RejectedEventRetryTest {
     assertEquals(readsBefore + 1, reads.of(gateId));
   }
 
+  /// The event given to onEvent, not one it triggers, is rejected by its entity's state: the call fails at once,
+  /// instead of waiting for events which never come (#426)
+  @Test
+  public void eventGivenToOnEventWhichItsEntityRejectsFailsTheCallAtOnce() {
+    StateMachine machine = Init.stateMachine(
+        UUID.randomUUID().toString(),
+        List.of(Gate, Visitor),
+        Init.client(),
+        Clock.systemUTC(),
+        new Logger("Test"),
+        _ -> Mono.empty()
+    );
+    UUID gateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
+
+    long start = System.nanoTime();
+    RejectedEvent rejected = assertThrows(
+        RejectedEvent.class,
+        () -> machine.onEvent(trigger(Passed, Gate, gateId), null).blockFirst(Duration.ofSeconds(20))
+    );
+
+    assertEquals(Passed, rejected.eventType());
+    assertEquals(gateId, rejected.entityId());
+    assertTrue(System.nanoTime() - start < Duration.ofSeconds(1).toNanos());
+  }
+
   @Test
   public void eventRejectedOnceTheTimeoutOfThePendingActionHasPassedIsNotTriedAgain() {
     String correlationId = UUID.randomUUID().toString();

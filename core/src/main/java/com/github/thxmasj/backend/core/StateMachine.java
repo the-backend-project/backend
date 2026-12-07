@@ -74,7 +74,6 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -537,6 +536,8 @@ public class StateMachine implements AutoCloseable {
               .flatMapMany(log ->
                   onEvent(correlationId, eventTrigger.eventType(), adaptedInput, log, null, triggerType, triggerId, triggerEvent)
                       .contextWrite(ctx -> ctx.put(RESPONSE_SINKS, withSink(responseSinks(ctx), log.entityId(), responseSink)))
+                      // An event its entity's state rejects fails the call, as nothing is emitted to the sink then
+                      .flatMap(result -> result instanceof Rejected<?> rejected ? Mono.error(rejected.exception()) : Mono.empty())
                       .thenMany(responseSink.asFlux())
               );
         })
@@ -1322,7 +1323,9 @@ public class StateMachine implements AutoCloseable {
                         .filter(triggered -> !triggered.reversal())
                         .flatMap(triggered -> actionsTriggered(triggered.trigger(), log.entityType()))
                 )
-                .anyMatch(action -> since.compareTo(action.timeout()) < 0);
+                // Not an action without an outcome, whose timeout is zero, even if the event's timestamp is ahead of
+                // this instance's clock, as another instance stored it
+                .anyMatch(action -> action.timeout().isPositive() && since.compareTo(action.timeout()) < 0);
           });
     } catch (RuntimeException e) {
       Debug.log("Can't tell whether an action of the last event of " + log.entityType().name() + " " + log.entityId() + " is pending", e);
