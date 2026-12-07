@@ -46,6 +46,38 @@ public class EventLogTest {
     assertEquals(List.of(), log.effectiveEvents());
   }
 
+  /// A later rollback works on the effective events, so it doesn't restore the events an earlier one rolled back, even
+  /// if it rolls back to an event after that one
+  @Test
+  public void aRollbackDoesNotRestoreTheEventsAnEarlierRollbackRolledBack() {
+    var type = EventType.of("Test", randomUUID());
+    List<Event<?>> events = List.of(
+        new Event<>(randomUUID(), 1, type, Clock.systemUTC()),
+        new Event<>(randomUUID(), 2, type, Clock.systemUTC()),
+        new Event<>(randomUUID(), 3, type, Clock.systemUTC()),
+        new Event<>(randomUUID(), 4, BuiltinEventTypes.EventsRolledBack, Clock.systemUTC(), new Data(1, "testing")),
+        new Event<>(randomUUID(), 5, type, Clock.systemUTC()),
+        new Event<>(randomUUID(), 6, type, Clock.systemUTC()),
+        new Event<>(randomUUID(), 7, BuiltinEventTypes.EventsRolledBack, Clock.systemUTC(), new Data(3, "testing"))
+    );
+    EventLog log = new EventLog(null, null, events);
+    assertEquals(List.of(1), log.effectiveEvents().stream().map(Event::eventNumber).toList());
+  }
+
+  /// A negative number rolls back as many events before the rollback, effective or not
+  @Test
+  public void aNegativeNumberRollsBackFromTheEventBeforeTheRollback() {
+    var type = EventType.of("Test", randomUUID());
+    List<Event<?>> events = List.of(
+        new Event<>(randomUUID(), 1, type, Clock.systemUTC()),
+        new Event<>(randomUUID(), 2, type, Clock.systemUTC()),
+        new Event<>(randomUUID(), 3, type, Clock.systemUTC()),
+        new Event<>(randomUUID(), 4, BuiltinEventTypes.EventsRolledBack, Clock.systemUTC(), new Data(-1, "testing"))
+    );
+    EventLog log = new EventLog(null, null, events);
+    assertEquals(List.of(1, 2), log.effectiveEvents().stream().map(Event::eventNumber).toList());
+  }
+
   @Test
   public void eventLogPreservesEntityType() {
     EntityType entityType = EntityType.of("TestType", randomUUID(), Map::of);

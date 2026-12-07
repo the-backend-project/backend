@@ -37,13 +37,19 @@ class Traverser {
     return hasEntitiesOfTheSessionOnly;
   }
 
-  /// The steps of the log through the transitions, see [LogWalker]
+  /// The steps of the effective events of the log, see [LogWalker#effective(EventLog)]
+  List<LogWalker.Step> effective(EventLog eventLog) {
+    return walker.effective(eventLog);
+  }
+
+  /// The steps of all the events of the log, rolled back ones and rollbacks included, see [LogWalker#walk(EventLog)]
   LogWalker.Walk walk(EventLog eventLog) {
     return walker.walk(eventLog);
   }
 
+  /// The state the effective events of the log took the entity to
   public State currentState(EventLog eventLog) {
-    return walker.walk(eventLog).state();
+    return LogWalker.state(walker.effective(eventLog));
   }
 
   /// The current state of the entity, and the transition from it of an event of the type triggered on it, or null if

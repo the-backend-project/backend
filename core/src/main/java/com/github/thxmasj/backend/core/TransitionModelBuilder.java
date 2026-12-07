@@ -178,8 +178,8 @@ public class TransitionModelBuilder<I, T, O> {
             )));
           }
           EventLog log = i.log();
-          // The events effective now which weren't after the event rolled back to, latest first
-          List<LogWalker.Step> rollingBack = i.stateMachine().traverser(log.entityType()).walk(log).rollingBack(actualRollbackTo);
+          // The effective events after the event rolled back to, latest first
+          List<LogWalker.Step> rollingBack = LogWalker.rollingBack(i.stateMachine().traverser(log.entityType()).effective(log), actualRollbackTo);
           Mono<TransitionStep<?>> currentContext = Mono.just(i);
           for (var rolledBack : rollingBack) {
             var event = rolledBack.event();

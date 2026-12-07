@@ -7,13 +7,10 @@ import com.github.thxmasj.backend.core.EventType.Rollback;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-import java.util.TreeMap;
 import java.util.stream.Stream;
 
 /// The steps of the event logs of an entity type through its transitions, found in one place for the state machine,
@@ -23,12 +20,14 @@ import java.util.stream.Stream;
 /// it took the entity to. A transition with choices stores the event of the alternative it chose, so the transition of
 /// an event is the path from the transition of the state to that alternative, whose triggers and actions are all those
 /// of the event. Several paths from a state may store the same event type, e.g. the same rejection in several choices,
-/// but [EntityTypeChecks] refuses those which differ in what is found from the log: their target states, reverse
-/// models, triggers, delayed triggers and actions. So the first of them is taken.
+/// but [EntityTypeChecks] refuses those which differ in their target states, reverse models, delayed triggers or
+/// actions, so the first of them is taken. Their immediate triggers may differ, so those of the path taken may not be
+/// the ones the event's transition triggered.
 ///
-/// A rollback to event number `n` takes the entity back to its state after event `n`, with the events effective then,
-/// as [EventLog#effectiveEvents()] gives them: a rollback to an event after an earlier rollback restores the events that
-/// rollback rolled back.
+/// A rollback to event number `n` rolls back the events effective before it with a number after `n`, as
+/// [EventLog#effectiveEvents()] does, and takes the entity back to its state after the last event it keeps. The state
+/// machine reads the current state from the effective events alone (see [#effective(EventLog)]), so an event rolled
+/// back needs no transition, e.g. one which the current version of the application doesn't have.
 final class LogWalker {
 
   private final EntityType entityType;
@@ -57,55 +56,48 @@ final class LogWalker {
   /// @param path       the transitions from the transition of the state to the one of the event, which is the last
   /// @param from       the state the events before it took the entity to
   /// @param to         the state after it: the target state of its transition, or for a rollback the state after the
-  ///                   event rolled back to
-  /// @param rolledBack for a rollback, the steps of the events it rolled back, which were effective before it and aren't
-  ///                   after it, latest first
+  ///                   last event it keeps
+  /// @param rolledBack for a rollback, the steps of the events it rolled back, latest first
   record Step(Event<?> event, List<TransitionModel<?, ?>> path, State from, State to, List<Step> rolledBack) {
 
     /// The transition of the event
     TransitionModel<?, ?> transition() {
       return path.getLast();
     }
-
-    boolean isRollback() {
-      return event.type() instanceof Rollback;
-    }
   }
 
-  /// The steps of a log
-  static final class Walk {
-
-    private final List<Step> steps;
-    /// The effective steps after each event, by its number
-    private final TreeMap<Integer, Effective> after;
-    private final Effective effective;
-    private final State state;
-    private List<Step> effectiveSteps;
-    private Set<Step> effectiveSet;
-
-    private Walk(List<Step> steps, TreeMap<Integer, Effective> after, Effective effective, State state) {
-      this.steps = steps;
-      this.after = after;
-      this.effective = effective;
-      this.state = state;
+  /// The steps of the effective events of the log, those of [EventLog#effectiveEvents()], in order, each taken from the
+  /// state the effective events before it took the entity to. The events rolled back, and the rollbacks, aren't
+  /// walked, so they need no transitions.
+  ///
+  /// @throws IllegalStateException if an effective event has no transition from the state the effective events before
+  ///                               it took the entity to, e.g. one of another version of the application
+  List<Step> effective(EventLog log) {
+    var steps = new ArrayList<Step>();
+    State state = Begin;
+    for (Event<?> event : log.effectiveEvents()) {
+      var step = step(event, state);
+      steps.add(step);
+      state = step.to();
     }
+    return Collections.unmodifiableList(steps);
+  }
 
-    /// The steps of all the events, in the order of the log
-    List<Step> steps() {
-      return steps;
-    }
+  /// The state of the entity after the steps, or `Begin` if there are none
+  static State state(List<Step> steps) {
+    return steps.isEmpty() ? Begin : steps.getLast().to();
+  }
 
-    /// The current state of the entity, after the effective events
-    State state() {
-      return state;
-    }
+  /// The steps a rollback to the event number would roll back of the effective ones: those after it, latest first
+  static List<Step> rollingBack(List<Step> effective, int toNumber) {
+    return effective.reversed().stream().filter(step -> step.event().eventNumber() > toNumber).toList();
+  }
 
-    /// The steps of the effective events, those of [EventLog#effectiveEvents()], in the order of the log
-    List<Step> effective() {
-      if (effectiveSteps == null)
-        effectiveSteps = Effective.steps(effective);
-      return effectiveSteps;
-    }
+  /// The steps of all the events of a log, rolled back ones and rollbacks included
+  ///
+  /// @param steps     the steps of the events, in the order of the log
+  /// @param effective the steps of the effective events, those of [EventLog#effectiveEvents()]
+  record Walk(List<Step> steps, List<Step> effective) {
 
     /// The step of the event with the number
     Optional<Step> step(int eventNumber) {
@@ -114,64 +106,39 @@ final class LogWalker {
           return Optional.of(step);
       return Optional.empty();
     }
-
-    /// Whether the event of the step isn't effective, as a rollback rolled it back and no later rollback restored it.
-    /// Not a rollback, which is never effective itself.
-    boolean isRolledBack(Step step) {
-      if (effectiveSet == null) {
-        effectiveSet = Collections.newSetFromMap(new IdentityHashMap<>());
-        effectiveSet.addAll(effective());
-      }
-      return !step.isRollback() && !effectiveSet.contains(step);
-    }
-
-    /// The steps a rollback to the event number would roll back now: the effective ones which weren't effective after
-    /// that event, latest first
-    List<Step> rollingBack(int toNumber) {
-      return rolledBack(effective, effectiveAfter(after, toNumber));
-    }
   }
 
-  /// The effective steps, latest first, as a list which shares the steps before the last with the one it was made from
-  private record Effective(Step last, Effective before) {
-
-    static List<Step> steps(Effective effective) {
-      var steps = new ArrayList<Step>();
-      for (var e = effective; e != null; e = e.before())
-        steps.add(e.last());
-      return Collections.unmodifiableList(steps.reversed());
-    }
-  }
-
-  /// The steps of the log
+  /// The steps of all the events of the log, a rollback with the steps of the events it rolled back, e.g. for drawing
+  /// them
   ///
-  /// @throws IllegalStateException if an event of the log has no transition from the state the events before it took
-  ///                               the entity to, e.g. one of another version of the application
+  /// @throws IllegalStateException if an event of the log, rolled back or not, has no transition from the state the
+  ///                               events before it took the entity to, e.g. one of another version of the application
   Walk walk(EventLog log) {
     var steps = new ArrayList<Step>(log.events().size());
-    var after = new TreeMap<Integer, Effective>();
-    Effective effective = null;
+    var effective = new ArrayList<Step>();
     State state = Begin;
     for (Event<?> event : log.events()) {
-      var path = path(state, event.type());
       Step step;
       if (event.type() instanceof Rollback rollbackType) {
-        int toNumber = Event.unmarshal(rollbackType, event.data()).toNumber();
-        int actualToNumber = toNumber >= 0 ? toNumber : event.eventNumber() - 1 + toNumber;
-        var back = effectiveAfter(after, actualToNumber);
-        var to = back != null ? back.last().to() : Begin;
-        step = new Step(event, path, state, to, rolledBack(effective, back));
-        effective = back;
+        var rolledBack = rollingBack(effective, EventLog.rollbackTarget(event, rollbackType));
+        // The steps rolled back are the latest effective ones, as the effective steps are in the order of their numbers
+        effective.subList(effective.size() - rolledBack.size(), effective.size()).clear();
+        step = new Step(event, path(state, event.type()), state, state(effective), rolledBack);
       } else {
-        var to = path.getLast().toState() != null ? path.getLast().toState() : state;
-        step = new Step(event, path, state, to, List.of());
-        effective = new Effective(step, effective);
+        step = step(event, state);
+        effective.add(step);
       }
-      state = step.to();
       steps.add(step);
-      after.put(event.eventNumber(), effective);
+      state = step.to();
     }
-    return new Walk(Collections.unmodifiableList(steps), after, effective, state);
+    return new Walk(Collections.unmodifiableList(steps), List.copyOf(effective));
+  }
+
+  /// The step of an event which isn't a rollback, from the state
+  private Step step(Event<?> event, State from) {
+    var path = path(from, event.type());
+    var to = path.getLast().toState() != null ? path.getLast().toState() : from;
+    return new Step(event, path, from, to, List.of());
   }
 
   /// The path of transitions an event of the type took from the state, to the transition of the type: the one of the
@@ -202,22 +169,5 @@ final class LogWalker {
     return transition.filters().stream()
         .flatMap(filter -> paths(filter.alternative().model()))
         .map(path -> Stream.concat(Stream.of(transition), path.stream()).toList());
-  }
-
-  /// The effective steps after the latest event up to the number, or null for none
-  private static Effective effectiveAfter(TreeMap<Integer, Effective> after, int eventNumber) {
-    var entry = after.floorEntry(eventNumber);
-    return entry != null ? entry.getValue() : null;
-  }
-
-  /// The steps effective which aren't effective after, latest first
-  private static List<Step> rolledBack(Effective effective, Effective after) {
-    Set<Step> kept = Collections.newSetFromMap(new IdentityHashMap<>());
-    for (var e = after; e != null; e = e.before())
-      kept.add(e.last());
-    var rolledBack = new ArrayList<Step>();
-    for (var e = effective; e != null && !kept.contains(e.last()); e = e.before())
-      rolledBack.add(e.last());
-    return List.copyOf(rolledBack);
   }
 }

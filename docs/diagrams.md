@@ -147,8 +147,7 @@ immediate triggers may differ, so a trigger of the first one may be drawn where 
   transaction, as it is run after the transaction is committed. Its outcome comes back from that lifeline in a later
   transaction.
 - A rollback is followed by the triggers of the reverse transitions of the events it rolls back, in the colour of a
-  reversal, and the events rolled back are struck through, unless a later rollback, to an event after the first one,
-  restored them.
+  reversal, and the events rolled back are struck through.
 - The lifelines are in the order of the first message between two lifelines they take part in, so the diagram reads
   from left to right.
 

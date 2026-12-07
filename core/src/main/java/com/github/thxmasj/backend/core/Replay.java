@@ -43,7 +43,8 @@ import java.util.stream.Stream;
 /// events on.
 ///
 /// A rollback takes the reverse transitions of the events it rolls back, latest first, whose triggers are those of the
-/// rollback. A rollback to an event after an earlier rollback restores the events that one rolled back.
+/// rollback. A rollback rolls back the effective events after the one it rolls back to, as
+/// [EventLog#effectiveEvents()] does.
 public final class Replay {
 
   private final List<EventLog> logs;
@@ -132,14 +133,12 @@ public final class Replay {
       return unmodifiableList(performed);
     }
 
-    /// For a rollback, the steps of the events it rolled back, which were effective before it and aren't after it,
-    /// latest first
+    /// For a rollback, the steps of the events it rolled back, which were effective before it, latest first
     public List<Step> rolledBack() {
       return rolledBack;
     }
 
-    /// Whether the event isn't effective, as a later rollback rolled it back and no rollback after that restored it, see
-    /// [EventLog#effectiveEvents()]. Not a rollback, which is never effective itself.
+    /// Whether the event was rolled back by a later one
     public boolean isRolledBack() {
       return isRolledBack;
     }
@@ -389,7 +388,7 @@ public final class Replay {
     List<Step> replayed = new ArrayList<>();
     for (LogWalker.Step walked : walk.steps()) {
       Step step = new Step(log, walked.event(), walked.path(), walked.rolledBack().stream().map(steps::get).toList(), false);
-      step.isRolledBack = walk.isRolledBack(walked);
+      step.rolledBack.forEach(rolledBack -> rolledBack.isRolledBack = true);
       steps.put(walked, step);
       replayed.add(step);
     }

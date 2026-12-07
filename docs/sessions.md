@@ -113,8 +113,9 @@ of the session only, which is never stored, is found among the events of the ses
 A stored entity read again may also have been rolled back since an earlier transaction of the session, by another
 session, e.g. one taking place while the session waits for the outcome of an action. A rollback is the built-in event
 `Events rolled back` on the entity, with the number of the event to roll back to, whose transition takes the reverse
-models of the events rolled back that have one. The events rolled back stay in the event log but are no longer effective, also those
-the session stored itself, so the later transaction sees the entity in the state before them, and takes its
+models of the events rolled back that have one. It rolls back the effective events after that one: an event an
+earlier rollback rolled back stays rolled back, also if the later rollback is to an event after it. The events rolled
+back stay in the event log but are no longer effective, also those the session stored itself, so the later transaction sees the entity in the state before them, and takes its
 transitions from that state, or rejects the event if there is none. The entity of the session is still found, as it
 is identified by the steps of the earlier transaction, not by its events. An entity of the session only is never
 rolled back, as a rollback rolls back stored events only.

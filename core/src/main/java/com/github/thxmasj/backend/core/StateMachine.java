@@ -1324,8 +1324,8 @@ public class StateMachine implements AutoCloseable {
   ///
   /// Not if the entity's log is taken from the transaction or the session, as an action of it runs only after the
   /// transaction is stored. The path of transitions of the last event is found from the log alone (see [LogWalker]). A
-  /// log whose events have no transitions, e.g. a rolled back event of an earlier version of the application, has no
-  /// action pending.
+  /// last event which is a rollback, whose rolled back events have no transitions, e.g. of an earlier version of the
+  /// application, has no action pending.
   /// Whether the outcome is still on its way, or already processed, isn't known, so an outcome which won't come is
   /// waited for too ([#429](https://github.com/the-backend-project/backend/issues/429)). Not the action whose outcome
   /// is processed, or which is run, in the context (see [OutcomeOf]), which would wait for itself.
@@ -1335,7 +1335,7 @@ public class StateMachine implements AutoCloseable {
       return false;
     ZonedDateTime now = ZonedDateTime.now(clock);
     try {
-      return traversers.get(log.entityType()).walk(log).step(log.lastEventNumber())
+      return lastStep(log)
           .map(step -> {
             Duration since = Duration.between(step.event().timestamp(), now);
             return step.path().stream()
@@ -1353,6 +1353,16 @@ public class StateMachine implements AutoCloseable {
       Debug.log("Can't tell whether an action of the last event of " + log.entityType().name() + " " + log.entityId() + " is pending", e);
       return false;
     }
+  }
+
+  /// The step of the last event of the log: of the effective events, unless it is a rollback, which needs the events
+  /// it rolled back to find the state it was taken from
+  private Optional<LogWalker.Step> lastStep(EventLog log) {
+    Traverser traverser = traversers.get(log.entityType());
+    List<LogWalker.Step> effective = traverser.effective(log);
+    if (!effective.isEmpty() && effective.getLast().event().eventNumber() == log.lastEventNumber())
+      return Optional.of(effective.getLast());
+    return traverser.walk(log).step(log.lastEventNumber());
   }
 
   /// The actions the transitions of the entity types run by the state machine that the event of the trigger is

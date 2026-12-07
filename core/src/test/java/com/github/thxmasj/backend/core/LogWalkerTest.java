@@ -3,10 +3,8 @@ package com.github.thxmasj.backend.core;
 import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.thxmasj.backend.core.EventType.Rollback.Data;
 import java.time.Clock;
@@ -63,13 +61,13 @@ class LogWalkerTest {
     assertEquals(List.of(Requested, Opened), step.path().stream().map(TransitionModel::eventType).toList());
     assertSame(Begin, step.from());
     assertSame(States.Opened, step.to());
-    assertSame(States.Opened, walk.state());
   }
 
-  /// A rollback takes the entity back to its state after the event rolled back to, from which the next event is taken
+  /// A rollback takes the entity back to its state after the last event it keeps, from which the next event is taken
   @Test
   void anEventAfterARollbackIsTakenFromTheStateRolledBackTo() {
-    var walk = new LogWalker(Letter).walk(log(Opened, Sent, Closed, 1, Sent));
+    var log = log(Opened, Sent, Closed, 1, Sent);
+    var walk = new LogWalker(Letter).walk(log);
     var rollback = walk.step(4).orElseThrow();
     assertSame(States.Closed, rollback.from());
     assertSame(States.Opened, rollback.to());
@@ -77,34 +75,44 @@ class LogWalkerTest {
     var sentAgain = walk.step(5).orElseThrow();
     assertSame(States.Opened, sentAgain.from());
     assertSame(Sent, sentAgain.transition().eventType());
-    assertSame(States.Sent, walk.state());
     assertEquals(List.of(1, 5), numbers(walk.effective()));
-    assertTrue(walk.isRolledBack(walk.step(2).orElseThrow()));
-    assertFalse(walk.isRolledBack(rollback));
+    var effective = new LogWalker(Letter).effective(log);
+    assertEquals(List.of(1, 5), numbers(effective));
+    assertSame(States.Opened, effective.getLast().from());
+    assertSame(States.Sent, LogWalker.state(effective));
   }
 
-  /// A rollback to an event after an earlier rollback restores the events that rollback rolled back, as
-  /// [EventLog#effectiveEvents()] gives them
+  /// A rollback works on the effective events, so a rollback to an event after an earlier rollback doesn't restore the
+  /// events that one rolled back
   @Test
-  void aRollbackToAnEventAfterAnEarlierRollbackRestoresTheEventsThatOneRolledBack() {
-    var log = log(Opened, Sent, Closed, 1, Sent, 3);
+  void aRollbackDoesNotRestoreTheEventsAnEarlierRollbackRolledBack() {
+    var log = log(Opened, Sent, Closed, 1, Sent, Closed, 3);
     var walk = new LogWalker(Letter).walk(log);
-    assertEquals(log.effectiveEvents().stream().map(Event::eventNumber).toList(), numbers(walk.effective()));
-    assertEquals(List.of(1, 2, 3), numbers(walk.effective()));
-    assertSame(States.Closed, walk.state());
-    assertEquals(List.of(5), numbers(walk.step(6).orElseThrow().rolledBack()));
-    assertFalse(walk.isRolledBack(walk.step(2).orElseThrow()));
-    assertTrue(walk.isRolledBack(walk.step(5).orElseThrow()));
+    assertEquals(List.of(1), numbers(walk.effective()));
+    assertEquals(List.of(6, 5), numbers(walk.step(7).orElseThrow().rolledBack()));
+    assertSame(States.Opened, walk.step(7).orElseThrow().to());
+    assertEquals(List.of(1), numbers(new LogWalker(Letter).effective(log)));
   }
 
   /// The events a rollback would roll back are the effective ones after the event rolled back to, by their numbers, also
   /// after an earlier rollback, which left fewer effective events than events
   @Test
   void theEventsARollbackWouldRollBackAreFoundByTheirNumbersAfterAnEarlierRollback() {
-    var walk = new LogWalker(Letter).walk(log(Opened, Sent, 1, Sent, Closed));
-    assertEquals(List.of(5), numbers(walk.rollingBack(4)));
-    assertEquals(List.of(5, 4), numbers(walk.rollingBack(1)));
-    assertEquals(List.of(5, 4, 1), numbers(walk.rollingBack(0)));
+    var effective = new LogWalker(Letter).effective(log(Opened, Sent, 1, Sent, Closed));
+    assertEquals(List.of(5), numbers(LogWalker.rollingBack(effective, 4)));
+    assertEquals(List.of(5, 4), numbers(LogWalker.rollingBack(effective, 1)));
+    assertEquals(List.of(5, 4, 1), numbers(LogWalker.rollingBack(effective, 0)));
+  }
+
+  /// The state of an entity is found from its effective events alone, so an event rolled back needs no transition, e.g.
+  /// one of an earlier version of the application, which the current one doesn't have
+  @Test
+  void anEventRolledBackNeedsNoTransitionForTheCurrentState() {
+    var log = log(Opened, Closed, 1, Sent);
+    var traverser = new Traverser(Letter);
+    assertSame(States.Sent, traverser.currentState(log));
+    assertSame(States.Sent, traverser.accept(log, Closed).t1());
+    assertThrows(IllegalStateException.class, () -> new LogWalker(Letter).walk(log));
   }
 
   @Test
