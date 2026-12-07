@@ -113,8 +113,7 @@ public class StateMachine implements AutoCloseable {
   /// An action, which is run or whose outcome is processed, and the events stored by the transaction which triggered
   /// it, by entity id and event number. An event of the transaction may be the last event of an entity which rejects an
   /// event triggered in the processing, but this action's outcome doesn't count as pending for it, as it is the outcome
-  /// processed, or what the action itself waits for, e.g. an action whose `execute` gives an event to
-  /// [#onEvent(Immediate, Object)].
+  /// processed.
   private record OutcomeOf(Action<?> action, Set<StoredEvent> events) {
 
     boolean isOf(Action<?> action, EventLog log) {
@@ -512,9 +511,9 @@ public class StateMachine implements AutoCloseable {
   /// [EventTrigger#correlationId(Object)]). Fails with an [IllegalArgumentException] if the state machine doesn't run
   /// the entity type triggered on, the same instance (see [#runs(EntityType)]).
   ///
-  /// Not to be called from an assembler or a data adapter of a transition: an event for another entity is triggered by
-  /// the transition, and a transition may be calculated several times for one event (see the docs on event triggers).
-  /// An action may call it, as it is run once, after its transaction is stored.
+  /// Not to be called from a transition, by an assembler, a data adapter or an action: an event for another entity is
+  /// triggered by the transition, or by the transition of the action's outcome, and a transition may be calculated
+  /// several times for one event (see the docs on event triggers).
   public <T, I, O> Flux<Event<?>> onEvent(Immediate<T, I, O> eventTrigger, T input) {
     EntityType target = eventTrigger.entityType();
     if (target != null && !(target instanceof EntityTypeGroup) && !runs(target))
@@ -1564,9 +1563,8 @@ public class StateMachine implements AutoCloseable {
     /// forward action of an outbox request dispatched by a process. The processing of an event given to
     /// [StateMachine#onEvent(Immediate, Object)], or of the outcome of an action, is then done again, for at most 10 s
     /// in all, and the transition triggering the event doesn't handle such a rejection meanwhile. Whether the
-    /// outcome is still on its way isn't known, so it is done again for the 10 s too when the outcome won't come: when
-    /// it already arrived and was rejected, failed or was dropped, or when the action waits for the processing, as one
-    /// whose `execute` gives [StateMachine#onEvent(Immediate, Object)] an event that its own entity rejects (see
+    /// outcome is still on its way isn't known, so it is done again for the 10 s too when the outcome won't come, as
+    /// it already arrived and was rejected, failed or was dropped (see
     /// [#429](https://github.com/the-backend-project/backend/issues/429)). Never for the processing of a delayed or
     /// conditional trigger fired by a worker, whose rejection the transition handles at once, or else the trigger is
     /// deleted (see [Listener#triggerRejected]).

@@ -116,7 +116,8 @@ A transition has four kinds of triggers:
       event, and shouldn't have side effects, such as a call to another system which changes something there: that
       is what actions are for. Nor may they call `StateMachine.onEvent`: an event for another entity is triggered by
       the transition, in the same transaction, and a rejection of an event given to `onEvent` from a transition fired
-      by a worker would be taken for a rejection the transition doesn't handle, which deletes the trigger.
+      by a worker would be taken for a rejection the transition doesn't handle, which deletes the trigger. Neither may
+      actions (see below).
     * The processing of a delayed or conditional trigger, fired by a worker, is not done again. Nobody waits for it,
       and the workers handle one trigger at a time. The transition handles the rejection at once, if it handles it.
       If it doesn't, that is taken as the model's choice, not as a failure: the trigger is deleted, without its event,
@@ -152,7 +153,8 @@ A transition has four kinds of triggers:
   on, which may be the id or index entity of its own entity, with the same entity id, or if an event it triggers was
   rejected but may be accepted shortly (see event triggers above). The action itself is run at most once: only the
   processing of its outcome is done again. An action which gives no outcome has a timeout (`Action.timeout()`) of
-  zero.
+  zero. An action may not call `StateMachine.onEvent`: what it leads to is its outcome, whose transition triggers the
+  events on other entities, in the same transaction.
 
 Since side effects only happen after the events causing them are stored, an entity always knows what it has started.
 If the instance stops before an action completes, a delayed trigger stored with the action, such as the timeout of an

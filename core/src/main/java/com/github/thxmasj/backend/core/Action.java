@@ -7,6 +7,9 @@ public interface Action<T> {
 
   String name();
 
+  /// Runs the side effect, and gives its outcome, the entity's next event, if it has one. Not to call
+  /// `StateMachine#onEvent`: what the action leads to is its outcome, whose transition triggers events on other
+  /// entities.
   Mono<InputEvent<?>> execute(T data);
 
   /// How long the action may take to give its outcome, counted from the event which triggered it. Until then, an event
