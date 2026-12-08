@@ -19,32 +19,12 @@
   <build>
     <plugins>
       <plugin>
-        <!-- Runs the tests of the core module that need a database, on SQL Server -->
+        <!-- The tests of this module, which need no database. The tests of the core module that need one are run by
+             core-database-tests. -->
         <artifactId>maven-surefire-plugin</artifactId>
-        <executions>
-          <execution>
-            <id>default-test</id>
-            <configuration>
-              <dependenciesToScan>com.github.thxmasj.backend:core:test-jar:tests</dependenciesToScan>
-              <!-- The other tests of the core module are in packages of its named module, which are not found on the class path -->
-              <includes>com/github/thxmasj/backend/core/test/**</includes>
-              <groups>database</groups>
-              <systemPropertyVariables>
-                <database>mssql</database>
-              </systemPropertyVariables>
-            </configuration>
-          </execution>
-          <execution>
-            <!-- The tests of this module, which need no database -->
-            <id>module-test</id>
-            <goals>
-              <goal>test</goal>
-            </goals>
-            <configuration>
-              <includes>com/github/thxmasj/backend/database/mssql/**</includes>
-            </configuration>
-          </execution>
-        </executions>
+        <configuration>
+          <includes>com/github/thxmasj/backend/database/mssql/**</includes>
+        </configuration>
       </plugin>
     </plugins>
   </build>
@@ -100,13 +80,6 @@
     <dependency>
       <groupId>com.microsoft.sqlserver</groupId>
       <artifactId>mssql-jdbc</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>com.github.thxmasj.backend</groupId>
-      <artifactId>core</artifactId>
-      <version>${project.version}</version>
-      <type>test-jar</type>
-      <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>io.projectreactor</groupId>

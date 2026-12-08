@@ -21,16 +21,10 @@
   <build>
     <plugins>
       <plugin>
-        <!-- Runs the tests of the core module that need a database, on PostgreSQL -->
+        <!-- The tests of this module, of its store, on PostgreSQL. The tests of the core module that need a database
+             are run by core-database-tests. -->
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
-          <dependenciesToScan>com.github.thxmasj.backend:core:test-jar:tests</dependenciesToScan>
-          <!-- The other tests of the core module are in packages of its named module, which are not found on the class path -->
-          <includes>
-            <include>com/github/thxmasj/backend/core/test/**</include>
-            <!-- The module's own tests, of its store, which run with the database tests -->
-            <include>com/github/thxmasj/backend/database/pgsql/**</include>
-          </includes>
           <groups>database</groups>
           <systemPropertyVariables>
             <database>pgsql-jdbc</database>
@@ -65,13 +59,6 @@
     <dependency>
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>com.github.thxmasj.backend</groupId>
-      <artifactId>core</artifactId>
-      <version>${project.version}</version>
-      <type>test-jar</type>
-      <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>io.projectreactor</groupId>
