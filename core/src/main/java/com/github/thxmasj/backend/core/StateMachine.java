@@ -104,6 +104,12 @@ public class StateMachine implements AutoCloseable {
   /// of the event stops being retried for a rejection which may be accepted shortly, so that the last attempt, which
   /// handles the rejection, comes before the caller gives up
   private static final Duration RETRY_MARGIN = Duration.ofSeconds(1);
+  /// The time after the timeout of an action that it still counts as pending for an event rejected by an entity
+  /// waiting for its outcome (see [#actionPending]), so that the event is tried again until a delayed trigger at the
+  /// same timeout, e.g. `TimeoutExpired` of an outbox request, has been fired and moved the entity on. The worker
+  /// firing delayed triggers polls every second when it finds none, and the processing and the clocks of the instances
+  /// take a little more.
+  private static final Duration ACTION_TIMEOUT_MARGIN = Duration.ofSeconds(2);
   /// The longest timeout of a caller taken into account, as one this long doesn't shorten the retries
   private static final Duration MAX_CALLER_TIMEOUT = Duration.ofDays(1);
   /// The key in the Reactor context of the [System#nanoTime()] until which the processing of an event is retried as it
@@ -1408,8 +1414,9 @@ public class StateMachine implements AutoCloseable {
     return retryDeadline != null && System.nanoTime() - retryDeadline < 0;
   }
 
-  /// Whether the last event of the entity triggered an action whose timeout hasn't passed since, so that its outcome
-  /// may change the state of the entity shortly:
+  /// Whether the last event of the entity triggered an action whose timeout, and [#ACTION_TIMEOUT_MARGIN] after it,
+  /// hasn't passed since, so that its outcome, or a delayed trigger at the same timeout, e.g. `TimeoutExpired` of an
+  /// outbox request, which a worker fires only after the timeout, may change the state of the entity shortly:
   ///
   /// - an action of the entity itself, whose outcome is the entity's next event, or
   /// - an action of an entity it triggered an event on in the same transaction, whose outcome may trigger the entity's
@@ -1441,7 +1448,8 @@ public class StateMachine implements AutoCloseable {
               // Not an action without an outcome, whose timeout is zero, even if the event's timestamp is ahead of
               // this instance's clock, as another instance stored it
               .filter(action -> outcomeOf == null || !outcomeOf.isOf(action, log))
-              .anyMatch(action -> action.timeout().isPositive() && since.compareTo(action.timeout()) < 0))
+              .anyMatch(action -> action.timeout().isPositive()
+                  && since.compareTo(action.timeout().plus(ACTION_TIMEOUT_MARGIN)) < 0))
           .orElse(false);
     } catch (RuntimeException e) {
       Debug.log("Can't tell whether an action of the last event of " + log.entityType().name() + " " + log.entityId() + " is pending", e);
@@ -1668,12 +1676,13 @@ public class StateMachine implements AutoCloseable {
     }
 
     /// Whether the event is tried again, as it may be accepted shortly: the state of the entity is expected to change,
-    /// as its last event, not one of the same transaction, triggered an action whose timeout (see [Action#timeout()])
-    /// hasn't passed since the event. The action is the entity's own, whose outcome is the entity's next event, or one
-    /// of an entity the event triggered an event on, whose outcome may trigger the entity's next event, e.g. the
-    /// forward action of an outbox request dispatched by a process. The processing of an event given to
-    /// [StateMachine#onEvent(Immediate, Object)], or of the outcome of an action, is then done again, for at most 10 s
-    /// in all, and the transition triggering the event doesn't handle such a rejection meanwhile. Whether the
+    /// as its last event, not one of the same transaction, triggered an action whose timeout (see [Action#timeout()]),
+    /// and 2 s after it, hasn't passed since the event: the 2 s give a delayed trigger at the same timeout, e.g.
+    /// `TimeoutExpired` of an outbox request, time to be fired by a worker and move the entity on. The action is the
+    /// entity's own, whose outcome is the entity's next event, or one of an entity the event triggered an event on,
+    /// whose outcome may trigger the entity's next event, e.g. the forward action of an outbox request dispatched by a
+    /// process. The processing of an event given to [StateMachine#onEvent(Immediate, Object)], or of the outcome of an
+    /// action, is then done again, for at most 10 s in all, and the transition triggering the event doesn't handle such a rejection meanwhile. Whether the
     /// outcome is still on its way isn't known, so it is done again for the 10 s too when the outcome won't come, as
     /// it already arrived and was rejected, failed or was dropped (see
     /// [#429](https://github.com/the-backend-project/backend/issues/429)). Never for the processing of a delayed or

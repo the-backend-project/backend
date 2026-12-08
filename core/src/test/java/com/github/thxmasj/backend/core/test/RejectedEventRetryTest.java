@@ -60,6 +60,11 @@ public class RejectedEventRetryTest {
   static EventType<String, String> OpeningRequested = EventType.of("Opening requested", UUID.fromString("9e3a7c5d-4f6b-4a0c-8d2e-2b4c6e8a0f22"), DataType.string());
   /// Runs the action opening the gate, with a timeout which has passed as soon as the action is triggered
   static EventType<String, String> HastyOpeningRequested = EventType.of("Hasty opening requested", UUID.fromString("5b7d9f1a-3c5e-4f7a-8b9c-1d3e5f7a9b88"), DataType.string());
+  /// Runs the action opening the gate, with a timeout of a second, after which [#OpeningTimedOut] opens the gate, as
+  /// the timeout of an outbox request moves it on
+  static EventType<String, String> TimedOpeningRequested = EventType.of("Timed opening requested", UUID.fromString("2c4e6a8c-0e2a-4c4e-9a6c-8e0a2c4e6a09"), DataType.string());
+  /// Opens the gate once the timeout of the action opening it has passed, fired by the worker of delayed triggers
+  static EventType<Void, Void> OpeningTimedOut = EventType.of("Opening timed out", UUID.fromString("3d5f7b9d-1f3b-4d5f-8b7d-9f1b3d5f7b0a"));
   /// The outcome of the actions
   static EventType<String, String> Opened = EventType.of("Opened", UUID.fromString("b05c9e7f-6a8d-4c2e-9f4a-4d6e8a0c2b33"), DataType.string());
   static EventType<Void, Void> Passed = EventType.of("Passed", UUID.fromString("d27e0a9b-8c0f-4e4a-8b6c-6f8a0c2e4d44"));
@@ -118,6 +123,14 @@ public class RejectedEventRetryTest {
       return Mono.just(new InputEvent<>(Opened, data));
     }
     @Override public Duration timeout() {return Duration.ZERO;}
+  };
+
+  static Action<String> timedOpening = new Action<>() {
+    @Override public String name() {return "Timed opening";}
+    @Override public Duration timeout() {return Duration.ofSeconds(1);}
+    @Override public Mono<InputEvent<?>> execute(String data) {
+      return Mono.just(new InputEvent<>(Opened, data));
+    }
   };
 
   static Action<UUID> askingKeeper = new Action<>() {
@@ -186,6 +199,11 @@ public class RejectedEventRetryTest {
       States.Shut, List.of(
           onEvent(OpeningRequested).to(States.Opening).assembleInput().trigger(opening).with(d -> d).output(d -> d),
           onEvent(HastyOpeningRequested).to(States.Opening).assembleInput().trigger(hastyOpening).with(d -> d).output(d -> d),
+          onEvent(TimedOpeningRequested).to(States.Opening)
+              .assembleInput()
+              .trigger(timedOpening).with(d -> d)
+              .trigger(OpeningTimedOut).after(_ -> timedOpening.timeout())
+              .output(d -> d),
           onEvent(BystanderCalled).to(States.Opening)
               .assemble(c -> c.log().entityId())
               .trigger(BystanderAsked).with(gateId -> gateId).on(Bystander).identifiedBy(newEntityId())
@@ -199,7 +217,10 @@ public class RejectedEventRetryTest {
               .trigger(ConfusedKeeperAsked).with(gateId -> gateId).on(ConfusedKeeper).identifiedBy(newEntityId())
               .output()
       ),
-      States.Opening, List.of(onEvent(Opened).to(States.Open).assembleInput().output(d -> d)),
+      States.Opening, List.of(
+          onEvent(Opened).to(States.Open).assembleInput().output(d -> d),
+          onEvent(OpeningTimedOut).to(States.Open).output()
+      ),
       States.Open, List.of(onEvent(Passed).to(States.Open).output())
   ));
 
@@ -474,6 +495,36 @@ public class RejectedEventRetryTest {
       assertEquals(Passed, rejected.eventType());
       assertFalse(rejected.canRetry());
       assertEquals(readsBefore + 1, reads.of(gateId));
+    } finally {
+      released.complete(null);
+    }
+  }
+
+  /// The action counts as pending for a while after its timeout, so that the event is tried again until a delayed
+  /// trigger at the same timeout, which a worker fires only after the timeout has passed, has moved the entity on
+  @Test
+  public void eventRejectedWhileTheOutcomeOfAnActionIsPendingIsAcceptedOnceADelayedTriggerAtItsTimeoutIsFired() {
+    String correlationId = UUID.randomUUID().toString();
+    // The outcome of the action is held until the end of the test, so only the delayed trigger opens the gate
+    CompletableFuture<Void> released = new CompletableFuture<>();
+    StateMachine machine = Init.stateMachine(
+        UUID.randomUUID().toString(),
+        List.of(Gate, Visitor),
+        Clock.systemUTC(),
+        new Logger("Test"),
+        keys -> keys.contains(correlationId + "-" + Opened.id()) ? Mono.fromFuture(released) : Mono.empty()
+    );
+    UUID gateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
+    machine.onEvent(trigger(TimedOpeningRequested, Gate, gateId).withCorrelationId(correlationId), "open").blockFirst(Duration.ofSeconds(20));
+
+    try {
+      long start = System.nanoTime();
+      Event<?> arrived = machine.onEvent(trigger(Arrived, Visitor), gateId).blockFirst(Duration.ofSeconds(20));
+      Duration took = Duration.ofNanos(System.nanoTime() - start);
+
+      assertEquals(gateId, arrived.getUnmarshalledData());
+      // Accepted after the timeout of the action, when the delayed trigger has opened the gate
+      assertTrue(took.compareTo(Duration.ofMillis(500)) >= 0, "Took " + took);
     } finally {
       released.complete(null);
     }
