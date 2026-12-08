@@ -1,15 +1,28 @@
 # Working with coding agents
 
+A coding agent, such as Claude Code or Mistral Vibe, does the work of an issue from start to end: it reads the issue,
+plans the change, writes the code and the documentation, runs the tests and opens a pull request. You decide what to
+work on, confirm the plan when it isn't obvious, and review the pull request. Several agents can work at the same time,
+each on its own issue. The agents follow the project's conventions in
+[AGENTS.md](https://github.com/the-backend-project/backend/blob/main/AGENTS.md), as human contributors do.
+
+## The `/fix` skill
+
+A skill is a set of instructions that an agent follows for a kind of task. The skill
+[`/fix`](https://github.com/the-backend-project/backend/tree/main/.agents/skills/fix) takes issue N from the
+[project board](https://github.com/orgs/the-backend-project/projects/1) to a pull request: run `/fix N`, or say
+"Fix #N". The agent assigns the issue to you, moves it to In Progress, names the branch after the issue, presents its
+plan, makes the change with its tests and documentation, and opens a pull request that closes the issue.
+[Working on issues with a coding agent](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#working-on-issues-with-a-coding-agent)
+describes the steps in detail, and what the skill needs, such as the GitHub CLI.
+
 ## Worktrees
 
-The agents' [`/fix`](https://github.com/the-backend-project/backend/tree/main/.agents/skills/fix) skill, which takes
-an issue to a pull request (see
-[Working on issues with a coding agent](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#working-on-issues-with-a-coding-agent)),
-works in a [Git worktree](https://git-scm.com/docs/git-worktree): a directory of its own with a branch checked out,
-which shares the repository of the main checkout. You create the worktree and start the agent in it. The agent doesn't
-switch branches in the main checkout, where you may have work in progress, and each issue gets a directory of its own,
-so several can be worked on at the same time. Started in the main checkout, the agent stops and asks you to start it in
-a worktree.
+To work on several issues at the same time, each agent needs its own copy of the code, on its own branch, and none of
+them should touch the main checkout, where you may have work in progress. A
+[Git worktree](https://git-scm.com/docs/git-worktree) gives each one that: another working directory with a branch
+checked out, which shares the main checkout's repository. You create a worktree for the issue and start the agent in
+it. Started in the main checkout, `/fix` stops and asks you to start it in a worktree.
 
 Keep the worktrees in a directory outside the main checkout, one directory per repository:
 
