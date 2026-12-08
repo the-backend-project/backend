@@ -123,7 +123,7 @@ public class HttpInboxListener {
   }
 
   private Mono<HttpResponse<byte[]>> exchange(HttpRequest<byte[]> requestMessage) {
-    return stateMachine.onEvent(inbox.trigger(), requestMessage)
+    return stateMachine.onEvent(inbox.trigger(), requestMessage, responseTimeout)
         // First event is the triggered event, second is the response event
         .skip(1)
         .next()

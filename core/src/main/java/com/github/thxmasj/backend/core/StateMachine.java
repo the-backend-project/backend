@@ -100,6 +100,10 @@ public class StateMachine implements AutoCloseable {
   /// action, is retried as it triggered an event which the state of its entity rejects, but may accept shortly (see
   /// [RejectedEvent#canRetry()]), whatever the timeouts of the actions which may change the states
   private static final Duration MAX_RETRY_DURATION = Duration.ofSeconds(10);
+  /// The time before the end of the timeout given to [#onEvent(Immediate, Object, Duration)] at which the processing
+  /// of the event stops being retried for a rejection which may be accepted shortly, so that the last attempt, which
+  /// handles the rejection, comes before the caller gives up
+  private static final Duration RETRY_MARGIN = Duration.ofSeconds(1);
   /// The key in the Reactor context of the [System#nanoTime()] until which the processing of an event is retried as it
   /// triggered an event which may be accepted shortly. The whole event is processed again, from a new timestamp and
   /// the event logs as they are then, so that a transaction isn't stored with the timestamp of its first attempt. The
@@ -533,12 +537,36 @@ public class StateMachine implements AutoCloseable {
   /// triggered by the transition, or by the transition of the action's outcome, and a transition may be calculated
   /// several times for one event (see the docs on event triggers).
   public <T, I, O> Flux<Event<?>> onEvent(Immediate<T, I, O> eventTrigger, T input) {
+    return onEventWithin(eventTrigger, input, MAX_RETRY_DURATION);
+  }
+
+  /// Triggers the event as [#onEvent(Immediate, Object)], for a caller which waits for the events no longer than the
+  /// timeout, e.g. that of the response to an HTTP request. A rejection of an event the processing triggers, which may
+  /// be accepted shortly (see [RejectedEvent#canRetry()]), is retried until a second before the timeout passes, if
+  /// that is sooner than otherwise, so that the transition handles the rejection before the caller gives up, instead
+  /// of the caller timing out. With a timeout of a second or less, the rejection is handled at once. The timeout
+  /// itself is up to the caller: the events aren't cut off when it passes.
+  ///
+  /// @throws IllegalArgumentException if the timeout is negative
+  public <T, I, O> Flux<Event<?>> onEvent(Immediate<T, I, O> eventTrigger, T input, Duration timeout) {
+    if (timeout.isNegative())
+      throw new IllegalArgumentException("The timeout " + timeout + " is negative");
+    Duration retryDuration = timeout.minus(RETRY_MARGIN);
+    return onEventWithin(
+        eventTrigger,
+        input,
+        retryDuration.isNegative() ? Duration.ZERO : retryDuration.compareTo(MAX_RETRY_DURATION) < 0 ? retryDuration : MAX_RETRY_DURATION
+    );
+  }
+
+  /// Triggers the event, retrying a rejection which may be accepted shortly for at most the duration
+  private <T, I, O> Flux<Event<?>> onEventWithin(Immediate<T, I, O> eventTrigger, T input, Duration retryDuration) {
     EntityType target = eventTrigger.entityType();
     if (target != null && !(target instanceof EntityTypeGroup) && !runs(target))
       return Flux.error(resolved.notRun(target, "the state machine"));
     return Flux.defer(() -> onEvent(eventTrigger.correlationId(input), eventTrigger, input, null))
         // Outside the retry of the event on the event number, so its attempts share the deadline
-        .contextWrite(ctx -> ctx.put(RETRY_DEADLINE, System.nanoTime() + MAX_RETRY_DURATION.toNanos()));
+        .contextWrite(ctx -> ctx.put(RETRY_DEADLINE, System.nanoTime() + retryDuration.toNanos()));
   }
 
   /// Whether the state machine runs the entity type, the same instance as it was given or found. Another instance

@@ -110,8 +110,11 @@ A transition has four kinds of triggers:
   on the process which dispatched it:
     * The processing of an event given to `StateMachine.onEvent`, or of the outcome of an action, is done again as a
       whole, from a new timestamp and the event logs as they are then, after at most half a second and then with a
-      growing delay of at most 2 s, for at most 10 s in all. The caller waits as long. After that the rejection is
-      handled as any other. Every attempt runs the transition again, its assemblers and data adapters included, as
+      growing delay of at most 2 s, for at most 10 s in all. The caller waits as long. A caller which waits no
+      longer than a timeout of its own gives it to `StateMachine.onEvent(trigger, input, timeout)`, as the
+      [HTTP inbox listener](http-inbox.md) does with its response timeout: the processing is then done again only until
+      a second before the timeout passes, if that is sooner, and not at all for a timeout of a second or less, so that
+      the rejection is handled before the caller gives up. After that the rejection is handled as any other. Every attempt runs the transition again, its assemblers and data adapters included, as
       does one done again as the event number was taken (see actions below). So they may run several times for one
       event, and shouldn't have side effects, such as a call to another system which changes something there: that
       is what actions are for. Nor may they call `StateMachine.onEvent`: an event for another entity is triggered by
