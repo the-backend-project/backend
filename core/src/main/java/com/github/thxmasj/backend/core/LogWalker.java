@@ -97,10 +97,10 @@ final class LogWalker {
 
   /// The reverse models a rollback to the event number runs: those of the transitions of the effective events after
   /// it which have one, latest first
-  List<Traverser.Reversal> reversals(EventLog log, int toNumber) {
+  List<Reversal> reversals(EventLog log, int toNumber) {
     return rollingBack(effective(log), toNumber).stream()
         .filter(step -> step.transition().reverseModel() != null)
-        .map(step -> new Traverser.Reversal(step.number(), step.transition().reverseModel()))
+        .map(step -> new Reversal(step.number(), step.transition().reverseModel()))
         .toList();
   }
 

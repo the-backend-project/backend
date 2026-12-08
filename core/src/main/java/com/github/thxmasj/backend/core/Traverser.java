@@ -6,7 +6,6 @@ import static com.github.thxmasj.backend.core.TransitionModelBuilder.statusOn;
 import static com.github.thxmasj.backend.core.Tuples.tuple;
 import static java.util.stream.Collectors.joining;
 
-import com.github.thxmasj.backend.core.EventType.Rollback;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import com.github.thxmasj.backend.core.internal.Debug;
 import com.github.thxmasj.backend.core.internal.EntityTypes;
@@ -52,12 +51,6 @@ class Traverser {
   Optional<List<TransitionModel<?, ?>>> path(EventLog eventLog, int eventNumber) {
     return walker.path(eventLog, eventNumber);
   }
-
-  /// A reverse model a rollback runs, for the event it rolls back
-  ///
-  /// @param eventNumber the number of the event rolled back
-  /// @param model       the reverse model of the event's transition
-  record Reversal(int eventNumber, TransitionModel<Rollback.Data, Rollback.Data> model) {}
 
   /// The reverse models a rollback to the event number runs, latest event first: those of the effective events after
   /// it whose transitions have one
