@@ -1,5 +1,0 @@
-# syntax=docker/sandbox-kit:3
-schemaVersion: "3"
-kind: mixin
-displayName: Claude Code over ACP
-description: Claude Code's ACP adapter and Node.js, for editors that run Claude Code in the sandbox

@@ -40,7 +40,7 @@ git remote -v
    each issue needs a directory of its own so that several can be worked on at
    the same time. Ask them to start you again in a worktree, created with Air's
    worktree option or by hand from the main checkout, in a directory outside it
-   (see CONTRIBUTING.md, "Worktrees"):
+   (see docs/coding-agents.md, "Worktrees"):
 
    ```sh
    git fetch <base>
