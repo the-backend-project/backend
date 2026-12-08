@@ -1,5 +1,7 @@
 # Working with coding agents
 
+## Sandboxing
+
 The coding agents that work on issues in this repository, Claude Code and Mistral Vibe (see
 [Working on issues with a coding agent](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#working-on-issues-with-a-coding-agent)),
 are given lists of allowed commands. These lists are a convenience, not a boundary: an allowed `mvn` runs whatever the
