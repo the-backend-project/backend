@@ -15,7 +15,7 @@ GitHub, PyPI (for the docs) and the test databases on the host. Each agent's kit
 Where the steps differ between the agents, they are in a tab for each. Choosing a tab chooses that agent in every
 tab on the page.
 
-## Once per machine
+## Initial setup
 
 Docker Sandboxes run on macOS 14 or later on Apple silicon, Windows 11 and Ubuntu 24.04 or later, and need neither
 Docker Desktop nor Docker Engine. Once per machine:
@@ -314,7 +314,7 @@ rules that `sbx` shows you:
     sbx kit add backend-vibe 'git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/web'
     ```
 
-`sbx kit add` recreates the sandbox's container, so the rules apply without a restart. The `deny-all` policy set [once per machine](#once-per-machine)
+`sbx kit add` recreates the sandbox's container, so the rules apply without a restart. The `deny-all` policy set in the [initial setup](#initial-setup)
 doesn't stand in its way: it only refuses the requests that no rule allows.
 
 The rules can't be limited to reading, so they let the agent send requests anywhere too. The tokens and API keys don't
