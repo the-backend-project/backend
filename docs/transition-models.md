@@ -244,8 +244,10 @@ transitions they can choose. That has these consequences:
   whether an action of it may still give an outcome. Otherwise, e.g. with two `RegistrationRejected` transitions going
   to different states, or of which only one runs an action, the state machine rejects the model when it is created,
   with an `IllegalArgumentException` naming the event type, the state, what differs and the two paths. Give the
-  transitions their own event types, or share one `TransitionModel` between the choices. Reverse models and actions
-  are compared by identity, so transitions with a reverse model or an action are only alike if they share it. The
+  transitions their own event types, or share one `TransitionModel` between the choices. Reverse models are compared by
+  identity, so transitions with one are only alike if they share it. Actions are compared with `equals`, which is
+  identity too unless the action defines it, so share an action between the transitions, or give it an `equals` of
+  its own, e.g. by making it a record. The
   immediate triggers of the paths may differ, as they are taken in the transaction of the event.
 * **The severity is the one of the chosen transition.** The [severity](monitoring.md#severity) declared on the
   choosing transition has no effect, as its own event is never stored.
