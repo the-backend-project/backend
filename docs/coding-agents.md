@@ -28,10 +28,15 @@ Keep the worktrees in a directory outside the main checkout, one directory per r
 
 === "JetBrains Air"
 
-    Choose to work in a new worktree when you start the session. Air creates it in its own worktree directory,
-    `~/.air/worktrees` by default, and the agent names its branch after the issue.
+    In a new session, before the first prompt, open the menu above the prompt that says "Local", and choose
+    "New Local Worktree":
 
-=== "Git"
+    ![The menu above Air's prompt, with "New Local Worktree" chosen](screenshots/air-new-local-worktree.png)
+
+    Air creates the worktree in its own worktree directory, `~/.air/worktrees` by default, and starts the session in
+    it. The agent names its branch after the issue.
+
+=== "Terminal"
 
     Create the worktree from the main checkout, for example in `~/src/backend.worktrees` next to a checkout in
     `~/src/backend`, and start the agent in it:
@@ -39,6 +44,8 @@ Keep the worktrees in a directory outside the main checkout, one directory per r
     ```shell
     git fetch origin
     git worktree add --no-track -b issue-N-<slug> ~/src/backend.worktrees/issue-N-<slug> origin/main
+    cd ~/src/backend.worktrees/issue-N-<slug>
+    claude    # or vibe
     ```
 
     Remove it with `git worktree remove ~/src/backend.worktrees/issue-N-<slug>` and `git branch -D issue-N-<slug>`
