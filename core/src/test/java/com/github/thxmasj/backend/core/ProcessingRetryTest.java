@@ -1,10 +1,12 @@
 package com.github.thxmasj.backend.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.thxmasj.backend.core.StateMachine.RejectedEvent;
+import com.github.thxmasj.backend.core.internal.database.EventAlreadyExists;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -59,6 +61,51 @@ public class ProcessingRetryTest {
   @Test
   public void processingIsDoneAgainUntilItsDeadline() {
     assertEquals(3, attempts(Context.of(StateMachine.RETRY_DEADLINE, System.nanoTime() + Duration.ofMillis(100).toNanos())));
+  }
+
+  /// A processing done again as another transaction stored an event first, for a caller which gave a timeout whose
+  /// retry deadline has passed, is done again at once, not after a random delay of up to a second, so that it ends
+  /// before the caller gives up (#430). It is still done again at most three times.
+  @Test
+  public void processingOfACallerWithATimeoutIsDoneAgainAfterAConflictNotPastItsDeadline() {
+    var attempts = new AtomicInteger();
+    var conflict = new EventAlreadyExists(new RuntimeException("Conflict"));
+    long start = System.nanoTime();
+    var failure = assertThrows(
+        EventAlreadyExists.class,
+        () -> Mono.defer(() -> {
+              attempts.incrementAndGet();
+              return Mono.error(conflict);
+            })
+            .retryWhen(StateMachine.retry())
+            .contextWrite(Context.of(
+                StateMachine.CALLER_DEADLINE, start + Duration.ofSeconds(1).toNanos(),
+                StateMachine.RETRY_DEADLINE, start - 1
+            ))
+            .block(Duration.ofSeconds(20))
+    );
+
+    assertSame(conflict, failure);
+    assertEquals(4, attempts.get());
+    assertTrue(System.nanoTime() - start < Duration.ofMillis(200).toNanos());
+  }
+
+  /// The outcome of an action is retried for 10 s, or until a second before the deadline of the caller whose event
+  /// triggered the action, if that is sooner and the caller is still waiting (#430)
+  @Test
+  public void outcomeIsRetriedUntilASecondBeforeTheCallersDeadlineWhileTheCallerWaits() {
+    long now = System.nanoTime();
+    long seconds = Duration.ofSeconds(1).toNanos();
+    // No caller with a timeout, e.g. a worker's trigger, or a caller without one
+    assertEquals(now + 10 * seconds, StateMachine.outcomeRetryDeadline(now, null));
+    // A caller waiting longer than the retries
+    assertEquals(now + 10 * seconds, StateMachine.outcomeRetryDeadline(now, now + 20 * seconds));
+    // A caller waiting three more seconds
+    assertEquals(now + 2 * seconds, StateMachine.outcomeRetryDeadline(now, now + 3 * seconds));
+    // A caller waiting less than a second more: the rejection is handled at once
+    assertEquals(now - seconds / 2, StateMachine.outcomeRetryDeadline(now, now + seconds / 2));
+    // A caller which has given up
+    assertEquals(now + 10 * seconds, StateMachine.outcomeRetryDeadline(now, now - 1));
   }
 
   @Test

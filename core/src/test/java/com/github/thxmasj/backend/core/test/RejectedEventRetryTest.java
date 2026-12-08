@@ -509,10 +509,11 @@ public class RejectedEventRetryTest {
 
       assertEquals(Passed, rejected.eventType());
       assertFalse(rejected.canRetry());
-      // Tried again, with delays of up to half a second and then up to a second, until two seconds have passed
+      // Tried again, with delays of up to half a second and then up to a second, until two seconds have passed. The
+      // last attempt then handles the rejection, which takes a moment more, but far less than the usual 10 s of retries.
       assertTrue(reads.of(gateId) > readsBefore + 2, "Read " + (reads.of(gateId) - readsBefore) + " times");
       assertTrue(took.compareTo(Duration.ofSeconds(2)) >= 0, "Took " + took);
-      assertTrue(took.compareTo(Duration.ofSeconds(3)) < 0, "Took " + took);
+      assertTrue(took.compareTo(Duration.ofSeconds(6)) < 0, "Took " + took);
     } finally {
       released.complete(null);
     }
@@ -551,7 +552,7 @@ public class RejectedEventRetryTest {
   }
 
   @Test
-  public void negativeTimeoutIsRefused() {
+  public void negativeTimeoutFailsTheFlux() {
     StateMachine machine = Init.stateMachine(
         UUID.randomUUID().toString(),
         List.of(Gate, Visitor),
@@ -561,7 +562,9 @@ public class RejectedEventRetryTest {
         _ -> Mono.empty()
     );
 
-    assertThrows(IllegalArgumentException.class, () -> machine.onEvent(trigger(Arrived, Visitor), UUID.randomUUID(), Duration.ofSeconds(-1)));
+    // Through the flux, as a target the state machine doesn't run is
+    var flux = machine.onEvent(trigger(Arrived, Visitor), UUID.randomUUID(), Duration.ofSeconds(-1));
+    assertThrows(IllegalArgumentException.class, () -> flux.blockFirst(Duration.ofSeconds(20)));
   }
 
   /// A worker doesn't wait for the outcome of a pending action, but lets the transition handle the rejection at once,

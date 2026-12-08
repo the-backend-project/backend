@@ -835,6 +835,58 @@ public class HttpInboxTest {
     }
   }
 
+  /// A request whose event the state of its lamp rejects while the outbox request the lamp sent, which the outbox
+  /// answers after 3 s, is pending, is tried again only until a second before the response timeout, counted from
+  /// when the request was received, filters included, so that the client gets the rejection, not 504 Gateway Timeout
+  /// (#430)
+  @Test
+  public void whenEventIsRejectedWhileAnActionIsPendingOverHttpThenTheRejectionIsAnsweredWithinTheResponseTimeout() throws IOException {
+    // The lamp is processing, waiting for the response to its outbox request, which comes after 3 s
+    assertNotNull(stateMachine.onEvent(
+            inbox.trigger(),
+            new HttpRequest<>(PUT, URI.create("/long-external/" + UUID.randomUUID()), Headers.of(), "Hello!".getBytes())
+        )
+        .blockFirst(Duration.ofSeconds(5)));
+    UUID lampId = onlyEntityWith(LongExternalProcessingRequested);
+    DisposableServer listener = new HttpInboxListener(stateMachine, inbox, Duration.ofMillis(2500))
+        // Takes a second of the response timeout before the request reaches the inbox
+        .filter((request, next) -> Mono.delay(Duration.ofSeconds(1)).then(next.apply(request)))
+        .listen(0);
+    try {
+      long start = System.nanoTime();
+      HttpResponse<byte[]> response = new NettyHttpClient(new NettyHttpClientBuilder().build())
+          .exchange(new HttpRequest<>(
+              PUT,
+              URI.create("http://localhost:" + listener.port() + "/zero/" + lampId),
+              Headers.of(),
+              null
+          ))
+          .block(Duration.ofSeconds(10));
+      Duration took = Duration.ofNanos(System.nanoTime() - start);
+
+      assertNotNull(response);
+      assertEquals(422, response.statusCode(), new String(response.body() == null ? new byte[0] : response.body()));
+      assertThat(ProblemDetail.parse(response.body()).detail()).contains("rejected for state [Processing]");
+      assertTrue(took.compareTo(Duration.ofMillis(2500)) < 0, "Took " + took);
+    } finally {
+      listener.disposeNow();
+    }
+  }
+
+  /// The id of the only entity with a stored event of the type, which only one test of the class stores
+  private static UUID onlyEntityWith(EventType<?, ?> type) {
+    List<UUID> entityIds = Init.client().sql("SELECT EntityId FROM \"" + schema + "\".\"Event\" WHERE Type=:type")
+        .name("Test.OnlyEntityWith")
+        .bind("type", type.id())
+        .map(row -> row.get("EntityId", UUID.class))
+        .all()
+        .collectList()
+        .block();
+    assertNotNull(entityIds);
+    assertEquals(1, entityIds.size(), entityIds.toString());
+    return entityIds.getFirst();
+  }
+
   @Test
   public void whenFilterRespondsOverHttpThenLaterFiltersAndInboxAreSkipped() {
     List<String> applied = new ArrayList<>();
