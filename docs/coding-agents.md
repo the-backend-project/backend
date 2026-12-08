@@ -93,7 +93,9 @@ For the agents' terminal UIs, which you start with `sbx run`, each sandbox needs
 To use an agent in the sandbox from an editor that talks to agents over the
 [Agent Client Protocol](https://agentclientprotocol.com), such as JetBrains Air or Zed, the editor starts the agent's
 ACP server in the sandbox with `sbx exec -i`. Each agent has a kit that adds its server. Create the sandbox with the
-backend kit and the ACP kit:
+backend kit and the ACP kit, and with the directory where the editor creates its worktrees: Air's, `~/.air/worktrees`,
+below. The editor starts its sessions in those worktrees, and the agent refuses to start in a directory the sandbox
+doesn't have, with the error `cwd does not exist on the machine running the agent`.
 
 === "Claude Code"
 
@@ -104,8 +106,8 @@ backend kit and the ACP kit:
 
     ```shell
     kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
-    mkdir -p ~/src/backend.worktrees
-    sbx create --name backend-claude --kit "$kit" --kit sbx/claude-acp claude ~/src/backend ~/src/backend.worktrees
+    mkdir -p ~/.air/worktrees
+    sbx create --name backend-claude --kit "$kit" --kit sbx/claude-acp claude ~/src/backend ~/.air/worktrees
     ```
 
     A sandbox that has this repository's earlier `claude-acp` kit must be removed with `sbx rm` and created again: both
@@ -121,8 +123,8 @@ backend kit and the ACP kit:
     ```shell
     kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
     vibe_acp='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/vibe-acp'
-    mkdir -p ~/src/backend.worktrees
-    sbx create --name backend-vibe --kit "$kit" --kit "$vibe_acp" sbx/vibe ~/src/backend ~/src/backend.worktrees
+    mkdir -p ~/.air/worktrees
+    sbx create --name backend-vibe --kit "$kit" --kit "$vibe_acp" sbx/vibe ~/src/backend ~/.air/worktrees
     ```
 
 The terminal UI works in these sandboxes too. A sandbox created without ACP gets its ACP kit later with
