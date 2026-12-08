@@ -1,10 +1,63 @@
 # Working with coding agents
 
+## Worktrees
+
+The agents' [`/fix`](https://github.com/the-backend-project/backend/tree/main/.agents/skills/fix) skill, which takes
+an issue to a pull request (see
+[Working on issues with a coding agent](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#working-on-issues-with-a-coding-agent)),
+works in a [Git worktree](https://git-scm.com/docs/git-worktree): a directory of its own with a branch checked out,
+which shares the repository of the main checkout. You create the worktree and start the agent in it. The agent doesn't
+switch branches in the main checkout, where you may have work in progress, and each issue gets a directory of its own,
+so several can be worked on at the same time. Started in the main checkout, the agent stops and asks you to start it in
+a worktree.
+
+Keep the worktrees in a directory outside the main checkout, one directory per repository:
+
+=== "JetBrains Air"
+
+    Choose to work in a new worktree when you start the session. Air creates it in its own worktree directory,
+    `~/.air/worktrees` by default, and the agent names its branch after the issue.
+
+=== "Git"
+
+    Create the worktree from the main checkout, for example in `~/src/backend.worktrees` next to a checkout in
+    `~/src/backend`, and start the agent in it:
+
+    ```shell
+    git fetch origin
+    git worktree add --no-track -b issue-N-<slug> ~/src/backend.worktrees/issue-N-<slug> origin/main
+    ```
+
+    Remove it with `git worktree remove ~/src/backend.worktrees/issue-N-<slug>` and `git branch -D issue-N-<slug>`
+    once the pull request is merged.
+
+The worktrees don't belong inside the main checkout, not even in an ignored directory such as `.worktrees`:
+
+- IntelliJ IDEA's MCP tools (see [IntelliJ's tools in the sandbox](#intellijs-tools-in-the-sandbox)) only work on
+  projects open in the IDE, and send a call to the open project that contains the path. A worktree under the main
+  checkout gets answers from the main checkout, without a word, such as searches that miss classes only the branch has.
+  Outside it, the tools fail with "Unable to determine the target project", which is better than a wrong answer. They
+  work in a worktree only once it is open as a project of its own, which Air doesn't do, so the agent doesn't rely on
+  them for the worktree's code.
+- Everything that walks the main checkout also sees a copy of the code for every worktree in it: `grep -r` and `find`,
+  the IDE's index and searches, and `git status`, unless each is told to leave the directory out, with `.gitignore`,
+  by excluding it in the IDE, and so on.
+- Git itself puts worktrees next to the main worktree, not in it: the examples of
+  [git worktree](https://git-scm.com/docs/git-worktree) create them with `git worktree add ../hotfix` and `../temp`.
+
+Worktrees made earlier under `.worktrees` in the main checkout, as `/fix` used to, can stay there until their pull
+requests are merged. To move one, run `git worktree move .worktrees/issue-N-<slug> ~/src/backend.worktrees/` from the
+main checkout, on the host, with no agent working in it.
+
+Claude Code and Mistral Vibe ask before they edit files outside the directory they were started in. Started in the
+worktree, they don't ask for its files. If you start one elsewhere on the host, add the worktree directory to your own
+settings, e.g. `permissions.additionalDirectories` in `~/.claude/settings.json`, since its path differs between
+machines. In the sandbox, the agents don't ask.
+
 ## Sandboxing
 
-The coding agents that work on issues in this repository, Claude Code and Mistral Vibe (see
-[Working on issues with a coding agent](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#working-on-issues-with-a-coding-agent)),
-are given lists of allowed commands. These lists are a convenience, not a boundary: an allowed `mvn` runs whatever the
+The coding agents that work on issues in this repository, Claude Code and Mistral Vibe, are given lists of allowed
+commands. These lists are a convenience, not a boundary: an allowed `mvn` runs whatever the
 build runs, and Vibe matches commands by their beginning only. To limit what an agent can do, run it in a
 [Docker Sandbox](https://docs.docker.com/ai/sandboxes/), a microVM of its own that can write only to the directories
 it is given and reach only the hosts that are allowed.
@@ -13,9 +66,8 @@ What goes into a sandbox is described by [kits](https://docs.docker.com/ai/sandb
 software and configuration, such as the network rules, described in a YAML file. A sandbox is created from the kit of
 its agent, and further kits can be added to it. Both agents run the same way here, with the kit in
 [.agents/sandbox/backend](https://github.com/the-backend-project/backend/tree/main/.agents/sandbox/backend), which
-adds the JDK, Maven and Graphviz to the agent's image. It also allows the hosts needed by the agents' `/fix` skill,
-[.agents/skills/fix](https://github.com/the-backend-project/backend/tree/main/.agents/skills/fix), which takes an
-issue to a pull request: Maven Central, GitHub, PyPI (for the docs) and the test databases on the host. Each agent's kit allows its own API.
+adds the JDK, Maven and Graphviz to the agent's image. It also allows the hosts the `/fix` skill needs: Maven
+Central, GitHub, PyPI (for the docs) and the test databases on the host. Each agent's kit allows its own API.
 
 Where the steps differ between the agents, they are in a tab for each. Choosing a tab chooses that agent in every
 tab on the page.
@@ -57,7 +109,7 @@ that talks to agents over ACP.
     places:
 
     - The main checkout of this repository, e.g. `~/src/backend`, because the worktrees need its `.git`.
-    - The directory of the [worktrees](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#worktrees),
+    - The directory of the [worktrees](#worktrees),
       for which the main checkout's `.git` holds the paths. It is outside the main checkout. With JetBrains Air it is
       the directory where Air creates its worktrees, `~/.air/worktrees` by default. Otherwise it is wherever you create
       them, e.g. `~/src/backend.worktrees`. Everything in it is visible in the sandbox, including worktrees of other

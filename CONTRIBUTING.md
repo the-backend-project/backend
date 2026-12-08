@@ -147,47 +147,11 @@ the pull request is merged.
 
 ### Worktrees
 
-`/fix` works in a worktree that you create and start the agent in. It doesn't switch branches in the main checkout,
-where you may have work in progress, and each issue gets a directory of its own, so several can be worked on at the
-same time. Started in the main checkout, the agent stops and asks you to start it in a worktree.
+`/fix` works in a worktree that you create and start the agent in, in a directory outside the main checkout, such as
+Air's `~/.air/worktrees`. [Worktrees](docs/coding-agents.md#worktrees) on the documentation site describes how to
+create one, with JetBrains Air or with `git worktree`, and why the worktrees don't belong inside the main checkout.
 
-Keep the worktrees in a directory outside the main checkout, one directory per repository:
-
-- **In JetBrains Air**, choose to work in a new worktree when you start the session. Air creates it in its own
-  worktree directory, under `~/.air/worktrees` by default, and the agent names its branch after the issue.
-- **Otherwise**, create the worktree from the main checkout, for example in `~/src/backend.worktrees` next to a
-  checkout in `~/src/backend`, and start the agent in it:
-
-  ```shell
-  git fetch origin
-  git worktree add --no-track -b issue-N-<slug> ~/src/backend.worktrees/issue-N-<slug> origin/main
-  ```
-
-  Remove it with `git worktree remove ~/src/backend.worktrees/issue-N-<slug>` and `git branch -D issue-N-<slug>` once
-  the pull request is merged.
-
-The worktrees don't belong inside the main checkout, not even in an ignored directory such as `.worktrees`:
-
-- IntelliJ IDEA's MCP tools (see [IntelliJ's tools in the sandbox](docs/coding-agents.md#intellijs-tools-in-the-sandbox)) only work on
-  projects open in the IDE, and send a call to the open project that contains the path. A worktree under the main
-  checkout gets answers from the main checkout, without a word, such as searches that miss classes only the branch has.
-  Outside it, the tools fail with "Unable to determine the target project", which is better than a wrong answer. They
-  work in a worktree only once it is open as a project of its own, which Air doesn't do, so the agent doesn't rely on
-  them for the worktree's code.
-- Everything that walks the main checkout also sees a copy of the code for every worktree in it: `grep -r` and `find`,
-  the IDE's index and searches, and `git status`, unless each is told to leave the directory out, with `.gitignore`,
-  by excluding it in the IDE, and so on.
-- Git itself puts worktrees next to the main worktree, not in it: the examples of
-  [git worktree](https://git-scm.com/docs/git-worktree) create them with `git worktree add ../hotfix` and `../temp`.
-
-Worktrees made earlier under `.worktrees` in the main checkout, as `/fix` used to, can stay there until their pull
-requests are merged. To move one, run `git worktree move .worktrees/issue-N-<slug> ~/src/backend.worktrees/` from the
-main checkout, on the host, with no agent working in it.
-
-Claude Code and Mistral Vibe ask before they edit files outside the directory they were started in. Started in the
-worktree, they don't ask for its files. If you start one elsewhere on the host, add the worktree directory to your own
-settings, e.g. `permissions.additionalDirectories` in `~/.claude/settings.json`, since its path differs between
-machines. In the sandbox, the agents don't ask.
+### The agents' settings
 
 The skills are in [.agents/skills](.agents/skills), and both agents read the project's conventions from
 [AGENTS.md](AGENTS.md). The project's settings for each agent allow the common commands without asking: Maven (except
