@@ -16,7 +16,7 @@ import java.util.Optional;
 
 /// The transitions of an entity type, taken by an entity: its current state, found from its event log, and the
 /// transition an event takes from it. The transitions are checked before, by [EntityTypeChecks].
-class Traverser {
+final class Traverser {
 
   private final Map<State, List<TransitionModel<?, ?>>> transitions;
   private final LogWalker walker;
@@ -39,7 +39,7 @@ class Traverser {
   }
 
   /// The state the effective events of the log took the entity to
-  public State currentState(EventLog eventLog) {
+  State currentState(EventLog eventLog) {
     return walker.state(eventLog);
   }
 
@@ -60,7 +60,7 @@ class Traverser {
 
   /// The current state of the entity, and the transition from it of an event of the type triggered on it, or null if
   /// there is none
-  public Tuple2<State, TransitionModel<?, ?>> accept(EventLog eventLog, EventType<?, ?> eventType) {
+  Tuple2<State, TransitionModel<?, ?>> accept(EventLog eventLog, EventType<?, ?> eventType) {
     var currentState = currentState(eventLog);
     var t = findTransitionForTriggeredEvent(eventType, transitions.getOrDefault(currentState, List.of()));
     if (t != null && eventType == BuiltinEventTypes.EventsRolledBack)
