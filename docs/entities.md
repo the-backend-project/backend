@@ -103,8 +103,9 @@ A transition has four kinds of triggers:
 * **Event triggers** trigger an event on another entity, in the same transaction. If the other entity's current state
   has no transition on the event, the event is rejected (`RejectedEvent`), and the transition triggering it may handle
   the rejection. If the last event of the entity triggered an action, though, and the timeout of the action
-  (`Action.timeout()`) hasn't passed since, the entity's state may change shortly, so the event is tried again
-  (`RejectedEvent.canRetry()`). The action is one of the entity itself, whose outcome is the entity's next event, or
+  (`Action.timeout()`), and 2 s after it, hasn't passed since, the entity's state may change shortly, so the event is
+  tried again (`RejectedEvent.canRetry()`). The 2 s give a delayed trigger at the same timeout, such as the timeout of
+  an outbox request, time to be fired by a worker, which polls every second, and move the entity on. The action is one of the entity itself, whose outcome is the entity's next event, or
   one of an entity that the last event triggered an event on, whose outcome may trigger the entity's next event, e.g.
   the forward action of an [outbox](http-outbox.md) request, whose response triggers the success or failure callback
   on the process which dispatched it:
