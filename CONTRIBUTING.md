@@ -293,8 +293,15 @@ sbx exec backend-claude git config --global user.name <account>
 sbx exec backend-claude git config --global user.email <id>+<account>@users.noreply.github.com
 ```
 
-Run the agent with `sbx run --name backend-claude` (or `backend-vibe`), stop it with `sbx stop`, and remove it with
-`sbx rm`, which also removes the Maven repository that the sandbox keeps in its own `~/.m2`.
+Start the agent's terminal UI in its sandbox, from any directory:
+
+```shell
+sbx run --name backend-claude
+sbx run --name backend-vibe
+```
+
+Stop a sandbox with `sbx stop <sandbox>`, and remove it with `sbx rm <sandbox>`, which also removes the Maven
+repository that the sandbox keeps in its own `~/.m2`. `sbx ls` lists the sandboxes and whether they run.
 
 To use an agent in the sandbox from an editor that talks to agents over the
 [Agent Client Protocol](https://agentclientprotocol.com), such as JetBrains Air or Zed, let the editor start the agent's
@@ -305,11 +312,23 @@ ACP server in the sandbox with `sbx exec -i`. Each agent has a kit for this, whi
   `claude-agent-acp`, and Node.js to run it. The adapter runs the sandbox's own `claude`, so ACP sessions have the same
   version of Claude Code as the terminal UI. Use `docker.io/sbx/claude-acp:latest` rather than a pinned version, as for
   Vibe's image: Docker publishes a release for each release of the adapter. A sandbox that has this repository's earlier
-  `claude-acp` kit must be removed with `sbx rm` and created again, then given its secrets, git user and kits as above:
-  both kits keep their metadata in `/usr/share/sandbox/kit/claude-acp`, so Docker's can't be added next to it.
+  `claude-acp` kit must be removed with `sbx rm` and created again with the commands below.
+  Both kits keep their metadata in `/usr/share/sandbox/kit/claude-acp`, so Docker's can't be added next to it.
 - [.agents/sandbox/vibe-acp](.agents/sandbox/vibe-acp) adds Vibe's server, `/opt/vibe-acp/vibe-acp`, in the release
   JetBrains Air uses. Vibe's image has an older `vibe-acp` of its own, which comes first on the PATH. The kit also makes
   `auto-approve` Vibe's default agent in the sandbox, as `vibe-acp` has no option for it.
+
+Created with both kits, the sandboxes are:
+
+```shell
+kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
+vibe_acp='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/vibe-acp'
+sbx create --name backend-claude --kit "$kit" --kit docker.io/sbx/claude-acp:latest claude ~/src/backend ~/src/backend.worktrees
+sbx create --name backend-vibe --kit "$kit" --kit "$vibe_acp" docker.io/sbx/vibe:latest ~/src/backend ~/src/backend.worktrees
+```
+
+Give them their secrets and git user as above. For Claude Code with a subscription, start it once with
+`sbx run --name backend-claude` and run `/login` there before using it from an editor.
 
 In Air, add the agents to `~/.jetbrains/acp.json`:
 
