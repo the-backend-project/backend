@@ -46,7 +46,7 @@ Docker Desktop nor Docker Engine. Once per machine:
 Create a sandbox for each agent, in one of the two ways below: for the agent's terminal UI only, or also for an editor
 that talks to agents over ACP.
 
-!!! info "What a sandbox mounts"
+!!! note "What a sandbox mounts"
 
     Either way the sandbox mounts two directories, at the same paths as on the host: the main checkout
     (`~/src/backend` below), because the worktrees need its `.git`, and the directory of the
