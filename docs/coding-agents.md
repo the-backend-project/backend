@@ -53,16 +53,28 @@ that talks to agents over ACP.
 
 !!! info "What a sandbox mounts"
 
-    Either way the sandbox mounts two directories, at the same paths as on the host: the main checkout
-    (`~/src/backend` below), because the worktrees need its `.git`, and the directory of the
-    [worktrees](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#worktrees), for which the
-    main checkout's `.git` holds the paths. With Air that is Air's worktree directory, `~/.air/worktrees` by default,
-    otherwise your own, e.g. `~/src/backend.worktrees`. Everything in it is visible in the sandbox, including worktrees
-    of other repositories. Create the directory first if it doesn't exist.
+    Either way the sandbox mounts two directories, at the same paths as on the host. They are usually in different
+    places:
 
-    A sandbox's workspaces are fixed when it is created. To add the worktree directory to a sandbox created with only
-    the main checkout, remove it with `sbx rm`, create it again and [set it up](#setting-up-the-sandboxes) again. It
-    starts with an empty Maven repository.
+    - The main checkout of this repository, e.g. `~/src/backend`, because the worktrees need its `.git`.
+    - The directory of the [worktrees](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#worktrees),
+      for which the main checkout's `.git` holds the paths. It is outside the main checkout. With JetBrains Air it is
+      the directory where Air creates its worktrees, `~/.air/worktrees` by default. Otherwise it is wherever you create
+      them, e.g. `~/src/backend.worktrees`. Everything in it is visible in the sandbox, including worktrees of other
+      repositories.
+
+    A sandbox's workspaces are fixed when it is created. To change them, remove the sandbox with `sbx rm`, create it
+    again and [set it up](#setting-up-the-sandboxes) again. It starts with an empty Maven repository.
+
+Set the two directories for the commands below, with your own paths. The worktree directory is created if it doesn't
+exist:
+
+```shell
+src=~/src/backend              # the main checkout
+worktrees=~/.air/worktrees     # Air's default; or your own, e.g. ~/src/backend.worktrees
+kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
+mkdir -p "$worktrees"
+```
 
 The kits are taken from `main` on GitHub rather than from the checkout, which the agent can change. A local path such as
 `./.agents/sandbox/backend` works too, e.g. to try a change to a kit, but then an agent in an earlier sandbox could
@@ -75,17 +87,13 @@ For the agents' terminal UIs, which you start with `sbx run`, each sandbox needs
 === "Claude Code"
 
     ```shell
-    kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
-    mkdir -p ~/src/backend.worktrees
-    sbx create --name backend-claude --kit "$kit" claude ~/src/backend ~/src/backend.worktrees
+    sbx create --name backend-claude --kit "$kit" claude "$src" "$worktrees"
     ```
 
 === "Mistral Vibe"
 
     ```shell
-    kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
-    mkdir -p ~/src/backend.worktrees
-    sbx create --name backend-vibe --kit "$kit" sbx/vibe ~/src/backend ~/src/backend.worktrees
+    sbx create --name backend-vibe --kit "$kit" sbx/vibe "$src" "$worktrees"
     ```
 
 ### With ACP
@@ -93,9 +101,9 @@ For the agents' terminal UIs, which you start with `sbx run`, each sandbox needs
 To use an agent in the sandbox from an editor that talks to agents over the
 [Agent Client Protocol](https://agentclientprotocol.com), such as JetBrains Air or Zed, the editor starts the agent's
 ACP server in the sandbox with `sbx exec -i`. Each agent has a kit that adds its server. Create the sandbox with the
-backend kit and the ACP kit, and with the directory where the editor creates its worktrees: Air's, `~/.air/worktrees`,
-below. The editor starts its sessions in those worktrees, and the agent refuses to start in a directory the sandbox
-doesn't have, with the error `cwd does not exist on the machine running the agent`.
+backend kit and the ACP kit. Here `worktrees` must be the directory where the editor creates its worktrees, such as
+Air's `~/.air/worktrees`: the editor starts its sessions there, and the agent refuses to start in a directory the
+sandbox doesn't have, with the error `cwd does not exist on the machine running the agent`.
 
 === "Claude Code"
 
@@ -105,9 +113,7 @@ doesn't have, with the error `cwd does not exist on the machine running the agen
     takes the latest, and Docker publishes a release for each release of the adapter.
 
     ```shell
-    kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
-    mkdir -p ~/.air/worktrees
-    sbx create --name backend-claude --kit "$kit" --kit sbx/claude-acp claude ~/src/backend ~/.air/worktrees
+    sbx create --name backend-claude --kit "$kit" --kit sbx/claude-acp claude "$src" "$worktrees"
     ```
 
     A sandbox that has this repository's earlier `claude-acp` kit must be removed with `sbx rm` and created again: both
@@ -121,14 +127,13 @@ doesn't have, with the error `cwd does not exist on the machine running the agen
     sandbox, as `vibe-acp` has no option for it.
 
     ```shell
-    kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
     vibe_acp='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/vibe-acp'
-    mkdir -p ~/.air/worktrees
-    sbx create --name backend-vibe --kit "$kit" --kit "$vibe_acp" sbx/vibe ~/src/backend ~/.air/worktrees
+    sbx create --name backend-vibe --kit "$kit" --kit "$vibe_acp" sbx/vibe "$src" "$worktrees"
     ```
 
 The terminal UI works in these sandboxes too. A sandbox created without ACP gets its ACP kit later with
 `sbx kit add <sandbox> <kit>`.
+
 
 ## Setting up the sandboxes
 
