@@ -245,11 +245,24 @@ Docker Desktop nor Docker Engine. Once per machine:
    forwards ports 11433 and 15432 in the sandbox to the same ports on the host's `127.0.0.1`, so nothing else on the
    host may listen on them there, such as the port forwarding of another container runtime.
 
-Then create a sandbox for each agent. It mounts two directories, at the same paths as on the host: the main checkout
-(`~/src/backend` below), because the worktrees need its `.git`, and the directory of the [worktrees](#worktrees), for
-which the main checkout's `.git` holds the paths. With Air that is Air's worktree directory, `~/.air/worktrees` by
-default, otherwise your own, e.g. `~/src/backend.worktrees`. Everything in it is visible in the sandbox, including
-worktrees of other repositories. Create the directory first if it doesn't exist:
+Then create a sandbox for each agent, in one of the two ways below: for the agent's terminal UI only, or also for an
+editor that talks to agents over ACP. Either way the sandbox mounts two directories, at the same paths as on the host:
+the main checkout (`~/src/backend` below), because the worktrees need its `.git`, and the directory of the
+[worktrees](#worktrees), for which the main checkout's `.git` holds the paths. With Air that is Air's worktree
+directory, `~/.air/worktrees` by default, otherwise your own, e.g. `~/src/backend.worktrees`. Everything in it is
+visible in the sandbox, including worktrees of other repositories. Create the directory first if it doesn't exist.
+
+A sandbox's workspaces are fixed when it is created. To add the worktree directory to a sandbox created with only the
+main checkout, remove it with `sbx rm`, create it again and [set it up](#setting-up-the-sandboxes) again. It starts
+with an empty Maven repository.
+
+The kits are taken from `main` on GitHub rather than from the checkout, which the agent can change. A local path such as
+`./.agents/sandbox/backend` works too, e.g. to try a change to a kit, but then an agent in an earlier sandbox could
+have changed it.
+
+#### Creating the sandboxes without ACP
+
+For the agents' terminal UIs, which you start with `sbx run`, each sandbox needs only the backend kit:
 
 ```shell
 kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
@@ -258,13 +271,36 @@ sbx create --name backend-claude --kit "$kit" claude ~/src/backend ~/src/backend
 sbx create --name backend-vibe --kit "$kit" docker.io/sbx/vibe:latest ~/src/backend ~/src/backend.worktrees
 ```
 
-A sandbox's workspaces are fixed when it is created. To add the worktree directory to a sandbox created with only the
-main checkout, remove it with `sbx rm` and create it again, then repeat the steps below that set its secrets, git user
-and kits. It starts with an empty Maven repository.
+#### Creating the sandboxes with ACP
 
-The kit is taken from `main` on GitHub rather than from the checkout, which the agent can change. A local path such as
-`./.agents/sandbox/backend` works too, e.g. to try a change to the kit, but then an agent in an earlier sandbox could
-have changed it.
+To use an agent in the sandbox from an editor that talks to agents over the
+[Agent Client Protocol](https://agentclientprotocol.com), such as JetBrains Air or Zed, the editor starts the agent's
+ACP server in the sandbox with `sbx exec -i`. Each agent has a kit that adds its server:
+
+- Docker's [`docker.io/sbx/claude-acp`](https://hub.docker.com/r/sbx/claude-acp) adds Claude Code's adapter,
+  `claude-agent-acp`, and Node.js to run it. The adapter runs the sandbox's own `claude`, so ACP sessions have the same
+  version of Claude Code as the terminal UI. Use `docker.io/sbx/claude-acp:latest` rather than a pinned version, as for
+  Vibe's image: Docker publishes a release for each release of the adapter.
+- [.agents/sandbox/vibe-acp](.agents/sandbox/vibe-acp) adds Vibe's server, `/opt/vibe-acp/vibe-acp`, in the release
+  JetBrains Air uses. Vibe's image has an older `vibe-acp` of its own, which comes first on the PATH. The kit also makes
+  `auto-approve` Vibe's default agent in the sandbox, as `vibe-acp` has no option for it.
+
+Create the sandboxes with the backend kit and the ACP kit:
+
+```shell
+kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
+vibe_acp='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/vibe-acp'
+mkdir -p ~/src/backend.worktrees
+sbx create --name backend-claude --kit "$kit" --kit docker.io/sbx/claude-acp:latest claude ~/src/backend ~/src/backend.worktrees
+sbx create --name backend-vibe --kit "$kit" --kit "$vibe_acp" docker.io/sbx/vibe:latest ~/src/backend ~/src/backend.worktrees
+```
+
+The terminal UI works in these sandboxes too. A sandbox created without ACP gets its ACP kit later with
+`sbx kit add <sandbox> <kit>`. A sandbox that has this repository's earlier `claude-acp` kit must be removed with
+`sbx rm` and created again: both kits keep their metadata in `/usr/share/sandbox/kit/claude-acp`, so Docker's can't be
+added next to it.
+
+#### Setting up the sandboxes
 
 Give each sandbox the GitHub token of the account its agent works as. The sandbox's proxy adds the token to requests to
 GitHub, so `git` and `gh` work in the sandbox, but the token itself never enters it and your own login stays out of
@@ -278,8 +314,9 @@ sbx secret set github --sandbox backend-vibe --command 'GH_CONFIG_DIR=$HOME/.con
 
 Each agent also needs access to its model:
 
-- **Claude Code** with a Claude subscription: run `/login` in Claude Code the first time it starts in the sandbox. The
-  sign-in is done on the host, and the sandbox doesn't get the token. With an API key instead:
+- **Claude Code** with a Claude subscription: run `/login` in Claude Code the first time it starts in the sandbox, in
+  the terminal UI with `sbx run --name backend-claude`, also if you'll use it over ACP. The sign-in is done on the
+  host, and the sandbox doesn't get the token. With an API key instead:
   `sbx secret set anthropic --sandbox backend-claude`.
 - **Mistral Vibe**: `sbx secret set mistral --sandbox backend-vibe`, with a key created under Code > Vibe CLI in the
   [Mistral console](https://console.mistral.ai), which uses your Mistral plan before any pay-as-you-go charges. Vibe's
@@ -293,6 +330,8 @@ sbx exec backend-claude git config --global user.name <account>
 sbx exec backend-claude git config --global user.email <id>+<account>@users.noreply.github.com
 ```
 
+#### Running the agents in the terminal
+
 Start the agent's terminal UI in its sandbox, from any directory:
 
 ```shell
@@ -303,32 +342,7 @@ sbx run --name backend-vibe
 Stop a sandbox with `sbx stop <sandbox>`, and remove it with `sbx rm <sandbox>`, which also removes the Maven
 repository that the sandbox keeps in its own `~/.m2`. `sbx ls` lists the sandboxes and whether they run.
 
-To use an agent in the sandbox from an editor that talks to agents over the
-[Agent Client Protocol](https://agentclientprotocol.com), such as JetBrains Air or Zed, let the editor start the agent's
-ACP server in the sandbox with `sbx exec -i`. Each agent has a kit for this, which you add when creating the sandbox
-(a second `--kit`), or later with `sbx kit add <sandbox> <kit>`:
-
-- Docker's [`docker.io/sbx/claude-acp`](https://hub.docker.com/r/sbx/claude-acp) adds Claude Code's adapter,
-  `claude-agent-acp`, and Node.js to run it. The adapter runs the sandbox's own `claude`, so ACP sessions have the same
-  version of Claude Code as the terminal UI. Use `docker.io/sbx/claude-acp:latest` rather than a pinned version, as for
-  Vibe's image: Docker publishes a release for each release of the adapter. A sandbox that has this repository's earlier
-  `claude-acp` kit must be removed with `sbx rm` and created again with the commands below.
-  Both kits keep their metadata in `/usr/share/sandbox/kit/claude-acp`, so Docker's can't be added next to it.
-- [.agents/sandbox/vibe-acp](.agents/sandbox/vibe-acp) adds Vibe's server, `/opt/vibe-acp/vibe-acp`, in the release
-  JetBrains Air uses. Vibe's image has an older `vibe-acp` of its own, which comes first on the PATH. The kit also makes
-  `auto-approve` Vibe's default agent in the sandbox, as `vibe-acp` has no option for it.
-
-Created with both kits, the sandboxes are:
-
-```shell
-kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
-vibe_acp='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/vibe-acp'
-sbx create --name backend-claude --kit "$kit" --kit docker.io/sbx/claude-acp:latest claude ~/src/backend ~/src/backend.worktrees
-sbx create --name backend-vibe --kit "$kit" --kit "$vibe_acp" docker.io/sbx/vibe:latest ~/src/backend ~/src/backend.worktrees
-```
-
-Give them their secrets and git user as above. For Claude Code with a subscription, start it once with
-`sbx run --name backend-claude` and run `/login` there before using it from an editor.
+#### Running the agents from an editor
 
 In Air, add the agents to `~/.jetbrains/acp.json`:
 
@@ -376,13 +390,15 @@ the token. Don't allow the private port in a sandbox, nor every port of the host
 `localhost`, `host.docker.internal` or `127.0.0.1` without a port would, and dismiss the approvals that `sbx policy
 approval ls` shows for it, which a blocked request leaves behind.
 
+#### IntelliJ's tools in the sandbox
+
 IntelliJ IDEA's MCP server (Settings > AI > MCP Server) gives agents the IDE's tools, such as finding symbols, the
 problems of a file, inspections, renaming, run configurations, the debugger and the database tools. Besides the
 program that `use_idea_mcp` starts, it answers over HTTP on the host, which the sandbox can reach. The kit
 [.agents/sandbox/intellij-mcp](.agents/sandbox/intellij-mcp) allows its port, 64342, and at every start of the sandbox
 adds it as `intellij`, at `http://host.docker.internal:64342/stream`, to the user configuration of the agent the sandbox
-has: with `claude mcp add` for Claude Code, and in `~/.vibe/config.toml` for Vibe. Add it to either sandbox like the
-ACP kits, and restart the sandbox:
+has: with `claude mcp add` for Claude Code, and in `~/.vibe/config.toml` for Vibe. Add it to either sandbox with a
+further `--kit` when you create it, or later, and restart the sandbox:
 
 ```shell
 sbx kit add backend-claude 'git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/intellij-mcp'
@@ -394,12 +410,16 @@ configurations and database queries, and debug. Keep "Run shell commands or run 
 when 64342 is in use: "Copy HTTP Stream Config" on the settings page shows the port it has, which you give the kit with
 `--kit-arg port=<port>` when you create the sandbox.
 
+#### What the agents can do in the sandbox
+
 In the sandbox both agents start without asking before they run a command, Claude Code with
 `--dangerously-skip-permissions` and Vibe with its `auto-approve` agent, as the sandbox is what limits them. What the
 agent's GitHub account can do still matters: the rules of `main` require a pull request and refuse force pushes, but a
 branch that has been pushed can be force-pushed by any account that can write to the repository. `mvn deploy` fails, as
 the sandbox can't reach where the artifacts are deployed. `sbx policy log <sandbox>` shows the requests the sandbox
 made and those it blocked, and `sbx policy allow network --sandbox <sandbox> <host>:443` allows another host.
+
+#### Letting the sandbox reach the web
 
 The sandbox keeps the host safe, and the agent's GitHub token limits what it can do on GitHub: give it a fine-grained
 token for this repository only, without the administration permission, so that it can't change the rules of `main`.
