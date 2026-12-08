@@ -115,9 +115,10 @@ A transition has four kinds of triggers:
       [HTTP inbox listener](http-inbox.md) does with its response timeout: the processing is then done again only until
       a second before the timeout passes, if that is sooner, and not at all for a timeout of a second or less, so that
       the rejection is handled before the caller gives up. So is the processing of the outcome of an action the event
-      triggers, whose events reach the caller too, if the caller is still waiting when the outcome comes, and a
-      processing done again as another transaction stored an event first (see actions below) isn't delayed past that
-      time either. After that the rejection is handled as any other. Every attempt runs the transition again, its assemblers and data adapters included, as
+      triggers, whose events reach the caller too, if the caller is still waiting when the outcome comes: its timeout
+      hasn't passed, and it hasn't stopped listening, e.g. after the event it waited for. The random delay before a
+      processing is done again as another transaction stored an event first (see actions below) is then drawn from the
+      time the caller has left. After that the rejection is handled as any other. Every attempt runs the transition again, its assemblers and data adapters included, as
       does one done again as the event number was taken (see actions below). So they may run several times for one
       event, and shouldn't have side effects, such as a call to another system which changes something there: that
       is what actions are for. Nor may they call `StateMachine.onEvent`: an event for another entity is triggered by

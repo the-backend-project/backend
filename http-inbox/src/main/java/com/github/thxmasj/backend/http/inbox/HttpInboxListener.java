@@ -38,6 +38,9 @@ public class HttpInboxListener {
 
   /// The key in the Reactor context of the [System#nanoTime()] at which the response timeout of a request passes
   private static final String RESPONSE_DEADLINE = "ResponseDeadline";
+  /// The longest response timeout, which a longer one, e.g. one given for no timeout, is taken as, so that it can be
+  /// told in nanoseconds, as timers and [System#nanoTime()] need
+  private static final Duration MAX_RESPONSE_TIMEOUT = Duration.ofDays(365L * 100);
 
   private final StateMachine stateMachine;
   private final HttpInbox inbox;
@@ -51,7 +54,8 @@ public class HttpInboxListener {
   }
 
   /// @param responseTimeout how long a request may take before it is answered with 504 Gateway Timeout, counted from
-  ///                        when it is received, filters included
+  ///                        when it is received, filters included. One longer than a hundred years is taken as a
+  ///                        hundred years.
   /// @throws IllegalArgumentException if the response timeout is negative, or the state machine doesn't run the
   ///                                  request routing of the inbox
   public HttpInboxListener(StateMachine stateMachine, HttpInbox inbox, Duration responseTimeout) {
@@ -74,7 +78,7 @@ public class HttpInboxListener {
       throw new IllegalArgumentException("The response timeout " + responseTimeout + " is negative");
     this.stateMachine = stateMachine;
     this.inbox = inbox;
-    this.responseTimeout = responseTimeout;
+    this.responseTimeout = responseTimeout.compareTo(MAX_RESPONSE_TIMEOUT) < 0 ? responseTimeout : MAX_RESPONSE_TIMEOUT;
     this.filters = List.copyOf(filters);
   }
 

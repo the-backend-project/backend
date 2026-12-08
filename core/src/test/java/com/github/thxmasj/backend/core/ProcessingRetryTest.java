@@ -5,11 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.thxmasj.backend.core.StateMachine.CallerDeadline;
 import com.github.thxmasj.backend.core.StateMachine.RejectedEvent;
 import com.github.thxmasj.backend.core.internal.database.EventAlreadyExists;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
@@ -64,8 +66,8 @@ public class ProcessingRetryTest {
   }
 
   /// A processing done again as another transaction stored an event first, for a caller with a timeout which is
-  /// about to give up, is done again at once, not after a random delay of up to a second, so that it ends before the
-  /// caller gives up (#430). It is still done again at most three times.
+  /// about to give up, is done again within the time it has left, not after a random delay of up to a second, so that
+  /// it ends before the caller gives up (#430). It is still done again at most three times.
   @Test
   public void processingOfACallerAboutToGiveUpIsDoneAgainAfterAConflictAtOnce() {
     var attempts = new AtomicInteger();
@@ -79,7 +81,7 @@ public class ProcessingRetryTest {
             })
             .retryWhen(StateMachine.retry())
             .contextWrite(Context.of(
-                StateMachine.CALLER_DEADLINE, start + Duration.ofMillis(500).toNanos(),
+                StateMachine.CALLER_DEADLINE, new CallerDeadline(start + Duration.ofMillis(300).toNanos()),
                 StateMachine.RETRY_DEADLINE, start - 1
             ))
             .block(Duration.ofSeconds(20))
@@ -87,29 +89,43 @@ public class ProcessingRetryTest {
 
     assertSame(conflict, failure);
     assertEquals(4, attempts.get());
-    assertTrue(System.nanoTime() - start < Duration.ofMillis(200).toNanos());
+    // Each delay is drawn from half the time left, so together they stay within it, not up to three seconds
+    assertTrue(System.nanoTime() - start < Duration.ofMillis(600).toNanos());
   }
 
-  /// The random delay after a conflict, which keeps conflicting processings apart, is kept as long as the caller can
-  /// wait for it, whatever the deadline of the retries of a rejection, and when there is no caller with a timeout
+  /// The delay after a conflict is random, to keep conflicting processings apart, from up to a second, or from the
+  /// time a caller which still waits has left before its last attempt, or from half the time it has left once that is
+  /// less than a second
   @Test
-  public void delayAfterAConflictIsRandomUnlessItGoesPastTheCallersDeadline() {
+  public void delayAfterAConflictIsDrawnFromTheTimeTheCallerHasLeft() {
     long now = System.nanoTime();
     long millis = Duration.ofMillis(1).toNanos();
-    // No caller with a timeout
-    assertEquals(Duration.ofMillis(700), StateMachine.conflictDelay(700 * millis, null, now));
-    // A caller waiting much longer
-    assertEquals(Duration.ofMillis(700), StateMachine.conflictDelay(700 * millis, now + 20_000 * millis, now));
-    // A caller waiting 1.3 s more: not past a second before its deadline
-    assertEquals(Duration.ofMillis(300), StateMachine.conflictDelay(700 * millis, now + 1300 * millis, now));
-    // A caller waiting less than a second more
-    assertEquals(Duration.ZERO, StateMachine.conflictDelay(700 * millis, now + 500 * millis, now));
-    // A caller which has given up
-    assertEquals(Duration.ofMillis(700), StateMachine.conflictDelay(700 * millis, now - 1, now));
+    // No caller with a timeout, a caller waiting much longer, one which has given up, and one which has its events
+    assertDelaysWithin(Duration.ofMillis(1000), () -> StateMachine.conflictDelay(null, now));
+    assertDelaysWithin(Duration.ofMillis(1000), () -> StateMachine.conflictDelay(new CallerDeadline(now + 20_000 * millis), now));
+    assertDelaysWithin(Duration.ofMillis(1000), () -> StateMachine.conflictDelay(new CallerDeadline(now - 1), now));
+    assertDelaysWithin(Duration.ofMillis(1000), () -> StateMachine.conflictDelay(new CallerDeadline(now + 500 * millis, new AtomicBoolean(false)), now));
+    // A caller waiting 1.3 s more: up to a second before its deadline
+    assertDelaysWithin(Duration.ofMillis(300), () -> StateMachine.conflictDelay(new CallerDeadline(now + 1300 * millis), now));
+    // A caller waiting less than a second more: up to half the time it has left
+    assertDelaysWithin(Duration.ofMillis(250), () -> StateMachine.conflictDelay(new CallerDeadline(now + 500 * millis), now));
+  }
+
+  /// The delays drawn are less than the window, and spread over it, not all the same
+  private static void assertDelaysWithin(Duration window, java.util.function.Supplier<Duration> delay) {
+    var delays = new java.util.HashSet<Duration>();
+    for (int i = 0; i < 1000; i++) {
+      Duration d = delay.get();
+      assertTrue(!d.isNegative() && d.compareTo(window) < 0, d + " not within " + window);
+      delays.add(d);
+    }
+    assertTrue(delays.size() > 900, "Only " + delays.size() + " different delays");
+    assertTrue(delays.stream().anyMatch(d -> d.compareTo(window.dividedBy(2)) > 0), "None in the upper half of " + window);
   }
 
   /// The outcome of an action is retried for 10 s, or until a second before the deadline of the caller whose event
-  /// triggered the action, if that is sooner and the caller is still waiting (#430)
+  /// triggered the action, if that is sooner and the caller is still waiting (#430): its timeout hasn't passed, and
+  /// its flux hasn't ended
   @Test
   public void outcomeIsRetriedUntilASecondBeforeTheCallersDeadlineWhileTheCallerWaits() {
     long now = System.nanoTime();
@@ -117,13 +133,15 @@ public class ProcessingRetryTest {
     // No caller with a timeout, e.g. a worker's trigger, or a caller without one
     assertEquals(now + 10 * seconds, StateMachine.outcomeRetryDeadline(now, null));
     // A caller waiting longer than the retries
-    assertEquals(now + 10 * seconds, StateMachine.outcomeRetryDeadline(now, now + 20 * seconds));
+    assertEquals(now + 10 * seconds, StateMachine.outcomeRetryDeadline(now, new CallerDeadline(now + 20 * seconds)));
     // A caller waiting three more seconds
-    assertEquals(now + 2 * seconds, StateMachine.outcomeRetryDeadline(now, now + 3 * seconds));
+    assertEquals(now + 2 * seconds, StateMachine.outcomeRetryDeadline(now, new CallerDeadline(now + 3 * seconds)));
     // A caller waiting less than a second more: the rejection is handled at once
-    assertEquals(now - seconds / 2, StateMachine.outcomeRetryDeadline(now, now + seconds / 2));
+    assertEquals(now - seconds / 2, StateMachine.outcomeRetryDeadline(now, new CallerDeadline(now + seconds / 2)));
     // A caller which has given up
-    assertEquals(now + 10 * seconds, StateMachine.outcomeRetryDeadline(now, now - 1));
+    assertEquals(now + 10 * seconds, StateMachine.outcomeRetryDeadline(now, new CallerDeadline(now - 1)));
+    // A caller which has its events, and no longer waits, though its timeout hasn't passed
+    assertEquals(now + 10 * seconds, StateMachine.outcomeRetryDeadline(now, new CallerDeadline(now + 3 * seconds, new AtomicBoolean(false))));
   }
 
   @Test

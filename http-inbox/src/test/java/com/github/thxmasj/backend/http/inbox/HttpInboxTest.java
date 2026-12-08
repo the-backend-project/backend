@@ -71,6 +71,7 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -431,13 +432,20 @@ public class HttpInboxTest {
   public static void setUp() throws IOException {
     server = Init.httpServer();
     Init.addDelayContext(server, "/long-process", Duration.ofSeconds(10));
+    // Answered once released, from another thread, so that the server's one thread goes on with other requests
     server.createContext("/held/", exchange -> {
       Held request = held.get();
       request.lampId().complete(UUID.fromString(exchange.getRequestURI().getPath().substring("/held/".length())));
-      request.released().orTimeout(30, TimeUnit.SECONDS).exceptionally(_ -> null).join();
-      exchange.sendResponseHeaders(200, 0);
-      exchange.getResponseBody().close();
-      exchange.close();
+      request.released().orTimeout(30, TimeUnit.SECONDS).exceptionally(_ -> null).thenRunAsync(() -> {
+        try {
+          exchange.sendResponseHeaders(200, 0);
+          exchange.getResponseBody().close();
+        } catch (IOException e) {
+          throw new UncheckedIOException(e);
+        } finally {
+          exchange.close();
+        }
+      });
     });
     Init.addDelayContext(server, "/process", uri -> Duration.ofMillis(Long.parseLong(uri.getPath().substring("/process/".length()))));
     Process0Outbox = HttpOutboxRequest.atMostOnce()
@@ -897,10 +905,27 @@ public class HttpInboxTest {
       assertEquals(422, response.statusCode(), new String(response.body() == null ? new byte[0] : response.body()));
       assertThat(ProblemDetail.parse(response.body()).detail()).contains("rejected for state [Processing]");
       assertTrue(took.compareTo(Duration.ofMillis(2500)) < 0, "Took " + took);
+
+      // Once the outbox request is answered, the lamp is switched on, and accepts the request
+      heldRequest.released().complete(null);
+      HttpResponse<byte[]> accepted = HttpMessageParser.parseResponse(onRequest(PUT, URI.create("/zero/" + lampId), null).data());
+      assertEquals(201, accepted.statusCode());
     } finally {
       heldRequest.released().complete(null);
       listener.disposeNow();
     }
+  }
+
+  /// A response timeout too long to be told in nanoseconds, as for no timeout, is taken as it is
+  @Test
+  public void whenResponseTimeoutIsCenturiesOverHttpThenResponse() throws IOException {
+    exchangeOverHttp(new HttpInboxListener(stateMachine, inbox, Duration.ofSeconds(Long.MAX_VALUE)), Headers.of());
+  }
+
+  @Test
+  public void negativeResponseTimeoutIsRejected() {
+    assertThatThrownBy(() -> new HttpInboxListener(stateMachine, inbox, Duration.ofSeconds(-1)))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
