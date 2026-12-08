@@ -41,25 +41,29 @@ Docker Desktop nor Docker Engine. Once per machine:
    forwards ports 11433 and 15432 in the sandbox to the same ports on the host's `127.0.0.1`, so nothing else on the
    host may listen on them there, such as the port forwarding of another container runtime.
 
-## What a sandbox mounts
+## Creating the sandbox
 
-Then create a sandbox for each agent, in one of the two ways below: for the agent's terminal UI only, or also for an
-editor that talks to agents over ACP. Either way the sandbox mounts two directories, at the same paths as on the host:
-the main checkout (`~/src/backend` below), because the worktrees need its `.git`, and the directory of the
-[worktrees](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#worktrees), for which the main
-checkout's `.git` holds the paths. With Air that is Air's worktree directory, `~/.air/worktrees` by default, otherwise
-your own, e.g. `~/src/backend.worktrees`. Everything in it is visible in the sandbox, including worktrees of other
-repositories. Create the directory first if it doesn't exist.
+Create a sandbox for each agent, in one of the two ways below: for the agent's terminal UI only, or also for an editor
+that talks to agents over ACP.
 
-A sandbox's workspaces are fixed when it is created. To add the worktree directory to a sandbox created with only the
-main checkout, remove it with `sbx rm`, create it again and [set it up](#setting-up-the-sandboxes) again. It starts
-with an empty Maven repository.
+!!! info "What a sandbox mounts"
+
+    Either way the sandbox mounts two directories, at the same paths as on the host: the main checkout
+    (`~/src/backend` below), because the worktrees need its `.git`, and the directory of the
+    [worktrees](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#worktrees), for which the
+    main checkout's `.git` holds the paths. With Air that is Air's worktree directory, `~/.air/worktrees` by default,
+    otherwise your own, e.g. `~/src/backend.worktrees`. Everything in it is visible in the sandbox, including worktrees
+    of other repositories. Create the directory first if it doesn't exist.
+
+    A sandbox's workspaces are fixed when it is created. To add the worktree directory to a sandbox created with only
+    the main checkout, remove it with `sbx rm`, create it again and [set it up](#setting-up-the-sandboxes) again. It
+    starts with an empty Maven repository.
 
 The kits are taken from `main` on GitHub rather than from the checkout, which the agent can change. A local path such as
 `./.agents/sandbox/backend` works too, e.g. to try a change to a kit, but then an agent in an earlier sandbox could
 have changed it.
 
-## Creating the sandboxes without ACP
+### Without ACP
 
 For the agents' terminal UIs, which you start with `sbx run`, each sandbox needs only the backend kit:
 
@@ -79,7 +83,7 @@ For the agents' terminal UIs, which you start with `sbx run`, each sandbox needs
     sbx create --name backend-vibe --kit "$kit" sbx/vibe ~/src/backend ~/src/backend.worktrees
     ```
 
-## Creating the sandboxes with ACP
+### With ACP
 
 To use an agent in the sandbox from an editor that talks to agents over the
 [Agent Client Protocol](https://agentclientprotocol.com), such as JetBrains Air or Zed, the editor starts the agent's
