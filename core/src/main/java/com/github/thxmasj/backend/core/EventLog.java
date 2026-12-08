@@ -130,24 +130,27 @@ public record EventLog(
     return events.stream().filter(e -> e.eventNumber() >= fromEventNumber).toList();
   }
 
-  /**
-   * Effective events, ignoring events that were rolled back.
-   */
+  /// The events which are effective: all but the rollbacks and the events they rolled back. A rollback to event number
+  /// `n` rolls back the events effective before it with a number after `n`. An event once rolled back stays rolled
+  /// back: a later rollback works on the effective events, and never restores those an earlier one rolled back.
   public List<Event<?>> effectiveEvents() {
-    // Traverse the event log backwards and skip events between a rollback and its target exclusively
-    List<Event<?>> effectiveEventsReversed = new ArrayList<>(events.size());
-    int skipTo = Integer.MAX_VALUE;
-    for (Event<?> event : events.reversed()) {
-      if (skipTo >= event.eventNumber()) {
-        if (event.type() instanceof EventType.Rollback rollbackType) {
-          int toNumber = Event.unmarshal(rollbackType, event.data()).toNumber();
-          skipTo = toNumber >= 0 ? toNumber : event.eventNumber() - 1 + toNumber ;
-        } else {
-          effectiveEventsReversed.add(event);
-        }
+    List<Event<?>> effective = new ArrayList<>(events.size());
+    for (Event<?> event : events) {
+      if (event.type() instanceof EventType.Rollback rollbackType) {
+        int toNumber = rollbackTarget(event, rollbackType);
+        effective.removeIf(e -> e.eventNumber() > toNumber);
+      } else {
+        effective.add(event);
       }
     }
-    return unmodifiableList(effectiveEventsReversed.reversed());
+    return unmodifiableList(effective);
+  }
+
+  /// The number of the event a rollback rolls back to: the one it gives, or if that is negative, the number of events
+  /// before the rollback it goes back
+  static int rollbackTarget(Event<?> rollback, EventType.Rollback rollbackType) {
+    int toNumber = Event.unmarshal(rollbackType, rollback.data()).toNumber();
+    return toNumber >= 0 ? toNumber : rollback.eventNumber() - 1 + toNumber;
   }
 
   /// The log with its events as they are stored, e.g. masked, as a later transaction reads it

@@ -187,7 +187,7 @@ public class EntityTypeChecksTest {
     var e = assertThrows(IllegalArgumentException.class, () -> check(Map.of(
         Begin, List.of(choosing(Requested, reject(States.Rejected)), choosing(Retried, reject(States.Requested)))
     )));
-    assertTrue(e.getMessage().startsWith("Event type Rejected has transitions from Begin "), e.getMessage());
+    assertTrue(e.getMessage().startsWith("Event type Rejected has paths from Begin with different target states: "), e.getMessage());
   }
 
   @Test
@@ -206,6 +206,39 @@ public class EntityTypeChecksTest {
     assertThrows(IllegalArgumentException.class, () -> check(Map.of(
         Begin, List.of(choosing(Requested, reject(States.Rejected)), reject(States.Requested))
     )));
+  }
+
+  /// Paths to the same event type may differ in their immediate triggers, which are taken in the transaction of the
+  /// event, e.g. a rejection chosen after a transition which triggered an event and after one which didn't
+  @Test
+  public void pathsToTheSameEventTypeWithDifferentTriggersAreAccepted() {
+    var triggering = onEvent(Rejected).to(States.Rejected).assembleInput().trigger(Retried).on(Self).identifiedBy(_ -> null).output();
+    assertDoesNotThrow(() -> check(Map.of(
+        Begin, List.of(choosing(Requested, reject(States.Rejected)), choosing(Retried, triggering))
+    )));
+  }
+
+  @Test
+  public void pathsToTheSameEventTypeWithDifferentDelayedTriggersAreRefused() {
+    var delaying = onEvent(Rejected).to(States.Rejected).assembleInput().trigger(Retried).after(_ -> Duration.ofMinutes(1)).output();
+    var e = assertThrows(IllegalArgumentException.class, () -> check(Map.of(
+        Begin, List.of(choosing(Requested, reject(States.Rejected)), choosing(Retried, delaying))
+    )));
+    assertTrue(e.getMessage().startsWith("Event type Rejected has paths from Begin with different delayed triggers: "), e.getMessage());
+  }
+
+  @Test
+  public void pathsToTheSameEventTypeWithDifferentActionsAreRefused() {
+    Action<Void> notify = new Action<>() {
+      @Override public String name() {return "Notify";}
+      @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data) {return reactor.core.publisher.Mono.empty();}
+      @Override public Duration timeout() {return Duration.ZERO;}
+    };
+    var notifying = onEvent(Rejected).to(States.Rejected).assembleInput().trigger(notify).with(d -> d).output();
+    var e = assertThrows(IllegalArgumentException.class, () -> check(Map.of(
+        Begin, List.of(choosing(Requested, reject(States.Rejected)), choosing(Retried, notifying))
+    )));
+    assertTrue(e.getMessage().startsWith("Event type Rejected has paths from Begin with different actions: "), e.getMessage());
   }
 
   static EventType.NotStored<Void, Void> Viewed = EventType.notStored("Viewed", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a05"));

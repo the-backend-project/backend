@@ -136,6 +136,15 @@ public class TransitionModel<I, O> {
     return unmodifiableList(leaves);
   }
 
+  /// The paths from the transition to each of its [leaves][#leaves()], through the choices, each ending in the leaf
+  Stream<List<TransitionModel<?, ?>>> paths() {
+    if (filters().isEmpty())
+      return Stream.of(List.of(this));
+    return filters().stream()
+        .flatMap(filter -> filter.alternative().model().paths())
+        .map(path -> Stream.concat(Stream.<TransitionModel<?, ?>>of(this), path.stream()).toList());
+  }
+
   public List<EventTrigger<?, ?, ?>> triggers() {
     return modelContext.triggers();
   }

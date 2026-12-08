@@ -98,9 +98,9 @@ new SequenceDiagramFormatter(payment, related, inbox.entityTypes()).formatToImag
 
 ### How the logs are replayed
 
-An event doesn't record what caused it, so the logs are replayed through the transitions of their entity types, like
-the state machine does, to find the transition each event took. This is done by `Replay` in the core library, which
-doesn't depend on the diagram module. A transition with choices stores the event of the choice it took, so the transition of an
+An event doesn't record what caused it, so the logs are replayed through the transitions of their entity types, to find
+the transition each event took, as the state machine finds it, with the same code. This is done by `Replay` in the core
+library, which doesn't depend on the diagram module. A transition with choices stores the event of the choice it took, so the transition of an
 event is the path from the event triggered to the one stored, e.g. from `Request received` to `Request accepted` of an
 inbox request, and has the triggers and actions of the whole path.
 
@@ -121,8 +121,10 @@ That is all the logs tell. What they can't tell is deduced from the entity types
   isn't found yet.
 
 The logs don't hold the data the choices of a transition depend on, so where several choices lead to the same event, the
-replay can't tell which was taken. It then takes the first one that triggers no event on the entity's own entity type,
-as the next event may as well have been triggered by another entity, e.g. an application completing its inbox request.
+replay can't tell which was taken. The state machine refuses entity types whose choices leading to the same event
+differ in their target states, reverse models, delayed triggers or actions (see
+[the events stored for a choice](transition-models.md#the-events-stored-for-a-choice)), so the first one is taken. Their
+immediate triggers may differ, so a trigger of the first one may be drawn where another one was taken.
 
 ### What is drawn
 
@@ -144,8 +146,8 @@ as the next event may as well have been triggered by another entity, e.g. an app
 - An action is an asynchronous message to a lifeline of its own, for each entity and action, after the box of its
   transaction, as it is run after the transaction is committed. Its outcome comes back from that lifeline in a later
   transaction.
-- A rollback is followed by the triggers of the reverse transitions of the events it rolls back, in the colour of a
-  reversal, and the events rolled back are struck through.
+- A [rollback](transition-models.md#rolling-back-events) is followed by the triggers of the reverse transitions of
+  the events it rolls back, in the colour of a reversal, and the events rolled back are struck through.
 - The lifelines are in the order of the first message between two lifelines they take part in, so the diagram reads
   from left to right.
 

@@ -4,6 +4,7 @@ import com.github.thxmasj.backend.core.EventTrigger.ByConditional;
 import com.github.thxmasj.backend.core.EventTrigger.ByDelayed;
 import com.github.thxmasj.backend.core.EventTrigger.Conditional;
 import com.github.thxmasj.backend.core.EventTrigger.Immediate;
+import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.Tuples.tuple;
 import static java.time.Duration.ofHours;
 import static java.time.Duration.ofMinutes;
@@ -12,6 +13,7 @@ import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toMap;
+import static java.util.stream.Collectors.toUnmodifiableSet;
 
 import com.github.thxmasj.backend.core.EntitySelector.ById;
 import com.github.thxmasj.backend.core.EntitySelector.ByIdEvent;
@@ -30,6 +32,7 @@ import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.EntityGroupNotInitialised;
 import com.github.thxmasj.backend.core.database.UnknownEntity;
 import com.github.thxmasj.backend.core.internal.ActionTrigger;
+import com.github.thxmasj.backend.core.internal.EntityTypes;
 import com.github.thxmasj.backend.core.internal.EventTypes;
 import com.github.thxmasj.backend.core.internal.Transaction;
 import com.github.thxmasj.backend.core.internal.Debug;
@@ -131,6 +134,9 @@ public class StateMachine implements AutoCloseable {
   private final Storage storage;
   private final ResolvedEntityTypes resolved;
   private final Map<EntityType, Traverser> traversers;
+  /// The entity types all of whose entities are stored, which the later transactions of a session read from the
+  /// database rather than find among the events of the earlier ones
+  private final Set<EntityType> storedOnly;
   private final Map<EntityType, List<EventType<?, ?>>> eventTypesByEntityType;
   /// The types of the events the transitions of the entity types trigger, at once, conditionally, delayed or when
   /// reversed. An event of another type can only be the outcome of an action, or be given from outside.
@@ -205,6 +211,7 @@ public class StateMachine implements AutoCloseable {
   ) {
     List<EntityType> checked = EntityTypeChecks.check(entityTypes);
     this.traversers = traversers(checked);
+    this.storedOnly = storedOnly(checked);
     this.resolved = ResolvedEntityTypes.ofResolved(checked);
     Debug.log("Supported entity types:\n" + checked.stream().map(EntityType::name).collect(joining("\n")));
     this.eventTypesByEntityType = resolved.eventTypesByEntityType();
@@ -261,6 +268,17 @@ public class StateMachine implements AutoCloseable {
     for (var entityType : entityTypes)
       traversers.put(entityType, new Traverser(entityType));
     return traversers;
+  }
+
+  /// The entity types all of whose entities are stored: those which are stored, and whose events from `Begin` are all
+  /// stored, as an event not stored there creates an entity of the session only
+  private static Set<EntityType> storedOnly(List<EntityType> entityTypes) {
+    return entityTypes.stream()
+        .filter(EntityTypes::stored)
+        .filter(entityType -> entityType.transitions().getOrDefault(Begin, List.of()).stream()
+            .flatMap(transition -> transition.leaves().stream())
+            .allMatch(leaf -> EventTypes.stored(leaf.eventType())))
+        .collect(toUnmodifiableSet());
   }
 
   private EventLog emptyEventLog(EntityType entityType) {
@@ -1029,10 +1047,11 @@ public class StateMachine implements AutoCloseable {
     return new InTransaction(null, previousTransaction(transitionStep));
   }
 
-  /// Whether entities of the session only are of the entity type, which a group is not
+  /// Whether entities of the session only are of the entity type: all of them if it is not stored, and those an event
+  /// not stored creates otherwise. An entity type the state machine doesn't have, such as a group, is taken to have
+  /// them.
   private boolean hasEntitiesOfTheSessionOnly(EntityType entityType) {
-    Traverser traverser = traversers.get(entityType);
-    return traverser == null || traverser.hasEntitiesOfTheSessionOnly();
+    return !storedOnly.contains(entityType);
   }
 
   private record EntityKey(UUID entityTypeId, UUID entityId) {
@@ -1323,33 +1342,30 @@ public class StateMachine implements AutoCloseable {
   ///   which has the timestamp of the other entity's event, as both are of the same transaction.
   ///
   /// Not if the entity's log is taken from the transaction or the session, as an action of it runs only after the
-  /// transaction is stored. The last event is found by its number, as the steps of a replay are in the order of the
-  /// events' timestamps, which may differ from that of their numbers if the clocks of instances differ. A log which
-  /// can't be replayed, e.g. with a rolled back event of an earlier version of the application, has no action pending.
+  /// transaction is stored. The path of transitions of the last event is found from the log alone (see
+  /// [Traverser#path]). A last event which is a rollback, whose rolled back events have no transitions, e.g. of an
+  /// earlier version of the application, has no action pending.
   /// Whether the outcome is still on its way, or already processed, isn't known, so an outcome which won't come is
   /// waited for too ([#429](https://github.com/the-backend-project/backend/issues/429)). Not the action whose outcome
   /// is processed, or which is run, in the context (see [OutcomeOf]), which would wait for itself.
   private boolean actionPending(EventLog log, TransitionStep<?> tail, ContextView ctx) {
     OutcomeOf outcomeOf = ctx.getOrDefault(OUTCOME_OF, null);
-    if (logFromNestedChanges(log.entityId(), log.entityType(), tail) != null)
+    if (log.events().isEmpty() || logFromNestedChanges(log.entityId(), log.entityType(), tail) != null)
       return false;
     ZonedDateTime now = ZonedDateTime.now(clock);
     try {
-      return Replay.of(log).steps().stream()
-          .filter(step -> step.event().eventNumber() == log.lastEventNumber())
-          .anyMatch(step -> {
-            Duration since = Duration.between(step.event().timestamp(), now);
-            return Stream.concat(
-                    step.performed().stream().map(Replay.Performed::action),
-                    step.triggered().stream()
-                        .filter(triggered -> !triggered.reversal())
-                        .flatMap(triggered -> actionsTriggered(triggered.trigger(), log.entityType()))
-                )
-                // Not an action without an outcome, whose timeout is zero, even if the event's timestamp is ahead of
-                // this instance's clock, as another instance stored it
-                .filter(action -> outcomeOf == null || !outcomeOf.isOf(action, log))
-                .anyMatch(action -> action.timeout().isPositive() && since.compareTo(action.timeout()) < 0);
-          });
+      Duration since = Duration.between(log.events().getLast().timestamp(), now);
+      return traversers.get(log.entityType()).path(log, log.lastEventNumber())
+          .map(path -> path.stream()
+              .flatMap(transition -> Stream.concat(
+                  transition.actions().stream(),
+                  transition.triggers().stream().flatMap(trigger -> actionsTriggered(trigger, log.entityType()))
+              ))
+              // Not an action without an outcome, whose timeout is zero, even if the event's timestamp is ahead of
+              // this instance's clock, as another instance stored it
+              .filter(action -> outcomeOf == null || !outcomeOf.isOf(action, log))
+              .anyMatch(action -> action.timeout().isPositive() && since.compareTo(action.timeout()) < 0))
+          .orElse(false);
     } catch (RuntimeException e) {
       Debug.log("Can't tell whether an action of the last event of " + log.entityType().name() + " " + log.entityId() + " is pending", e);
       return false;
@@ -1372,7 +1388,7 @@ public class StateMachine implements AutoCloseable {
         .filter(entityType -> EntityTypeGroup.targets(trigger.entityType(), entityType))
         .flatMap(entityType -> entityType.transitions().entrySet().stream().flatMap(fromState -> fromState.getValue().stream()
             .filter(transition -> transition.eventType().equals(trigger.eventType()))
-            .flatMap(Replay::paths)
+            .flatMap(TransitionModel::paths)
             .filter(path -> outcomeMayTriggerOn(entityType, stateAfter(fromState.getKey(), path), target))
             .flatMap(List::stream)
             .flatMap(transition -> transition.actions().stream())
@@ -1394,7 +1410,7 @@ public class StateMachine implements AutoCloseable {
   private boolean outcomeMayTriggerOn(EntityType entityType, State state, EntityType target) {
     return entityType.transitions().getOrDefault(state, List.of()).stream()
         .filter(transition -> !triggeredTypes.contains(transition.eventType()))
-        .flatMap(Replay::paths)
+        .flatMap(TransitionModel::paths)
         .flatMap(List::stream)
         .flatMap(transition -> transition.triggers().stream())
         .anyMatch(outcomeTrigger -> outcomeTrigger instanceof Immediate<?, ?, ?>

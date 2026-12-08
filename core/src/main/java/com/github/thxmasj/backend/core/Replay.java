@@ -1,13 +1,12 @@
 package com.github.thxmasj.backend.core;
 
-import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static java.util.Collections.unmodifiableList;
 
-import com.github.thxmasj.backend.core.EventType.Rollback;
 import com.github.thxmasj.backend.core.internal.EntityTypes;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -18,11 +17,10 @@ import java.util.stream.Stream;
 /// Event logs replayed through the transitions of their entity types, for drawing them, e.g. as a sequence diagram: the
 /// transitions each event took, the events they triggered, and which of those are events of the logs.
 ///
-/// An event doesn't record what caused it, so the replay finds the transition each event took like the state machine
-/// does, from the state the events before it took the entity to. A transition with choices stores the event of the
-/// alternative it chose, so the transition of an event is the path from the transition of the state to that
-/// alternative, whose triggers and actions are all those of the event. A trigger starts the first transition of the
-/// path, so the event stored may be of another type than the one triggered, e.g. `Request accepted` of an inbox
+/// The transition each event of a log took is found as the state machine finds it, by [LogWalker]: from the state the
+/// events before it took the entity to, as the path from the transition of the state to the alternative of a choice
+/// which stored the event, whose triggers and actions are all those of the event. A trigger starts the first transition
+/// of the path, so the event stored may be of another type than the one triggered, e.g. `Request accepted` of an inbox
 /// request triggered with `Request received`.
 ///
 /// The events of one transaction have its timestamp, so an event of a log is taken to be triggered by a trigger of the
@@ -45,7 +43,8 @@ import java.util.stream.Stream;
 /// events on.
 ///
 /// A rollback takes the reverse transitions of the events it rolls back, latest first, whose triggers are those of the
-/// rollback.
+/// rollback. A rollback rolls back the effective events after the one it rolls back to, as
+/// [EventLog#effectiveEvents()] does.
 public final class Replay {
 
   private final List<EventLog> logs;
@@ -134,7 +133,7 @@ public final class Replay {
       return unmodifiableList(performed);
     }
 
-    /// For a rollback, the steps of the events it rolled back, latest first
+    /// For a rollback, the steps of the events it rolled back, which were effective before it, latest first
     public List<Step> rolledBack() {
       return rolledBack;
     }
@@ -327,7 +326,7 @@ public final class Replay {
   static Set<EventType<?, ?>> triggeredTypes(List<EntityType> entityTypes) {
     Set<EventType<?, ?>> types = new HashSet<>();
     for (EntityType entityType : EntityType.reachable(entityTypes)) {
-      entityType.transitions().values().stream().flatMap(List::stream).flatMap(Replay::paths).flatMap(List::stream).forEach(t -> {
+      entityType.transitions().values().stream().flatMap(List::stream).flatMap(TransitionModel::paths).flatMap(List::stream).forEach(t -> {
         t.triggers().forEach(trigger -> types.add(trigger.eventType()));
         types.addAll(t.delayedEventTypes());
         if (t.reverseModel() != null)
@@ -343,7 +342,7 @@ public final class Replay {
     EntityType found = null;
     List<TransitionModel<?, ?>> foundPath = null;
     for (EntityType entityType : notStored) {
-      for (List<TransitionModel<?, ?>> path : entityType.transitions().values().stream().flatMap(List::stream).flatMap(Replay::paths).toList()) {
+      for (List<TransitionModel<?, ?>> path : entityType.transitions().values().stream().flatMap(List::stream).flatMap(TransitionModel::paths).toList()) {
         boolean triggersStep = path.stream()
             .flatMap(t -> t.triggers().stream())
             .anyMatch(trigger -> triggers(trigger, step.triggeredType(), step.log().entityType()));
@@ -382,111 +381,17 @@ public final class Replay {
     return false;
   }
 
-  private static boolean isOnItself(EventTrigger<?, ?, ?> trigger, EventLog log) {
-    return trigger instanceof EventTrigger.Immediate<?, ?, ?>
-        && trigger.entityType() != null
-        && EntityTypeGroup.targets(trigger.entityType(), log.entityType());
-  }
-
-  /// The steps of the events in the log, from the effective events: a rollback moves the entity back to its state
-  /// after the event rolled back to
+  /// The steps of the events in the log, as [LogWalker] finds them
   private static List<Step> replay(EventLog log) {
-    Map<State, List<TransitionModel<?, ?>>> transitions = log.entityType().transitions();
-    List<Event<?>> events = log.events();
-    List<Step> steps = new ArrayList<>();
-    // The effective steps so far, with the state after each
-    List<Step> effective = new ArrayList<>();
-    List<State> statesAfter = new ArrayList<>();
-    State state = Begin;
-    for (int i = 0; i < events.size(); i++) {
-      Event<?> event = events.get(i);
-      EventType<?, ?> next = i + 1 < events.size() ? events.get(i + 1).type() : null;
-      List<TransitionModel<?, ?>> path = path(log, transitions, state, event.type(), next);
-      Step step;
-      if (event.type() instanceof Rollback rollbackType) {
-        int toNumber = Event.unmarshal(rollbackType, event.data()).toNumber();
-        int actualToNumber = toNumber >= 0 ? toNumber : event.eventNumber() - 1 + toNumber;
-        int kept = 0;
-        while (kept < effective.size() && effective.get(kept).event().eventNumber() <= actualToNumber)
-          kept++;
-        List<Step> rolledBack = List.copyOf(effective.subList(kept, effective.size()).reversed());
-        rolledBack.forEach(s -> s.isRolledBack = true);
-        step = new Step(log, event, path, rolledBack, false);
-        effective.subList(kept, effective.size()).clear();
-        statesAfter.subList(kept, statesAfter.size()).clear();
-        state = statesAfter.isEmpty() ? Begin : statesAfter.getLast();
-      } else {
-        step = new Step(log, event, path, List.of(), false);
-        if (step.transition().toState() != null)
-          state = step.transition().toState();
-        effective.add(step);
-        statesAfter.add(state);
-      }
-      steps.add(step);
-    }
-    return steps;
-  }
-
-  /// The path of transitions an event of the type took from the state, to the transition of the type: the one of the
-  /// type, or an alternative of a choice of the type. Several paths may lead to the type, e.g. the same rejection in
-  /// several choices, and the log doesn't tell which one was taken, as the choices depend on data it doesn't have. The
-  /// first one which triggers no event on the entity's own entity type is taken then, as the next event may as well
-  /// have been triggered by another entity, e.g. an application completing an inbox request. If they all do, the first
-  /// one which may have triggered the next event of the log is taken, and else the first one. A rollback without a
-  /// transition of its own takes the built-in one, which has no triggers or actions.
-  private static List<TransitionModel<?, ?>> path(
-      EventLog log,
-      Map<State, List<TransitionModel<?, ?>>> transitions,
-      State state,
-      EventType<?, ?> type,
-      EventType<?, ?> next
-  ) {
-    List<List<TransitionModel<?, ?>>> candidates = transitions.getOrDefault(state, List.of()).stream()
-        .flatMap(Replay::paths)
-        .filter(path -> path.getLast().eventType().equals(type))
-        .toList();
-    if (candidates.isEmpty() && type instanceof Rollback rollbackType)
-      return List.of(TransitionModelBuilder.rollbackOn(rollbackType));
-    if (candidates.isEmpty())
-      throw new IllegalStateException(String.format(
-          "No transition of %s from %s for logged event %s",
-          log.entityType().name(),
-          state.name(),
-          type.name()
-      ));
-    return candidates.stream()
-        .filter(path -> triggersOnItself(path, log).isEmpty())
-        .findFirst()
-        .or(() -> candidates.stream()
-            .filter(path -> next != null && triggersOnItself(path, log).stream().anyMatch(t -> mayStore(log.entityType(), t, next)))
-            .findFirst())
-        .orElse(candidates.getFirst());
-  }
-
-  private static List<EventType<?, ?>> triggersOnItself(List<TransitionModel<?, ?>> path, EventLog log) {
-    return path.stream()
-        .flatMap(t -> t.triggers().stream())
-        .filter(trigger -> isOnItself(trigger, log))
-        .<EventType<?, ?>>map(EventTrigger::eventType)
-        .toList();
-  }
-
-  /// Whether an event of the type triggered on an entity of the entity type may store an event of the stored type
-  private static boolean mayStore(EntityType entityType, EventType<?, ?> triggered, EventType<?, ?> stored) {
-    return entityType.transitions().values().stream()
-        .flatMap(List::stream)
-        .filter(t -> t.eventType().equals(triggered))
-        .flatMap(Replay::paths)
-        .anyMatch(path -> path.getLast().eventType().equals(stored));
-  }
-
-  /// The paths from the transition to each of the transitions whose event it may store
-  static Stream<List<TransitionModel<?, ?>>> paths(TransitionModel<?, ?> transition) {
-    if (transition.filters().isEmpty())
-      return Stream.of(List.of(transition));
-    return transition.filters().stream()
-        .flatMap(filter -> paths(filter.alternative().model()))
-        .map(path -> Stream.concat(Stream.of(transition), path.stream()).toList());
+    Map<Integer, Step> byNumber = new HashMap<>();
+    List<Step> replayed = new ArrayList<>();
+    new LogWalker(log.entityType()).walk(log, (event, path, rolledBack) -> {
+      Step step = new Step(log, event, path, rolledBack.stream().map(byNumber::get).toList(), false);
+      step.rolledBack.forEach(rolledBackStep -> rolledBackStep.isRolledBack = true);
+      byNumber.put(event.eventNumber(), step);
+      replayed.add(step);
+    });
+    return replayed;
   }
 
 }

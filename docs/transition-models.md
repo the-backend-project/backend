@@ -31,8 +31,8 @@ sub-type of `EventType`, which the state machine tells apart by their type:
 | Factory method                     | Sub-type              | Its events                                                                     |
 |------------------------------------|-----------------------|--------------------------------------------------------------------------------|
 | `EventType.notStored(name, id, …)` | `EventType.NotStored` | Are not stored, see [Events and entities not stored](entities.md#events-and-entities-not-stored) |
-| `EventType.request(name, id, …)`   | `EventType.Request`   | Are requests: a rollback goes back over one of them at most                    |
-| `EventType.rollback(name, id)`     | `EventType.Rollback`  | Roll the events of the entity back to an event number                          |
+| `EventType.request(name, id, …)`   | `EventType.Request`   | Are requests: a [rollback](#rolling-back-events) goes back over one of them at most |
+| `EventType.rollback(name, id)`     | `EventType.Rollback`  | Roll the events of the entity back to an event number, see [Rolling back events](#rolling-back-events) |
 
 ## Steps
 
@@ -226,7 +226,7 @@ changes of the steps before the choice are still stored, e.g. the `ClientIdClaim
 above.
 
 The current state of an entity is not stored either. It is found again from the log each time, by following the
-transitions of the stored events from `Begin`. A stored event may be the result of a choice, so for each state, the
+transitions of the effective events, those not [rolled back](#rolling-back-events), from `Begin`. A stored event may be the result of a choice, so for each state, the
 event types of the transitions from it are looked up with the choices expanded, i.e. as the event types of the
 transitions they can choose. That has these consequences:
 
@@ -239,12 +239,16 @@ transitions they can choose. That has these consequences:
   choice.
 * **The path to a stored event must be unambiguous.** From any state, an event type can be on more than one
   transition, from that state or chosen, at any depth, by a transition from that state, and the first one found is
-  used. That is only safe if the log doesn't need to tell them apart, i.e. if they have the same target state and the
-  same reverse model. Otherwise, e.g. with two `RegistrationRejected` transitions going to different states, the
-  state machine rejects the model when it is created, with an `IllegalArgumentException` naming the event type, the
-  state and the two transitions. Give the transitions their own event types, or share one `TransitionModel` between
-  the choices. Reverse models are compared by identity, so transitions with a reverse model are only alike if they
-  share it.
+  used. That is only safe if the log doesn't need to tell them apart, i.e. if the paths to them have the same target
+  state, the same reverse model, and the same delayed triggers and actions, which tell what the event did later, e.g.
+  whether an action of it may still give an outcome. Otherwise, e.g. with two `RegistrationRejected` transitions going
+  to different states, or of which only one runs an action, the state machine rejects the model when it is created,
+  with an `IllegalArgumentException` naming the event type, the state, what differs and the two paths. Give the
+  transitions their own event types, or share one `TransitionModel` between the choices. Reverse models are compared by
+  identity, so transitions with one are only alike if they share it. Actions are compared with `equals`, which is
+  identity too unless the action defines it, so share an action between the transitions, or give it an `equals` of
+  its own, e.g. by making it a record. The
+  immediate triggers of the paths may differ, as they are taken in the transaction of the event.
 * **The severity is the one of the chosen transition.** The [severity](monitoring.md#severity) declared on the
   choosing transition has no effect, as its own event is never stored.
 * **So is the mask.** An event is stored with the mask of the chosen transition, if it has one (see
@@ -257,6 +261,44 @@ transitions they can choose. That has these consequences:
   stored. A transition triggering the event can act on it with `isCompleted()`, and finds the stored event by
   `completed().entityId()` and `completed().eventNumber()`. The caller of `StateMachine.onEvent` gets the events
   stored, so the chosen one.
+
+## Rolling back events
+
+A rollback undoes the latest events of an entity. It is an event of a rollback type (`EventType.Rollback`) on the
+entity, whose data is a `Rollback.Data` of the number of the event to roll back to and the reason, and it is triggered
+like any other event, e.g. by the [HTTP inbox](http-inbox.md#rollback) when a request is rolled back:
+
+```java
+.trigger(EventsRolledBack).with(d -> new Rollback.Data(d.t3().eventNumber() - 1, "HTTP request"))
+    .on(Order).identifiedBy(d -> entityId(d.t3().entityId()))
+```
+
+* **Which rollback types an entity accepts.** The built-in `BuiltinEventTypes.EventsRolledBack` is accepted in any
+  state. A rollback type of the application's own, made by `EventType.rollback(name, id)`, is accepted in the states
+  with a transition `rollbackOn(type)`, e.g. a payment is cancelled with `rollbackOn(PaymentCancelled)` from
+  `Preauthorised` only. A reverse model is told the rollback type, so it can tell why its event is rolled back.
+* **The event number.** It is the number of the last event kept. A negative number counts back from the rollback, so
+  `-1` rolls back the last event. A rollback is rejected if there is nothing after the event, if the number is before
+  the first event, or if more than one [request](#input-and-output-of-an-event-type) was logged after it, counting the
+  events rolled back before as well.
+* **What it does.** The effective events after the event rolled back to are rolled back, the latest first. Each event
+  whose transition has a reverse model, given by `reversible(...)`, runs it in the transaction of the rollback, e.g. to
+  send a reversal of a request the event sent. The reverse model reads the log as it was before the rollback, so it
+  finds the data of the events it rolls back. The reverse model is the one of the transition that stored the event,
+  also if a choice chose it (see [the events stored for a choice](#the-events-stored-for-a-choice)). The rollback is
+  then stored, and the entity is in the state it was in after the last event kept.
+* **The events rolled back stay in the log.** They are no longer effective: `EventLog.effectiveEvents()` leaves them
+  out, and so do the methods of `EventLog` that read data from the log, such as `one`, `last` and `all`. The state of
+  the entity is found from the effective events alone, so an event rolled back needs no transition any more, e.g. one
+  of an earlier version of the application.
+* **A rollback works on the effective events.** An event an earlier rollback rolled back stays rolled back, also if a
+  later rollback is to an event after it. After events 1, 2 and 3, a rollback to 1 (event 4), event 5 and a rollback
+  to 3 (event 6), only event 1 is effective: the second rollback rolls back event 5 alone, and doesn't bring back 2
+  and 3.
+
+A later transaction of a [session](sessions.md#what-a-later-transaction-sees) may find its entity rolled back by
+another session. [Sequence diagrams](diagrams.md) draw the events rolled back struck through, and the triggers of the
+reverse models after the rollback.
 
 ## Collecting the changes
 

@@ -56,6 +56,7 @@ public class NotStoredTest {
   /// Stored, but chooses a transition which is not stored, after scheduling a stored event
   static EventType<Void, Void> TouchScheduled = EventType.of("Touch scheduled", UUID.fromString("5f7b9d1e-3a4c-4e68-8afc-1e3f5a7b9dd5"));
   static EventType.NotStored<Void, Void> TouchScheduledQuietly = EventType.notStored("Touch scheduled quietly", UUID.fromString("7b9d1f3a-5c6e-4a8a-ac1e-3f5a7b9dbff7"));
+  static EventType<Void, Void> TouchScheduledLoudly = EventType.of("Touch scheduled loudly", UUID.fromString("3c2e8f61-0b7d-4a59-9e14-6d8a2f5c7b03"));
 
   /// Sets a timeout on its entity, which a watcher of the entity cancels at once, in the same transaction
   static EventType<Void, Void> TimeoutSet = EventType.of("Timeout set", UUID.fromString("9d1f3b5c-7e8a-4c0e-b2d4-f6a8c0e2a419"));
@@ -188,7 +189,7 @@ public class NotStoredTest {
                 .assembleInput()
                 .trigger(AccountTouched).after(_ -> Duration.ofMillis(100))
                 .when(_ -> true).then(onEvent(TouchScheduledQuietly).toSelf().output(), d -> null)
-                .otherwise(onEvent(AccountTouched).toSelf().output(), d -> null),
+                .otherwise(onEvent(TouchScheduledLoudly).toSelf().output(), d -> null),
             onEvent(PasswordSet).toSelf().assembleInput().output(d -> d).masked(_ -> "***"),
             onEvent(PageViewed).toSelf()
                 .assemble(c -> c.log().entityId())

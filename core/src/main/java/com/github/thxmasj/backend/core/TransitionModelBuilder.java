@@ -178,36 +178,24 @@ public class TransitionModelBuilder<I, T, O> {
             )));
           }
           EventLog log = i.log();
-          var effectiveEvents = log.effectiveEvents();
-          List<Event<?>> eventsToRollback = effectiveEvents.subList(actualRollbackTo, effectiveEvents.size());
-          Traverser traverser = i.stateMachine().traverser(log.entityType());
           Mono<TransitionStep<?>> currentContext = Mono.just(i);
-          for (var event : eventsToRollback.reversed()) {
-            var tm = traverser.transitionForEventNumber(log, event.eventNumber());
-            if (tm == null) {
-              throw new IllegalStateException(String.format(
-                  "No transition found for event number %d",
-                  event.eventNumber()
-              ));
-            }
-            if (tm.reverseModel() != null) {
-              currentContext = currentContext.flatMap(c -> tm.reverseModel().calculateReverse(
-                  step(c, () -> Mono.just(new InputStep<>(
-                      null,
-                      c,
-                      null,
-                      tm.reverseModel(),
-                      i.from(),
-                      event.eventNumber(),
-                      i.log(),
-                      i.timestamp(),
-                      i.correlationId(),
-                      i.stepOutput(),
-                      i.stateMachine(),
-                      i.transaction()
-                  )))
-              ));
-            }
+          for (var reversal : i.stateMachine().traverser(log.entityType()).reversals(log, actualRollbackTo)) {
+            currentContext = currentContext.flatMap(c -> reversal.model().calculateReverse(
+                step(c, () -> Mono.just(new InputStep<>(
+                    null,
+                    c,
+                    null,
+                    reversal.model(),
+                    i.from(),
+                    reversal.eventNumber(),
+                    i.log(),
+                    i.timestamp(),
+                    i.correlationId(),
+                    i.stepOutput(),
+                    i.stateMachine(),
+                    i.transaction()
+                )))
+            ));
           }
           return currentContext.flatMap(c -> step(c, () -> Mono.just(new OutputStep<>(
               c,
