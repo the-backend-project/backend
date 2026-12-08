@@ -57,20 +57,26 @@ body {
 }
 
 .md-typeset .admonition.note,
-.md-typeset details.note {
+.md-typeset details.note,
+.md-typeset .admonition.info,
+.md-typeset details.info {
   background-color: transparent;
   border-color: #4b5320;
   box-shadow: none;
 }
 
 .md-typeset .note > .admonition-title,
-.md-typeset .note > summary {
+.md-typeset .note > summary,
+.md-typeset .info > .admonition-title,
+.md-typeset .info > summary {
   color: #000000;
   background-color: #9bb08a;
 }
 
 .md-typeset .note > .admonition-title::before,
-.md-typeset .note > summary::before {
+.md-typeset .note > summary::before,
+.md-typeset .info > .admonition-title::before,
+.md-typeset .info > summary::before {
   background-color: #4b5320;
 }
 
