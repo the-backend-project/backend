@@ -225,8 +225,15 @@ git remote -v
 
    ```sh
    git push -u origin issue-N-<slug>
-   gh pr create --repo the-backend-project/backend --title "<what the change does>" --body "Closes #N. ..."
+   gh pr create --repo the-backend-project/backend --title "<what the change does>" --body-file - <<'EOF'
+   Closes #N. ...
+   EOF
    ```
+
+   Pass the description with `--body-file` and a quoted heredoc as above, never
+   with `--body`: inside double quotes the shell runs whatever is in backticks,
+   so Markdown code spans in the description would run as commands and drop out
+   of the text (see `AGENTS.md`).
 
    When working from a fork, push to the fork's remote and add
    `--head <fork-owner>:issue-N-<slug>` to `gh pr create`.
