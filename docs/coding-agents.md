@@ -7,7 +7,11 @@ The coding agents that work on issues in this repository, Claude Code and Mistra
 are given lists of allowed commands. These lists are a convenience, not a boundary: an allowed `mvn` runs whatever the
 build runs, and Vibe matches commands by their beginning only. To limit what an agent can do, run it in a
 [Docker Sandbox](https://docs.docker.com/ai/sandboxes/), a microVM of its own that can write only to the directories
-it is given and reach only the hosts that are allowed. Both agents run in it the same way, with the kit in
+it is given and reach only the hosts that are allowed.
+
+What goes into a sandbox is described by [kits](https://docs.docker.com/ai/sandboxes/customize/): packages of
+software and configuration, such as the network rules, described in a YAML file. A sandbox is created from the kit of
+its agent, and further kits can be added to it. Both agents run the same way here, with the kit in
 [.agents/sandbox/backend](https://github.com/the-backend-project/backend/tree/main/.agents/sandbox/backend), which
 adds the JDK, Maven and Graphviz to the agent's image and allows the hosts the `/fix` workflow needs: Maven Central,
 GitHub, PyPI (for the docs) and the test databases on the host. Each agent's kit allows its own API.
