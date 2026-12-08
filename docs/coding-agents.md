@@ -74,7 +74,7 @@ For the agents' terminal UIs, which you start with `sbx run`, each sandbox needs
     ```shell
     kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
     mkdir -p ~/src/backend.worktrees
-    sbx create --name backend-vibe --kit "$kit" sbx/vibe:latest ~/src/backend ~/src/backend.worktrees
+    sbx create --name backend-vibe --kit "$kit" sbx/vibe ~/src/backend ~/src/backend.worktrees
     ```
 
 ## Creating the sandboxes with ACP
@@ -88,13 +88,13 @@ backend kit and the ACP kit:
 
     Docker's [`sbx/claude-acp`](https://hub.docker.com/r/sbx/claude-acp) adds Claude Code's adapter,
     `claude-agent-acp`, and Node.js to run it. The adapter runs the sandbox's own `claude`, so ACP sessions have the
-    same version of Claude Code as the terminal UI. Use `sbx/claude-acp:latest` rather than a pinned version,
-    as for Vibe's image: Docker publishes a release for each release of the adapter.
+    same version of Claude Code as the terminal UI. Don't pin a version, as for Vibe's image: without a tag, `sbx`
+    takes the latest, and Docker publishes a release for each release of the adapter.
 
     ```shell
     kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
     mkdir -p ~/src/backend.worktrees
-    sbx create --name backend-claude --kit "$kit" --kit sbx/claude-acp:latest claude ~/src/backend ~/src/backend.worktrees
+    sbx create --name backend-claude --kit "$kit" --kit sbx/claude-acp claude ~/src/backend ~/src/backend.worktrees
     ```
 
     A sandbox that has this repository's earlier `claude-acp` kit must be removed with `sbx rm` and created again: both
@@ -111,7 +111,7 @@ backend kit and the ACP kit:
     kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
     vibe_acp='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/vibe-acp'
     mkdir -p ~/src/backend.worktrees
-    sbx create --name backend-vibe --kit "$kit" --kit "$vibe_acp" sbx/vibe:latest ~/src/backend ~/src/backend.worktrees
+    sbx create --name backend-vibe --kit "$kit" --kit "$vibe_acp" sbx/vibe ~/src/backend ~/src/backend.worktrees
     ```
 
 The terminal UI works in these sandboxes too. A sandbox created without ACP gets its ACP kit later with
