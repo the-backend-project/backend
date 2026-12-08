@@ -1,6 +1,5 @@
 package com.github.thxmasj.backend.core;
 
-import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.rollbackOn;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.statusOn;
 import static com.github.thxmasj.backend.core.Tuples.tuple;
@@ -8,8 +7,6 @@ import static java.util.stream.Collectors.joining;
 
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import com.github.thxmasj.backend.core.internal.Debug;
-import com.github.thxmasj.backend.core.internal.EntityTypes;
-import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,22 +17,10 @@ final class Traverser {
 
   private final Map<State, List<TransitionModel<?, ?>>> transitions;
   private final LogWalker walker;
-  /// Whether entities of the session only are of the entity type: all of them if it is not stored, and those an event
-  /// not stored creates otherwise
-  private final boolean hasEntitiesOfTheSessionOnly;
 
   Traverser(EntityType entityType) {
     this.transitions = entityType.transitions();
     this.walker = new LogWalker(entityType, transitions);
-    this.hasEntitiesOfTheSessionOnly = !EntityTypes.stored(entityType) || transitions.getOrDefault(Begin, List.of()).stream()
-        .flatMap(transition -> transition.leaves().stream())
-        .anyMatch(leaf -> !EventTypes.stored(leaf.eventType()));
-  }
-
-  /// Whether entities of the session only are of the entity type, which the later transactions of a session find among
-  /// the events of the earlier ones
-  boolean hasEntitiesOfTheSessionOnly() {
-    return hasEntitiesOfTheSessionOnly;
   }
 
   /// The state the effective events of the log took the entity to

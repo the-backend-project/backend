@@ -4,6 +4,7 @@ import com.github.thxmasj.backend.core.EventTrigger.ByConditional;
 import com.github.thxmasj.backend.core.EventTrigger.ByDelayed;
 import com.github.thxmasj.backend.core.EventTrigger.Conditional;
 import com.github.thxmasj.backend.core.EventTrigger.Immediate;
+import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.Tuples.tuple;
 import static java.time.Duration.ofHours;
 import static java.time.Duration.ofMinutes;
@@ -12,6 +13,7 @@ import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toMap;
+import static java.util.stream.Collectors.toUnmodifiableSet;
 
 import com.github.thxmasj.backend.core.EntitySelector.ById;
 import com.github.thxmasj.backend.core.EntitySelector.ByIdEvent;
@@ -30,6 +32,7 @@ import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.EntityGroupNotInitialised;
 import com.github.thxmasj.backend.core.database.UnknownEntity;
 import com.github.thxmasj.backend.core.internal.ActionTrigger;
+import com.github.thxmasj.backend.core.internal.EntityTypes;
 import com.github.thxmasj.backend.core.internal.EventTypes;
 import com.github.thxmasj.backend.core.internal.Transaction;
 import com.github.thxmasj.backend.core.internal.Debug;
@@ -131,6 +134,9 @@ public class StateMachine implements AutoCloseable {
   private final Storage storage;
   private final ResolvedEntityTypes resolved;
   private final Map<EntityType, Traverser> traversers;
+  /// The entity types all of whose entities are stored, which the later transactions of a session read from the
+  /// database rather than find among the events of the earlier ones
+  private final Set<EntityType> storedOnly;
   private final Map<EntityType, List<EventType<?, ?>>> eventTypesByEntityType;
   /// The types of the events the transitions of the entity types trigger, at once, conditionally, delayed or when
   /// reversed. An event of another type can only be the outcome of an action, or be given from outside.
@@ -205,6 +211,7 @@ public class StateMachine implements AutoCloseable {
   ) {
     List<EntityType> checked = EntityTypeChecks.check(entityTypes);
     this.traversers = traversers(checked);
+    this.storedOnly = storedOnly(checked);
     this.resolved = ResolvedEntityTypes.ofResolved(checked);
     Debug.log("Supported entity types:\n" + checked.stream().map(EntityType::name).collect(joining("\n")));
     this.eventTypesByEntityType = resolved.eventTypesByEntityType();
@@ -261,6 +268,17 @@ public class StateMachine implements AutoCloseable {
     for (var entityType : entityTypes)
       traversers.put(entityType, new Traverser(entityType));
     return traversers;
+  }
+
+  /// The entity types all of whose entities are stored: those which are stored, and whose events from `Begin` are all
+  /// stored, as an event not stored there creates an entity of the session only
+  private static Set<EntityType> storedOnly(List<EntityType> entityTypes) {
+    return entityTypes.stream()
+        .filter(EntityTypes::stored)
+        .filter(entityType -> entityType.transitions().getOrDefault(Begin, List.of()).stream()
+            .flatMap(transition -> transition.leaves().stream())
+            .allMatch(leaf -> EventTypes.stored(leaf.eventType())))
+        .collect(toUnmodifiableSet());
   }
 
   private EventLog emptyEventLog(EntityType entityType) {
@@ -1029,10 +1047,11 @@ public class StateMachine implements AutoCloseable {
     return new InTransaction(null, previousTransaction(transitionStep));
   }
 
-  /// Whether entities of the session only are of the entity type, which a group is not
+  /// Whether entities of the session only are of the entity type: all of them if it is not stored, and those an event
+  /// not stored creates otherwise. An entity type the state machine doesn't have, such as a group, is taken to have
+  /// them.
   private boolean hasEntitiesOfTheSessionOnly(EntityType entityType) {
-    Traverser traverser = traversers.get(entityType);
-    return traverser == null || traverser.hasEntitiesOfTheSessionOnly();
+    return !storedOnly.contains(entityType);
   }
 
   private record EntityKey(UUID entityTypeId, UUID entityId) {
