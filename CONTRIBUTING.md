@@ -168,7 +168,7 @@ Keep the worktrees in a directory outside the main checkout, one directory per r
 
 The worktrees don't belong inside the main checkout, not even in an ignored directory such as `.worktrees`:
 
-- IntelliJ IDEA's MCP tools (see [IntelliJ's tools in the sandbox](docs/agent-sandbox.md#intellijs-tools-in-the-sandbox)) only work on
+- IntelliJ IDEA's MCP tools (see [IntelliJ's tools in the sandbox](docs/coding-agents.md#intellijs-tools-in-the-sandbox)) only work on
   projects open in the IDE, and send a call to the open project that contains the path. A worktree under the main
   checkout gets answers from the main checkout, without a word, such as searches that miss classes only the branch has.
   Outside it, the tools fail with "Unable to determine the target project", which is better than a wrong answer. They
@@ -215,6 +215,6 @@ the network, such as `perl`, `python` or `curl`, still ask, so agents look up de
 
 The lists of allowed commands are a convenience, not a boundary: an allowed `mvn` runs whatever the build runs, and Vibe
 matches commands by their beginning only. To limit what an agent can do, run it in a Docker Sandbox, with the kits in
-[.agents/sandbox](.agents/sandbox). [Coding agents in a sandbox](docs/agent-sandbox.md) on the documentation site
+[.agents/sandbox](.agents/sandbox). [Working with coding agents](docs/coding-agents.md) on the documentation site
 describes how to create the sandboxes, with or without ACP for an editor such as JetBrains Air, set them up and run the
 agents in them, with IntelliJ's tools or access to the web, and what that lets an agent do.

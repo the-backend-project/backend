@@ -41,7 +41,7 @@ nav = [
   ] },
   { "Contributing" = [
     { "Overview" = "contributing.md" },
-    { "Coding agents in a sandbox" = "agent-sandbox.md" },
+    { "Working with coding agents" = "coding-agents.md" },
   ] },
 ]
 

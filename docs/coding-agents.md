@@ -1,4 +1,4 @@
-# Coding agents in a sandbox
+# Working with coding agents
 
 The coding agents that work on issues in this repository, Claude Code and Mistral Vibe (see
 [Working on issues with a coding agent](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#working-on-issues-with-a-coding-agent)),
