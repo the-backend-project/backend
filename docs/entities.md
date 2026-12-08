@@ -110,21 +110,21 @@ A transition has four kinds of triggers:
   on the process which dispatched it:
     * The processing of an event given to `StateMachine.onEvent`, or of the outcome of an action, is done again as a
       whole, from a new timestamp and the event logs as they are then, after at most half a second and then with a
-      growing delay of at most 2 s, for at most 10 s in all. The caller waits as long. A caller which waits no
-      longer than a timeout of its own gives it to `StateMachine.onEvent(trigger, input, timeout)`, as the
-      [HTTP inbox listener](http-inbox.md) does with its response timeout: the processing is then done again only until
-      a second before the timeout passes, if that is sooner, and not at all for a timeout of a second or less, so that
-      the rejection is handled before the caller gives up. So is the processing of the outcome of an action the event
+      growing delay of at most 2 s, for at most 10 s in all. The caller waits as long. A caller which waits no longer
+      than a timeout of its own gives it to `StateMachine.onEvent(trigger, input, timeout)`, as the [HTTP inbox
+      listener](http-inbox.md) does with its response timeout: the processing is then done again only until a second
+      before the timeout passes, if that is sooner, and not at all for a timeout of a second or less, so that the
+      rejection is handled before the caller gives up. So is the processing of the outcome of an action the event
       triggers, whose events reach the caller too, if the caller is still waiting when the outcome comes: its timeout
       hasn't passed, and it hasn't stopped listening, e.g. after the event it waited for. The random delay before a
       processing is done again as another transaction stored an event first (see actions below) is then drawn from the
-      time the caller has left. After that the rejection is handled as any other. Every attempt runs the transition again, its assemblers and data adapters included, as
-      does one done again as the event number was taken (see actions below). So they may run several times for one
-      event, and shouldn't have side effects, such as a call to another system which changes something there: that
-      is what actions are for. Nor may they call `StateMachine.onEvent`: an event for another entity is triggered by
-      the transition, in the same transaction, and a rejection of an event given to `onEvent` from a transition fired
-      by a worker would be taken for a rejection the transition doesn't handle, which deletes the trigger. Neither may
-      actions (see below).
+      time the caller has left. After that the rejection is handled as any other. Every attempt runs the transition
+      again, its assemblers and data adapters included, as does one done again as the event number was taken (see
+      actions below). So they may run several times for one event, and shouldn't have side effects, such as a call to
+      another system which changes something there: that is what actions are for. Nor may they call
+      `StateMachine.onEvent`: an event for another entity is triggered by the transition, in the same transaction, and a
+      rejection of an event given to `onEvent` from a transition fired by a worker would be taken for a rejection the
+      transition doesn't handle, which deletes the trigger. Neither may actions (see below).
     * The processing of a delayed or conditional trigger, fired by a worker, is not done again. Nobody waits for it,
       and the workers handle one trigger at a time. The transition handles the rejection at once, if it handles it.
       If it doesn't, that is taken as the model's choice, not as a failure: the trigger is deleted, without its event,

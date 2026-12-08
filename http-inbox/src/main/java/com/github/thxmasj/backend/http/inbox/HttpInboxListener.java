@@ -56,6 +56,7 @@ public class HttpInboxListener {
   /// @param responseTimeout how long a request may take before it is answered with 504 Gateway Timeout, counted from
   ///                        when it is received, filters included. One longer than a hundred years is taken as a
   ///                        hundred years.
+  /// @throws NullPointerException if the response timeout is null
   /// @throws IllegalArgumentException if the response timeout is negative, or the state machine doesn't run the
   ///                                  request routing of the inbox
   public HttpInboxListener(StateMachine stateMachine, HttpInbox inbox, Duration responseTimeout) {
@@ -148,7 +149,9 @@ public class HttpInboxListener {
         .next()
         // The response as given, which the event log may have masked
         .map(event -> HttpResponse.raw(event.getUnmarshalledData()))
-        .switchIfEmpty(Mono.error(() -> new IllegalStateException("No response event for " + requestMessage.requestLine()))));
+        .switchIfEmpty(Mono.error(
+            () -> new IllegalStateException("No response event for " + requestMessage.requestLine())
+        )));
   }
 
   /// The time left of the response timeout of the request

@@ -69,7 +69,7 @@ public class ProcessingRetryTest {
   /// about to give up, is done again within the time it has left, not after a random delay of up to a second, so that
   /// it ends before the caller gives up (#430). It is still done again at most three times.
   @Test
-  public void processingOfACallerAboutToGiveUpIsDoneAgainAfterAConflictAtOnce() {
+  public void processingOfACallerAboutToGiveUpIsDoneAgainAfterAConflictWithinTheTimeItHasLeft() {
     var attempts = new AtomicInteger();
     var conflict = new EventAlreadyExists(new RuntimeException("Conflict"));
     long start = System.nanoTime();

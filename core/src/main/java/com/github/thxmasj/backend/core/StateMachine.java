@@ -563,15 +563,15 @@ public class StateMachine implements AutoCloseable {
 
   /// Triggers the event as [#onEvent(Immediate, Object)], for a caller which waits for the events no longer than the
   /// timeout, e.g. that of the response to an HTTP request. A rejection of an event the processing triggers, which may
-  /// be accepted shortly (see [RejectedEvent#canRetry()]), is retried until a second before the timeout passes, if
-  /// that is sooner than otherwise, so that the transition handles the rejection before the caller gives up, instead
-  /// of the caller timing out. With a timeout of a second or less, the rejection is handled at once. So is the
-  /// processing of the outcome of an action the event triggers, whose events reach the caller too, if the caller is
-  /// still waiting when the outcome is processed: its timeout hasn't passed, and the returned flux hasn't ended, e.g.
-  /// been cancelled after the event the caller waited for. The random delay before a processing is done again as
-  /// another transaction stored an event first is drawn from the time the caller has left. The timeout itself is up to the caller: the events aren't cut
-  /// off when it passes. A null timeout fails the returned flux with a [NullPointerException], and a negative one
-  /// with an [IllegalArgumentException].
+  /// be accepted shortly (see [RejectedEvent#canRetry()]), is retried until a second before the timeout passes, if that
+  /// is sooner than otherwise, so that the transition handles the rejection before the caller gives up, instead of the
+  /// caller timing out. With a timeout of a second or less, the rejection is handled at once. So is the processing of
+  /// the outcome of an action the event triggers, whose events reach the caller too, if the caller is still waiting
+  /// when the outcome is processed: its timeout hasn't passed, and the returned flux hasn't ended, e.g. been cancelled
+  /// after the event the caller waited for. The random delay before a processing is done again as another transaction
+  /// stored an event first is drawn from the time the caller has left. The timeout itself is up to the caller: the
+  /// events aren't cut off when it passes. A null timeout fails the returned flux with a [NullPointerException], and a
+  /// negative one with an [IllegalArgumentException].
   public <T, I, O> Flux<Event<?>> onEvent(Immediate<T, I, O> eventTrigger, T input, Duration timeout) {
     if (timeout == null)
       return Flux.error(new NullPointerException("timeout"));
@@ -1809,8 +1809,8 @@ public class StateMachine implements AutoCloseable {
                           // A processing of its own, with the caller's context, e.g. its correlation id and response
                           // sinks, so that the events of the outcome reach the callers, but without the deadline of the
                           // processing which triggered the action, as the outcome's processing gets one of its own,
-                          // bounded by the caller's deadline, and
-                          // with the action, which isn't pending for its own run and outcome
+                          // bounded by the deadline of a caller still waiting (see CALLER_DEADLINE), and with the
+                          // action, which isn't pending for its own run and outcome
                           triggerAction(actionTrigger, correlationId, transitionStep)
                               .contextWrite(Context.of(ctx).delete(RETRY_DEADLINE).put(OUTCOME_OF, new OutcomeOf(actionTrigger.action(), stored)))
                               .subscribe());
