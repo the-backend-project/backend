@@ -458,7 +458,7 @@ final class EntityTypeChecks {
   private void requireUniquePaths(State from, List<TransitionModel<?, ?>> transitionsFromState) {
     var byEventType = new HashMap<EventType<?, ?>, List<TransitionModel<?, ?>>>();
     for (var transition : transitionsFromState) {
-      for (var path : LogWalker.paths(transition).toList()) {
+      for (var path : transition.paths().toList()) {
         var other = byEventType.putIfAbsent(path.getLast().eventType(), path);
         String difference = other != null ? difference(other, path) : null;
         if (difference != null) {

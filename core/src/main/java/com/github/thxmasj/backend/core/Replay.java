@@ -6,8 +6,8 @@ import com.github.thxmasj.backend.core.internal.EntityTypes;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -326,7 +326,7 @@ public final class Replay {
   static Set<EventType<?, ?>> triggeredTypes(List<EntityType> entityTypes) {
     Set<EventType<?, ?>> types = new HashSet<>();
     for (EntityType entityType : EntityType.reachable(entityTypes)) {
-      entityType.transitions().values().stream().flatMap(List::stream).flatMap(LogWalker::paths).flatMap(List::stream).forEach(t -> {
+      entityType.transitions().values().stream().flatMap(List::stream).flatMap(TransitionModel::paths).flatMap(List::stream).forEach(t -> {
         t.triggers().forEach(trigger -> types.add(trigger.eventType()));
         types.addAll(t.delayedEventTypes());
         if (t.reverseModel() != null)
@@ -342,7 +342,7 @@ public final class Replay {
     EntityType found = null;
     List<TransitionModel<?, ?>> foundPath = null;
     for (EntityType entityType : notStored) {
-      for (List<TransitionModel<?, ?>> path : entityType.transitions().values().stream().flatMap(List::stream).flatMap(LogWalker::paths).toList()) {
+      for (List<TransitionModel<?, ?>> path : entityType.transitions().values().stream().flatMap(List::stream).flatMap(TransitionModel::paths).toList()) {
         boolean triggersStep = path.stream()
             .flatMap(t -> t.triggers().stream())
             .anyMatch(trigger -> triggers(trigger, step.triggeredType(), step.log().entityType()));
@@ -383,15 +383,14 @@ public final class Replay {
 
   /// The steps of the events in the log, as [LogWalker] finds them
   private static List<Step> replay(EventLog log) {
-    LogWalker.Walk walk = new LogWalker(log.entityType()).walk(log);
-    Map<LogWalker.Step, Step> steps = new IdentityHashMap<>();
+    Map<Integer, Step> byNumber = new HashMap<>();
     List<Step> replayed = new ArrayList<>();
-    for (LogWalker.Step walked : walk.steps()) {
-      Step step = new Step(log, walked.event(), walked.path(), walked.rolledBack().stream().map(steps::get).toList(), false);
-      step.rolledBack.forEach(rolledBack -> rolledBack.isRolledBack = true);
-      steps.put(walked, step);
+    new LogWalker(log.entityType()).walk(log, (event, path, rolledBack) -> {
+      Step step = new Step(log, event, path, rolledBack.stream().map(byNumber::get).toList(), false);
+      step.rolledBack.forEach(rolledBackStep -> rolledBackStep.isRolledBack = true);
+      byNumber.put(event.eventNumber(), step);
       replayed.add(step);
-    }
+    });
     return replayed;
   }
 

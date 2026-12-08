@@ -5,12 +5,14 @@ import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.o
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.thxmasj.backend.core.EventType.Rollback.Data;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -49,37 +51,40 @@ class LogWalkerTest {
     return new EventLog(Letter, id, List.copyOf(logged));
   }
 
-  private static List<Integer> numbers(List<LogWalker.Step> steps) {
-    return steps.stream().map(step -> step.event().eventNumber()).toList();
+  /// The numbers of the events each rollback of the log rolled back, by the number of the rollback
+  private static Map<Integer, List<Integer>> rolledBack(EventLog log) {
+    var rolledBack = new TreeMap<Integer, List<Integer>>();
+    new LogWalker(Letter).walk(log, (event, _, numbers) -> {
+      if (!numbers.isEmpty())
+        rolledBack.put(event.eventNumber(), numbers);
+    });
+    return rolledBack;
+  }
+
+  private static List<EventType<?, ?>> eventTypes(List<TransitionModel<?, ?>> path) {
+    return path.stream().<EventType<?, ?>>map(TransitionModel::eventType).toList();
   }
 
   /// The path of an event chosen by a choice runs from the transition of the state to the alternative which stored it
   @Test
   void theEventOfAChoiceTakesThePathThroughTheChoice() {
-    var walk = new LogWalker(Letter).walk(log(Opened));
-    var step = walk.steps().getFirst();
-    assertEquals(List.of(Requested, Opened), step.path().stream().map(TransitionModel::eventType).toList());
-    assertSame(Begin, step.from());
-    assertSame(States.Opened, step.to());
+    var log = log(Opened);
+    var walker = new LogWalker(Letter);
+    assertEquals(List.of(Requested, Opened), eventTypes(walker.path(log, 1).orElseThrow()));
+    assertSame(States.Opened, walker.state(log));
+    assertTrue(walker.path(log, 2).isEmpty());
   }
 
   /// A rollback takes the entity back to its state after the last event it keeps, from which the next event is taken
   @Test
   void anEventAfterARollbackIsTakenFromTheStateRolledBackTo() {
+    var walker = new LogWalker(Letter);
+    assertSame(States.Opened, walker.state(log(Opened, Sent, Closed, 1)));
     var log = log(Opened, Sent, Closed, 1, Sent);
-    var walk = new LogWalker(Letter).walk(log);
-    var rollback = walk.step(4).orElseThrow();
-    assertSame(States.Closed, rollback.from());
-    assertSame(States.Opened, rollback.to());
-    assertEquals(List.of(3, 2), numbers(rollback.rolledBack()));
-    var sentAgain = walk.step(5).orElseThrow();
-    assertSame(States.Opened, sentAgain.from());
-    assertSame(Sent, sentAgain.transition().eventType());
-    assertEquals(List.of(1, 5), numbers(walk.effective()));
-    var effective = new LogWalker(Letter).effective(log);
-    assertEquals(List.of(1, 5), numbers(effective));
-    assertSame(States.Opened, effective.getLast().from());
-    assertSame(States.Sent, LogWalker.state(effective));
+    assertEquals(Map.of(4, List.of(3, 2)), rolledBack(log));
+    assertEquals(List.of(Sent), eventTypes(walker.path(log, 5).orElseThrow()));
+    assertEquals(List.of(Closed), eventTypes(walker.path(log, 3).orElseThrow()));
+    assertSame(States.Sent, walker.state(log));
   }
 
   /// A rollback works on the effective events, so a rollback to an event after an earlier rollback doesn't restore the
@@ -87,21 +92,17 @@ class LogWalkerTest {
   @Test
   void aRollbackDoesNotRestoreTheEventsAnEarlierRollbackRolledBack() {
     var log = log(Opened, Sent, Closed, 1, Sent, Closed, 3);
-    var walk = new LogWalker(Letter).walk(log);
-    assertEquals(List.of(1), numbers(walk.effective()));
-    assertEquals(List.of(6, 5), numbers(walk.step(7).orElseThrow().rolledBack()));
-    assertSame(States.Opened, walk.step(7).orElseThrow().to());
-    assertEquals(List.of(1), numbers(new LogWalker(Letter).effective(log)));
+    assertEquals(Map.of(4, List.of(3, 2), 7, List.of(6, 5)), rolledBack(log));
+    assertSame(States.Opened, new LogWalker(Letter).state(log));
   }
 
-  /// The events a rollback would roll back are the effective ones after the event rolled back to, by their numbers, also
+  /// The events a rollback rolls back are the effective ones after the event rolled back to, by their numbers, also
   /// after an earlier rollback, which left fewer effective events than events
   @Test
-  void theEventsARollbackWouldRollBackAreFoundByTheirNumbersAfterAnEarlierRollback() {
-    var effective = new LogWalker(Letter).effective(log(Opened, Sent, 1, Sent, Closed));
-    assertEquals(List.of(5), numbers(LogWalker.rollingBack(effective, 4)));
-    assertEquals(List.of(5, 4), numbers(LogWalker.rollingBack(effective, 1)));
-    assertEquals(List.of(5, 4, 1), numbers(LogWalker.rollingBack(effective, 0)));
+  void theEventsARollbackRollsBackAreFoundByTheirNumbersAfterAnEarlierRollback() {
+    assertEquals(List.of(5), rolledBack(log(Opened, Sent, 1, Sent, Closed, 4)).get(6));
+    assertEquals(List.of(5, 4), rolledBack(log(Opened, Sent, 1, Sent, Closed, 1)).get(6));
+    assertEquals(List.of(5, 4, 1), rolledBack(log(Opened, Sent, 1, Sent, Closed, 0)).get(6));
   }
 
   /// The state of an entity is found from its effective events alone, so an event rolled back needs no transition, e.g.
@@ -112,12 +113,14 @@ class LogWalkerTest {
     var traverser = new Traverser(Letter);
     assertSame(States.Sent, traverser.currentState(log));
     assertSame(States.Sent, traverser.accept(log, Closed).t1());
-    assertThrows(IllegalStateException.class, () -> new LogWalker(Letter).walk(log));
+    assertEquals(List.of(Sent), eventTypes(traverser.path(log, 4).orElseThrow()));
+    assertThrows(IllegalStateException.class, () -> traverser.path(log, 2));
+    assertThrows(IllegalStateException.class, () -> new LogWalker(Letter).walk(log, (_, _, _) -> {}));
   }
 
   @Test
   void anEventWithoutATransitionFromItsStateIsRefused() {
-    var e = assertThrows(IllegalStateException.class, () -> new LogWalker(Letter).walk(log(Opened, Closed)));
+    var e = assertThrows(IllegalStateException.class, () -> new LogWalker(Letter).state(log(Opened, Closed)));
     assertEquals("No transition of Letter from Opened for logged event Closed (available: Sent)", e.getMessage());
   }
 }

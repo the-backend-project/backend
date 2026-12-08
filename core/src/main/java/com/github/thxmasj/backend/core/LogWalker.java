@@ -5,13 +5,11 @@ import static java.util.stream.Collectors.joining;
 
 import com.github.thxmasj.backend.core.EventType.Rollback;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Stream;
 
 /// The steps of the event logs of an entity type through its transitions, found in one place for the state machine,
 /// which needs the current state of an entity and the transitions of its events, and for [Replay], which draws them.
@@ -26,8 +24,8 @@ import java.util.stream.Stream;
 ///
 /// A rollback to event number `n` rolls back the events effective before it with a number after `n`, as
 /// [EventLog#effectiveEvents()] does, and takes the entity back to its state after the last event it keeps. The state
-/// machine reads the current state from the effective events alone (see [#effective(EventLog)]), so an event rolled
-/// back needs no transition, e.g. one which the current version of the application doesn't have.
+/// of an entity is found from the effective events alone, so an event rolled back needs no transition, e.g. one which
+/// the current version of the application doesn't have.
 final class LogWalker {
 
   private final EntityType entityType;
@@ -45,34 +43,80 @@ final class LogWalker {
     transitions.forEach((state, fromState) -> {
       var byEventType = new LinkedHashMap<EventType<?, ?>, List<TransitionModel<?, ?>>>();
       for (var transition : fromState)
-        paths(transition).forEach(path -> byEventType.putIfAbsent(path.getLast().eventType(), path));
+        transition.paths().forEach(path -> byEventType.putIfAbsent(path.getLast().eventType(), path));
       paths.put(state, byEventType);
     });
   }
 
-  /// An event of a log, with the path of transitions it took, the state of the entity before and after it, and for a
-  /// rollback the steps it rolled back
-  ///
-  /// @param path       the transitions from the transition of the state to the one of the event, which is the last
-  /// @param from       the state the events before it took the entity to
-  /// @param to         the state after it: the target state of its transition, or for a rollback the state after the
-  ///                   last event it keeps
-  /// @param rolledBack for a rollback, the steps of the events it rolled back, latest first
-  record Step(Event<?> event, List<TransitionModel<?, ?>> path, State from, State to, List<Step> rolledBack) {
+  /// What a walk over all the events of a log tells of each of them
+  @FunctionalInterface
+  interface Visitor {
 
-    /// The transition of the event
+    /// @param path       the transitions the event took, from the transition of the state it was in to the one of the
+    ///                   event, which is the last
+    /// @param rolledBack for a rollback, the numbers of the events it rolled back, latest first, and otherwise none
+    void visit(Event<?> event, List<TransitionModel<?, ?>> path, List<Integer> rolledBack);
+  }
+
+  /// An event of a log, with the path of transitions it took, the state of the entity after it, and for a rollback the
+  /// steps it rolled back, latest first
+  private record Step(Event<?> event, List<TransitionModel<?, ?>> path, State to, List<Step> rolledBack) {
+
     TransitionModel<?, ?> transition() {
       return path.getLast();
     }
+
+    int number() {
+      return event.eventNumber();
+    }
+  }
+
+  /// The state the effective events of the log took the entity to, or `Begin` if there are none
+  ///
+  /// @throws IllegalStateException if an effective event has no transition from the state the effective events before
+  ///                               it took the entity to, e.g. one of another version of the application
+  State state(EventLog log) {
+    return state(effective(log));
+  }
+
+  /// The transitions the event with the number took, from the transition of the state it was in to its own, which is
+  /// the last, or empty if the log has no such event. An effective event's is found from the effective events alone,
+  /// a rolled back event's or a rollback's from all the events before it.
+  ///
+  /// @throws IllegalStateException if an event it is found from has no transition from the state the events before it
+  ///                               took the entity to
+  Optional<List<TransitionModel<?, ?>>> path(EventLog log, int eventNumber) {
+    for (Step step : effective(log))
+      if (step.number() == eventNumber)
+        return Optional.of(step.path());
+    for (Step step : all(log))
+      if (step.number() == eventNumber)
+        return Optional.of(step.path());
+    return Optional.empty();
+  }
+
+  /// The reverse models a rollback to the event number runs: those of the transitions of the effective events after
+  /// it which have one, latest first
+  List<Traverser.Reversal> reversals(EventLog log, int toNumber) {
+    return rollingBack(effective(log), toNumber).stream()
+        .filter(step -> step.transition().reverseModel() != null)
+        .map(step -> new Traverser.Reversal(step.number(), step.transition().reverseModel()))
+        .toList();
+  }
+
+  /// Visits all the events of the log in order, rolled back ones and rollbacks included, e.g. for drawing them
+  ///
+  /// @throws IllegalStateException if an event of the log, rolled back or not, has no transition from the state the
+  ///                               events before it took the entity to, e.g. one of another version of the application
+  void walk(EventLog log, Visitor visitor) {
+    for (Step step : all(log))
+      visitor.visit(step.event(), step.path(), step.rolledBack().stream().map(Step::number).toList());
   }
 
   /// The steps of the effective events of the log, those of [EventLog#effectiveEvents()], in order, each taken from the
   /// state the effective events before it took the entity to. The events rolled back, and the rollbacks, aren't
   /// walked, so they need no transitions.
-  ///
-  /// @throws IllegalStateException if an effective event has no transition from the state the effective events before
-  ///                               it took the entity to, e.g. one of another version of the application
-  List<Step> effective(EventLog log) {
+  private List<Step> effective(EventLog log) {
     var steps = new ArrayList<Step>();
     State state = Begin;
     for (Event<?> event : log.effectiveEvents()) {
@@ -80,40 +124,12 @@ final class LogWalker {
       steps.add(step);
       state = step.to();
     }
-    return Collections.unmodifiableList(steps);
+    return steps;
   }
 
-  /// The state of the entity after the steps, or `Begin` if there are none
-  static State state(List<Step> steps) {
-    return steps.isEmpty() ? Begin : steps.getLast().to();
-  }
-
-  /// The steps a rollback to the event number would roll back of the effective ones: those after it, latest first
-  static List<Step> rollingBack(List<Step> effective, int toNumber) {
-    return effective.reversed().stream().filter(step -> step.event().eventNumber() > toNumber).toList();
-  }
-
-  /// The steps of all the events of a log, rolled back ones and rollbacks included
-  ///
-  /// @param steps     the steps of the events, in the order of the log
-  /// @param effective the steps of the effective events, those of [EventLog#effectiveEvents()]
-  record Walk(List<Step> steps, List<Step> effective) {
-
-    /// The step of the event with the number
-    Optional<Step> step(int eventNumber) {
-      for (var step : steps.reversed())
-        if (step.event().eventNumber() == eventNumber)
-          return Optional.of(step);
-      return Optional.empty();
-    }
-  }
-
-  /// The steps of all the events of the log, a rollback with the steps of the events it rolled back, e.g. for drawing
-  /// them
-  ///
-  /// @throws IllegalStateException if an event of the log, rolled back or not, has no transition from the state the
-  ///                               events before it took the entity to, e.g. one of another version of the application
-  Walk walk(EventLog log) {
+  /// The steps of all the events of the log, rolled back ones and rollbacks included, a rollback taking the entity to
+  /// its state after the last effective event it keeps
+  private List<Step> all(EventLog log) {
     var steps = new ArrayList<Step>(log.events().size());
     var effective = new ArrayList<Step>();
     State state = Begin;
@@ -123,7 +139,7 @@ final class LogWalker {
         var rolledBack = rollingBack(effective, EventLog.rollbackTarget(event, rollbackType));
         // The steps rolled back are the latest effective ones, as the effective steps are in the order of their numbers
         effective.subList(effective.size() - rolledBack.size(), effective.size()).clear();
-        step = new Step(event, path(state, event.type()), state, state(effective), rolledBack);
+        step = new Step(event, path(state, event.type()), state(effective), rolledBack);
       } else {
         step = step(event, state);
         effective.add(step);
@@ -131,14 +147,23 @@ final class LogWalker {
       steps.add(step);
       state = step.to();
     }
-    return new Walk(Collections.unmodifiableList(steps), List.copyOf(effective));
+    return steps;
+  }
+
+  private static State state(List<Step> steps) {
+    return steps.isEmpty() ? Begin : steps.getLast().to();
+  }
+
+  /// The steps a rollback to the event number rolls back of the effective ones: those after it, latest first
+  private static List<Step> rollingBack(List<Step> effective, int toNumber) {
+    return effective.reversed().stream().filter(step -> step.number() > toNumber).toList();
   }
 
   /// The step of an event which isn't a rollback, from the state
   private Step step(Event<?> event, State from) {
     var path = path(from, event.type());
     var to = path.getLast().toState() != null ? path.getLast().toState() : from;
-    return new Step(event, path, from, to, List.of());
+    return new Step(event, path, to, List.of());
   }
 
   /// The path of transitions an event of the type took from the state, to the transition of the type: the one of the
@@ -146,7 +171,7 @@ final class LogWalker {
   /// one, which has no triggers or actions.
   ///
   /// @throws IllegalStateException if there is none
-  List<TransitionModel<?, ?>> path(State state, EventType<?, ?> type) {
+  private List<TransitionModel<?, ?>> path(State state, EventType<?, ?> type) {
     var fromState = paths.getOrDefault(state, Map.of());
     var path = fromState.get(type);
     if (path != null)
@@ -160,14 +185,5 @@ final class LogWalker {
         type.name(),
         fromState.keySet().stream().map(EventType::name).collect(joining(", "))
     ));
-  }
-
-  /// The paths from the transition to each of the transitions whose event it may store
-  static Stream<List<TransitionModel<?, ?>>> paths(TransitionModel<?, ?> transition) {
-    if (transition.filters().isEmpty())
-      return Stream.of(List.of(transition));
-    return transition.filters().stream()
-        .flatMap(filter -> paths(filter.alternative().model()))
-        .map(path -> Stream.concat(Stream.of(transition), path.stream()).toList());
   }
 }

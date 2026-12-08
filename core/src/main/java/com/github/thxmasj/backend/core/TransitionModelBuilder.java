@@ -178,30 +178,24 @@ public class TransitionModelBuilder<I, T, O> {
             )));
           }
           EventLog log = i.log();
-          // The effective events after the event rolled back to, latest first
-          List<LogWalker.Step> rollingBack = LogWalker.rollingBack(i.stateMachine().traverser(log.entityType()).effective(log), actualRollbackTo);
           Mono<TransitionStep<?>> currentContext = Mono.just(i);
-          for (var rolledBack : rollingBack) {
-            var event = rolledBack.event();
-            var tm = rolledBack.transition();
-            if (tm.reverseModel() != null) {
-              currentContext = currentContext.flatMap(c -> tm.reverseModel().calculateReverse(
-                  step(c, () -> Mono.just(new InputStep<>(
-                      null,
-                      c,
-                      null,
-                      tm.reverseModel(),
-                      i.from(),
-                      event.eventNumber(),
-                      i.log(),
-                      i.timestamp(),
-                      i.correlationId(),
-                      i.stepOutput(),
-                      i.stateMachine(),
-                      i.transaction()
-                  )))
-              ));
-            }
+          for (var reversal : i.stateMachine().traverser(log.entityType()).reversals(log, actualRollbackTo)) {
+            currentContext = currentContext.flatMap(c -> reversal.model().calculateReverse(
+                step(c, () -> Mono.just(new InputStep<>(
+                    null,
+                    c,
+                    null,
+                    reversal.model(),
+                    i.from(),
+                    reversal.eventNumber(),
+                    i.log(),
+                    i.timestamp(),
+                    i.correlationId(),
+                    i.stepOutput(),
+                    i.stateMachine(),
+                    i.transaction()
+                )))
+            ));
           }
           return currentContext.flatMap(c -> step(c, () -> Mono.just(new OutputStep<>(
               c,

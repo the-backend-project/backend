@@ -6,12 +6,14 @@ import static com.github.thxmasj.backend.core.TransitionModelBuilder.statusOn;
 import static com.github.thxmasj.backend.core.Tuples.tuple;
 import static java.util.stream.Collectors.joining;
 
+import com.github.thxmasj.backend.core.EventType.Rollback;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import com.github.thxmasj.backend.core.internal.Debug;
 import com.github.thxmasj.backend.core.internal.EntityTypes;
 import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /// The transitions of an entity type, taken by an entity: its current state, found from its event log, and the
 /// transition an event takes from it. The transitions are checked before, by [EntityTypeChecks].
@@ -37,19 +39,30 @@ class Traverser {
     return hasEntitiesOfTheSessionOnly;
   }
 
-  /// The steps of the effective events of the log, see [LogWalker#effective(EventLog)]
-  List<LogWalker.Step> effective(EventLog eventLog) {
-    return walker.effective(eventLog);
-  }
-
-  /// The steps of all the events of the log, rolled back ones and rollbacks included, see [LogWalker#walk(EventLog)]
-  LogWalker.Walk walk(EventLog eventLog) {
-    return walker.walk(eventLog);
-  }
-
   /// The state the effective events of the log took the entity to
   public State currentState(EventLog eventLog) {
-    return LogWalker.state(walker.effective(eventLog));
+    return walker.state(eventLog);
+  }
+
+  /// The transitions the event with the number took, from the transition of the state it was in, through the choices,
+  /// to the one of the event, which is the last, or empty if the log has no such event
+  ///
+  /// @throws IllegalStateException if the events it is found from don't fit the transitions, e.g. as they are of
+  ///                               another version of the application
+  Optional<List<TransitionModel<?, ?>>> path(EventLog eventLog, int eventNumber) {
+    return walker.path(eventLog, eventNumber);
+  }
+
+  /// A reverse model a rollback runs, for the event it rolls back
+  ///
+  /// @param eventNumber the number of the event rolled back
+  /// @param model       the reverse model of the event's transition
+  record Reversal(int eventNumber, TransitionModel<Rollback.Data, Rollback.Data> model) {}
+
+  /// The reverse models a rollback to the event number runs, latest event first: those of the effective events after
+  /// it whose transitions have one
+  List<Reversal> reversals(EventLog eventLog, int toNumber) {
+    return walker.reversals(eventLog, toNumber);
   }
 
   /// The current state of the entity, and the transition from it of an event of the type triggered on it, or null if
