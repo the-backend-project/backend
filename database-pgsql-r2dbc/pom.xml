@@ -14,43 +14,7 @@
 
   <properties>
     <java.module.name>com.github.thxmasj.backend.database.pgsql.r2dbc</java.module.name>
-    <!-- The tests run on SQL Server unless -Ddatabase=pgsql-r2dbc -->
-    <skipTests>true</skipTests>
   </properties>
-
-  <build>
-    <plugins>
-      <plugin>
-        <!-- Runs the tests of the core module that need a database, on PostgreSQL through R2DBC -->
-        <artifactId>maven-surefire-plugin</artifactId>
-        <configuration>
-          <dependenciesToScan>com.github.thxmasj.backend:core:test-jar:tests</dependenciesToScan>
-          <!-- The other tests of the core module are in packages of its named module, which are not found on the class path -->
-          <includes>com/github/thxmasj/backend/core/test/**</includes>
-          <groups>database</groups>
-          <systemPropertyVariables>
-            <database>pgsql-r2dbc</database>
-          </systemPropertyVariables>
-        </configuration>
-      </plugin>
-    </plugins>
-  </build>
-
-  <profiles>
-    <profile>
-      <!-- The tests run on PostgreSQL through R2DBC -->
-      <id>pgsql-r2dbc</id>
-      <activation>
-        <property>
-          <name>database</name>
-          <value>pgsql-r2dbc</value>
-        </property>
-      </activation>
-      <properties>
-        <skipTests>false</skipTests>
-      </properties>
-    </profile>
-  </profiles>
 
   <dependencies>
     <dependency>
@@ -71,23 +35,6 @@
     <dependency>
       <groupId>io.r2dbc</groupId>
       <artifactId>r2dbc-pool</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>com.github.thxmasj.backend</groupId>
-      <artifactId>core</artifactId>
-      <version>${project.version}</version>
-      <type>test-jar</type>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>io.projectreactor</groupId>
-      <artifactId>reactor-test</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.junit.jupiter</groupId>
-      <artifactId>junit-jupiter</artifactId>
-      <scope>test</scope>
     </dependency>
   </dependencies>
 

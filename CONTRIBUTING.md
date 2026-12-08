@@ -24,7 +24,8 @@ The project aims for stable, robust and long-lived systems, and it judges change
 | Path                                                | Contains                                                                         |
 |-----------------------------------------------------|----------------------------------------------------------------------------------|
 | [core](core)                                        | The state machine, `TransitionModelBuilder` and the interface of the databases   |
-| [database-mssql](database-mssql), `database-pgsql-*` | The SQL and driver of each database, and the tests of core that need a database  |
+| [database-mssql](database-mssql), `database-pgsql-*` | The SQL and driver of each database                                              |
+| [core-database-tests](core-database-tests)          | Runs the tests of core that need a database, on the database of `-Ddatabase`     |
 | [http](http)                                        | HTTP messages and clients, shared by the inbox and the outbox                    |
 | [http-inbox](http-inbox), [http-outbox](http-outbox) | Receiving and sending HTTP requests as entities                                  |
 | [backoffice](backoffice)                            | The web application for looking into the entities of an application              |
@@ -58,7 +59,10 @@ them on PostgreSQL, start it with `bin/start-postgres.sh` and run the build with
 `-Ddatabase=pgsql-jdbc -pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams'`, or with
 `-Ddatabase=pgsql-r2dbc` or `-Ddatabase=pgsql-vertx` for its reactive drivers. The hello world demo runs on SQL Server
 only, and its backoffice and the doc-diagrams module depend on it, so all three are left out. The tests of the core module that
-need a database are run by the database modules, each on its own database.
+need a database are run by the core-database-tests module, on the database `-Ddatabase` names. No module depends on
+it, so the other modules don't wait for these tests, the longest of the build. Its test classes run at the same time,
+the methods of a class one after the other, so a new test class of core that needs a database must not share tables or
+other state with the others: give its schemas random names, as `Init.stateMachine` does.
 
 The modules are built in parallel, one thread per CPU core, as `.mvn/maven.config` sets `-T 1C`. Add `-T 1` to build
 them one after the other, e.g. to read the output of one module at a time.
@@ -69,7 +73,7 @@ A change seldom needs the whole build. To build and test only what it affects:
   to build and test the modules that depend on it too.
 - `-Dtest=HttpInboxTest -Dsurefire.failIfNoSpecifiedTests=false` runs only that test class, or
   `-Dtest='HttpInboxTest#whenRejected*'` some of its methods. The tests of the core module that need a database run in
-  the database modules, so run them with e.g. `-pl database-mssql -am -Dtest=ConditionalTriggerTest
+  core-database-tests, so run them with e.g. `-pl core-database-tests -am -Dtest=ConditionalTriggerTest
   -Dsurefire.failIfNoSpecifiedTests=false`.
 - `-rf :http-inbox` resumes a failed build from that module, once the modules before it are installed.
 

@@ -17,8 +17,8 @@ user-level instructions or memory.
   `-pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams'`. Check whether the port already answers before
   starting a database. In a Docker sandbox, where `HTTPS_PROXY` points to `gateway.docker.internal`, the databases run
   on the host (see [Working with coding agents](docs/coding-agents.md#initial-setup)): don't start
-  one, ask the user to if the tests can't connect. The tests of the core module that need a database are run by the
-  database modules.
+  one, ask the user to if the tests can't connect. The tests of the core module that need a database are run by
+  core-database-tests, in parallel.
 - After adding or upgrading a dependency or plugin, record the checksums as described in
   [Dependency checksums](CONTRIBUTING.md#dependency-checksums), with the Maven version CI uses as well as the local one
   if they differ. Different Maven versions write `.mvn/checksums/checksums.sha256` in different orders, so sort it with
