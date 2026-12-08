@@ -146,8 +146,8 @@ immediate triggers may differ, so a trigger of the first one may be drawn where 
 - An action is an asynchronous message to a lifeline of its own, for each entity and action, after the box of its
   transaction, as it is run after the transaction is committed. Its outcome comes back from that lifeline in a later
   transaction.
-- A rollback is followed by the triggers of the reverse transitions of the events it rolls back, in the colour of a
-  reversal, and the events rolled back are struck through.
+- A [rollback](transition-models.md#rolling-back-events) is followed by the triggers of the reverse transitions of
+  the events it rolls back, in the colour of a reversal, and the events rolled back are struck through.
 - The lifelines are in the order of the first message between two lifelines they take part in, so the diagram reads
   from left to right.
 
