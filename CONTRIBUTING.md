@@ -301,8 +301,12 @@ To use an agent in the sandbox from an editor that talks to agents over the
 ACP server in the sandbox with `sbx exec -i`. Each agent has a kit for this, which you add when creating the sandbox
 (a second `--kit`), or later with `sbx kit add <sandbox> <kit>`:
 
-- [.agents/sandbox/claude-acp](.agents/sandbox/claude-acp) adds Claude Code's adapter, `claude-agent-acp`, and Node.js
-  to run it.
+- Docker's [`docker.io/sbx/claude-acp`](https://hub.docker.com/r/sbx/claude-acp) adds Claude Code's adapter,
+  `claude-agent-acp`, and Node.js to run it. The adapter runs the sandbox's own `claude`, so ACP sessions have the same
+  version of Claude Code as the terminal UI. Use `docker.io/sbx/claude-acp:latest` rather than a pinned version, as for
+  Vibe's image: Docker publishes a release for each release of the adapter. A sandbox that has this repository's earlier
+  `claude-acp` kit must be removed with `sbx rm` and created again, then given its secrets, git user and kits as above:
+  both kits keep their metadata in `/usr/share/sandbox/kit/claude-acp`, so Docker's can't be added next to it.
 - [.agents/sandbox/vibe-acp](.agents/sandbox/vibe-acp) adds Vibe's server, `/opt/vibe-acp/vibe-acp`, in the release
   JetBrains Air uses. Vibe's image has an older `vibe-acp` of its own, which comes first on the PATH. The kit also makes
   `auto-approve` Vibe's default agent in the sandbox, as `vibe-acp` has no option for it.
