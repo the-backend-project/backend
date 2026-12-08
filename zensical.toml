@@ -10,6 +10,7 @@ nav = [
     { "Getting started" = "getting-started.md" },
     { "Design principles" = "principles.md" },
     { "Contributing" = "contributing.md" },
+    { "Coding agents in a sandbox" = "agent-sandbox.md" },
   ] },
   { "Architecture" = [
     { "Overview" = "architecture.md" },

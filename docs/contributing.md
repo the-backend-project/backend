@@ -31,6 +31,8 @@ covers the rest:
   locally, and
 * [working on issues with an agentic workflow](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#working-on-issues-with-a-coding-agent).
 
+How to run the coding agents in a Docker Sandbox is on a page of its own, [Coding agents in a sandbox](agent-sandbox.md).
+
 The conventions for code, documentation and Git are in
 [AGENTS.md](https://github.com/the-backend-project/backend/blob/main/AGENTS.md). Coding agents follow them, and so do
 human contributors.
