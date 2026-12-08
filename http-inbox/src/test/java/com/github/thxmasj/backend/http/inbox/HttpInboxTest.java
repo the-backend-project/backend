@@ -71,6 +71,7 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -83,6 +84,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.junit.jupiter.api.BeforeAll;
@@ -135,6 +138,11 @@ public class HttpInboxTest {
                         // :(((").on(inboxExchange).identifiedBy(entityIdFromSession())
                         .trigger(Process0Outbox.requestDispatched()).with(_ -> requestMessage("/process/0")).on(Process0Outbox).identifiedBy(newEntityId())
                 )
+                .output(),
+            // Waits for an outbox request which is held until the test releases it, sent with the id of the lamp
+            onEvent(HeldExternalProcessingRequested).to(Processing)
+                .assemble(TransitionContext::eventReference)
+                .trigger(Process3Outbox.requestDispatched()).with(reference -> requestMessage("/held/" + reference.entityId())).on(Process3Outbox).identifiedBy(newEntityId())
                 .output(),
             onEvent(SubsystemUnavailableProcessingRequested).to(Unreachable)
                 .assemble(TransitionContext::eventReference)
@@ -247,6 +255,10 @@ public class HttpInboxTest {
       LongExternalProcessingRequested = EventType.of(
           "Long external processing requested",
           UUID.fromString("6ebcbbec-5bbc-4c05-96fd-41ad0bbc097a")
+      ),
+      HeldExternalProcessingRequested = EventType.of(
+          "Held external processing requested",
+          UUID.fromString("fabe0320-94ab-4925-9fb1-e8d7be3a1ec5")
       );
   static EventType<Void, Void>
       LampSwitchedOn = EventType.of("Lamp switched on", UUID.fromString("5e9a8a9d-6a21-41cf-82dc-857fe1e4c4e0")),
@@ -379,6 +391,9 @@ public class HttpInboxTest {
       withBody("PUT .*/long-external/.*")
           .process(LongExternalProcessingRequested, Lamp, _ -> null, newEntity())
           .build("LongExternalRequest", UUID.fromString("721fedb2-e715-4c4d-a8fb-e2cdb16f86e5")),
+      withBody("PUT .*/held-external/.*")
+          .process(HeldExternalProcessingRequested, Lamp, _ -> null, newEntity())
+          .build("HeldExternalRequest", UUID.fromString("f6a9ff50-4a6f-44bc-9f8b-f6a7f7bf9070")),
       withBody("PUT .*/rejected/.*")
           .deduplicateOn(parseMessageId("PUT .*/rejected/(.*)", 1))
           .process(AlwaysRejectedEventSubmitted, Lamp, newEntity())
@@ -405,6 +420,10 @@ public class HttpInboxTest {
 
 
   private static final String schema = UUID.randomUUID().toString();
+  /// The outbox request sent to `/held/<lamp id>`: the id of its lamp, told when it arrives, and its release, until
+  /// which it isn't answered
+  private record Held(CompletableFuture<UUID> lampId, CompletableFuture<Void> released) {}
+  private static final AtomicReference<Held> held = new AtomicReference<>();
   private static HttpInbox inbox;
   private static StateMachine stateMachine;
   private static HttpServer server;
@@ -413,6 +432,21 @@ public class HttpInboxTest {
   public static void setUp() throws IOException {
     server = Init.httpServer();
     Init.addDelayContext(server, "/long-process", Duration.ofSeconds(10));
+    // Answered once released, from another thread, so that the server's one thread goes on with other requests
+    server.createContext("/held/", exchange -> {
+      Held request = held.get();
+      request.lampId().complete(UUID.fromString(exchange.getRequestURI().getPath().substring("/held/".length())));
+      request.released().orTimeout(30, TimeUnit.SECONDS).exceptionally(_ -> null).thenRunAsync(() -> {
+        try {
+          exchange.sendResponseHeaders(200, 0);
+          exchange.getResponseBody().close();
+        } catch (IOException e) {
+          throw new UncheckedIOException(e);
+        } finally {
+          exchange.close();
+        }
+      });
+    });
     Init.addDelayContext(server, "/process", uri -> Duration.ofMillis(Long.parseLong(uri.getPath().substring("/process/".length()))));
     Process0Outbox = HttpOutboxRequest.atMostOnce()
         .requestPayloadType(DataType.none())
@@ -833,6 +867,65 @@ public class HttpInboxTest {
     } finally {
       listener.disposeNow();
     }
+  }
+
+  /// A request whose event the state of its lamp rejects while the outbox request the lamp sent is pending is tried
+  /// again only until a second before the response timeout, counted from when the request was received, filters
+  /// included, so that the client gets the rejection, not 504 Gateway Timeout (#430). The outbox request is held
+  /// until the end of the test, so that the lamp stays in its state.
+  @Test
+  public void whenEventIsRejectedWhileAnActionIsPendingOverHttpThenTheRejectionIsAnsweredWithinTheResponseTimeout() throws Exception {
+    Held heldRequest = new Held(new CompletableFuture<>(), new CompletableFuture<>());
+    held.set(heldRequest);
+    DisposableServer listener = new HttpInboxListener(stateMachine, inbox, Duration.ofMillis(2500))
+        // Takes a second of the response timeout before the request reaches the inbox
+        .filter((request, next) -> Mono.delay(Duration.ofSeconds(1)).then(next.apply(request)))
+        .listen(0);
+    try {
+      // The lamp is processing, waiting for the response to its outbox request
+      assertNotNull(stateMachine.onEvent(
+              inbox.trigger(),
+              new HttpRequest<>(PUT, URI.create("/held-external/" + UUID.randomUUID()), Headers.of(), "Hello!".getBytes())
+          )
+          .blockFirst(Duration.ofSeconds(5)));
+      UUID lampId = heldRequest.lampId().get(10, TimeUnit.SECONDS);
+
+      long start = System.nanoTime();
+      HttpResponse<byte[]> response = new NettyHttpClient(new NettyHttpClientBuilder().build())
+          .exchange(new HttpRequest<>(
+              PUT,
+              URI.create("http://localhost:" + listener.port() + "/zero/" + lampId),
+              Headers.of(),
+              null
+          ))
+          .block(Duration.ofSeconds(10));
+      Duration took = Duration.ofNanos(System.nanoTime() - start);
+
+      assertNotNull(response);
+      assertEquals(422, response.statusCode(), new String(response.body() == null ? new byte[0] : response.body()));
+      assertThat(ProblemDetail.parse(response.body()).detail()).contains("rejected for state [Processing]");
+      assertTrue(took.compareTo(Duration.ofMillis(2500)) < 0, "Took " + took);
+
+      // Once the outbox request is answered, the lamp is switched on, and accepts the request
+      heldRequest.released().complete(null);
+      HttpResponse<byte[]> accepted = HttpMessageParser.parseResponse(onRequest(PUT, URI.create("/zero/" + lampId), null).data());
+      assertEquals(201, accepted.statusCode());
+    } finally {
+      heldRequest.released().complete(null);
+      listener.disposeNow();
+    }
+  }
+
+  /// A response timeout too long to be told in nanoseconds, as for no timeout, is taken as it is
+  @Test
+  public void whenResponseTimeoutIsCenturiesOverHttpThenResponse() throws IOException {
+    exchangeOverHttp(new HttpInboxListener(stateMachine, inbox, Duration.ofSeconds(Long.MAX_VALUE)), Headers.of());
+  }
+
+  @Test
+  public void negativeResponseTimeoutIsRejected() {
+    assertThatThrownBy(() -> new HttpInboxListener(stateMachine, inbox, Duration.ofSeconds(-1)))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test

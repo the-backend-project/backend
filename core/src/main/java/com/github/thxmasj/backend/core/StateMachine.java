@@ -100,15 +100,40 @@ public class StateMachine implements AutoCloseable {
   /// action, is retried as it triggered an event which the state of its entity rejects, but may accept shortly (see
   /// [RejectedEvent#canRetry()]), whatever the timeouts of the actions which may change the states
   private static final Duration MAX_RETRY_DURATION = Duration.ofSeconds(10);
+  /// The time before the end of the timeout given to [#onEvent(Immediate, Object, Duration)] at which the processing
+  /// of the event stops being retried for a rejection which may be accepted shortly, so that the last attempt, which
+  /// handles the rejection, comes before the caller gives up
+  private static final Duration RETRY_MARGIN = Duration.ofSeconds(1);
+  /// The longest timeout of a caller taken into account, as one this long doesn't shorten the retries
+  private static final Duration MAX_CALLER_TIMEOUT = Duration.ofDays(1);
   /// The key in the Reactor context of the [System#nanoTime()] until which the processing of an event is retried as it
   /// triggered an event which may be accepted shortly. The whole event is processed again, from a new timestamp and
   /// the event logs as they are then, so that a transaction isn't stored with the timestamp of its first attempt. The
   /// outcome of an action, which is processed apart, has a deadline of its own.
   static final String RETRY_DEADLINE = "RetryDeadline";
+  /// The key in the Reactor context of the [CallerDeadline] of the caller of [#onEvent(Immediate, Object, Duration)],
+  /// which bounds the retries of the processing of its event, and of the outcomes of the actions it triggers, whose
+  /// events reach the caller too, while the caller waits
+  static final String CALLER_DEADLINE = "CallerDeadline";
+
+  /// When the caller of [#onEvent(Immediate, Object, Duration)] gives up, by [System#nanoTime()], and whether it still
+  /// waits for the events, which it stops doing once its flux ends, e.g. as it cancelled it after the event it waited
+  /// for, as the HTTP inbox listener does
+  record CallerDeadline(long deadline, AtomicBoolean subscribed) {
+
+    CallerDeadline(long deadline) {
+      this(deadline, new AtomicBoolean(true));
+    }
+
+    /// Whether the caller still waits: its flux hasn't ended, and its timeout hasn't passed
+    boolean isWaiting(long now) {
+      return subscribed.get() && deadline - now > 0;
+    }
+
+  }
   /// The key in the Reactor context of the response sinks of the calls of [#onEvent(Immediate, Object)] the processing
   /// is part of, by the id of the entity whose stored events are emitted to each, also those stored with the outcomes
-  /// of actions, whose processing gets a context with the sinks only. A call made by an action, or by the processing
-  /// of another call, adds its sink to those of the calls it is part of.
+  /// of actions, whose processing gets a context with the sinks only.
   private static final String RESPONSE_SINKS = "ResponseSinks";
   /// The action run, and whose outcome is processed, in the context, see [OutcomeOf]
   private static final String OUTCOME_OF = "OutcomeOf";
@@ -533,12 +558,64 @@ public class StateMachine implements AutoCloseable {
   /// triggered by the transition, or by the transition of the action's outcome, and a transition may be calculated
   /// several times for one event (see the docs on event triggers).
   public <T, I, O> Flux<Event<?>> onEvent(Immediate<T, I, O> eventTrigger, T input) {
+    return onEventWithin(eventTrigger, input, null);
+  }
+
+  /// Triggers the event as [#onEvent(Immediate, Object)], for a caller which waits for the events no longer than the
+  /// timeout, e.g. that of the response to an HTTP request. A rejection of an event the processing triggers, which may
+  /// be accepted shortly (see [RejectedEvent#canRetry()]), is retried until a second before the timeout passes, if that
+  /// is sooner than otherwise, so that the transition handles the rejection before the caller gives up, instead of the
+  /// caller timing out. With a timeout of a second or less, the rejection is handled at once. So is the processing of
+  /// the outcome of an action the event triggers, whose events reach the caller too, if the caller is still waiting
+  /// when the outcome is processed: its timeout hasn't passed, and the returned flux hasn't ended, e.g. been cancelled
+  /// after the event the caller waited for. The random delay before a processing is done again as another transaction
+  /// stored an event first is drawn from the time the caller has left. The timeout itself is up to the caller: the
+  /// events aren't cut off when it passes. A null timeout fails the returned flux with a [NullPointerException], and a
+  /// negative one with an [IllegalArgumentException].
+  public <T, I, O> Flux<Event<?>> onEvent(Immediate<T, I, O> eventTrigger, T input, Duration timeout) {
+    if (timeout == null)
+      return Flux.error(new NullPointerException("timeout"));
+    if (timeout.isNegative())
+      return Flux.error(new IllegalArgumentException("The timeout " + timeout + " is negative"));
+    return onEventWithin(eventTrigger, input, timeout);
+  }
+
+  /// Triggers the event, retrying a rejection which may be accepted shortly for at most [#MAX_RETRY_DURATION], or
+  /// until [#RETRY_MARGIN] before the caller's timeout, if it gave one and that is sooner
+  private <T, I, O> Flux<Event<?>> onEventWithin(Immediate<T, I, O> eventTrigger, T input, @Nullable Duration timeout) {
     EntityType target = eventTrigger.entityType();
     if (target != null && !(target instanceof EntityTypeGroup) && !runs(target))
       return Flux.error(resolved.notRun(target, "the state machine"));
-    return Flux.defer(() -> onEvent(eventTrigger.correlationId(input), eventTrigger, input, null))
-        // Outside the retry of the event on the event number, so its attempts share the deadline
-        .contextWrite(ctx -> ctx.put(RETRY_DEADLINE, System.nanoTime() + MAX_RETRY_DURATION.toNanos()));
+    return Flux.defer(() -> {
+      long now = System.nanoTime();
+      if (timeout == null)
+        return Flux.defer(() -> onEvent(eventTrigger.correlationId(input), eventTrigger, input, null))
+            // Outside the retry of the event on the event number, so its attempts share the deadline. Not bounded by
+            // the deadline of another caller, whose context this one isn't called in anyway.
+            .contextWrite(ctx -> ctx.delete(CALLER_DEADLINE).put(RETRY_DEADLINE, now + MAX_RETRY_DURATION.toNanos()));
+      // Longer timeouts make no difference to the retries, and would overflow
+      Duration callerTimeout = timeout.compareTo(MAX_CALLER_TIMEOUT) < 0 ? timeout : MAX_CALLER_TIMEOUT;
+      Duration retryDuration = callerTimeout.minus(RETRY_MARGIN);
+      var caller = new CallerDeadline(now + callerTimeout.toNanos());
+      return Flux.defer(() -> onEvent(eventTrigger.correlationId(input), eventTrigger, input, null))
+          .contextWrite(ctx -> ctx
+              .put(CALLER_DEADLINE, caller)
+              .put(RETRY_DEADLINE, now + Math.clamp(retryDuration.toNanos(), 0, MAX_RETRY_DURATION.toNanos())))
+          // The caller no longer waits once its flux ends, so that the outcomes processed after that aren't bounded
+          .doFinally(_ -> caller.subscribed().set(false));
+    });
+  }
+
+  /// The deadline of the retries of the processing of the outcome of an action, starting now: [#MAX_RETRY_DURATION]
+  /// from now, or [#RETRY_MARGIN] before the deadline of the caller whose event triggered the action (see
+  /// [#CALLER_DEADLINE]), if that is sooner and the caller is still waiting. Once the caller has given up or has its
+  /// events, the outcome is retried as long as any other.
+  static long outcomeRetryDeadline(long now, @Nullable CallerDeadline caller) {
+    long deadline = now + MAX_RETRY_DURATION.toNanos();
+    if (caller == null || !caller.isWaiting(now))
+      return deadline;
+    long beforeCaller = caller.deadline() - RETRY_MARGIN.toNanos();
+    return beforeCaller - deadline < 0 ? beforeCaller : deadline;
   }
 
   /// Whether the state machine runs the entity type, the same instance as it was given or found. Another instance
@@ -1424,7 +1501,9 @@ public class StateMachine implements AutoCloseable {
   /// processing with a deadline is done again for such a rejection, not that of a worker's trigger, which has none. No
   /// delay goes past the deadline, so the last attempt comes after it, and handles the rejection. A rejection which
   /// may be accepted shortly can come after the deadline too, if it passed while the attempt read the log, which is
-  /// done again once at once, for the transition to handle the rejection, not passed on unhandled.
+  /// done again once at once, for the transition to handle the rejection, not passed on unhandled. For a caller which
+  /// gave a timeout and still waits (see [#CALLER_DEADLINE]), the delay after a conflict is drawn from the time it has
+  /// left, so that the rejection is handled before the caller gives up (see [#conflictDelay(CallerDeadline, long)]).
   static Retry retry() {
     return Retry.from(signals -> {
       var conflicts = new AtomicInteger();
@@ -1438,15 +1517,31 @@ public class StateMachine implements AutoCloseable {
             && ctx.getOrDefault(RETRY_DEADLINE, null) instanceof Long deadline
             && ((left = deadline - System.nanoTime()) > 0 || afterDeadline.getAndIncrement() < 1))
           delay = Duration.ofNanos(Math.clamp(left, 0, retryDelay(rejections.getAndIncrement()).toNanos()));
-        else if (failure instanceof EventAlreadyExists && conflicts.getAndIncrement() < 3)
+        else if (failure instanceof EventAlreadyExists && conflicts.getAndIncrement() < 3) {
           // Avoid the "Thundering Herd" problem
-          delay = Duration.ofMillis(ThreadLocalRandom.current().nextLong(1000));
+          delay = conflictDelay(ctx.getOrDefault(CALLER_DEADLINE, null), System.nanoTime());
+        }
         else
           return Mono.error(failure);
         Debug.log(System.currentTimeMillis() + ": Retrying (" + (signal.totalRetries() + 1) + ") due to " + failure.getMessage());
         return Mono.delay(delay);
       }));
     });
+  }
+
+  /// The delay before a processing is done again as another transaction stored an event first: random, so that the
+  /// processings which conflicted don't conflict again, from up to a second. For a caller with a timeout which still
+  /// waits (see [#CALLER_DEADLINE]), it is drawn from up to [#RETRY_MARGIN] before its deadline, if that is sooner, so
+  /// that the last attempt ends before the caller gives up, or from up to half the time it has left once that is less
+  /// than the margin, so that the processings keep apart until then too.
+  static Duration conflictDelay(@Nullable CallerDeadline caller, long now) {
+    long window = Duration.ofSeconds(1).toNanos();
+    if (caller != null && caller.isWaiting(now)) {
+      long left = caller.deadline() - now;
+      long beforeMargin = left - RETRY_MARGIN.toNanos();
+      window = Math.min(window, beforeMargin > 0 ? beforeMargin : left / 2);
+    }
+    return Duration.ofNanos(window > 0 ? ThreadLocalRandom.current().nextLong(window) : 0);
   }
 
   /// The delay before retry number `retries + 1` of processing an event which triggered an event rejected for the
@@ -1713,8 +1808,9 @@ public class StateMachine implements AutoCloseable {
                       actionTriggers(transitionStep).forEach(actionTrigger ->
                           // A processing of its own, with the caller's context, e.g. its correlation id and response
                           // sinks, so that the events of the outcome reach the callers, but without the deadline of the
-                          // processing which triggered the action, as the outcome's processing gets one of its own, and
-                          // with the action, which isn't pending for its own run and outcome
+                          // processing which triggered the action, as the outcome's processing gets one of its own,
+                          // bounded by the deadline of a caller still waiting (see CALLER_DEADLINE), and with the
+                          // action, which isn't pending for its own run and outcome
                           triggerAction(actionTrigger, correlationId, transitionStep)
                               .contextWrite(Context.of(ctx).delete(RETRY_DEADLINE).put(OUTCOME_OF, new OutcomeOf(actionTrigger.action(), stored)))
                               .subscribe());
@@ -1774,8 +1870,11 @@ public class StateMachine implements AutoCloseable {
             )
             .retryWhen(retry())
             // A deadline of its own, from when the outcome is processed, not that of the event which triggered the
-            // action, whose context the outcome is processed in
-            .contextWrite(ctx -> ctx.put(RETRY_DEADLINE, System.nanoTime() + MAX_RETRY_DURATION.toNanos()))
+            // action, whose context the outcome is processed in, but before the caller of that event gives up
+            .contextWrite(ctx -> ctx.put(
+                RETRY_DEADLINE,
+                outcomeRetryDeadline(System.nanoTime(), ctx.getOrDefault(CALLER_DEADLINE, null))
+            ))
         );
   }
 

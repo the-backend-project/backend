@@ -44,6 +44,13 @@ StateMachine stateMachine = new StateMachine(inbox.entityTypes(), dataSource, sc
 DisposableServer server = new HttpInboxListener(stateMachine, inbox).listen(port);
 ```
 
+The listener answers 504 Gateway Timeout if the response isn't given within its response timeout, counted from when the
+request is received, filters included, 30 seconds unless another is given to the constructor, as in `new
+HttpInboxListener(stateMachine, inbox, Duration.ofSeconds(5))`. An event triggered by the processing of the request, or
+of the outcome of an action the request triggers, which is rejected but may be accepted shortly, is tried again only
+until a second before the response timeout passes, so that the transition handles the rejection, and the client gets its
+response rather than the timeout (see [processing an event](entities.md#processing-an-event)).
+
 An inbox request declares the custom responses its own processes give, and no others. The inbox checks this per request,
 when its `entityTypes()` are first asked for, e.g. by the state machine, rather than when it is created, so that the
 inbox may be a constant declared before the entity types of the application. It starts from the event of each process on

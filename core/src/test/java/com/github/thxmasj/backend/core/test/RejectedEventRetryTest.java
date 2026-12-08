@@ -479,6 +479,96 @@ public class RejectedEventRetryTest {
     }
   }
 
+  /// A caller which waits no longer than a timeout gets the rejection a second before the timeout passes, not after
+  /// the usual 10 s of retries, so that the transition handles it before the caller gives up (#430)
+  @Test
+  public void eventRejectedWhileTheOutcomeOfAnActionIsPendingIsTriedAgainUntilASecondBeforeTheCallersTimeout() {
+    String correlationId = UUID.randomUUID().toString();
+    Reads reads = new Reads();
+    // The outcome of the action is held until the end of the test, so it is pending when the event is triggered
+    CompletableFuture<Void> released = new CompletableFuture<>();
+    StateMachine machine = Init.stateMachine(
+        UUID.randomUUID().toString(),
+        List.of(Gate, Visitor),
+        reads.counting(Init.client()),
+        Clock.systemUTC(),
+        new Logger("Test"),
+        keys -> keys.contains(correlationId + "-" + Opened.id()) ? Mono.fromFuture(released) : Mono.empty()
+    );
+    UUID gateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
+    machine.onEvent(trigger(OpeningRequested, Gate, gateId).withCorrelationId(correlationId), "open").blockFirst(Duration.ofSeconds(20));
+    int readsBefore = reads.of(gateId);
+
+    try {
+      long start = System.nanoTime();
+      RejectedEvent rejected = assertThrows(
+          RejectedEvent.class,
+          () -> machine.onEvent(trigger(Arrived, Visitor), gateId, Duration.ofSeconds(3)).blockFirst(Duration.ofSeconds(20))
+      );
+      Duration took = Duration.ofNanos(System.nanoTime() - start);
+
+      assertEquals(Passed, rejected.eventType());
+      assertFalse(rejected.canRetry());
+      // Tried again, with delays of up to half a second and then up to a second, until two seconds have passed. The
+      // last attempt then handles the rejection, which takes a moment more, but far less than the usual 10 s of retries.
+      assertTrue(reads.of(gateId) > readsBefore + 2, "Read " + (reads.of(gateId) - readsBefore) + " times");
+      assertTrue(took.compareTo(Duration.ofSeconds(2)) >= 0, "Took " + took);
+      assertTrue(took.compareTo(Duration.ofSeconds(6)) < 0, "Took " + took);
+    } finally {
+      released.complete(null);
+    }
+  }
+
+  /// With a timeout of a second or less, the rejection is handled at once
+  @Test
+  public void eventRejectedWhileTheOutcomeOfAnActionIsPendingIsNotTriedAgainWithinAShortTimeout() {
+    String correlationId = UUID.randomUUID().toString();
+    Reads reads = new Reads();
+    CompletableFuture<Void> released = new CompletableFuture<>();
+    StateMachine machine = Init.stateMachine(
+        UUID.randomUUID().toString(),
+        List.of(Gate, Visitor),
+        reads.counting(Init.client()),
+        Clock.systemUTC(),
+        new Logger("Test"),
+        keys -> keys.contains(correlationId + "-" + Opened.id()) ? Mono.fromFuture(released) : Mono.empty()
+    );
+    UUID gateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
+    machine.onEvent(trigger(OpeningRequested, Gate, gateId).withCorrelationId(correlationId), "open").blockFirst(Duration.ofSeconds(20));
+    int readsBefore = reads.of(gateId);
+
+    try {
+      RejectedEvent rejected = assertThrows(
+          RejectedEvent.class,
+          () -> machine.onEvent(trigger(Arrived, Visitor), gateId, Duration.ofSeconds(1)).blockFirst(Duration.ofSeconds(20))
+      );
+
+      assertEquals(Passed, rejected.eventType());
+      assertFalse(rejected.canRetry());
+      assertEquals(readsBefore + 1, reads.of(gateId));
+    } finally {
+      released.complete(null);
+    }
+  }
+
+  @Test
+  public void negativeOrNullTimeoutFailsTheFlux() {
+    StateMachine machine = Init.stateMachine(
+        UUID.randomUUID().toString(),
+        List.of(Gate, Visitor),
+        Init.client(),
+        Clock.systemUTC(),
+        new Logger("Test"),
+        _ -> Mono.empty()
+    );
+
+    // Through the flux, as a target the state machine doesn't run is
+    var negative = machine.onEvent(trigger(Arrived, Visitor), UUID.randomUUID(), Duration.ofSeconds(-1));
+    assertThrows(IllegalArgumentException.class, () -> negative.blockFirst(Duration.ofSeconds(20)));
+    var none = machine.onEvent(trigger(Arrived, Visitor), UUID.randomUUID(), null);
+    assertThrows(NullPointerException.class, () -> none.blockFirst(Duration.ofSeconds(20)));
+  }
+
   /// A worker doesn't wait for the outcome of a pending action, but lets the transition handle the rejection at once,
   /// which isn't a failure, and the delayed trigger is done with
   @Test
