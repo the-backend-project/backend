@@ -552,7 +552,7 @@ public class RejectedEventRetryTest {
   }
 
   @Test
-  public void negativeTimeoutFailsTheFlux() {
+  public void negativeOrNullTimeoutFailsTheFlux() {
     StateMachine machine = Init.stateMachine(
         UUID.randomUUID().toString(),
         List.of(Gate, Visitor),
@@ -563,8 +563,10 @@ public class RejectedEventRetryTest {
     );
 
     // Through the flux, as a target the state machine doesn't run is
-    var flux = machine.onEvent(trigger(Arrived, Visitor), UUID.randomUUID(), Duration.ofSeconds(-1));
-    assertThrows(IllegalArgumentException.class, () -> flux.blockFirst(Duration.ofSeconds(20)));
+    var negative = machine.onEvent(trigger(Arrived, Visitor), UUID.randomUUID(), Duration.ofSeconds(-1));
+    assertThrows(IllegalArgumentException.class, () -> negative.blockFirst(Duration.ofSeconds(20)));
+    var none = machine.onEvent(trigger(Arrived, Visitor), UUID.randomUUID(), null);
+    assertThrows(NullPointerException.class, () -> none.blockFirst(Duration.ofSeconds(20)));
   }
 
   /// A worker doesn't wait for the outcome of a pending action, but lets the transition handle the rejection at once,

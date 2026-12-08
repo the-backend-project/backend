@@ -118,8 +118,7 @@ public class StateMachine implements AutoCloseable {
   static final String CALLER_DEADLINE = "CallerDeadline";
   /// The key in the Reactor context of the response sinks of the calls of [#onEvent(Immediate, Object)] the processing
   /// is part of, by the id of the entity whose stored events are emitted to each, also those stored with the outcomes
-  /// of actions, whose processing gets a context with the sinks only. A call made by an action, or by the processing
-  /// of another call, adds its sink to those of the calls it is part of.
+  /// of actions, whose processing gets a context with the sinks only.
   private static final String RESPONSE_SINKS = "ResponseSinks";
   /// The action run, and whose outcome is processed, in the context, see [OutcomeOf]
   private static final String OUTCOME_OF = "OutcomeOf";
@@ -555,9 +554,11 @@ public class StateMachine implements AutoCloseable {
   /// processing of the outcome of an action the event triggers, whose events reach the caller too, as long as the
   /// timeout hasn't passed when the outcome is processed, and a processing done again as another transaction stored
   /// an event first isn't delayed past that time either. The timeout itself is up to the caller: the events aren't cut
-  /// off when it passes. A negative timeout fails the returned flux with an [IllegalArgumentException].
+  /// off when it passes. A null timeout fails the returned flux with a [NullPointerException], and a negative one
+  /// with an [IllegalArgumentException].
   public <T, I, O> Flux<Event<?>> onEvent(Immediate<T, I, O> eventTrigger, T input, Duration timeout) {
-    Objects.requireNonNull(timeout, "timeout");
+    if (timeout == null)
+      return Flux.error(new NullPointerException("timeout"));
     if (timeout.isNegative())
       return Flux.error(new IllegalArgumentException("The timeout " + timeout + " is negative"));
     return onEventWithin(eventTrigger, input, timeout);
@@ -1481,7 +1482,7 @@ public class StateMachine implements AutoCloseable {
   /// may be accepted shortly can come after the deadline too, if it passed while the attempt read the log, which is
   /// done again once at once, for the transition to handle the rejection, not passed on unhandled. For a caller which
   /// gave a timeout (see [#CALLER_DEADLINE]), the delay after a conflict doesn't go past the deadline either, so that
-  /// the rejection is handled before the caller gives up.
+  /// the rejection is handled before the caller gives up (see [#conflictDelay(long, Long, long)]).
   static Retry retry() {
     return Retry.from(signals -> {
       var conflicts = new AtomicInteger();
@@ -1498,11 +1499,7 @@ public class StateMachine implements AutoCloseable {
         else if (failure instanceof EventAlreadyExists && conflicts.getAndIncrement() < 3) {
           // Avoid the "Thundering Herd" problem
           long random = Duration.ofMillis(ThreadLocalRandom.current().nextLong(1000)).toNanos();
-          delay = Duration.ofNanos(
-              ctx.hasKey(CALLER_DEADLINE) && ctx.getOrDefault(RETRY_DEADLINE, null) instanceof Long deadline
-                  ? Math.clamp(deadline - System.nanoTime(), 0, random)
-                  : random
-          );
+          delay = conflictDelay(random, ctx.getOrDefault(CALLER_DEADLINE, null), System.nanoTime());
         }
         else
           return Mono.error(failure);
@@ -1510,6 +1507,16 @@ public class StateMachine implements AutoCloseable {
         return Mono.delay(delay);
       }));
     });
+  }
+
+  /// The delay before a processing is done again as another transaction stored an event first: the random delay, but
+  /// for a caller with a timeout which is still waiting, not past [#RETRY_MARGIN] before its deadline (see
+  /// [#CALLER_DEADLINE]), so that the last attempt ends before the caller gives up. Several processings which conflict
+  /// thereby keep apart for as long as the caller can wait.
+  static Duration conflictDelay(long randomNanos, @Nullable Long callerDeadline, long now) {
+    if (callerDeadline == null || callerDeadline - now <= 0)
+      return Duration.ofNanos(randomNanos);
+    return Duration.ofNanos(Math.clamp(callerDeadline - RETRY_MARGIN.toNanos() - now, 0, randomNanos));
   }
 
   /// The delay before retry number `retries + 1` of processing an event which triggered an event rejected for the

@@ -63,11 +63,11 @@ public class ProcessingRetryTest {
     assertEquals(3, attempts(Context.of(StateMachine.RETRY_DEADLINE, System.nanoTime() + Duration.ofMillis(100).toNanos())));
   }
 
-  /// A processing done again as another transaction stored an event first, for a caller which gave a timeout whose
-  /// retry deadline has passed, is done again at once, not after a random delay of up to a second, so that it ends
-  /// before the caller gives up (#430). It is still done again at most three times.
+  /// A processing done again as another transaction stored an event first, for a caller with a timeout which is
+  /// about to give up, is done again at once, not after a random delay of up to a second, so that it ends before the
+  /// caller gives up (#430). It is still done again at most three times.
   @Test
-  public void processingOfACallerWithATimeoutIsDoneAgainAfterAConflictNotPastItsDeadline() {
+  public void processingOfACallerAboutToGiveUpIsDoneAgainAfterAConflictAtOnce() {
     var attempts = new AtomicInteger();
     var conflict = new EventAlreadyExists(new RuntimeException("Conflict"));
     long start = System.nanoTime();
@@ -79,7 +79,7 @@ public class ProcessingRetryTest {
             })
             .retryWhen(StateMachine.retry())
             .contextWrite(Context.of(
-                StateMachine.CALLER_DEADLINE, start + Duration.ofSeconds(1).toNanos(),
+                StateMachine.CALLER_DEADLINE, start + Duration.ofMillis(500).toNanos(),
                 StateMachine.RETRY_DEADLINE, start - 1
             ))
             .block(Duration.ofSeconds(20))
@@ -88,6 +88,24 @@ public class ProcessingRetryTest {
     assertSame(conflict, failure);
     assertEquals(4, attempts.get());
     assertTrue(System.nanoTime() - start < Duration.ofMillis(200).toNanos());
+  }
+
+  /// The random delay after a conflict, which keeps conflicting processings apart, is kept as long as the caller can
+  /// wait for it, whatever the deadline of the retries of a rejection, and when there is no caller with a timeout
+  @Test
+  public void delayAfterAConflictIsRandomUnlessItGoesPastTheCallersDeadline() {
+    long now = System.nanoTime();
+    long millis = Duration.ofMillis(1).toNanos();
+    // No caller with a timeout
+    assertEquals(Duration.ofMillis(700), StateMachine.conflictDelay(700 * millis, null, now));
+    // A caller waiting much longer
+    assertEquals(Duration.ofMillis(700), StateMachine.conflictDelay(700 * millis, now + 20_000 * millis, now));
+    // A caller waiting 1.3 s more: not past a second before its deadline
+    assertEquals(Duration.ofMillis(300), StateMachine.conflictDelay(700 * millis, now + 1300 * millis, now));
+    // A caller waiting less than a second more
+    assertEquals(Duration.ZERO, StateMachine.conflictDelay(700 * millis, now + 500 * millis, now));
+    // A caller which has given up
+    assertEquals(Duration.ofMillis(700), StateMachine.conflictDelay(700 * millis, now - 1, now));
   }
 
   /// The outcome of an action is retried for 10 s, or until a second before the deadline of the caller whose event
