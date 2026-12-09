@@ -36,21 +36,21 @@ the application and on backoffice. See the [apps](apps.md) for complete applicat
 ## Layers
 
 The layers are packages, stacked below as they serve each other at runtime, each on the layers it uses. A box is a
-package, named in its top left corner, with the types it serves the layers above. Below the types, in italics, are the
-types of other modules that a layer passes on in its API, which is why its module requires them transitively. The lower
-a layer, the darker its shade, and a dashed border marks an internal package. The package `backend.core` is drawn twice,
-as the state machine and as the model, which share it for now.
+package, named in its top left corner, with the types it serves the layers above. Below them, in italics, are the types
+of the library's other modules that a layer passes on in its API, which its module therefore requires transitively. The
+lower a layer, the darker its shade, and a dashed border marks an internal package. The package `backend.core` is drawn
+twice, as the state machine and as the model, which share it for now.
 
 <div class="layers">
 <div class="package l1 w4"><div class="name">application</div><div class="types">entity types, transition models, data types</div></div>
-<div class="package l1 w8"><div class="name">backend.http.inbox</div><div class="types">HttpInbox, HttpInboxListener</div><div class="passes">passes on HttpRequest, HttpResponse (backend.http), HttpServer, DisposableServer (Reactor Netty), JWTClaimsSet (Nimbus)</div></div>
-<div class="package l2 w12"><div class="name">backend.core</div><div class="types">StateMachine, TransitionModelBuilder</div><div class="passes">passes on Mono, Flux (Reactor), DataSource (java.sql)</div></div>
+<div class="package l1 w8"><div class="name">backend.http.inbox</div><div class="types">HttpInbox, HttpInboxListener</div><div class="passes">passes on HttpRequest, HttpResponse, HttpDataType (backend.http), StateMachine, TransitionModel, EntityType, EventType, DataType (backend.core)</div></div>
+<div class="package l2 w12"><div class="name">backend.core</div><div class="types">StateMachine, TransitionModelBuilder</div></div>
 <div class="package l3 internal w12"><div class="name">backend.core.internal.database</div><div class="types">Storage, ChangeState, EventAlreadyExists</div></div>
-<div class="package l4 w12"><div class="name">backend.core.database</div><div class="types">Database, DatabaseClient, TableType</div><div class="passes">passes on Mono, Flux (Reactor), DataSource (java.sql)</div></div>
-<div class="package l5 w12"><div class="name">backend.core</div><div class="types">EntityType, EventType, Event, EventLog, DataType</div><div class="passes">passes on ObjectMapper (Jackson)</div></div>
+<div class="package l4 w12"><div class="name">backend.core.database</div><div class="types">Database, DatabaseClient, TableType</div></div>
+<div class="package l5 w12"><div class="name">backend.core</div><div class="types">EntityType, EventType, Event, EventLog, DataType</div></div>
 <div class="package l6 w3"><div class="name">backend.database.mssql</div><div class="types">MssqlDatabase, MssqlClient</div><div class="passes">passes on Database, DatabaseClient (backend.core.database)</div></div>
 <div class="package l6 w3"><div class="name">backend.database.pgsql.*</div><div class="types">PgsqlDatabase, PgsqlClient, ...</div><div class="passes">passes on Database, DatabaseClient (backend.core.database)</div></div>
-<div class="package l6 w6"><div class="name">backend.http.outbox</div><div class="types">AtLeastOnce, AtMostOnce</div><div class="passes">passes on HttpRequest, HttpResponse, HttpClient (backend.http)</div></div>
+<div class="package l6 w6"><div class="name">backend.http.outbox</div><div class="types">AtLeastOnce, AtMostOnce</div><div class="passes">passes on HttpRequest, HttpResponse, HttpClient (backend.http), TransitionModel, EntityType, EventType, EventLog, DataType (backend.core)</div></div>
 </div>
 
 The application and the inboxes are on top of the core module: they give it events, and an inbox triggers events on the
