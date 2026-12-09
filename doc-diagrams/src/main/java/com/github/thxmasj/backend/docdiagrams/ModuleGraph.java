@@ -109,12 +109,11 @@ final class ModuleGraph {
     return dot.append("}\n").toString();
   }
 
-  /// What the boxes and arrows mean, drawn in the graph as a box of its own
+  /// What the arrows mean, drawn in the graph as a box of its own, in a lighter colour and with rounded corners, so that
+  /// it isn't taken for a module
   private static final String LEGEND = "<table border=\"1\" cellborder=\"0\" cellspacing=\"0\" cellpadding=\"3\" "
-      + "bgcolor=\"#9bb08a\" color=\"#4b5320\" style=\"dashed\">"
+      + "bgcolor=\"#e3e8d0\" color=\"#4b5320\" style=\"rounded,dashed\">"
       + "<tr><td align=\"left\"><b>Legend</b></td></tr>"
-      + row("A box is a module, with the packages it exports,")
-      + row("and the services it uses or provides")
       + row("━━▶ requires transitive")
       + row("──▶ requires")
       + row("- - ▷ exports the package to the module, or to everyone")
