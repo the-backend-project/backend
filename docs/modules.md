@@ -32,6 +32,23 @@ share it. To create a schema or look into a database without a state machine, us
 API](testing.md). Why the internals stay behind the exports, and how the build checks it, is in
 [Layers and abstractions](principles.md#layers-and-abstractions).
 
+## The graph of the modules
+
+The graph below is drawn from the `module-info.java` of each module when the documentation is built, so it shows the
+modules as they are. A box is a module, with the packages it exports, in italics those it exports only to other modules
+of the library, and the services it uses or provides: core uses `Database` and `StorageProvider`, and a database module
+provides them, which is how the state machine finds its database. An arrow is a `requires`, bold if it is `requires
+transitive`, which gives the modules requiring this one the module it requires as well. The modules the library requires
+from elsewhere, such as Reactor, are left out, as are the apps.
+
+<object data="../images/com.github.thxmasj.backend.modules.svg" type="image/svg+xml"></object>
+
+[Open the graph of the modules in full size](images/com.github.thxmasj.backend.modules.svg)
+
+The graph shows which module may use which, at compile time. How the layers serve each other at runtime, where core
+calls the database modules and the outboxes through its interfaces, is shown in [Layers and
+abstractions](principles.md#layers-and-abstractions).
+
 ## Java version
 
 The libraries require Java 25, the latest long-term support (LTS) release, and are compiled for it. They use no

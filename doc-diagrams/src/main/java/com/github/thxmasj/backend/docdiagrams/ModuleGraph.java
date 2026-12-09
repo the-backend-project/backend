@@ -1,0 +1,128 @@
+package com.github.thxmasj.backend.docdiagrams;
+
+import static java.util.stream.Collectors.joining;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.lang.module.ModuleDescriptor;
+import java.lang.module.ModuleDescriptor.Exports;
+import java.lang.module.ModuleDescriptor.Provides;
+import java.lang.module.ModuleDescriptor.Requires;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
+import java.util.jar.JarFile;
+import java.util.stream.Stream;
+
+/// The graph of the modules of the library, drawn from their `module-info.class` in the jars that doc-diagrams depends
+/// on, so it is never out of date. Each module is a box with what it exports, what it exports only to other modules
+/// of the library, and the services it uses or provides. An arrow is a `requires` between modules of the library, bold
+/// if it is `requires transitive`. The modules the library requires from elsewhere, such as Reactor, are left out, as
+/// are the apps, which aren't part of the library.
+final class ModuleGraph {
+
+  private static final String PREFIX = "com.github.thxmasj.";
+  private static final String LIBRARY = PREFIX + "backend.";
+  private static final Set<String> APPS = Set.of(
+      LIBRARY + "helloworld",
+      LIBRARY + "helloworld.backoffice",
+      LIBRARY + "identityprovider",
+      LIBRARY + "identityprovider.backoffice"
+  );
+
+  private final List<ModuleDescriptor> modules;
+
+  private ModuleGraph(List<ModuleDescriptor> modules) {
+    this.modules = modules;
+  }
+
+  /// The modules of the library among the jars in the directory
+  static ModuleGraph of(Path jars) throws IOException {
+    try (Stream<Path> files = Files.list(jars)) {
+      var modules = files
+          .filter(file -> file.toString().endsWith(".jar"))
+          .map(ModuleGraph::descriptor)
+          .flatMap(Stream::ofNullable)
+          .filter(module -> module.name().startsWith(LIBRARY) && !APPS.contains(module.name()))
+          .sorted(Comparator.comparing(ModuleDescriptor::name))
+          .toList();
+      if (modules.isEmpty())
+        throw new IOException("No modules of the library in " + jars.toAbsolutePath());
+      return new ModuleGraph(modules);
+    }
+  }
+
+  /// The descriptor of the module in the jar, or null if it isn't a module of its own, such as a library on the class
+  /// path, which would get an automatic module
+  private static ModuleDescriptor descriptor(Path jar) {
+    try (var file = new JarFile(jar.toFile())) {
+      var entry = file.getEntry("module-info.class");
+      if (entry == null)
+        return null;
+      try (var input = file.getInputStream(entry)) {
+        return ModuleDescriptor.read(input);
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /// The graph in the DOT language of Graphviz, in the colours of the other diagrams
+  String dot() {
+    var dot = new StringBuilder("""
+        digraph modules {
+          graph [rankdir=TB, nodesep=0.4, ranksep=0.6, fontname="Helvetica", bgcolor="transparent"]
+          node [shape=plain, fontname="Helvetica", fontsize=11]
+          edge [color="#4b5320", arrowsize=0.7]
+        """);
+    for (var module : modules)
+      dot.append("  \"").append(module.name()).append("\" [label=<").append(label(module)).append(">]\n");
+    for (var module : modules)
+      for (var requires : module.requires().stream().sorted().toList())
+        if (isLibrary(requires.name()))
+          dot.append("  \"").append(module.name()).append("\" -> \"").append(requires.name()).append('"')
+              .append(requires.modifiers().contains(Requires.Modifier.TRANSITIVE) ? " [penwidth=2.2]" : "")
+              .append('\n');
+    return dot.append("}\n").toString();
+  }
+
+  private boolean isLibrary(String name) {
+    return modules.stream().anyMatch(module -> module.name().equals(name));
+  }
+
+  private static String label(ModuleDescriptor module) {
+    var rows = new ArrayList<String>();
+    rows.add("<tr><td align=\"left\"><b>" + shortName(module.name()) + "</b></td></tr>");
+    for (Exports exports : module.exports().stream().sorted().toList()) {
+      if (exports.isQualified())
+        rows.add(row("<i>exports " + shortName(exports.source()) + " to " + exports.targets().size() + " "
+            + (exports.targets().size() == 1 ? "module" : "modules") + "</i>"));
+      else
+        rows.add(row("exports " + shortName(exports.source())));
+    }
+    if (!module.uses().isEmpty())
+      rows.add(row("uses " + module.uses().stream().sorted().map(ModuleGraph::simpleName).collect(joining(", "))));
+    if (!module.provides().isEmpty())
+      rows.add(row("provides " + module.provides().stream().map(Provides::service).sorted().map(ModuleGraph::simpleName)
+          .collect(joining(", "))));
+    return "<table border=\"1\" cellborder=\"0\" cellspacing=\"0\" cellpadding=\"3\" bgcolor=\"#9bb08a\" color=\"#4b5320\">"
+        + String.join("", rows) + "</table>";
+  }
+
+  private static String row(String text) {
+    return "<tr><td align=\"left\"><font point-size=\"10\">" + text + "</font></td></tr>";
+  }
+
+  /// The name of a module or package without the common prefix, e.g. `backend.core`
+  private static String shortName(String name) {
+    return name.startsWith(PREFIX) ? name.substring(PREFIX.length()) : name;
+  }
+
+  private static String simpleName(String className) {
+    return className.substring(className.lastIndexOf('.') + 1);
+  }
+
+}

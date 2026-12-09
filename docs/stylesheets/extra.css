@@ -233,3 +233,69 @@ body {
   max-width: 100%;
   height: auto;
 }
+
+/* Diagrams of modules and packages, drawn like UML packages and frames: a box with its name in a corner label at the
+   top left. See the diagram of the layers in principles.md. */
+.md-typeset .layers {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 0.6em;
+  margin: 1.2em 0;
+  font-size: 0.7rem;
+}
+
+.md-typeset .layers .w3 { grid-column: span 3; }
+.md-typeset .layers .w4 { grid-column: span 4; }
+.md-typeset .layers .w6 { grid-column: span 6; }
+.md-typeset .layers .w8 { grid-column: span 8; }
+.md-typeset .layers .w12 { grid-column: span 12; }
+
+.md-typeset .layers .module,
+.md-typeset .layers .package {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5em;
+  border: 1px solid var(--md-default-fg-color--light);
+  border-radius: 0.2rem;
+  padding: 0 0.7em 0.5em;
+}
+
+.md-typeset .layers .module {
+  align-self: start;
+}
+
+.md-typeset .layers .package {
+  background-color: color-mix(in srgb, var(--md-primary-fg-color) 25%, transparent);
+}
+
+.md-typeset .layers .internal {
+  border-style: dashed;
+}
+
+/* The corner label, bordered on the right and at the bottom */
+.md-typeset .layers .name {
+  align-self: flex-start;
+  margin-left: -0.7em;
+  padding: 0.1em 0.7em;
+  border-color: inherit;
+  border-style: inherit;
+  border-width: 0 1px 1px 0;
+  border-radius: 0 0 0.3rem 0;
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+.md-typeset .layers .package > .name {
+  font-weight: normal;
+  font-style: italic;
+}
+
+.md-typeset .layers .types {
+  font-family: var(--md-code-font-family);
+}
+
+/* A module the module of the box requires, shown in the box rather than as a box of its own */
+.md-typeset .layers .requires {
+  color: var(--md-default-fg-color--light);
+  font-style: italic;
+}

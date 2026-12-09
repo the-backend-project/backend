@@ -24,6 +24,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
@@ -42,6 +43,7 @@ public class Main {
     identityProvider();
     helloWorld();
     backoffice();
+    modules();
   }
 
   /// The examples of the HTTP outbox page, each drawn under its code
@@ -144,6 +146,12 @@ public class Main {
     var config = new Backoffice.Config(URI.create("https://backoffice.example.com"), URI.create("https://login.example.com"), "backoffice", null, "openid", "roles", Set.of("backoffice"), Duration.ofHours(8));
     var backoffice = new Backoffice("Example", config, null, "example", List.of());
     stateDiagram("com.github.thxmasj.backend.backoffice.BackofficeSession", backoffice.sessionEntityType());
+  }
+
+  /// The graph of the modules of the library, from the jars copied next to the jar of doc-diagrams
+  private static void modules() throws IOException {
+    var dot = ModuleGraph.of(Path.of("doc-diagrams/target/dependency")).dot();
+    System.out.println(new GraphvizFormatter(dot).formatToImage(new File(directory, "com.github.thxmasj.backend.modules.svg")));
   }
 
   private static void stateDiagram(EntityType entityType) throws IOException {
