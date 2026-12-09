@@ -13,6 +13,7 @@ import static com.github.thxmasj.backend.http.outbox.AtMostOnce.States.RolledBac
 import static com.github.thxmasj.backend.http.outbox.AtMostOnce.States.Unknown;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionDropped;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionFailed;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.ExchangeFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ResponseReceived;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
 import static com.github.thxmasj.backend.http.outbox.HttpOutboxRequest.toHttpRequest;
@@ -380,6 +381,15 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                     .identifiedBy(entityIdFromSession())
                     .output() :
                 onEvent(ConnectionDropped).to(Unknown).output(),
+            shape.callbacks().onMissingResponse() != null ?
+                onEvent(ExchangeFailed).to(Unknown)
+                    .assemble(c -> tuple(c.log().entityType(), shape.dispatched(c.log()).t2()))
+                    .trigger(shape.callbacks().onMissingResponse().eventType())
+                    .with(d -> shape.callbacks().onMissingResponse().dataAdapter().apply(d.t1()))
+                    .on(shape.processType())
+                    .identifiedBy(d -> entityId(d.t2()))
+                    .output() :
+                onEvent(ExchangeFailed).to(Unknown).output(),
             shape.callbacks().onMissingResponse() != null ?
                 onEvent(TimeoutExpired).to(Unknown)
                     .assemble(c -> tuple(c.log().entityType(), shape.dispatched(c.log()).t2()))

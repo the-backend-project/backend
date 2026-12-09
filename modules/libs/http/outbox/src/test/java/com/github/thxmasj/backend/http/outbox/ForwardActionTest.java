@@ -2,6 +2,7 @@ package com.github.thxmasj.backend.http.outbox;
 
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionDropped;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionFailed;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.ExchangeFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -54,8 +55,22 @@ public class ForwardActionTest {
   /// An exception the client throws rather than giving a Mono may come after it sent the request, so the request may
   /// have been handled
   @Test
-  public void exceptionThrownByTheClientGivesTimeoutExpired() {
-    assertEquals(TimeoutExpired, outcome(_ -> {throw new IllegalArgumentException("Unsupported header");}).eventType());
+  public void exceptionThrownByTheClientGivesExchangeFailed() {
+    assertEquals(ExchangeFailed, outcome(_ -> {throw new IllegalArgumentException("Unsupported header");}).eventType());
+  }
+
+  /// Not a timeout, so not told as one
+  @Test
+  public void otherFailureOfTheExchangeGivesExchangeFailed() {
+    assertEquals(ExchangeFailed, outcome(_ -> Mono.error(new IllegalStateException("Unexpected"))).eventType());
+  }
+
+  /// The action's own timeout, as the client doesn't time out before the inflight timeout
+  @Test
+  public void timeoutOfTheActionGivesTimeoutExpired() {
+    var clock = Clock.systemUTC();
+    var outcome = outcome(_ -> Mono.never(), ZonedDateTime.now(clock).minus(inflightTimeout).plus(Duration.ofMillis(200)), clock);
+    assertEquals(TimeoutExpired, outcome.eventType());
   }
 
   /// A request whose inflight timeout had passed before it could be sent, e.g. as the transaction dispatching it took

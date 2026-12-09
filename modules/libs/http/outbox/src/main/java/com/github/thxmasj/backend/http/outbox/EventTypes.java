@@ -32,5 +32,11 @@ public interface EventTypes {
       "Connection dropped",
       UUID.fromString("94ba4ab3-3b87-4ceb-9fd3-0e8ab0c21a34")
   );
+  /// The exchange failed otherwise than by a connection which couldn't be made or dropped, or a timeout, e.g. as the
+  /// HTTP client threw an exception, so the request may have been sent and handled, as for a connection which dropped
+  EventType<Void, Void> ExchangeFailed = EventType.of(
+      "Exchange failed",
+      UUID.fromString("d55fb94a-c422-4d5a-a329-da1c897fa3e4")
+  );
 
 }
