@@ -330,10 +330,8 @@ public class StateDiagramFormatter {
 
   private String traverseForChoices(State ownerState, TransitionModel<?, ?> transition, Set<State> visited) {
     StringBuilder s = new StringBuilder();
-    if (transition.toState() == null)
-      // Self transitions can't have choices
-      return "";
-    State targetState = transition.toState();
+    // A self transition may have a choice too, e.g. between events that both leave the entity in its state, so the
+    // filters are checked before the target state
     if (!transition.filters().isEmpty()) {
       String choiceName = choiceName(ownerState, transition);
       if (!declaredChoices.add(choiceName))
@@ -343,8 +341,8 @@ public class StateDiagramFormatter {
         if (!shown(ownerState, filter.alternative().model())) continue;
         s.append(traverseForChoices(ownerState, filter.alternative().model(), visited));
       }
-    } else {
-      s.append(choices(targetState, visited));
+    } else if (transition.toState() != null) {
+      s.append(choices(transition.toState(), visited));
     }
     return s.toString();
   }

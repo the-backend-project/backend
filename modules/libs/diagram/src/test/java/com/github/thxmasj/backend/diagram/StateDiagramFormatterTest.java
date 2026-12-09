@@ -128,6 +128,25 @@ class StateDiagramFormatterTest {
     assertThat(diagram).contains(waitingId + " --> Choice1: Timed out\n", waitingId + " --> Choice2: Dropped\n");
   }
 
+  /// Like the settlement of card payments, which is assigned the acquirer's batch number, or told that it is known
+  @Test
+  void choiceOfASelfTransitionIsAChoice() {
+    Map<State, List<TransitionModel<?, ?>>> transitions = Map.of(
+        Begin, List.of(onEvent(Requested).to(States.Waiting).output()),
+        States.Waiting, List.of(
+            onEvent(Accepted).toSelf().assembleInput()
+                .otherwise(onEvent(Refused).toSelf().output(), _ -> null)
+        )
+    );
+    String diagram = formatter(transitions).format();
+    String waitingId = States.Waiting.name() + States.Waiting.hashCode();
+    assertThat(diagram).contains(
+        "state Choice1 <<choice>>\n",
+        waitingId + " --> Choice1: Accepted\n",
+        "Choice1 --> " + waitingId + ": Refused\n"
+    );
+  }
+
   @Test
   void selfTransitionsOfAStateAreStackedOnOneLoop() {
     Map<State, List<TransitionModel<?, ?>>> transitions = Map.of(
