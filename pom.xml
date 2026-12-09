@@ -323,14 +323,6 @@
                 <version>1.40.6</version>
             </dependency>
             <dependency>
-                <!-- One version of Kotlin's standard library for Pulumi's OkHttp, that of Okio rather than the older one of OkHttp itself -->
-                <groupId>org.jetbrains.kotlin</groupId>
-                <artifactId>kotlin-bom</artifactId>
-                <version>1.9.10</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-            <dependency>
                 <groupId>com.pulumi</groupId>
                 <artifactId>azure-native</artifactId>
                 <version>3.32.0</version>
