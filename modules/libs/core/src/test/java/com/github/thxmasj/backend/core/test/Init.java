@@ -7,6 +7,8 @@ import com.github.thxmasj.backend.core.database.DataSourceBuilder;
 import com.github.thxmasj.backend.core.database.Database;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.DatabaseClient.Config;
+import com.github.thxmasj.backend.core.database.Parameter;
+import com.github.thxmasj.backend.core.database.Row;
 import com.github.thxmasj.backend.core.internal.ResolvedEntityTypes;
 import com.github.thxmasj.backend.core.internal.database.Storage;
 import com.github.thxmasj.backend.core.internal.database.StorageProvider;
@@ -18,9 +20,11 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import javax.sql.DataSource;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public class Init {
@@ -29,8 +33,9 @@ public class Init {
   private static final Database database = Database.named(System.getProperty("database", "mssql"));
   private static final boolean pgsql = database.name().startsWith("pgsql");
   private static final DataSource dataSource = new DataSourceBuilder(database, databaseConfig("testlogin", "Please_hide_me!")).build();
-  // Shared by the state machines of the tests, which do not close them
-  private static final DatabaseClient client = database.client(databaseConfig("testlogin", "Please_hide_me!"));
+  // Shared by the state machines of the tests. Closing it does nothing, so that a state machine which is closed, or
+  // closes its client as it can't be built, doesn't close it for the other tests.
+  private static final DatabaseClient client = unclosable(database.client(databaseConfig("testlogin", "Please_hide_me!")));
   // Creates the schemas, without the rights of a superuser, which can run commands in the database's container
   private static final DataSource migrationDataSource =
       new DataSourceBuilder(database, databaseConfig("testadmin", "Please_hide_me_too!")).build();
@@ -52,6 +57,26 @@ public class Init {
   /// A client of its own, e.g. for a second state machine of a test, as closing a state machine closes its client
   public static DatabaseClient newClient() {
     return database.client(databaseConfig("testlogin", "Please_hide_me!"));
+  }
+
+  /// The client, whose closing does nothing
+  private static DatabaseClient unclosable(DatabaseClient client) {
+    return new DatabaseClient() {
+      @Override
+      public <T> Mono<T> one(String name, String sql, Map<String, Parameter<?>> parameters, Function<Row, T> rowMapper) {
+        return client.one(name, sql, parameters, rowMapper);
+      }
+
+      @Override
+      public <T> Flux<T> all(String name, String sql, Map<String, Parameter<?>> parameters, Function<Row, T> rowMapper) {
+        return client.all(name, sql, parameters, rowMapper);
+      }
+
+      @Override
+      public Mono<Integer> update(String name, String sql, Map<String, Parameter<?>> parameters) {
+        return client.update(name, sql, parameters);
+      }
+    };
   }
 
   public static DataSource migrationDataSource() {

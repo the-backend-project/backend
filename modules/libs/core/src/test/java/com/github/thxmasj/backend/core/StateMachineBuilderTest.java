@@ -33,6 +33,15 @@ public class StateMachineBuilderTest {
   }
 
   @Test
+  public void clientIsClosedWhenTheDatabaseIsMissing() throws Exception {
+    var client = mock(DatabaseClient.class);
+    assertThatThrownBy(() -> StateMachine.builder(List.of(), null, client, "Schema"))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("database");
+    verify(client).close();
+  }
+
+  @Test
   public void missingClientIsRefusedWhenGiven() {
     assertThatThrownBy(() -> StateMachine.builder(List.of(), mock(Database.class), null, "Schema"))
         .isInstanceOf(NullPointerException.class)

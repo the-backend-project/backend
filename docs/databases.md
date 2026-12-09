@@ -163,7 +163,8 @@ new StateMachine(
 );
 ```
 
-The state machine closes the data source or client, and with it the connection pool, when it is closed.
+The state machine closes the data source or client, and with it the connection pool, when it is closed, or if it
+can't be built, e.g. as the schema creation times out. Don't share it with anything that outlives the state machine.
 
 ## Testing
 

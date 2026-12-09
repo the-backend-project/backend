@@ -284,6 +284,7 @@ public class StateMachine implements AutoCloseable {
       }
       Debug.log("Initialized " + getClass().getName() + " on database schema " + builder.schemaName);
     } catch (RuntimeException | Error e) {
+      stopWorkers();
       try {
         if (client != null)
           client.close();
@@ -299,7 +300,7 @@ public class StateMachine implements AutoCloseable {
   }
 
   /// A builder of a state machine on the database behind the data source (see [Database#of(DataSource)]), which is
-  /// closed with the state machine
+  /// closed with the state machine, or if it can't be built
   ///
   /// @param entityTypes the entity types to run, see
   ///                    [#StateMachine(Function, List, Database, DatabaseClient, DataSource, String, String, Clock, Listener)]
@@ -307,8 +308,9 @@ public class StateMachine implements AutoCloseable {
     return new Builder(entityTypes, null, null, requireNonNull(dataSource, "dataSource"), schemaName);
   }
 
-  /// A builder of a state machine on the database with the client, which is closed with the state machine, e.g. that of
-  /// a reactive database module (see [Database#client(DatabaseClient.Config)])
+  /// A builder of a state machine on the database with the client, e.g. that of a reactive database module (see
+  /// [Database#client(DatabaseClient.Config)]). The client is closed with the state machine, or if it can't be built,
+  /// also if the database is null.
   ///
   /// @param entityTypes the entity types to run, see
   ///                    [#StateMachine(Function, List, Database, DatabaseClient, DataSource, String, String, Clock, Listener)]
@@ -318,7 +320,17 @@ public class StateMachine implements AutoCloseable {
       DatabaseClient client,
       String schemaName
   ) {
-    return new Builder(entityTypes, requireNonNull(database, "database"), requireNonNull(client, "client"), null, schemaName);
+    requireNonNull(client, "client");
+    if (database == null) {
+      var e = new NullPointerException("database");
+      try {
+        client.close();
+      } catch (Exception closeFailure) {
+        e.addSuppressed(closeFailure);
+      }
+      throw e;
+    }
+    return new Builder(entityTypes, database, client, null, schemaName);
   }
 
   /// Builds a [StateMachine]. By default it runs both of its workers in the background: one fires the delayed triggers
@@ -371,10 +383,10 @@ public class StateMachine implements AutoCloseable {
       return this;
     }
 
-    /// The clock of the timestamps of the events and of the deadlines of the delayed triggers, by default
+    /// The clock of the timestamps of the events and of the deadlines of the delayed triggers, by default, or if null,
     /// [Clock#systemUTC()]
     public Builder clock(Clock clock) {
-      this.clock = clock;
+      this.clock = clock != null ? clock : Clock.systemUTC();
       return this;
     }
 
@@ -418,11 +430,20 @@ public class StateMachine implements AutoCloseable {
   /// and closes the client, and with it any connection pool. Requests should be stopped before this is called.
   @Override
   public void close() throws Exception {
-    workers.forEach(Looper::stop);
-    for (var worker : workers)
-      if (!worker.awaitStopped(ofSeconds(30)))
-        Debug.log("Gave up waiting for a worker to stop");
+    stopWorkers();
     client.close();
+  }
+
+  /// Stops the workers and waits for their ongoing work to complete
+  private void stopWorkers() {
+    workers.forEach(Looper::stop);
+    try {
+      for (var worker : workers)
+        if (!worker.awaitStopped(ofSeconds(30)))
+          Debug.log("Gave up waiting for a worker to stop");
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   /// The traversers of the transitions of the entity types, which are checked
