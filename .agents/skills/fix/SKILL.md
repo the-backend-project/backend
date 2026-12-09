@@ -289,6 +289,10 @@ git remote -v
      area. A new page also needs an entry in `nav` in `zensical.toml`.
    - If the docs changed, do a strict build like CI with `/serve-docs --build` and
      fix any warnings.
+   - If a diagram is new or changed, a Mermaid diagram in the Markdown or one that
+     `doc-diagrams` generates into `docs/images`, render it with
+     `bin/render-diagram.sh` and look at the PNG before asking the user to review it,
+     as `AGENTS.md` describes.
 
    Commit the documentation together with the change it describes. In the PR
    description, name the pages that were updated, or say why no documentation

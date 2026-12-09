@@ -17,7 +17,8 @@ first run, the script installs Zensical into `.venv`. It also generates the diag
    - `--skip-diagrams`: set `SKIP_DIAGRAMS=1` to reuse the diagrams already in `docs/images`. This makes startup much
      faster when only Markdown has changed.
    - `--build`: run `bin/serve-docs.sh --build` in the foreground. It does a strict build into `site/` and exits.
-     Report any warnings or errors. This is the check CI runs.
+     Report any warnings or errors. This is the check CI runs. Then look at the changed diagrams as in step 6, with the
+     forms that need no server, and stop.
 
 3. **Check whether a server is already running.** Run `lsof -nP -iTCP:8000 -sTCP:LISTEN`. If something is listening
    on port 8000, find out what it is (`ps -o command -p <pid>`, and `lsof -p <pid> -a -d cwd` for its directory).
@@ -27,7 +28,8 @@ first run, the script installs Zensical into `.venv`. It also generates the diag
 4. **Serve.** Arguments after the script's name are passed to `zensical serve`, so `-a localhost:<port>` picks
    another port. `zensical serve` doesn't exit, so run the script as a background command. If the agent can't run
    commands in the background, or stops commands after a timeout (Mistral Vibe does both), don't start the server.
-   Tell the user to run the command below in a terminal of their own instead, and stop here:
+   Tell the user to run the command below in a terminal of their own instead, look at the changed diagrams as in
+   step 6 with the forms that need no server, and stop here:
 
    ```sh
    bin/serve-docs.sh -a localhost:8000
@@ -40,5 +42,17 @@ first run, the script installs Zensical into `.venv`. It also generates the diag
 5. **On failure**, show the error. The usual causes are a missing `dot` (Graphviz: `brew install graphviz`), no
    Python 3.10 or later on the PATH (the script picks the newest `python3.x`, or set `PYTHON`), or a templates build
    failure. A `.venv` made with an older Python is recreated automatically.
+
+6. **Look at changed diagrams.** The served page draws them in the browser, which the agent may not have.
+   `bin/render-diagram.sh` writes each diagram to a PNG file and prints its path, or the error of a Mermaid diagram that
+   Mermaid can't parse. View the PNGs if you can, before asking the user to review the page, in the light and the dark
+   colour scheme:
+   - A Mermaid diagram, with the server: `bin/render-diagram.sh --page <path> [index]` and the same with `--dark`, with
+     the page's path such as `architecture/`, and `--base http://localhost:<port>/` if the server isn't on port 8000.
+     They show the diagram as the site does.
+   - A Mermaid diagram, without the server: `bin/render-diagram.sh <file.md> [index]`, in Mermaid's default style and
+     the light scheme only. Tell the user that the dark scheme wasn't checked.
+   - A diagram generated into `docs/images`, with or without the server: `bin/render-diagram.sh docs/images/<name>.svg`
+     and the same with `--dark`.
 
 To stop the server, stop the background command.
