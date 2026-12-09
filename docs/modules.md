@@ -7,12 +7,9 @@ is already stored, it says which entity type the conflict is on, not which table
 how the layer below is built, so either can change without the other. Contributions are expected to follow the rules on
 this page.
 
-## The modules
-
-The graph below is drawn from the `module-info.java` of each module when the documentation is built, so it shows the
-modules as they are, and which module may use which at compile time. The services show how the core module finds its
-database: it uses `Database` and `StorageProvider`, and each database module provides them. The modules the library
-requires from elsewhere, such as Reactor, are left out, as are the apps.
+The graph below shows the modules, which module may use which at compile time, and the packages each one exports. The
+services show how the core module finds its database: it uses `Database` and `StorageProvider`, and each database
+module provides them. The modules the library requires from elsewhere, such as Reactor, are left out, as are the apps.
 
 <object data="../images/com.github.thxmasj.backend.modules.svg" type="image/svg+xml"></object>
 
