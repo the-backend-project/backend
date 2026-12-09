@@ -3,6 +3,8 @@ package com.github.thxmasj.backend.core.internal;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.Action.NoOutcome;
@@ -81,13 +83,21 @@ public class ActionTriggerTest {
   }
 
   /// The timeout is counted from the event which triggered the action, here one whose timeout has passed already, so
-  /// the action is cut off at once
+  /// the action isn't run, which would only start its side effect to cancel it
   @Test
-  public void actionWhoseTimeoutHasPassedGivesTheOutcomeOfFailed() {
-    var action = action(_ -> Mono.never());
+  public void actionWhoseTimeoutHasPassedIsNotRunAndGivesTheOutcomeOfFailed() {
+    var action = action(_ -> Mono.just(new InputEvent<>(Answered, null)));
     assertEquals(Unanswered, outcome(action, ZonedDateTime.now(clock).minus(action.timeout())).eventType());
     assertInstanceOf(TimeoutException.class, failure);
-    assertEquals(1, runs.get());
+    assertEquals(0, runs.get());
+  }
+
+  @Test
+  public void actionWithoutTheEventWhichTriggeredItFails() {
+    var trigger = new ActionTrigger<>(action(_ -> Mono.just(new InputEvent<>(Answered, null))), null, EventLog.empty(UUID.randomUUID(), null));
+    var e = assertThrows(IllegalStateException.class, () -> trigger.trigger(clock).block(Duration.ofSeconds(10)));
+    assertTrue(e.getMessage().contains("without the event which triggered it"), e.getMessage());
+    assertEquals(0, runs.get());
   }
 
   @Test

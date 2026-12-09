@@ -31,29 +31,41 @@ public class ActionOutcomeTest {
 
   /// Its data is how the action is to behave
   static EventType<String, String> Requested = EventType.of("Requested", UUID.fromString("7d9f1b3d-5f7b-4d9f-8b1d-3f5b7d9f1b10"), DataType.string());
+  /// Runs the action whose timeout passes
+  static EventType<String, String> Stalled = EventType.of("Stalled", UUID.fromString("b13d5f7b-9d1f-4b3d-8f5b-7d9f1b3d5f54"), DataType.string());
   static EventType<String, String> Answered = EventType.of("Answered", UUID.fromString("8e0a2c4e-6a8c-4e0a-9c2e-4a6c8e0a2c21"), DataType.string());
   /// The outcome of [Action#failed], whose data is the simple name of the failure's class
   static EventType<String, String> Unanswered = EventType.of("Unanswered", UUID.fromString("9f1b3d5f-7b9d-4f1b-8d3f-5b7d9f1b3d32"), DataType.string());
 
-  static Action<String> asking = new Action<>() {
-    @Override public String name() {return "Asking";}
-    @Override public Duration timeout() {return Duration.ofSeconds(1);}
-    @Override public Mono<InputEvent<?>> execute(String behaviour) {
-      return switch (behaviour) {
-        case "answer" -> Mono.just(new InputEvent<>(Answered, "yes"));
-        case "fail" -> Mono.error(new IllegalStateException("No line"));
-        case "empty" -> Mono.empty();
-        // Never answers, so its timeout passes
-        default -> Mono.never();
-      };
-    }
-    @Override public InputEvent<?> failed(Throwable failure) {
-      return new InputEvent<>(Unanswered, failure.getClass().getSimpleName());
-    }
-  };
+  /// With a timeout long enough to be run however long the transaction of its event takes to be stored
+  static Action<String> asking = action(Duration.ofSeconds(30));
+  /// With a timeout which passes in the test, whether it passes before the action is run or while it runs, as the
+  /// action never answers
+  static Action<String> stalling = action(Duration.ofSeconds(1));
+
+  private static Action<String> action(Duration timeout) {
+    return new Action<>() {
+      @Override public String name() {return "Asking";}
+      @Override public Duration timeout() {return timeout;}
+      @Override public Mono<InputEvent<?>> execute(String behaviour) {
+        return switch (behaviour) {
+          case "answer" -> Mono.just(new InputEvent<>(Answered, "yes"));
+          case "fail" -> Mono.error(new IllegalStateException("No line"));
+          case "empty" -> Mono.empty();
+          default -> Mono.never();
+        };
+      }
+      @Override public InputEvent<?> failed(Throwable failure) {
+        return new InputEvent<>(Unanswered, failure.getClass().getSimpleName());
+      }
+    };
+  }
 
   static EntityType Question = EntityType.of("Question", UUID.fromString("a02c4e6a-8c0e-4a2c-9e4a-6c8e0a2c4e43"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
-      Begin, List.of(onEvent(Requested).to(States.Waiting).assembleInput().trigger(asking).with(d -> d).output(d -> d)),
+      Begin, List.of(
+          onEvent(Requested).to(States.Waiting).assembleInput().trigger(asking).with(d -> d).output(d -> d),
+          onEvent(Stalled).to(States.Waiting).assembleInput().trigger(stalling).with(d -> d).output(d -> d)
+      ),
       States.Waiting, List.of(
           onEvent(Answered).to(States.Done).assembleInput().output(d -> d),
           onEvent(Unanswered).to(States.Done).assembleInput().output(d -> d)
@@ -80,12 +92,16 @@ public class ActionOutcomeTest {
 
   @Test
   public void actionWhoseTimeoutPassesGivesTheOutcomeOfItsFailure() {
-    assertOutcome(Unanswered, "TimeoutException", "never");
+    assertOutcome(Stalled, Unanswered, "TimeoutException", "never");
   }
 
   /// The caller of the request gets its event and then the outcome's
   private static void assertOutcome(EventType<?, ?> eventType, String data, String behaviour) {
-    List<Event<?>> events = machine.onEvent(trigger(Requested, Question), behaviour).take(2).collectList().block(Duration.ofSeconds(20));
+    assertOutcome(Requested, eventType, data, behaviour);
+  }
+
+  private static void assertOutcome(EventType<String, String> request, EventType<?, ?> eventType, String data, String behaviour) {
+    List<Event<?>> events = machine.onEvent(trigger(request, Question), behaviour).take(2).collectList().block(Duration.ofSeconds(20));
     Event<?> outcome = events.get(1);
     assertEquals(eventType, outcome.type());
     assertEquals(data, outcome.getUnmarshalledData());

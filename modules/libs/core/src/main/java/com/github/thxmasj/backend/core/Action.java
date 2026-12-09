@@ -12,14 +12,16 @@ public interface Action<T> {
 
   /// Runs the side effect, and gives its outcome, the entity's next event. Not to call `StateMachine#onEvent`: what
   /// the action leads to is its outcome, whose transition triggers events on other entities. If it fails, completes
-  /// empty or doesn't give the outcome within the [#timeout()], the outcome is [#failed]'s. An outcome which comes
-  /// later is dropped.
+  /// empty or doesn't give the outcome within the [#timeout()], the outcome is [#failed]'s: the [Mono] is cancelled
+  /// when the timeout passes, so what it would have given later is discarded. If the timeout has passed already when
+  /// the action is to run, e.g. as the transaction of the event triggering it took that long, it isn't run at all.
   Mono<InputEvent<?>> execute(T data);
 
   /// The outcome of the action when [#execute] gives none: it failed, completed empty ([NoOutcome]), or didn't give
-  /// one within the [#timeout()] (Reactor's `java.util.concurrent.TimeoutException`). The entity's state after the
-  /// transition which triggered the action needs a transition accepting it. If this throws or returns null, no outcome
-  /// is stored, and the entity waits for an event which doesn't come.
+  /// one within the [#timeout()], or wasn't run as the timeout had passed already
+  /// (`java.util.concurrent.TimeoutException`). The entity's state after the transition which triggered the action
+  /// needs a transition accepting it. If this throws or returns null, no outcome is stored, and the entity waits for an
+  /// event which doesn't come.
   ///
   /// @param failure why [#execute] gave no outcome
   InputEvent<?> failed(Throwable failure);

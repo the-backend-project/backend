@@ -27,10 +27,12 @@ change causing it, and sending it afterwards. The state machine does this for ev
    the action sending the request.
 3. After the transaction is committed, the action sends the request. Its outcome is fed back to the outbox request as
    an event, in a transaction of its own: `ResponseReceived` with the response, `ConnectionFailed` if the connection
-   failed, or `TimeoutExpired` if no response came, as the HTTP client timed out, the connection dropped, or the
-   inflight timeout passed, which cancels the request. The outbox request moves on by its inflight timeout at the
-   latest. The delayed `TimeoutExpired` is for an instance which stops before the action gives its outcome: whichever
-   is stored first wins, and the other is dropped. Until then, an event which the state of the outbox request rejects is tried
+   couldn't be made, `ConnectionDropped` if it broke after it was made, e.g. as the other system closed it before the
+   whole response came, or `TimeoutExpired` if no response came, as the HTTP client timed out, the inflight timeout
+   passed, which cancels the request, or the exchange failed otherwise. The outbox request moves on by its inflight
+   timeout at the latest. The delayed `TimeoutExpired` is for an instance which stops before the action gives its
+   outcome: whichever is stored first wins, and the other is dropped. Until then, an event which the state of the
+   outbox request rejects is tried
    again. So is one which the state of the entity that dispatched it rejects, as long as the dispatch was its last
    event, if a response may trigger a callback on it, such as the success callback (see
    [Processing an event](entities.md#processing-an-event)).

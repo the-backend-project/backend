@@ -16,7 +16,8 @@ import reactor.core.publisher.Mono;
 /// `SecureRandom` created when the image is built.
 ///
 /// A connection which fails is told the outbox as a [ConnectException], as the outbox treats it as a request never
-/// sent. A response which doesn't come in time is told as a [TimeoutException], as [NettyHttpClient] does.
+/// sent. A response which doesn't come in time is told as a [TimeoutException], and a connection which broke after it
+/// was made as a [ConnectionDroppedException], as [NettyHttpClient] does.
 public final class JdkHttpClient implements HttpClient {
 
   private static final Duration timeout = Duration.ofSeconds(10);
@@ -44,7 +45,9 @@ public final class JdkHttpClient implements HttpClient {
         .onErrorMap(CompletionException.class, e -> e.getCause() != null ? e.getCause() : e)
         .onErrorMap(HttpConnectTimeoutException.class, e -> (ConnectException) new ConnectException(e.getMessage()).initCause(e))
         // After the connect timeout, which is a timeout too
-        .onErrorMap(HttpTimeoutException.class, e -> new TimeoutException(timeout, e));
+        .onErrorMap(HttpTimeoutException.class, e -> new TimeoutException(timeout, e))
+        // After the timeouts, which are I/O failures too, e.g. a response which ended before it was whole
+        .onErrorMap(ConnectionDroppedException::isDropped, ConnectionDroppedException::new);
   }
 
   /// The headers of a response, with every value of a name, cleaned up as [Headers#ofResponseEntries(List)] does.

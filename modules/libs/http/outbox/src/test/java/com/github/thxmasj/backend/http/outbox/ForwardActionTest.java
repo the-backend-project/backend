@@ -1,5 +1,6 @@
 package com.github.thxmasj.backend.http.outbox;
 
+import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionDropped;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -12,6 +13,7 @@ import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.NettyHttpClient;
 import com.github.thxmasj.backend.http.NettyHttpClientBuilder;
+import java.io.IOException;
 import java.net.ConnectException;
 import java.net.URI;
 import java.time.Clock;
@@ -39,6 +41,12 @@ public class ForwardActionTest {
   @Test
   public void connectFailureGivesConnectionFailed() {
     assertEquals(ConnectionFailed, outcome(_ -> Mono.error(new ConnectException("Connection refused"))).eventType());
+  }
+
+  /// The request may have been sent and handled, unlike one whose connection failed
+  @Test
+  public void droppedConnectionGivesConnectionDropped() {
+    assertEquals(ConnectionDropped, outcome(_ -> Mono.error(new HttpClient.ConnectionDroppedException(new IOException("Connection reset")))).eventType());
   }
 
   /// The outcome of the forward action with the client, as core runs it
