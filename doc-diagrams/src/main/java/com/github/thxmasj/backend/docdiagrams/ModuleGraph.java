@@ -12,14 +12,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 /// The graph of the modules of the library, drawn from their `module-info.class` on the class path of doc-diagrams, so
-/// it follows the descriptors as they change. Drawing the graph fails if a module of the library, one of the modules
-/// of the parent pom with a `module-info.java`, isn't on the class path. Each module is a box with the packages it
+/// it follows the descriptors as they change. The modules of the library are the modules of the parent pom with a
+/// `module-info.java`, except the apps in `apps`, and drawing the graph fails if one of them isn't on the class path. Each module is a box with the packages it
 /// exports, and the services it uses or provides. A solid arrow is a `requires` between modules of the library, bold if
 /// it is `requires transitive`. A dashed arrow goes from a package to each module it is exported to, or to "everyone"
 /// if it is exported to all modules. The modules the library requires from elsewhere, such as Reactor, are left out, as
@@ -27,12 +26,6 @@ import java.util.regex.Pattern;
 final class ModuleGraph {
 
   private static final String LIBRARY = "com.github.thxmasj.backend.";
-  private static final Set<String> APPS = Set.of(
-      LIBRARY + "helloworld",
-      LIBRARY + "helloworld.backoffice",
-      LIBRARY + "identityprovider",
-      LIBRARY + "identityprovider.backoffice"
-  );
 
   private final List<ModuleDescriptor> modules;
 
@@ -46,10 +39,11 @@ final class ModuleGraph {
     for (var url : Collections.list(ModuleGraph.class.getClassLoader().getResources("module-info.class")))
       try (var input = url.openStream()) {
         var module = ModuleDescriptor.read(input);
-        if (isLibrary(module.name()))
-          modules.putIfAbsent(module.name(), module);
+        modules.putIfAbsent(module.name(), module);
       }
-    var missing = new TreeSet<>(declared(repository));
+    var library = declared(repository);
+    modules.keySet().retainAll(library);
+    var missing = new TreeSet<>(library);
     missing.removeAll(modules.keySet());
     if (!missing.isEmpty())
       throw new IOException("Modules of the library missing from the class path of doc-diagrams: " + missing
@@ -57,20 +51,21 @@ final class ModuleGraph {
     return new ModuleGraph(List.copyOf(modules.values()));
   }
 
-  /// The names of the modules of the library declared by the modules of the parent pom
+  /// The names of the modules of the library declared by the modules of the parent pom, which are all but the apps
   private static List<String> declared(Path repository) throws IOException {
     var names = new ArrayList<String>();
     // Without comments, so that a module commented out isn't counted
     var pom = Files.readString(repository.resolve("pom.xml")).replaceAll("(?s)<!--.*?-->", "");
     for (var module : MODULE.matcher(pom).results().map(result -> result.group(1)).toList()) {
       var descriptor = repository.resolve(module).resolve("src/main/java/module-info.java");
-      if (!Files.exists(descriptor))
+      if (module.startsWith("apps/") || !Files.exists(descriptor))
         continue;
-      var name = MODULE_NAME.matcher(Files.readString(descriptor)).results().findFirst()
+      // Without comments, so that only the declaration itself is matched
+      var source = Files.readString(descriptor).replaceAll("(?s)/\\*.*?\\*/|//[^\\n]*", "");
+      var name = MODULE_NAME.matcher(source).results().findFirst()
           .orElseThrow(() -> new IOException("No module declared in " + descriptor))
           .group(1);
-      if (isLibrary(name))
-        names.add(name);
+      names.add(name);
     }
     if (names.isEmpty())
       throw new IOException("No modules of the library in " + repository.toAbsolutePath().resolve("pom.xml"));
@@ -78,12 +73,7 @@ final class ModuleGraph {
   }
 
   private static final Pattern MODULE = Pattern.compile("<module>([^<]+)</module>");
-  private static final Pattern MODULE_NAME = Pattern.compile("^\\s*(?:open\\s+)?module\\s+([\\w.]+)", Pattern.MULTILINE);
-
-  /// Whether the module is one of the library's, and not an app
-  private static boolean isLibrary(String name) {
-    return name.startsWith(LIBRARY) && !APPS.contains(name);
-  }
+  private static final Pattern MODULE_NAME = Pattern.compile("\\bmodule\\s+([\\w.]+)\\s*\\{");
 
   /// The graph in the DOT language of Graphviz, in the colours of the other diagrams
   String dot() {
@@ -105,7 +95,7 @@ final class ModuleGraph {
               .append(requires.modifiers().contains(Requires.Modifier.TRANSITIVE) ? " [penwidth=2.2]" : "")
               .append('\n');
     for (var module : modules)
-      for (Exports exports : module.exports().stream().sorted().toList()) {
+      for (Exports exports : drawnExports(module)) {
         // Declared from the module the package is exported to, the way the requires go, so that it is laid out with
         // them, and drawn with the arrowhead at its start
         var to = id(module.name()) + ":" + port(exports.source()) + ":w";
@@ -134,10 +124,19 @@ final class ModuleGraph {
     return modules.stream().anyMatch(module -> module.name().equals(name));
   }
 
-  private static String label(ModuleDescriptor module) {
+  /// The exports of the module drawn in its box, which are those to everyone or to a module in the graph. A package
+  /// exported only to modules that aren't drawn, such as the apps, is left out, as it would have no arrow.
+  private List<Exports> drawnExports(ModuleDescriptor module) {
+    return module.exports().stream()
+        .filter(exports -> !exports.isQualified() || exports.targets().stream().anyMatch(this::isDrawn))
+        .sorted()
+        .toList();
+  }
+
+  private String label(ModuleDescriptor module) {
     var rows = new ArrayList<String>();
     rows.add("<tr><td align=\"left\"><b>" + shortName(module.name()) + "</b></td></tr>");
-    for (Exports exports : module.exports().stream().sorted().toList())
+    for (Exports exports : drawnExports(module))
       rows.add("<tr><td align=\"left\" port=\"" + port(exports.source()) + "\"><font point-size=\"10\">"
           + shortName(exports.source()) + "</font></td></tr>");
     if (!module.uses().isEmpty())

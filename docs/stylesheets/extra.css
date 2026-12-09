@@ -238,7 +238,7 @@ body {
    top left. See the diagram of the layers in modules.md. */
 .md-typeset .layers {
   display: grid;
-  grid-template-columns: repeat(12, 1fr);
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 0.6em;
   margin: 1.2em 0;
   font-size: 0.7rem;
@@ -249,6 +249,11 @@ body {
 .md-typeset .layers .w6 { grid-column: span 6; }
 .md-typeset .layers .w8 { grid-column: span 8; }
 .md-typeset .layers .w12 { grid-column: span 12; }
+
+/* On a narrow screen the boxes are stacked, each the width of the page, so that their names and types don't break */
+@media screen and (max-width: 44.9375em) {
+  .md-typeset .layers > .module { grid-column: span 12; }
+}
 
 .md-typeset .layers .module,
 .md-typeset .layers .package {
@@ -282,7 +287,7 @@ body {
   border-width: 0 1px 1px 0;
   border-radius: 0 0 0.3rem 0;
   font-weight: bold;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .md-typeset .layers .package > .name {
