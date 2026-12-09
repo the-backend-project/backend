@@ -1,7 +1,7 @@
 # Builds the identity provider as a native executable and packages it in an image from scratch. Build from the
 # repository root:
 #
-#   docker build -f apps/identity-provider/Dockerfile -t tits-identity-provider .
+#   docker build -f modules/apps/identity-provider/app/Dockerfile -t tits-identity-provider .
 
 # GraalVM Community 25 (multi-arch index digest), the Java version the libraries target.
 FROM ghcr.io/graalvm/native-image-community:25i5-25.0.5.0.3-ol10@sha256:2800b5bd11cbb9bf11c92591d05ea37d9a735522bdc0e86827302d998843ad79 AS build
@@ -18,7 +18,7 @@ ENV PATH=/opt/apache-maven-${MAVEN_VERSION}/bin:$PATH
 WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B -q package -pl apps/identity-provider -am -DskipTests \
+    mvn -B -q package -pl :identity-provider -am -DskipTests \
       -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
 
 # NATIVE_IMAGE_OPTS passes extra options to native-image. CI sets it to -Ob (quick build mode), which builds faster
@@ -34,7 +34,7 @@ RUN mkdir -p /rootfs \
       --static-nolibc \
       -march=compatibility \
       -o /rootfs/identity-provider \
-      -jar apps/identity-provider/target/identity-provider.jar \
+      -jar modules/apps/identity-provider/app/target/identity-provider.jar \
  && ldd /rootfs/identity-provider | grep -o '/[^ ]*' | xargs -I{} cp --parents -L {} /rootfs \
  && mkdir -m 1777 /rootfs/tmp
 

@@ -96,7 +96,7 @@ The deployment has been tested in `swedencentral`.
 Build the image for the platform Azure Functions runs on:
 
 ```shell
-docker build --platform linux/amd64 -f apps/hello-world/Dockerfile -t tits-hello-world .
+docker build --platform linux/amd64 -f modules/apps/hello-world/app/Dockerfile -t tits-hello-world .
 ```
 
 On an arm64 machine, such as a Mac with Apple Silicon, the build is emulated, and the native image takes long to
@@ -108,10 +108,10 @@ emulation altogether.
 Build the Pulumi program:
 
 ```shell
-mvn package -pl deploy -am -DskipTests
+mvn package -pl :deploy -am -DskipTests
 ```
 
-Then, from the `deploy` directory, create a stack, configure it, and deploy:
+Then, from the `modules/tools/deploy` directory, create a stack, configure it, and deploy:
 
 ```shell
 pulumi stack init hello-world
@@ -130,8 +130,8 @@ app, and its signing keys and bootstrap client kept as secrets in the stack conf
 Pulumi program:
 
 ```shell
-docker build --platform linux/amd64 -f apps/identity-provider/Dockerfile -t tits-identity-provider .
-mvn package -pl deploy -am -DskipTests
+docker build --platform linux/amd64 -f modules/apps/identity-provider/app/Dockerfile -t tits-identity-provider .
+mvn package -pl :deploy -am -DskipTests
 ```
 
 Then, from the `deploy` directory:

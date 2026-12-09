@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
   <parent>
     <groupId>com.github.thxmasj.backend</groupId>
-    <artifactId>backend-parent</artifactId>
+    <artifactId>backend-tools</artifactId>
     <version>0.3.0-SNAPSHOT</version>
   </parent>
 

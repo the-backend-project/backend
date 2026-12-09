@@ -5,6 +5,6 @@ docs/images
 .junie
 .mvn/checksums/*.bak
 .venv
-deploy/Pulumi.*.yaml
+modules/tools/deploy/Pulumi.*.yaml
 .worktrees/
 .claude/settings.local.json

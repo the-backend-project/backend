@@ -1,7 +1,7 @@
 # Builds the hello world application as a native executable and packages it in an image from scratch. Build from the
 # repository root:
 #
-#   docker build -f apps/hello-world/Dockerfile -t tits-hello-world .
+#   docker build -f modules/apps/hello-world/app/Dockerfile -t tits-hello-world .
 
 # GraalVM Community 25 (multi-arch index digest), the Java version the libraries target.
 FROM ghcr.io/graalvm/native-image-community:25i5-25.0.5.0.3-ol10@sha256:2800b5bd11cbb9bf11c92591d05ea37d9a735522bdc0e86827302d998843ad79 AS build
@@ -18,7 +18,7 @@ ENV PATH=/opt/apache-maven-${MAVEN_VERSION}/bin:$PATH
 WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B -q package -pl apps/hello-world -am -DskipTests \
+    mvn -B -q package -pl :hello-world -am -DskipTests \
       -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
 
 # NATIVE_IMAGE_OPTS passes extra options to native-image. CI sets it to -Ob (quick build mode), which builds faster
@@ -34,7 +34,7 @@ RUN mkdir -p /rootfs \
       --static-nolibc \
       -march=compatibility \
       -o /rootfs/hello-world \
-      -jar apps/hello-world/target/hello-world.jar \
+      -jar modules/apps/hello-world/app/target/hello-world.jar \
  && ldd /rootfs/hello-world | grep -o '/[^ ]*' | xargs -I{} cp --parents -L {} /rootfs \
  && mkdir -m 1777 /rootfs/tmp
 

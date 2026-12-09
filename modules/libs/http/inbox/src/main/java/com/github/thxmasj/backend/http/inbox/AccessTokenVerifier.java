@@ -19,8 +19,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 
-/// Verifies access tokens issued by an OAuth 2.0 authorization server such as `apps/identity-provider`: JWTs as profiled
-/// by RFC 9068, of type `at+jwt` and signed with RS256 by one of the keys of the issuer.
+/// Verifies access tokens issued by an OAuth 2.0 authorization server such as `modules/apps/identity-provider`: JWTs as
+/// profiled by RFC 9068, of type `at+jwt` and signed with RS256 by one of the keys of the issuer.
 public final class AccessTokenVerifier {
 
   /// The `typ` of an access token, RFC 9068 section 2.1

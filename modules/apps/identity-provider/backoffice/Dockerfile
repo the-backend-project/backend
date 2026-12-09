@@ -1,7 +1,7 @@
 # Builds the backoffice of the identity provider as a native executable and packages it in an image from scratch.
 # Build from the repository root:
 #
-#   docker build -f apps/identity-provider-backoffice/Dockerfile -t tits-identity-provider-backoffice .
+#   docker build -f modules/apps/identity-provider/backoffice/Dockerfile -t tits-identity-provider-backoffice .
 
 # GraalVM Community 25 (multi-arch index digest), the Java version the libraries target.
 FROM ghcr.io/graalvm/native-image-community:25i5-25.0.5.0.3-ol10@sha256:2800b5bd11cbb9bf11c92591d05ea37d9a735522bdc0e86827302d998843ad79 AS build
@@ -18,7 +18,7 @@ ENV PATH=/opt/apache-maven-${MAVEN_VERSION}/bin:$PATH
 WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B -q package -pl apps/identity-provider-backoffice -am -DskipTests \
+    mvn -B -q package -pl :identity-provider-backoffice -am -DskipTests \
       -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
 
 # NATIVE_IMAGE_OPTS passes extra options to native-image. CI sets it to -Ob (quick build mode), which builds faster
@@ -34,7 +34,7 @@ RUN mkdir -p /rootfs \
       --static-nolibc \
       -march=compatibility \
       -o /rootfs/identity-provider-backoffice \
-      -jar apps/identity-provider-backoffice/target/identity-provider-backoffice.jar \
+      -jar modules/apps/identity-provider/backoffice/target/identity-provider-backoffice.jar \
  && ldd /rootfs/identity-provider-backoffice | grep -o '/[^ ]*' | xargs -I{} cp --parents -L {} /rootfs \
  && mkdir -m 1777 /rootfs/tmp
 

@@ -15,30 +15,34 @@ The project aims for stable, robust and long-lived systems, and it judges change
   small and self-contained. The Todo column of the [project board](https://github.com/orgs/the-backend-project/projects/1)
   lists what is planned next.
 * To learn the code, read [Getting started](docs/getting-started.md) and the [architecture](docs/architecture.md), and
-  then follow the hello world demo (`apps/hello-world`) from `HelloWorld.main` into the core module.
+  then follow the hello world demo (`modules/apps/hello-world`) from `HelloWorld.main` into the core module.
 * For a bug, open an issue with a test or the steps that reproduce it. For a larger change, open an issue to agree on
   the approach before writing the code.
 
 ### Repository layout
 
-| Path                                                | Contains                                                                         |
-|-----------------------------------------------------|----------------------------------------------------------------------------------|
-| [core](core)                                        | The state machine, `TransitionModelBuilder` and the interface of the databases   |
-| [database-mssql](database-mssql), `database-pgsql-*` | The SQL and driver of each database                                              |
-| [core-database-tests](core-database-tests)          | Runs the tests of core that need a database, on the database of `-Ddatabase`     |
-| [http](http)                                        | HTTP messages and clients, shared by the inbox and the outbox                    |
-| [http-inbox](http-inbox), [http-outbox](http-outbox) | Receiving and sending HTTP requests as entities                                  |
-| [backoffice](backoffice)                            | The web application for looking into the entities of an application              |
-| [test-api](test-api)                                | The API for tests to look into and manipulate the database of a state machine    |
-| [diagram](diagram)                                  | State, ER and sequence diagrams of entity types, bounded contexts and event logs |
-| [doc-diagrams](doc-diagrams)                        | Generates the diagrams of the documentation, from the templates, the apps and the modules |
-| [templates](templates)                              | Ready-made models of a domain, such as card payments                             |
-| [apps](apps)                                        | The identity provider, the hello world demo and their backoffices, compiled to native executables |
-| [deploy](deploy)                                    | Deployment of the apps to Azure Functions with Pulumi                            |
-| [docs](docs)                                        | The documentation site, see [Documentation](#documentation)                      |
-| [bin](bin), [test](test)                            | Scripts to start the test databases and serve the docs, and the databases' setup |
-| [.agents](.agents)                                  | The skills of the coding agents, and the kits for [running them in a sandbox](#running-the-agents-in-a-sandbox) |
-| [.mvn/checksums](.mvn/checksums)                    | The pinned checksums of all dependencies, see [below](#dependency-checksums)     |
+Everything Maven builds is in [modules](modules), in a tree of aggregator poms: each directory between the root and a
+module has a pom of packaging `pom` that lists the modules below it and has the pom above it as its parent. The root
+pom, `backend-parent`, holds the build configuration they share. The directories don't show in the artifact ids, which
+stay as they were: `modules/libs/http/inbox` is `http-inbox`, for example.
+
+| Path                                                                        | Contains                                                                         |
+|-----------------------------------------------------------------------------|----------------------------------------------------------------------------------|
+| [modules/libs/core](modules/libs/core)                                      | The state machine, `TransitionModelBuilder` and the interface of the databases   |
+| [modules/libs/database](modules/libs/database)                              | The SQL and driver of each database: `database-mssql`, `database-pgsql-*`        |
+| [modules/libs/http](modules/libs/http)                                      | HTTP messages and clients shared by the inbox and the outbox (`http`, in `common`), and receiving and sending HTTP requests as entities (`http-inbox`, `http-outbox`) |
+| [modules/libs/backoffice](modules/libs/backoffice)                          | The web application for looking into the entities of an application              |
+| [modules/libs/test-api](modules/libs/test-api)                              | The API for tests to look into and manipulate the database of a state machine    |
+| [modules/libs/diagram](modules/libs/diagram)                                | State, ER and sequence diagrams of entity types, bounded contexts and event logs |
+| [modules/templates](modules/templates)                                      | Ready-made models of a domain, such as card payments                             |
+| [modules/tests/core-database](modules/tests/core-database)                  | `core-database-tests`: runs the tests of core that need a database, on the database of `-Ddatabase` |
+| [modules/apps](modules/apps)                                                | The identity provider and the hello world demo, each in a directory of its own with its backoffice, compiled to native executables |
+| [modules/tools/doc-diagrams](modules/tools/doc-diagrams)                    | Generates the diagrams of the documentation, from the templates, the apps and the modules |
+| [modules/tools/deploy](modules/tools/deploy)                                | Deployment of the apps to Azure Functions with Pulumi                            |
+| [docs](docs)                                                                | The documentation site, see [Documentation](#documentation)                      |
+| [bin](bin), [test](test)                                                    | Scripts to start the test databases and serve the docs, and the databases' setup |
+| [.agents](.agents)                                                          | The skills of the coding agents, and the kits for [running them in a sandbox](#running-the-agents-in-a-sandbox) |
+| [.mvn/checksums](.mvn/checksums)                                            | The pinned checksums of all dependencies, see [below](#dependency-checksums)     |
 
 The [Modules](docs/modules.md) page describes what an application depends on.
 
@@ -57,7 +61,7 @@ version](docs/getting-started.md#java-version) for why.
 
 The tests need a database. They run on SQL Server by default, which can be started with `bin/start-mssql.sh`. To run
 them on PostgreSQL, start it with `bin/start-postgres.sh` and run the build with
-`-Ddatabase=pgsql-jdbc -pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams'`, or with
+`-Ddatabase=pgsql-jdbc -pl '!:hello-world,!:hello-world-backoffice,!:doc-diagrams'`, or with
 `-Ddatabase=pgsql-r2dbc` or `-Ddatabase=pgsql-vertx` for its reactive drivers. The hello world demo runs on SQL Server
 only, and its backoffice and the doc-diagrams module depend on it, so all three are left out. The tests of the core module that
 need a database are run by the core-database-tests module, on the database `-Ddatabase` names. No module depends on
@@ -70,11 +74,12 @@ them one after the other, e.g. to read the output of one module at a time.
 
 A change seldom needs the whole build. To build and test only what it affects:
 
-- `-pl http-inbox -am` builds the module and the modules it depends on, and runs the tests of all of them. Add `-amd`
-  to build and test the modules that depend on it too.
+- `-pl :http-inbox -am` builds the module and the modules it depends on, and runs the tests of all of them. Add `-amd`
+  to build and test the modules that depend on it too. The `:` selects the module by its artifact id, which, unlike its
+  directory, doesn't change when the module moves in the tree.
 - `-Dtest=HttpInboxTest -Dsurefire.failIfNoSpecifiedTests=false` runs only that test class, or
   `-Dtest='HttpInboxTest#whenRejected*'` some of its methods. The tests of the core module that need a database run in
-  core-database-tests, so run them with e.g. `-pl core-database-tests -am -Dtest=ConditionalTriggerTest
+  core-database-tests, so run them with e.g. `-pl :core-database-tests -am -Dtest=ConditionalTriggerTest
   -Dsurefire.failIfNoSpecifiedTests=false`.
 - `-rf :http-inbox` resumes a failed build from that module, once the modules before it are installed.
 
@@ -115,7 +120,7 @@ as your local one if they differ.
 ## Documentation
 
 The documentation site is built with [Zensical](https://zensical.org) from the Markdown in [docs](docs), with diagrams
-generated by the [doc-diagrams](doc-diagrams) module from the templates, the apps and the descriptors of the modules. To
+generated by the [doc-diagrams](modules/tools/doc-diagrams) module from the templates, the apps and the descriptors of the modules. To
 preview it locally with live reload on http://localhost:8000:
 
 ```shell

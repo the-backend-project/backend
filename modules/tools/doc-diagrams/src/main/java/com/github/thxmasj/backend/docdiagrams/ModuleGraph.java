@@ -17,10 +17,10 @@ import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 /// The graph of the modules of the library, drawn from their `module-info.class` on the class path of doc-diagrams, so
-/// it follows the descriptors as they change. The modules of the library are the modules of the parent pom with a
-/// `module-info.java`, except the apps in `apps`, and drawing the graph fails if one of them isn't on the class path. Each module is a box with the packages it
-/// exports, and the services it uses or provides. A solid arrow is a `requires` between modules of the library, bold if
-/// it is `requires transitive`. A dashed arrow goes from a package to each module it is exported to, or to "everyone"
+/// it follows the descriptors as they change. The modules of the library are the Maven modules in the tree of aggregator
+/// poms below the root pom that have a `module-info.java`, except the apps in `modules/apps`, and drawing the graph fails
+/// if one of them isn't on the class path. Each module is a box with the packages it exports, and the services it uses
+/// or provides. A solid arrow is a `requires` between modules of the library, bold if it is `requires transitive`. A dashed arrow goes from a package to each module it is exported to, or to "everyone"
 /// if it is exported to all modules. The modules the library requires from elsewhere, such as Reactor, are left out, as
 /// are the apps, which aren't part of the library.
 final class ModuleGraph {
@@ -33,7 +33,7 @@ final class ModuleGraph {
     this.modules = modules;
   }
 
-  /// The modules of the library on the class path, checked against the modules of the parent pom in the repository
+  /// The modules of the library on the class path, checked against the modules in the tree of poms in the repository
   static ModuleGraph of(Path repository) throws IOException {
     var modules = new TreeMap<String, ModuleDescriptor>();
     for (var url : Collections.list(ModuleGraph.class.getClassLoader().getResources("module-info.class")))
@@ -41,7 +41,10 @@ final class ModuleGraph {
         var module = ModuleDescriptor.read(input);
         modules.putIfAbsent(module.name(), module);
       }
-    var library = declared(repository);
+    var library = new ArrayList<String>();
+    declared(repository, repository.resolve(APPS), library);
+    if (library.isEmpty())
+      throw new IOException("No modules of the library in " + repository.toAbsolutePath().resolve("pom.xml"));
     modules.keySet().retainAll(library);
     var missing = new TreeSet<>(library);
     missing.removeAll(modules.keySet());
@@ -51,25 +54,26 @@ final class ModuleGraph {
     return new ModuleGraph(List.copyOf(modules.values()));
   }
 
-  /// The names of the modules of the library declared by the modules of the parent pom, which are all but the apps
-  private static List<String> declared(Path repository) throws IOException {
-    var names = new ArrayList<String>();
-    // Without comments, so that a module commented out isn't counted
-    var pom = Files.readString(repository.resolve("pom.xml")).replaceAll("(?s)<!--.*?-->", "");
-    for (var module : MODULE.matcher(pom).results().map(result -> result.group(1)).toList()) {
-      var descriptor = repository.resolve(module).resolve("src/main/java/module-info.java");
-      if (module.startsWith("apps/") || !Files.exists(descriptor))
-        continue;
+  /// The directory of the apps, which aren't part of the library
+  private static final Path APPS = Path.of("modules", "apps");
+
+  /// Adds the names of the modules of the library declared in the pom in the directory and the aggregator poms below it,
+  /// leaving out the apps
+  private static void declared(Path directory, Path apps, List<String> names) throws IOException {
+    if (directory.normalize().equals(apps.normalize()))
+      return;
+    var descriptor = directory.resolve("src/main/java/module-info.java");
+    if (Files.exists(descriptor)) {
       // Without comments, so that only the declaration itself is matched
       var source = Files.readString(descriptor).replaceAll("(?s)/\\*.*?\\*/|//[^\\n]*", "");
-      var name = MODULE_NAME.matcher(source).results().findFirst()
+      names.add(MODULE_NAME.matcher(source).results().findFirst()
           .orElseThrow(() -> new IOException("No module declared in " + descriptor))
-          .group(1);
-      names.add(name);
+          .group(1));
     }
-    if (names.isEmpty())
-      throw new IOException("No modules of the library in " + repository.toAbsolutePath().resolve("pom.xml"));
-    return names;
+    // Without comments, so that a module commented out isn't counted
+    var pom = Files.readString(directory.resolve("pom.xml")).replaceAll("(?s)<!--.*?-->", "");
+    for (var module : MODULE.matcher(pom).results().map(result -> result.group(1)).toList())
+      declared(directory.resolve(module), apps, names);
   }
 
   private static final Pattern MODULE = Pattern.compile("<module>([^<]+)</module>");

@@ -46,8 +46,8 @@ services:
 
   migrate:
     build:
-      context: ../..
-      dockerfile: apps/hello-world/Dockerfile
+      context: ../../..
+      dockerfile: modules/apps/hello-world/app/Dockerfile
     image: tits-hello-world
     command: migrate
     depends_on:
@@ -74,8 +74,8 @@ services:
   backoffice-migrate:
     profiles: [backoffice]
     build:
-      context: ../..
-      dockerfile: apps/hello-world-backoffice/Dockerfile
+      context: ../../..
+      dockerfile: modules/apps/hello-world/backoffice/Dockerfile
     image: tits-hello-world-backoffice
     command: migrate
     depends_on:

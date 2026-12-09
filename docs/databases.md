@@ -6,10 +6,10 @@ it uses:
 
 | Module                                          | Database              | Driver                       | Connection pool              |
 |-------------------------------------------------|-----------------------|------------------------------|------------------------------|
-| [database-mssql](../database-mssql)             | SQL Server, Azure SQL | JDBC (Microsoft JDBC Driver) | HikariCP                     |
-| [database-pgsql-jdbc](../database-pgsql-jdbc)   | PostgreSQL            | JDBC (PgJDBC)                | HikariCP                     |
-| [database-pgsql-r2dbc](../database-pgsql-r2dbc) | PostgreSQL            | R2DBC (r2dbc-postgresql)     | r2dbc-pool                   |
-| [database-pgsql-vertx](../database-pgsql-vertx) | PostgreSQL            | Vert.x PostgreSQL client     | The Vert.x client's own pool |
+| [database-mssql](../modules/libs/database/mssql)             | SQL Server, Azure SQL | JDBC (Microsoft JDBC Driver) | HikariCP                     |
+| [database-pgsql-jdbc](../modules/libs/database/pgsql-jdbc)   | PostgreSQL            | JDBC (PgJDBC)                | HikariCP                     |
+| [database-pgsql-r2dbc](../modules/libs/database/pgsql-r2dbc) | PostgreSQL            | R2DBC (r2dbc-postgresql)     | r2dbc-pool                   |
+| [database-pgsql-vertx](../modules/libs/database/pgsql-vertx) | PostgreSQL            | Vert.x PostgreSQL client     | The Vert.x client's own pool |
 
 The three PostgreSQL modules run the same SQL. The reactive ones reuse the queries of database-pgsql-jdbc, and create
 the schema through its JDBC driver, as [schema creation](schema-creation.md) is done once at startup and does not need
@@ -169,7 +169,7 @@ The state machine closes the data source or client, and with it the connection p
 ## Testing
 
 The tests run on SQL Server by default. To run them on PostgreSQL, run the build with
-`-pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams'` and `-Ddatabase=pgsql-jdbc`,
+`-pl '!:hello-world,!:hello-world-backoffice,!:doc-diagrams'` and `-Ddatabase=pgsql-jdbc`,
 `-Ddatabase=pgsql-r2dbc` or `-Ddatabase=pgsql-vertx`. The tests of the core module that need a database are run by the
 core-database-tests module, on the database `-Ddatabase` names, like the tests of the other modules. See the
 [contributing guide](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#building).
