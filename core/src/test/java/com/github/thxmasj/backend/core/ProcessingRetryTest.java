@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 import reactor.util.context.Context;
@@ -26,6 +27,13 @@ public class ProcessingRetryTest {
 
   /// The attempts of a processing which is always rejected with a rejection which may be accepted shortly
   private static int attempts(Context context) {
+    return attempts(ignored -> context);
+  }
+
+  /// The attempts, with the context made when the processing is subscribed to, right before its first attempt, so that
+  /// a deadline in it isn't shortened by the time it takes to assemble the processing, such as loading the classes of
+  /// Reactor the first time
+  private static int attempts(Function<Context, Context> context) {
     var attempts = new AtomicInteger();
     var rejected = new RejectedEvent(Passed, new EventLog(Gate, UUID.randomUUID(), List.of()), EntityType.Begin, true);
     assertThrows(
@@ -62,7 +70,7 @@ public class ProcessingRetryTest {
   /// Its rejection, which here may still be accepted shortly, is done again once, at once.
   @Test
   public void processingIsDoneAgainUntilItsDeadline() {
-    assertEquals(3, attempts(Context.of(StateMachine.RETRY_DEADLINE, System.nanoTime() + Duration.ofMillis(100).toNanos())));
+    assertEquals(3, attempts(ignored -> Context.of(StateMachine.RETRY_DEADLINE, System.nanoTime() + Duration.ofMillis(100).toNanos())));
   }
 
   /// A processing done again as another transaction stored an event first, for a caller with a timeout which is
