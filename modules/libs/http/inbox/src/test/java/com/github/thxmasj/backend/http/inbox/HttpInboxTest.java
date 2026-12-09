@@ -1236,8 +1236,11 @@ public class HttpInboxTest {
   @Test
   public void listenerOfAStateMachineWithoutAnInboxIsRejected() throws Exception {
     // With a database client of its own, which closing it closes
-    try (var withoutInbox = new StateMachine(_ -> Mono.empty(), List.of(Chime), Init.database(), Init.newClient(),
-        Init.migrationDataSource(), UUID.randomUUID().toString(), "Test", Clock.systemUTC(), null, false)) {
+    try (var withoutInbox = StateMachine.builder(List.of(Chime), Init.database(), Init.newClient(), UUID.randomUUID().toString())
+        .createSchema(Init.migrationDataSource(), "Test")
+        .disableDelayedWorker()
+        .disableConditionalWorker()
+        .build()) {
       assertThatThrownBy(() -> new HttpInboxListener(withoutInbox, inbox))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("doesn't run the request routing of the inbox");

@@ -27,22 +27,45 @@ The instances don't lock entities or elect a leader. They are kept consistent by
   log and take a transition from its current state, but only one can store the next event number. The transaction of
   the other fails, and its event is [processed again](entities.md#processing-an-event) from the new state. The
   transition is taken again from that state, so it is never taken from a stale one.
-* **Delayed triggers.** Every instance runs a worker that polls for due [delayed triggers](data-model.md#delayedtrigger).
+* **Delayed triggers.** Every instance runs a worker that polls for due [delayed triggers](data-model.md#delayedtrigger),
+  unless it is turned off (see below).
   A worker claims a trigger by moving its deadline forward in the same statement it finds it with, so two workers
   don't fire the same trigger at once. On PostgreSQL the statement skips rows locked by other workers
   (`FOR UPDATE SKIP LOCKED`), and on SQL Server it updates the row only if its deadline is still the one it found. If
   the instance stops before the trigger is fired, the moved deadline passes and any instance fires it. A trigger whose
   entity has had another event in the meantime is deleted instead.
 * **Conditional triggers.** Every instance also runs a worker that fires the
-  [conditional triggers](data-model.md#conditionaltrigger) whose conditions are met. A conditional trigger is deleted
+  [conditional triggers](data-model.md#conditionaltrigger) whose conditions are met, unless it is turned off. A conditional trigger is deleted
   in the transaction of the event it fires, so if two instances fire it at once, only one of them stores the event.
 * **Actions.** An action, such as an [outbox](http-outbox.md) request, is run by the instance that committed the
   transaction it was triggered in. A delayed trigger stored in the same transaction, such as the outbox's inflight
   timeout, moves the entity on if that instance stops before the action completes, and it can be fired by any
   instance.
 
-The workers can be turned off for an instance (`withResolving` set to `false` in the constructor of `StateMachine`),
-e.g. to serve requests only, as long as some instance runs them.
+Each worker can be turned off for an instance, as long as some instance runs it. The constructors of `StateMachine`
+run both, and its builder can leave either out:
+
+```java
+StateMachine requestsOnly = StateMachine.builder(entityTypes, dataSource, schemaName)
+    .disableDelayedWorker()
+    .disableConditionalWorker()
+    .build();
+```
+
+An application deployed as several processes can so serve requests in one, and fire delayed triggers and conditional
+triggers in others, each scaled apart from the rest:
+
+| Process                    | Builder                                                  |
+|----------------------------|----------------------------------------------------------|
+| Inbox                      | `.disableDelayedWorker().disableConditionalWorker()`     |
+| Delayed-trigger worker     | `.disableConditionalWorker()`                            |
+| Conditional-trigger worker | `.disableDelayedWorker()`                                |
+
+The state machine of a worker process is built with the same entity types as that of the inbox, because firing a
+trigger processes an event like a request does, and runs the actions it triggers. The process just doesn't serve the
+inbox. The consistency described above holds whatever the instances run: any number of them may run each worker, and
+an action is run by the instance that committed its transaction, so an inbox-only process still runs the actions of
+the requests it serves.
 
 Instances can be added and removed at any time, and stopped in the middle of their work. Since the side effects of an
 event only happen after the event is stored, a stopped instance leaves nothing behind that another instance can't

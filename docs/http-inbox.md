@@ -40,7 +40,7 @@ on, and in turn the entity types those trigger events on, e.g. outbox requests. 
 
 ```java
 HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder));
-StateMachine stateMachine = new StateMachine(inbox.entityTypes(), dataSource, schemaName, true);
+StateMachine stateMachine = new StateMachine(inbox.entityTypes(), dataSource, schemaName);
 DisposableServer server = new HttpInboxListener(stateMachine, inbox).listen(port);
 ```
 

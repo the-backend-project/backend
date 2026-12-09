@@ -142,10 +142,11 @@ A transition has four kinds of triggers:
   counts for the process that dispatched the request if a response may trigger a callback on the process, such as
   the success callback.
 * **Delayed triggers** (`.after(delay)`) trigger an event on the entity after a delay, unless it has received another
-  event first. They are stored in the database and fired by a worker of every state machine instance. Timeouts and
-  retries are built from them. An entity has at most one pending delayed trigger, which the next event stored on it
-  replaces, so a transition can't have two, which the state machine checks when it is created, and a transaction which
-  would leave two on an entity with the same event number fails.
+  event first. They are stored in the database and fired by a worker, which every state machine instance runs unless
+  it is [turned off](scaling.md#horizontally-stateless-instances). Timeouts and retries are built from them. An entity
+  has at most one pending delayed trigger, which the next event stored on it replaces, so a transition can't have two,
+  which the state machine checks when it is created, and a transaction which would leave two on an entity with the
+  same event number fails.
 * **Conditional triggers** trigger an event when the last event of every referenced entity is one of the given types,
   e.g. when all the requests of a batch are completed. They are also fired by a worker. The types are matched by their
   ids alone, whatever the entity types of the referenced entities, as the requests of a batch may be of several

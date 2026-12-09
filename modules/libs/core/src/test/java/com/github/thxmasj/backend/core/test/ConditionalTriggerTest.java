@@ -335,6 +335,38 @@ public class ConditionalTriggerTest {
     assertEquals(3, batchEventCount(machine, batch.entityId()));
   }
 
+  /// The worker firing the conditional triggers whose conditions are met runs only in the instances which haven't
+  /// disabled it
+  @Test
+  public void waitingEventIsFiredByAnInstanceRunningTheWorkerOnly() throws Exception {
+    String schema = UUID.randomUUID().toString();
+    storage(schema);
+    UUID batchId;
+    try (StateMachine requestsOnly = Init.stateMachineBuilder(schema, entityTypes())
+        .disableDelayedWorker()
+        .disableConditionalWorker()
+        .build()) {
+      UUID key = UUID.randomUUID();
+      var order = requestsOnly.onEvent(trigger(OrderCreated, Order), key).blockFirst();
+      assertNotNull(order);
+      var batch = requestsOnly.onEvent(trigger(BatchOpened, Batch)).blockFirst();
+      assertNotNull(batch);
+      batchId = batch.entityId();
+      requestsOnly.onEvent(trigger(BatchCloseRequestedWhenShipped, Batch, batchId), key).blockFirst();
+      requestsOnly.onEvent(trigger(OrderShipped, Order, order.entityId())).blockFirst();
+      assertEquals(1, metConditionalTriggerCount());
+      // A worker would poll for the trigger every second
+      Thread.sleep(3000);
+      assertEquals(2, batchEventCount(requestsOnly, batchId));
+    }
+    try (StateMachine conditionalOnly = StateMachine.builder(entityTypes(), Init.database(), Init.newClient(), schema)
+        .disableDelayedWorker()
+        .build()) {
+      awaitBatchEvents(conditionalOnly, batchId, 3);
+      assertEquals(BatchClosed.name(), batchLog(batchId).events().getLast().typeName());
+    }
+  }
+
   @Test
   public void waitingEventFiresWhenAllReferencedEntitiesAreInState() throws Exception {
     var machine = stateMachine(UUID.randomUUID().toString());

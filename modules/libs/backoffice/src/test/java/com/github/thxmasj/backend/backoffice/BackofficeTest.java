@@ -136,8 +136,7 @@ public class BackofficeTest {
         backofficeSchema,
         "Test",
         clock,
-        null,
-        true
+        null
     );
   }
 

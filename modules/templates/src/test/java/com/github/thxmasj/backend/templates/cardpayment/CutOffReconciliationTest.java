@@ -259,8 +259,7 @@ public class CutOffReconciliationTest {
             UUID.randomUUID().toString(),
             "Test",
             Clock.systemUTC(),
-            new Logger("CutOffReconciliationTest"),
-            true
+            new Logger("CutOffReconciliationTest")
         ),
         inbox
     );
