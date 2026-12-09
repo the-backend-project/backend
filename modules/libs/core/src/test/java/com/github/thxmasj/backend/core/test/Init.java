@@ -121,9 +121,14 @@ public class Init {
         schemaName,
         "Test", // role
         clock,
-        listener,
-        true
+        listener
     );
+  }
+
+  /// A builder of a state machine of the test database, with a client of its own, as closing a state machine closes
+  /// its client, which creates the schema
+  public static StateMachine.Builder stateMachineBuilder(String schemaName, List<? extends EntityType> entityTypes) {
+    return StateMachine.builder(entityTypes, database, newClient(), schemaName).createSchema(migrationDataSource, "Test");
   }
 
   public static StateMachine stateMachine(

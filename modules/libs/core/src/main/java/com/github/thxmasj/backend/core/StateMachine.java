@@ -173,15 +173,18 @@ public class StateMachine implements AutoCloseable {
   /// reversed. An event of another type can only be the outcome of an action, or be given from outside.
   private final Set<EventType<?, ?>> triggeredTypes;
 
+  /// A state machine on the database behind the data source (see [Database#of(DataSource)]), which runs both workers,
+  /// with no delayer or listener, and doesn't create the schema. See [Builder] for the rest.
   public StateMachine(
       List<? extends EntityType> entityTypes,
       DataSource dataSource,
-      String schemaName,
-      boolean withResolving
+      String schemaName
   ) {
-    this(null, entityTypes, dataSource, null, schemaName, null, Clock.systemUTC(), null, withResolving);
+    this(builder(entityTypes, dataSource, schemaName));
   }
 
+  /// A state machine on the database behind the data source (see [Database#of(DataSource)]), which runs both workers.
+  /// The parameters are those of [#StateMachine(Function, List, Database, DatabaseClient, DataSource, String, String, Clock, Listener)].
   public StateMachine(
       Function<List<String>, Mono<Void>> delayer,
       List<? extends EntityType> entityTypes,
@@ -192,25 +195,12 @@ public class StateMachine implements AutoCloseable {
       Clock clock,
       Listener listener
   ) {
-    this(delayer, entityTypes, dataSource, schemaDataSource, schemaName, role, clock, listener, true);
+    this(builder(entityTypes, dataSource, schemaName).delayer(delayer).createSchema(schemaDataSource, role).clock(clock)
+        .listener(listener));
   }
 
-  /// The database is the one behind the data source (see [Database#of(DataSource)])
-  public StateMachine(
-      Function<List<String>, Mono<Void>> delayer,
-      List<? extends EntityType> entityTypes,
-      DataSource dataSource,
-      DataSource schemaDataSource,
-      String schemaName,
-      String role,
-      Clock clock,
-      Listener listener,
-      boolean withResolving
-  ) {
-    Database database = Database.of(dataSource);
-    this(delayer, entityTypes, database, database.client(dataSource), schemaDataSource, schemaName, role, clock, listener, withResolving);
-  }
-
+  /// A state machine which runs both workers. See [Builder] to choose which of them to run.
+  ///
   /// @param delayer delays the storing of new events until the returned [Mono] completes, e.g. for tests to hold a
   ///                request at an event. It is given a key `<correlation id>-<event type id>` of each new event, so an
   ///                event is identified by its [EventType#id()], which stays the same when the event type is renamed.
@@ -237,40 +227,47 @@ public class StateMachine implements AutoCloseable {
       String schemaName,
       String role,
       Clock clock,
-      Listener listener,
-      boolean withResolving
+      Listener listener
   ) {
-    List<EntityType> checked = EntityTypeChecks.check(entityTypes);
+    this(builder(entityTypes, database, client, schemaName).delayer(delayer).createSchema(schemaDataSource, role)
+        .clock(clock).listener(listener));
+  }
+
+  private StateMachine(Builder builder) {
+    List<EntityType> checked = EntityTypeChecks.check(builder.entityTypes);
     this.traversers = traversers(checked);
     this.storedOnly = storedOnly(checked);
     this.resolved = ResolvedEntityTypes.ofResolved(checked);
     Debug.log("Supported entity types:\n" + checked.stream().map(EntityType::name).collect(joining("\n")));
     this.eventTypesByEntityType = resolved.eventTypesByEntityType();
     this.triggeredTypes = Replay.triggeredTypes(resolved.entityTypes());
-    this.delayer = delayer != null ? delayer : _ -> Mono.empty();
-    if (schemaDataSource != null) {
-      database.createSchema(schemaDataSource, schemaName, role)
+    this.delayer = builder.delayer != null ? builder.delayer : _ -> Mono.empty();
+    Database database = builder.database != null ? builder.database : Database.of(builder.dataSource);
+    if (builder.schemaDataSource != null) {
+      database.createSchema(builder.schemaDataSource, builder.schemaName, builder.role)
           .timeout(Duration.ofSeconds(20), Mono.error(new RuntimeException("Schema creation timed out. Is the database running?")))
           .block();
     }
-    this.clock = clock;
-    this.client = client;
-    this.storage = StorageProvider.storage(database, client, resolved, schemaName, clock);
-    this.listener = listener;
-    if (withResolving) {
-      Looper<ResolverStatus> resolverLooper = new Looper<>(
-          "ResolverWorker",
+    this.clock = builder.clock;
+    this.client = builder.client != null ? builder.client : database.client(builder.dataSource);
+    this.storage = StorageProvider.storage(database, client, resolved, builder.schemaName, clock);
+    this.listener = builder.listener;
+    if (builder.delayedTriggerWorker) {
+      Looper<WorkerStatus> delayedTriggerLooper = new Looper<>(
+          "DelayedTriggerWorker",
           false,
-          () -> resolveState().flux().switchIfEmpty(Flux.just(ResolverStatus.Empty)),
+          () -> fireDelayedTriggers().flux().switchIfEmpty(Flux.just(WorkerStatus.Empty)),
           status -> switch (status) {
             case Ok -> Duration.ZERO;
             case Empty -> ofSeconds(1);
             case Error -> ofSeconds(10);
           }
       );
-      resolverLooper.loop();
-      workers.add(resolverLooper);
-      Looper<ResolverStatus> conditionalTriggerLooper = new Looper<>(
+      delayedTriggerLooper.loop();
+      workers.add(delayedTriggerLooper);
+    }
+    if (builder.conditionalTriggerWorker) {
+      Looper<WorkerStatus> conditionalTriggerLooper = new Looper<>(
           "ConditionalTriggerWorker",
           false,
           () -> fireConditionalTriggers().flux(),
@@ -279,10 +276,117 @@ public class StateMachine implements AutoCloseable {
       conditionalTriggerLooper.loop();
       workers.add(conditionalTriggerLooper);
     }
-    Debug.log("Initialized " + getClass().getName() + " on database schema " + schemaName);
+    Debug.log("Initialized " + getClass().getName() + " on database schema " + builder.schemaName);
   }
 
-  /// Stops the workers resolving delayed triggers and conditional triggers, waits for their ongoing work to complete,
+  /// A builder of a state machine on the database behind the data source (see [Database#of(DataSource)]), which is
+  /// closed with the state machine
+  ///
+  /// @param entityTypes the entity types to run, see
+  ///                    [#StateMachine(Function, List, Database, DatabaseClient, DataSource, String, String, Clock, Listener)]
+  public static Builder builder(List<? extends EntityType> entityTypes, DataSource dataSource, String schemaName) {
+    return new Builder(entityTypes, null, null, dataSource, schemaName);
+  }
+
+  /// A builder of a state machine on the database with the client, which is closed with the state machine, e.g. that of
+  /// a reactive database module (see [Database#client(DatabaseClient.Config)])
+  ///
+  /// @param entityTypes the entity types to run, see
+  ///                    [#StateMachine(Function, List, Database, DatabaseClient, DataSource, String, String, Clock, Listener)]
+  public static Builder builder(
+      List<? extends EntityType> entityTypes,
+      Database database,
+      DatabaseClient client,
+      String schemaName
+  ) {
+    return new Builder(entityTypes, database, client, null, schemaName);
+  }
+
+  /// Builds a [StateMachine]. By default it runs both of its workers in the background: one fires the delayed triggers
+  /// that are due, and one fires the conditional triggers whose conditions are met. Each worker can be disabled, e.g. so
+  /// that an instance serves requests only, or so that each worker runs in a process of its own, as long as at least
+  /// one instance runs each of them. The actions of a transaction are run by the instance which committed it, whatever
+  /// workers it runs.
+  public static class Builder {
+
+    private final List<? extends EntityType> entityTypes;
+    private final Database database;
+    private final DatabaseClient client;
+    private final DataSource dataSource;
+    private final String schemaName;
+    private Function<List<String>, Mono<Void>> delayer;
+    private DataSource schemaDataSource;
+    private String role;
+    private Clock clock = Clock.systemUTC();
+    private Listener listener;
+    private boolean delayedTriggerWorker = true;
+    private boolean conditionalTriggerWorker = true;
+
+    private Builder(
+        List<? extends EntityType> entityTypes,
+        Database database,
+        DatabaseClient client,
+        DataSource dataSource,
+        String schemaName
+    ) {
+      this.entityTypes = entityTypes;
+      this.database = database;
+      this.client = client;
+      this.dataSource = dataSource;
+      this.schemaName = schemaName;
+    }
+
+    /// Delays the storing of new events, see
+    /// [#StateMachine(Function, List, Database, DatabaseClient, DataSource, String, String, Clock, Listener)]
+    public Builder delayer(Function<List<String>, Mono<Void>> delayer) {
+      this.delayer = delayer;
+      return this;
+    }
+
+    /// Creates the schema with the data source, as the role (see [Database#createSchema(DataSource, String, String)]),
+    /// when the state machine is built. Without it, the schema is created elsewhere.
+    public Builder createSchema(DataSource schemaDataSource, String role) {
+      this.schemaDataSource = schemaDataSource;
+      this.role = role;
+      return this;
+    }
+
+    /// The clock of the timestamps of the events and of the deadlines of the delayed triggers, by default
+    /// [Clock#systemUTC()]
+    public Builder clock(Clock clock) {
+      this.clock = clock;
+      return this;
+    }
+
+    /// Is told about the events stored, see [Listener]
+    public Builder listener(Listener listener) {
+      this.listener = listener;
+      return this;
+    }
+
+    /// Doesn't run the worker which fires the delayed triggers that are due, which another instance must then run
+    public Builder disableDelayedWorker() {
+      this.delayedTriggerWorker = false;
+      return this;
+    }
+
+    /// Doesn't run the worker which fires the conditional triggers whose conditions are met, which another instance
+    /// must then run
+    public Builder disableConditionalWorker() {
+      this.conditionalTriggerWorker = false;
+      return this;
+    }
+
+    /// @throws IllegalArgumentException if the entity types are refused, see
+    ///                                  [#StateMachine(Function, List, Database, DatabaseClient, DataSource, String, String, Clock, Listener)]
+    public StateMachine build() {
+      return new StateMachine(this);
+    }
+
+  }
+
+
+  /// Stops the workers firing delayed triggers and conditional triggers, waits for their ongoing work to complete,
   /// and closes the client, and with it any connection pool. Requests should be stopped before this is called.
   @Override
   public void close() throws Exception {
@@ -320,7 +424,7 @@ public class StateMachine implements AutoCloseable {
     return new EventLog(entityType, entityId, List.of());
   }
 
-  enum ResolverStatus {Ok, Empty, Error}
+  enum WorkerStatus {Ok, Empty, Error}
 
   /// Fires the delayed trigger on the entity of the event log. The trigger is deleted with the change of its event.
   private <T> Mono<ProcessResult<?>> fire(DelayedTrigger<T> delayedTrigger, EventLog eventLog) {
@@ -331,14 +435,14 @@ public class StateMachine implements AutoCloseable {
         delayedTrigger.entityType(),
         delayedTrigger.correlationId()
     );
-    Debug.log("resolveState with: " + trigger.eventType().name());
+    Debug.log("fireDelayedTriggers with: " + trigger.eventType().name());
     return onEvent(trigger.correlationId(null), trigger.eventType(), trigger.data().apply(null), eventLog, null, TriggerType.DELAYED, null, null);
   }
 
   /**
    * Process the next delayed event that has reached its delayedTrigger.
    */
-  Mono<ResolverStatus> resolveState() {
+  Mono<WorkerStatus> fireDelayedTriggers() {
     var backoff = new DelaySpecification(ofSeconds(10), ofMinutes(10), ofHours(5), 1.5);
     return storage.nextDelayedTrigger().execute(backoff)
         .doOnNext(d -> Debug.log(ZonedDateTime.now() + ": Next delayed trigger: " + d))
@@ -350,8 +454,8 @@ public class StateMachine implements AutoCloseable {
           EventLog eventLog = delayedTriggerAndEventLog.getT2();
           if (eventLog.events().getLast().eventNumber() + 1 != delayedTrigger.eventNumber()) {
             Debug.log("Deleting scheduled event: Event number (" + delayedTrigger.eventNumber() + ") != event log's last number (" + eventLog.events().getLast().eventNumber() + ") + 1");
-            // Race! The state has already been resolved by another resolver or incoming request. Which is OK!
-            return storage.deleteDelayedTrigger().execute(delayedTrigger.entityId(), delayedTrigger.eventNumber(), delayedTrigger.nextAttemptAt()).map(_ -> ResolverStatus.Ok);
+            // Race! The state has already been resolved by another worker or incoming request. Which is OK!
+            return storage.deleteDelayedTrigger().execute(delayedTrigger.entityId(), delayedTrigger.eventNumber(), delayedTrigger.nextAttemptAt()).map(_ -> WorkerStatus.Ok);
           }
           Debug.log("Delayed trigger eventNumber: " + delayedTrigger.eventNumber() + ", log's last event number: "
               + eventLog.lastEventNumber());
@@ -362,8 +466,8 @@ public class StateMachine implements AutoCloseable {
           return fire(delayedTrigger, eventLog)
               .flatMap(processResult -> switch (processResult) {
                     // State is resolved and delayed trigger already deleted by the change triggered by this event.
-                    case Accepted<?> _ -> Mono.just(ResolverStatus.Ok);
-                    case Completed<?> _ -> Mono.just(ResolverStatus.Ok);
+                    case Accepted<?> _ -> Mono.just(WorkerStatus.Ok);
+                    case Completed<?> _ -> Mono.just(WorkerStatus.Ok);
                     case Rejected<?> rejected -> rejected(delayedTrigger, rejected.exception());
                     case ProcessResult<?> r -> Mono.error(new IllegalStateException("Unexpected result for state resolving: " + r));
                   }
@@ -375,7 +479,7 @@ public class StateMachine implements AutoCloseable {
                   e -> e instanceof EventAlreadyExists exists && exists.isOf(delayedTrigger.entityType(), delayedTrigger.entityId(), delayedTrigger.eventNumber()),
                   e -> {
                     Debug.log("The event of delayed trigger " + delayedTrigger + " was stored by another transaction first");
-                    return Mono.just(ResolverStatus.Ok);
+                    return Mono.just(WorkerStatus.Ok);
                   }
               )
               // An event the transition triggered was rejected, and the transition doesn't handle the rejection
@@ -385,11 +489,11 @@ public class StateMachine implements AutoCloseable {
         // Another instance fired the trigger first, which is expected when several poll, so not a failure
         .onErrorResume(TriggerFiredElsewhere.class, e -> {
           Debug.log(e.getMessage());
-          return Mono.just(ResolverStatus.Ok);
+          return Mono.just(WorkerStatus.Ok);
         })
         .doOnError(e -> { if (listener != null) listener.processNextDelayedTriggerFailed(e); })
-        .onErrorReturn(ResolverStatus.Error)
-        .switchIfEmpty(Mono.just(ResolverStatus.Empty));
+        .onErrorReturn(WorkerStatus.Error)
+        .switchIfEmpty(Mono.just(WorkerStatus.Empty));
   }
 
   /// Deletes a delayed trigger whose event was rejected, by the state of its entity or as an event its transition
@@ -397,7 +501,7 @@ public class StateMachine implements AutoCloseable {
   /// failure, so the trigger isn't fired again, and the listener is told that it was rejected. The trigger is the one
   /// the worker took, by the deadline taking it gave it, not one which replaced it since with the same number, or which
   /// another instance has taken again.
-  private Mono<ResolverStatus> rejected(DelayedTrigger<?> delayedTrigger, RejectedEvent rejection) {
+  private Mono<WorkerStatus> rejected(DelayedTrigger<?> delayedTrigger, RejectedEvent rejection) {
     Debug.log("Delayed trigger " + delayedTrigger + " is deleted, as its event was rejected: " + rejection.getMessage());
     return storage.deleteDelayedTrigger()
         .execute(delayedTrigger.entityId(), delayedTrigger.eventNumber(), delayedTrigger.nextAttemptAt())
@@ -412,7 +516,7 @@ public class StateMachine implements AutoCloseable {
                 rejection
             );
         })
-        .thenReturn(ResolverStatus.Ok);
+        .thenReturn(WorkerStatus.Ok);
   }
 
   public sealed interface ProcessResult<T> permits Accepted, Completed, IdExists, Pending, Rejected, UnknownId {
@@ -948,7 +1052,7 @@ public class StateMachine implements AutoCloseable {
   /// Fires the waiting conditional triggers whose conditions are now met, each in a transaction which deletes it with
   /// the change of its event. Ok if an event was fired, otherwise Empty (or Error). A trigger whose event was rejected,
   /// and not handled by the transition, is deleted (see [#rejected(ConditionalTrigger, RejectedEvent)]).
-  Mono<ResolverStatus> fireConditionalTriggers() {
+  Mono<WorkerStatus> fireConditionalTriggers() {
     Debug.log("fireConditionalTriggers()");
     return storage.conditionalTriggers().execute(MAX_CONDITIONAL_TRIGGERS_PER_POLL)
         .doOnNext(t -> Debug.log("fireConditionalTriggers() found trigger: " + t))
@@ -970,8 +1074,8 @@ public class StateMachine implements AutoCloseable {
         )
         // Every trigger of the poll is fired, not just the first
         .reduce(false, Boolean::logicalOr)
-        .map(fired -> fired ? ResolverStatus.Ok : ResolverStatus.Empty)
-        .onErrorReturn(ResolverStatus.Error);
+        .map(fired -> fired ? WorkerStatus.Ok : WorkerStatus.Empty)
+        .onErrorReturn(WorkerStatus.Error);
   }
 
   /// Deletes a conditional trigger whose event was rejected, by the state of its entity or as an event its transition

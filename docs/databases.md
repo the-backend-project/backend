@@ -159,8 +159,7 @@ new StateMachine(
     schemaName,
     role,
     clock,
-    listener,
-    true
+    listener
 );
 ```
 

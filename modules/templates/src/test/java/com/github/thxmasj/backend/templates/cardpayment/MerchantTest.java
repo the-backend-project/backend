@@ -25,8 +25,7 @@ public class MerchantTest {
         UUID.randomUUID().toString(),
         "Test",
         Clock.systemUTC(),
-        new Logger("MerchantTest"),
-        true
+        new Logger("MerchantTest")
     );
   }
 
