@@ -123,7 +123,7 @@ public class ActionTriggerTest {
     var e = assertThrows(NoOutcomeStored.class, () -> outcome(action));
     assertSame(thrown, e.getCause());
     assertEquals(0, thrown.getSuppressed().length);
-    assertInstanceOf(NoOutcome.class, e.getSuppressed()[0]);
+    assertTrue(e.getMessage().contains(NoOutcome.class.getName()), e.getMessage());
     assertEquals(1, runs.get());
   }
 
@@ -131,8 +131,20 @@ public class ActionTriggerTest {
   public void noOutcomeStoredIfFailedReturnsNull() {
     var action = action(Duration.ofMinutes(1), _ -> Mono.empty(), _ -> null);
     var e = assertThrows(NoOutcomeStored.class, () -> outcome(action));
-    assertInstanceOf(NoOutcome.class, e.getCause());
+    assertNull(e.getCause());
+    assertTrue(e.getMessage().contains(NoOutcome.class.getName()), e.getMessage());
     assertEquals(1, runs.get());
+  }
+
+  /// The action's failure is told by its class only, as its message may have data, e.g. the URI of a request with its
+  /// query
+  @Test
+  public void noOutcomeStoredHasNotTheMessageOfTheActionsFailure() {
+    var action = action(Duration.ofMinutes(1), _ -> Mono.error(new IllegalArgumentException("https://host/?token=secret")), _ -> null);
+    var e = assertThrows(NoOutcomeStored.class, () -> outcome(action));
+    assertTrue(e.getMessage().contains(IllegalArgumentException.class.getName()), e.getMessage());
+    assertFalse(e.getMessage().contains("secret"), e.getMessage());
+    assertNull(e.getCause());
   }
 
   /// The timeout bounds an action which blocks before it gives its Mono, e.g. waiting for an access token, which would

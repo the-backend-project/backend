@@ -48,14 +48,17 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
     });
   }
 
-  /// The outcome of [Action#failed] for the failure, or a [NoOutcomeStored] if it throws or returns null
+  /// The outcome of [Action#failed] for the failure, or a [NoOutcomeStored] if it throws or returns null. The action's
+  /// failure is told by its class only, here and in the [NoOutcomeStored], as its message may have data, e.g. the URI
+  /// of a request, with its query and user info.
   private Mono<InputEvent<?>> failed(Throwable e) {
+    String failure = e.getClass().getName();
     return Mono.<InputEvent<?>>fromSupplier(() -> action.failed(e))
-        .doOnNext(outcome -> Debug.log("The action " + action.name() + " on " + eventLog.entityId() + " gave no outcome, so it is " + outcome.eventType().name() + ", that of its failure: " + e))
-        .switchIfEmpty(Mono.error(() -> new NoOutcomeStored(action.name() + " gave no outcome, and null for its failure", e, null)))
+        .doOnNext(outcome -> Debug.log("The action " + action.name() + " on " + eventLog.entityId() + " gave no outcome, so it is " + outcome.eventType().name() + ", that of its failure, a " + failure))
+        .switchIfEmpty(Mono.error(() -> new NoOutcomeStored(action.name() + " gave no outcome, as it failed with a " + failure + ", and failed gave null for it", null)))
         .onErrorResume(
             f -> !(f instanceof NoOutcomeStored),
-            f -> Mono.error(new NoOutcomeStored(action.name() + " gave no outcome, and failed to give one for its failure", f, causedBy(f, e) ? null : e))
+            f -> Mono.error(new NoOutcomeStored(action.name() + " gave no outcome, as it failed with a " + failure + ", and failed failed for it", f))
         );
   }
 
@@ -63,24 +66,11 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
   /// for an event which doesn't come
   public static final class NoOutcomeStored extends RuntimeException {
 
-    /// @param cause   the failure of `failed`, or of the action if `failed` returned null
-    /// @param failure the action's failure, if it isn't the cause or in its chain, added to this exception, not to the
-    ///                cause, which may be the application's, e.g. a constant
-    NoOutcomeStored(String message, Throwable cause, Throwable failure) {
+    /// @param cause the exception `failed` threw, as it is, or null if it returned null
+    NoOutcomeStored(String message, Throwable cause) {
       super(message + ", so none is stored", cause);
-      if (failure != null)
-        addSuppressed(failure);
     }
 
-  }
-
-  /// Whether the failure is the cause, or has it in its chain of causes, of which a cyclic one is walked only so far
-  private static boolean causedBy(Throwable failure, Throwable cause) {
-    Throwable t = failure;
-    for (int depth = 0; t != null && depth < 100; t = t.getCause(), depth++)
-      if (t == cause)
-        return true;
-    return false;
   }
 
   public ActionTrigger<T> withEvent(Event<?> event) {

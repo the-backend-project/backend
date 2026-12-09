@@ -51,10 +51,11 @@ public class ForwardActionTest {
     assertEquals(ConnectionDropped, outcome(_ -> Mono.error(new HttpClient.ConnectionDroppedException(new IOException("Connection reset")))).eventType());
   }
 
-  /// A request the client refuses before it could be sent, e.g. as it has a header the client doesn't support
+  /// An exception the client throws rather than giving a Mono may come after it sent the request, so the request may
+  /// have been handled
   @Test
-  public void requestRefusedByTheClientGivesConnectionFailed() {
-    assertEquals(ConnectionFailed, outcome(_ -> {throw new IllegalArgumentException("Unsupported header");}).eventType());
+  public void exceptionThrownByTheClientGivesTimeoutExpired() {
+    assertEquals(TimeoutExpired, outcome(_ -> {throw new IllegalArgumentException("Unsupported header");}).eventType());
   }
 
   /// A request whose inflight timeout had passed before it could be sent, e.g. as the transaction dispatching it took
