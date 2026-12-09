@@ -108,32 +108,28 @@ final class ModuleGraph {
     return dot.append("}\n").toString();
   }
 
-  /// A `requires transitive` is drawn with a long arrowhead, a `requires` with a short one
-  private static final String TRANSITIVE = "arrowsize=1.3";
-  private static final String REQUIRES = "arrowsize=0.6";
+  /// A `requires transitive` is drawn with a bold line, a `requires` with a thin one
+  private static final String TRANSITIVE = "penwidth=2.8";
+  private static final String REQUIRES = "penwidth=0.8";
 
   /// What the arrows mean, in the DOT language, to be drawn under the graph: each kind of arrow as it is drawn in the
-  /// graph, followed by what it means, one under the other
+  /// graph, followed by what it means, from left to right
   static final String LEGEND = """
       digraph legend {
-        graph [rankdir=LR, nodesep=0.05, ranksep=0.6, fontname="Helvetica", bgcolor="transparent"]
-        node [fontname="Helvetica"]
+        graph [rankdir=LR, ranksep=0.15, fontname="Helvetica", bgcolor="transparent"]
         edge [color="#4b5320", arrowsize=0.7]
-        // The arrows start at empty nodes as high as the text they point to, so that they are level
-        node [shape=plaintext, label="", width=0.01, height=0.3, fixedsize=true]
-        legend_a; legend_b [height=0.45]; legend_c
-        node [shape=plaintext, fontsize=10, width=4.1, height=0.3, fixedsize=true, class=legend]
+        // The arrows start at empty nodes, and the text after an arrow is the node it points to
+        node [shape=plaintext, label="", width=0.01, height=0.01]
+        node [fontname="Helvetica", fontsize=10, class=legend]
         legend_requires [label="requires the module, using the packages it exports\\l"]
-        legend_transitive [height=0.45, label="requires transitive: requires, and passes the module on,\\lso that a module requiring this one may use it too\\l"]
+        legend_transitive [label="requires transitive: requires, and passes the module on,\\lso that a module requiring this one may use it too\\l"]
         legend_exports [label="exports the package to the module, or to everyone\\l"]
-        legend_a -> legend_requires [%s]
-        legend_b -> legend_transitive [%s]
-        legend_c -> legend_exports [style=dashed, arrowhead=empty]
-        // In the same column, an edge between two nodes puts the second under the first
-        legend_a -> legend_b -> legend_c [style=invis]
-        legend_requires -> legend_transitive -> legend_exports [style=invis]
-        { rank=same; legend_a; legend_b; legend_c }
-        { rank=same; legend_requires; legend_transitive; legend_exports }
+        legend_a -> legend_requires [%s, minlen=4]
+        legend_b -> legend_transitive [%s, minlen=4]
+        legend_c -> legend_exports [style=dashed, arrowhead=empty, minlen=4]
+        // Edges that aren't drawn put one item after the other, with some room between them
+        legend_requires -> legend_b [style=invis, minlen=3]
+        legend_transitive -> legend_c [style=invis, minlen=3]
       }
       """.formatted(REQUIRES, TRANSITIVE);
 
