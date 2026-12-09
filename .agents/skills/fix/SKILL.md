@@ -191,7 +191,8 @@ git remote -v
    run the tests of every module.
 
 7. **Check the change against the architecture rules.** Before committing the
-   change, read its diff (`git diff <base>/main`) against the rules in
+   change, stage it (`git add -A`), so that new files are in the diff too, and
+   read the diff (`git diff --cached <base>/main`) against the rules in
    `docs/modules.md`, which `AGENTS.md` points to:
 
    - Does a layer speak of the concepts of the layer below, such as tables, SQL,

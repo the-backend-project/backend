@@ -34,7 +34,7 @@ class ArchitectureTest {
   /// The JDBC client is shared with the database modules of the JDBC drivers, through the qualified export in
   /// `module-info.java`. The rest of core reaches the databases through `core.database` and the storage interface.
   @Test
-  void onlyTheJdbcClientDependsOnJdbc() {
+  void nothingElseInCoreDependsOnTheJdbcClient() {
     noClasses()
         .that().resideOutsideOfPackage(CORE + ".internal.database.jdbc..")
         .should().dependOnClassesThat().resideInAPackage(CORE + ".internal.database.jdbc..")

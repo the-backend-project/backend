@@ -235,7 +235,7 @@ body {
 }
 
 /* Diagrams of modules and packages, drawn like UML packages and frames: a box with its name in a corner label at the
-   top left. See the diagram of the layers in principles.md. */
+   top left. See the diagram of the layers in modules.md. */
 .md-typeset .layers {
   display: grid;
   grid-template-columns: repeat(12, 1fr);

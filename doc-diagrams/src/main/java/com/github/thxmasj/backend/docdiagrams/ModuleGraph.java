@@ -18,7 +18,8 @@ import java.util.jar.JarFile;
 import java.util.stream.Stream;
 
 /// The graph of the modules of the library, drawn from their `module-info.class` in the jars that doc-diagrams depends
-/// on, so it is never out of date. Each module is a box with the packages it exports, and the services it uses or
+/// on, so it follows the descriptors as they change. A module of the library is in the graph only if doc-diagrams
+/// depends on it, and drawing the graph fails if a module in it requires, or exports a package to, one that isn't. Each module is a box with the packages it exports, and the services it uses or
 /// provides. A solid arrow is a `requires` between modules of the library, bold if it is `requires transitive`. A
 /// dashed arrow goes from a package to each module it is exported to, or to "everyone" if it is exported to all
 /// modules. The modules the library requires from elsewhere, such as Reactor, are left out, as are
@@ -51,6 +52,18 @@ final class ModuleGraph {
           .toList();
       if (modules.isEmpty())
         throw new IOException("No modules of the library in " + jars.toAbsolutePath());
+      var names = modules.stream().map(ModuleDescriptor::name).toList();
+      var missing = modules.stream()
+          .flatMap(module -> Stream.concat(
+              module.requires().stream().map(Requires::name),
+              module.exports().stream().flatMap(exports -> exports.targets().stream())))
+          .filter(name -> name.startsWith(LIBRARY) && !APPS.contains(name) && !names.contains(name))
+          .distinct()
+          .sorted()
+          .toList();
+      if (!missing.isEmpty())
+        throw new IOException("Modules of the library missing from " + jars.toAbsolutePath() + ": " + missing
+            + ". Add them as dependencies of doc-diagrams.");
       return new ModuleGraph(modules);
     }
   }
@@ -95,7 +108,7 @@ final class ModuleGraph {
         // them, and drawn with the arrowhead at its start
         var to = id(module.name()) + ":" + port(exports.source()) + ":w";
         if (exports.isQualified())
-          for (var target : exports.targets().stream().sorted().toList())
+          for (var target : exports.targets().stream().filter(this::isLibrary).sorted().toList())
             dot.append("  ").append(id(target)).append(" -> ").append(to)
                 .append(" [style=dashed, dir=back, arrowtail=empty]\n");
         else
