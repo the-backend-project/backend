@@ -109,27 +109,27 @@ final class ModuleGraph {
     // The legend is put in the columns of http and core, where the graph has room for it, rather than above it
     if (isDrawn(LIBRARY + "http") && isDrawn(LIBRARY + "core"))
       dot.append("  { rank=same; legend_a; legend_b; legend_c; ").append(id(LIBRARY + "http")).append(" }\n")
-          .append("  { rank=same; legend_transitive; legend_requires; legend_exports; ").append(id(LIBRARY + "core"))
+          .append("  { rank=same; legend_requires; legend_transitive; legend_exports; ").append(id(LIBRARY + "core"))
           .append(" }\n");
     return dot.append("}\n").toString();
   }
 
-  /// A `requires transitive` is drawn as a double line
-  private static final String TRANSITIVE = "color=\"#4b5320:transparent:#4b5320\"";
+  /// A `requires transitive` is drawn with a double arrowhead, as the module is passed on
+  private static final String TRANSITIVE = "arrowhead=normalnormal";
 
-  /// What the arrows mean, drawn with arrows like those of the graph, in a box of its own with a dashed border, so that
-  /// it isn't taken for a module
+  /// What the arrows mean, drawn with arrows like those of the graph, in a box like the info boxes of the documentation:
+  /// a title bar in the colour of the modules, under which the box is transparent
   private static final String LEGEND = """
         subgraph cluster_legend {
-          class=legend; label=<<b>Legend</b>>; labeljust=l; fontsize=11; margin=10
-          style="rounded,dashed,filled"; fillcolor="#c7d2b9"; color="#4b5320"
+          class=legend; labeljust=l; margin=8; color="#4b5320"
+          label=<<table border="0" cellpadding="4" bgcolor="#9bb08a" width="440"><tr><td align="left"><font point-size="11"><b>Legend</b></font></td></tr></table>>
           node [shape=point, width=0.01, height=0.01, color=transparent]
           node [fontsize=10, class=legend]
-          legend_transitive [shape=plaintext, width=3.65, height=0.25, fixedsize=true, label="requires transitive\\l"]
-          legend_requires [shape=plaintext, width=3.65, height=0.25, fixedsize=true, label="requires\\l"]
-          legend_exports [shape=plaintext, width=3.65, height=0.25, fixedsize=true, label="exports the package to the module, or to everyone\\l"]
-          legend_a -> legend_transitive [%s]
-          legend_b -> legend_requires
+          legend_requires [shape=plaintext, width=4.1, height=0.3, fixedsize=true, label="requires the module, using the packages it exports\\l"]
+          legend_transitive [shape=plaintext, width=4.1, height=0.45, fixedsize=true, label="requires transitive: requires, and passes the module on,\\lso that a module requiring this one may use it too\\l"]
+          legend_exports [shape=plaintext, width=4.1, height=0.3, fixedsize=true, label="exports the package to the module, or to everyone\\l"]
+          legend_a -> legend_requires
+          legend_b -> legend_transitive [%s]
           legend_c -> legend_exports [style=dashed, arrowhead=empty]
         }
       """.formatted(TRANSITIVE);
