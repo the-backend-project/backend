@@ -144,8 +144,11 @@ where N is the number of the issue, in a worktree of its own (see [Worktrees](#w
    `N - <issue title>`, so you can tell the sessions apart in Air's list of agent sessions, or tells you why it
    couldn't.
 2. Names the worktree's branch `issue-N-<slug>` and bases it on `main`, if the branch has no commits or changes yet. If
-   another worktree or branch for the issue already exists, it asks whether that is your earlier work, since it may
-   belong to another agent working on the issue.
+   the issue was worked on before, in another worktree, on a branch or in a pull request, it shows you what it found and
+   asks once whether to continue that work, start over or stop, since it may belong to another agent still working on
+   the issue. To continue, it moves the earlier branch and its uncommitted changes into the worktree it runs in,
+   removing the earlier worktree, and picks up what is left, review comments included. To start over, it begins again
+   from `main` on a new branch and closes the earlier pull request once the new one is open.
 3. Presents its plan. If the task is large or the plan is not obvious, it waits for you to confirm or correct the plan
    before starting the work; a trivial fix goes ahead right away.
 4. Makes the change and runs the tests of the affected modules, checks it against the
