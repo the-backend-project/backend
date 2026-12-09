@@ -109,7 +109,7 @@ final class ModuleGraph {
   }
 
   /// A `requires transitive` is drawn with a bold line, a `requires` with a thin one
-  private static final String TRANSITIVE = "penwidth=2.8";
+  private static final String TRANSITIVE = "penwidth=2.2";
   private static final String REQUIRES = "penwidth=0.8";
 
   /// What the arrows mean, in the DOT language, to be drawn under the graph: each kind of arrow as it is drawn in the
