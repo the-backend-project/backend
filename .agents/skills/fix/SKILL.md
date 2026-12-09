@@ -190,10 +190,38 @@ git remote -v
    Record the checksums and sort the checksums file as `AGENTS.md` describes, and
    run the tests of every module.
 
-7. **Make the documentation match the change.** Before pushing, check that the
+7. **Check the change against the architecture rules.** Before committing the
+   change, stage the files it adds or changes (`git add <paths>`), so that new
+   files are in the diff too, and check with `git status` that no scratch files,
+   logs or local configuration are staged with them. Find where the branch left
+   main with `git merge-base HEAD <base>/main`, and read
+   the diff from there (`git diff --cached <merge-base>`), with the printed
+   commit in place of `<merge-base>`. A diff against `<base>/main` itself would
+   also show what landed on main since, reversed, as a fetch in any worktree
+   moves it. Read the diff against the rules in `docs/modules.md`, which
+   `AGENTS.md` points to:
+
+   - Does a layer speak of the concepts of the layer below, such as tables, SQL,
+     keys, drivers or HTTP clients in the state machine? Look for names leaking as
+     strings too, such as a table name in an exception or a message, which no
+     tool catches.
+   - Does a method return a helper's working types for its callers to take apart,
+     or a facade pass them on?
+   - Is anything more visible than its users need: a `public` member of a
+     package-private class, a `public` method nothing outside the package calls,
+     or a class nothing extends that isn't `final`?
+   - Does the change add a dependency cycle between modules, packages or classes,
+     such as a helper returning a type nested in the class that uses it?
+   - Does a `module-info.java` export more, or to more modules, than before?
+
+   Design what breaks a rule differently. If that isn't possible, don't commit
+   it: tell the user what leaks and why, and ask how to go on.
+
+8. **Make the documentation match the change.** Before pushing, check that the
    documentation describes what the branch does now:
 
-   - Look up what the change touches (`git diff <base>/main --stat`) and grep
+   - Look up what the change touches (`git diff <merge-base> --stat`, with the
+     merge base found again as in step 7, since merging main moves it) and grep
      `docs/*.md`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md` and the Javadoc of the touched public types for the
      classes, methods, configuration, endpoints, tables and behaviour involved.
    - Fix whatever the change made wrong or out of date, including code samples,
@@ -207,7 +235,7 @@ git remote -v
    description, name the pages that were updated, or say why no documentation
    needed to change.
 
-8. **Sync with main before every push.** Before pushing the branch, whether to open
+9. **Sync with main before every push.** Before pushing the branch, whether to open
    the PR or to update it, bring in what has landed on main since:
 
    ```sh
@@ -219,32 +247,32 @@ git remote -v
    If main moved, resolve any conflicts and run the tests of the affected modules
    again before pushing.
 
-9. **Open a PR when the fix is complete.** Once the issue is resolved, the tests of
-   the affected modules pass and the documentation is up to date, commit, sync with
-   main (step 8), push the branch and open the PR without waiting to be asked:
+10. **Open a PR when the fix is complete.** Once the issue is resolved, the tests of
+    the affected modules pass and the documentation is up to date, commit, sync with
+    main (step 9), push the branch and open the PR without waiting to be asked:
 
-   ```sh
-   git push -u origin issue-N-<slug>
-   gh pr create --repo the-backend-project/backend --title "<what the change does>" --body-file - <<'EOF'
-   Closes #N. ...
-   EOF
-   ```
+    ```sh
+    git push -u origin issue-N-<slug>
+    gh pr create --repo the-backend-project/backend --title "<what the change does>" --body-file - <<'EOF'
+    Closes #N. ...
+    EOF
+    ```
 
-   Pass the description with `--body-file` and a quoted heredoc as above, never
-   with `--body`: inside double quotes the shell runs whatever is in backticks,
-   so Markdown code spans in the description would run as commands and drop out
-   of the text (see `AGENTS.md`).
+    Pass the description with `--body-file` and a quoted heredoc as above, never
+    with `--body`: inside double quotes the shell runs whatever is in backticks,
+    so Markdown code spans in the description would run as commands and drop out
+    of the text (see `AGENTS.md`).
 
-   When working from a fork, push to the fork's remote and add
-   `--head <fork-owner>:issue-N-<slug>` to `gh pr create`.
+    When working from a fork, push to the fork's remote and add
+    `--head <fork-owner>:issue-N-<slug>` to `gh pr create`.
 
-   Include `Closes #N` in the body so that merging closes the issue. Tell the user
-   the PR's URL and the absolute path of the worktree, since this is the
-   message they read at the end. If the fix is not complete, for example
-   because a question is still open or tests fail, don't open a PR. Tell the
-   user what is left instead.
+    Include `Closes #N` in the body so that merging closes the issue. Tell the user
+    the PR's URL and the absolute path of the worktree, since this is the
+    message they read at the end. If the fix is not complete, for example
+    because a question is still open or tests fail, don't open a PR. Tell the
+    user what is left instead.
 
-   Leave the worktree in place after opening the PR, since review changes are
-   made there. Removing it is up to the user once the PR is merged, in Air or
-   from the main checkout with `git worktree remove <path>` and
-   `git branch -D issue-N-<slug>`.
+    Leave the worktree in place after opening the PR, since review changes are
+    made there. Removing it is up to the user once the PR is merged, in Air or
+    from the main checkout with `git worktree remove <path>` and
+    `git branch -D issue-N-<slug>`.

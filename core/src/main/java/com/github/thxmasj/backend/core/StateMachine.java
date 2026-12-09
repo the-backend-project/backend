@@ -689,7 +689,7 @@ public class StateMachine implements AutoCloseable {
             when occ.stepOutput().isAccepted() && !(occ.previous() instanceof ChoiceStep<?>) -> {
           var accepted = occ.stepOutput().accepted();
           nextEvents.put(new EntityKey(accepted.entityType().id(), accepted.event().entityId()), accepted.event());
-          changes.add(Change.fromAcceptedEvent(accepted));
+          changes.add(Change.fromAcceptedEvent(accepted.entityType(), accepted.event(), accepted.severity()));
         }
         case OutputStep<?> _ -> {}
         case DelayedTriggerStep<?, ?> dtcc -> changes.add(Change.fromDelayedEvent(numbered(dtcc.delayedEvent(), nextEvents)));

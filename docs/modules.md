@@ -1,5 +1,24 @@
 # Modules
 
+The library is made of modules, and the modules and their packages are layers. Each layer talks to the others in its own
+concepts, and doesn't leak the concepts of the layer below through its abstraction. The core module speaks of entity
+types, entities and events, and its storage layer translates tables, keys and database errors into those: when an event
+is already stored, it says which entity type the conflict is on, not which table. The layer above never needs to know
+how the layer below is built, so either can change without the other. Contributions are expected to follow the rules on
+this page.
+
+The graph below is the compile-time view: which module may use which, and the packages each one exports. A module that
+implements an interface of another, as the database modules and the outboxes do for core, depends on it, so it is drawn
+using it. The services are the one link of the runtime in it: they show how the core module finds its database, as it
+uses `Database` and `StorageProvider` and each database module provides them. The modules the library requires from
+elsewhere, such as Reactor, are left out, as are the apps.
+
+<object data="../images/com.github.thxmasj.backend.modules.svg" type="image/svg+xml"></object>
+
+[Open the graph of the modules in full size](images/com.github.thxmasj.backend.modules.svg)
+
+What the modules contain, with the pages that describe them:
+
 | Module                                                                | Contains                                                                                       |
 |-----------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
 | core                                                                  | The state machine, the builder of transition models, and the interface of the databases        |
@@ -13,31 +32,92 @@
 | [templates](cardpayments.md)                                          | Ready-made entity types of a domain, such as card payments                                     |
 
 An application depends on core, the database module of its database, and http-inbox and http-outbox if it receives or
-sends HTTP requests. Core knows nothing of HTTP: the HTTP messages and clients are in http, which http-inbox and
-http-outbox depend on and pass on to the application. The [backoffice](backoffice.md) of an application is an
-application of its own, which depends on the application and on backoffice. See the [apps](apps.md) for complete
-applications.
+sends HTTP requests. The [backoffice](backoffice.md) of an application is an application of its own, which depends on
+the application and on backoffice. See the [apps](apps.md) for complete applications.
 
-Core exports only what applications use: the packages `com.github.thxmasj.backend.core` (the state machine and the
-building of entity types) and `core.database` (the databases, their clients and `DataSourceBuilder`). The http module
-exports `com.github.thxmasj.backend.http`: the HTTP messages (`HttpRequest`, `HttpResponse`, `Headers`), the HTTP clients
-(`HttpClient`, `NettyHttpClient`, `AccessTokenSupplier`) and the data types of HTTP messages (`HttpDataType`). The
-packages under `core.internal`, such as the queries and updates of the databases and the steps of a transition, are
-exported only to the other modules of the library, as is `http.internal` to http-inbox and http-outbox. A database
-module exports only its `Database`, and provides the queries and updates of its schema to the state machine as a service
-from an internal package. It also maps the tables of its schema to their `TableType`, such as the table of the events of
-id entities. Its constraint violations give the type of their table, so core tells which entity a conflict is on without
-knowing the tables. The internal package of database-pgsql-jdbc is exported to the other PostgreSQL modules, which
-share it. To create a schema or look into a database without a state machine, use `Database.createSchema` and the [test
-API](testing.md).
+## Layers
 
-## Java version
+The diagram below is the runtime view, where the layers are packages. Each layer is stacked on the layers it starts or
+calls, which may be any layer below it, not only the one beneath it. The core module calls the databases and the
+outboxes through interfaces of its own, `Database` and `StorageProvider` for a database and `Action` for an outbox,
+which they implement: here they are beneath it, as it calls them, while in the graph above they depend on it. The one
+call up is the core module running the transition functions of the application, which it also does through a type of its
+own, `TransitionModel`, so it never depends on the application. A box is a package, named in its top left corner, with
+the types it serves the layers above. Below them, in italics, are the types of the library's other modules that a layer
+passes on in its API, which its module therefore requires transitively. The lower a layer, the darker its shade, and a
+dashed border marks an internal package. The package `backend.core` is drawn twice, as the state machine and as the
+model, which share it for now.
 
-The libraries require Java 25, the latest long-term support (LTS) release, and are compiled for it. They use no
-language features or APIs of later releases, so applications can stay on an LTS release, with its years of updates,
-and can be compiled to native executables with [GraalVM](https://www.graalvm.org/), whose newest release is for
-Java 25. The [apps](apps.md) are built that way.
+<div class="layers">
+<div class="package l1 w12 open-below"><div class="name">application</div><div class="types">entity types, transition models, data types</div></div>
+<div class="package l1 w4 continued"></div>
+<div class="package l2 w8"><div class="name">backend.http.inbox</div><div class="types">HttpInbox, HttpInboxListener</div><div class="passes">HttpRequest, HttpResponse, HttpDataType (backend.http), StateMachine, TransitionModel, EntityType, EventType, DataType (backend.core)</div></div>
+<div class="package l3 w12"><div class="name">backend.core</div><div class="types">StateMachine, TransitionModelBuilder</div></div>
+<div class="package l4 internal w12"><div class="name">backend.core.internal.database</div><div class="types">Storage, ChangeState, EventAlreadyExists</div></div>
+<div class="package l5 w12"><div class="name">backend.core.database</div><div class="types">Database, DatabaseClient, TableType</div></div>
+<div class="package l6 w12"><div class="name">backend.core</div><div class="types">EntityType, EventType, Event, EventLog, DataType</div></div>
+<div class="package l7 w3"><div class="name">backend.database.mssql</div><div class="types">MssqlDatabase, MssqlClient</div><div class="passes">Database, DatabaseClient (backend.core.database)</div></div>
+<div class="package l7 w3"><div class="name">backend.database.pgsql.*</div><div class="types">PgsqlDatabase, PgsqlClient, ...</div><div class="passes">Database, DatabaseClient (backend.core.database)</div></div>
+<div class="package l7 w6"><div class="name">backend.http.outbox</div><div class="types">AtLeastOnce, AtMostOnce</div><div class="passes">HttpRequest, HttpResponse, HttpClient (backend.http), TransitionModel, EntityType, EventType, EventLog, DataType (backend.core)</div></div>
+</div>
 
-The libraries are committed to stability. They move to a newer release of Java only when it is the next LTS release
-and GraalVM supports it, never for a feature of a release in between. An application built on the libraries is not
-forced onto a newer Java than it can run on.
+The application is on top: it builds the state machine and its entity types with the core module, and starts its
+inboxes. An inbox receives requests and triggers events on the entities of the application through the core module,
+which runs the application's transition functions. The application doesn't call an outbox, but triggers an event on an
+outbox request, and once the transaction has committed, the core module runs the `Action` of the outbox that sends it.
+The storage and the database interface serve `StateMachine`, and the core module finds the databases that implement them
+as services. Core knows nothing of HTTP: the inboxes and the outboxes use `backend.http`, the package of the HTTP
+messages and clients, which their modules pass on to the application. The model is the language all the layers speak, so
+it is at the bottom, where each of them can use it, the outboxes and databases too.
+
+Not every layer is on top of the ones beneath it yet. The model and `StateMachine` share the package `backend.core`, so
+the packages of core depend on each other in cycles: `StateMachine` uses the storage and the database interface, which
+use the model in its package, and the storage also uses the internals of `StateMachine`, which use `StateMachine` in
+turn. Giving the model and the internals of `StateMachine` packages of their own breaks these cycles, see
+[#439](https://github.com/the-backend-project/backend/issues/439).
+
+## Exports
+
+What a module or package exports is its abstraction, and what lies behind it stays in packages that are not exported, or
+are internal and exported only to the other modules of the library. Core exports to everyone only what applications use:
+the packages `com.github.thxmasj.backend.core` (`StateMachine` and the building of entity types) and `core.database`
+(the databases, their clients and `DataSourceBuilder`). The packages under `core.internal`, such as the queries and
+updates of the databases and the steps of a transition, are exported only to the other modules of the library, as is
+`http.internal` to http-inbox and http-outbox. A database module exports only its `Database`, and provides the queries
+and updates of its schema to the core module as a service from an internal package. It also maps the tables of its
+schema to their `TableType`, such as the table of the events of id entities. Its constraint violations give the type of
+their table, so core tells which entity a conflict is on without knowing the tables. The internal package of
+database-pgsql-jdbc is exported to the other PostgreSQL modules, which share it. To create a schema or look into a
+database without a state machine, use `Database.createSchema` and the [test API](testing.md).
+
+Some exported packages are about the layer below by design, and using their concepts is no leak: `core.database` is the
+interface of the databases, which speaks of databases, clients and SQL, and `http` speaks of HTTP messages and clients.
+A leak is the rest of the core module, or an application, having to speak of tables, SQL or drivers to do its work.
+
+## Classes
+
+The same goes for the classes within a package:
+
+* **Answer in the caller's concepts.** A method returns what its callers need, in the concepts they work in. It
+  doesn't return a helper's working types for them to take apart, and a facade doesn't pass such types on. The class
+  that walks the event log of an entity keeps its steps to itself, and answers `StateMachine` with the current
+  state or the events to reverse.
+* **The most restrictive access level.** Every class, method and field is as private as its users allow: private if
+  it can be, package-private before public. A package-private class has no public members, and a class that nothing
+  extends is `final`.
+* **No dependency cycles**, between modules, between packages or between classes. A type that both sides need goes
+  where neither has to depend on the other, such as a file of its own rather than a type nested in one of them.
+
+## Checks
+
+Where it can, the build checks these rules:
+
+* Between modules, the module system checks them: a module reaches only the packages another one exports, as the graph
+  above shows. New or wider exports in a `module-info.java` are reviewed as changes to an abstraction.
+* Within core, [ArchUnit](https://www.archunit.org) tests in `ArchitectureTest` check that the exported `core.database`
+  doesn't depend on core's internals, that nothing else in core depends on the JDBC client, which only the database
+  modules of the JDBC drivers use, and that the storage layer doesn't depend on `StateMachine` or
+  `TransitionModelBuilder`. The cycles between the packages of core, above, are not checked until they are broken.
+* Concepts leaking as names or strings, such as the name of a table in an exception, are no dependency between
+  classes, and nothing but review catches them. Nor does anything check the cycles between the classes of a package,
+  or a helper's types passed through a facade.

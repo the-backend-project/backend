@@ -3,7 +3,8 @@
 The library lets you write an application quickly and keep it running for years with little maintenance. You declare
 the domain model, and the library does the plumbing: persistence, transactions, retries, integrations and monitoring.
 The principles below explain the choices you meet in the rest of the documentation, and contributions are expected to
-follow them.
+follow them. The rules for how the code is divided into modules, packages and classes are in
+[Modules](modules.md).
 
 ## Domain-driven design
 

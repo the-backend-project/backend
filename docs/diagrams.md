@@ -30,7 +30,9 @@ both places. The examples of the [getting started](getting-started.md) guide are
 the diagrams of the [card payment template](cardpayments.md) and the [apps](apps.md) are drawn from the template and the
 apps themselves. A diagram of something else, such as how a [rollback](http-inbox.md#rollback) relates the event logs of
 several entities, is drawn by hand in the DOT language of Graphviz, in the resources of `doc-diagrams`, and rendered by
-`GraphvizFormatter` with `dot`.
+`GraphvizFormatter` with `dot`. The [graph of the modules](modules.md) is drawn by `ModuleGraph` in `doc-diagrams`, from
+the `module-info.class` of the modules on its class path. A new module of the library is therefore also added as a
+dependency of `doc-diagrams`, or the build of the documentation fails and says which module is missing.
 
 ## State diagrams of entity types
 

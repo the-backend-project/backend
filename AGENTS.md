@@ -8,7 +8,7 @@ user-level instructions or memory.
 
 ## Building and testing
 
-- The libraries target Java 25, the latest LTS release (see [Java version](docs/modules.md#java-version)). A newer local
+- The libraries target Java 25, the latest LTS release (see [Java version](docs/getting-started.md#java-version)). A newer local
   JDK is fine for building, because the compiler targets release 25, but don't use language features or APIs newer than
   Java 25.
 - Run the tests of the modules a change affects before opening a pull request. They need a database: SQL Server
@@ -26,6 +26,16 @@ user-level instructions or memory.
 - Find newer versions of the dependencies and plugins with the versions plugin, which runs without asking like every
   `mvn` command, instead of looking them up with `curl` or parsing the poms with scripts:
   `mvn versions:display-dependency-updates versions:display-plugin-updates -DprocessDependencyManagementTransitive=false`.
+
+## Architecture
+
+- Follow the rules in [Modules](docs/modules.md): each layer speaks its own concepts and doesn't leak those of the
+  layer below, a method answers in its callers' concepts rather than returning its helpers' working types, everything
+  is as private as its users allow, and there are no dependency cycles.
+- Design a change that would break one of them differently. If that isn't possible, raise it with the user before
+  committing the change, with what leaks and why.
+- Review new or wider exports in a `module-info.java` as changes to an abstraction. Keep the ArchUnit rules in
+  `ArchitectureTest` passing, and don't weaken them to let a change through.
 
 ## Code
 

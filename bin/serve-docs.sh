@@ -2,7 +2,8 @@
 
 # Builds the documentation site the same way as the GitHub Pages workflow, then
 # serves it on http://localhost:8000 with live reload. The diagrams are generated
-# into docs/images by the doc-diagrams module, from the templates and the apps.
+# into docs/images by the doc-diagrams module, from the templates, the apps and the
+# descriptors of the modules.
 #
 #   bin/serve-docs.sh                       # generate diagrams and serve
 #   bin/serve-docs.sh -a localhost:8001     # arguments are passed to zensical serve, here another port
