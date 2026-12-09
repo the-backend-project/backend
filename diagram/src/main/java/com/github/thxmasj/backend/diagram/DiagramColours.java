@@ -71,17 +71,15 @@ final class DiagramColours {
   }
 
   /// CSS for the `style` element of an SVG written by Graphviz, whose edges are groups of class `edge`. A hollow
-  /// arrowhead, which Graphviz writes with `fill="none"`, stays hollow, and the gap between
-  /// the lines of a double edge, drawn in the colour `transparent`, stays open. A legend, a cluster of class `legend`, gets a
-  /// light border and light text, as its body is transparent.
+  /// arrowhead, which Graphviz writes with `fill="none"`, stays hollow. The text of the nodes
+  /// of class `legend`, which have no box behind it, is light.
   static final String GRAPHVIZ_STYLE = """
       svg{color-scheme:light dark}
       @media (prefers-color-scheme:dark){
-      g.edge path:not([stroke="transparent"]){stroke:%1$s}
+      g.edge path{stroke:%1$s}
       g.edge polygon{stroke:%1$s}
       g.edge polygon:not([fill="none"]){fill:%1$s}
       g.edge text{fill:%2$s}
-      g.cluster.legend>polygon[fill="transparent"]{stroke:%1$s}
       g.node.legend text{fill:%2$s}
       }
       """.formatted(ARROW, TEXT);

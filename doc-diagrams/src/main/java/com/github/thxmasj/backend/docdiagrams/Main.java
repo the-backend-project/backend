@@ -151,7 +151,8 @@ public class Main {
   /// The graph of the modules of the library, from the modules on the class path
   private static void modules() throws IOException {
     var dot = ModuleGraph.of(Path.of(".")).dot();
-    System.out.println(new GraphvizFormatter(dot).formatToImage(new File(directory, "com.github.thxmasj.backend.modules.svg")));
+    System.out.println(new GraphvizFormatter(dot, ModuleGraph.LEGEND)
+        .formatToImage(new File(directory, "com.github.thxmasj.backend.modules.svg")));
   }
 
   private static void stateDiagram(EntityType entityType) throws IOException {

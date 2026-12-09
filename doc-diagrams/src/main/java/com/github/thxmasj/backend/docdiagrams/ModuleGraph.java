@@ -79,7 +79,7 @@ final class ModuleGraph {
   String dot() {
     var dot = new StringBuilder("""
         digraph modules {
-          graph [rankdir=LR, newrank=true, nodesep=0.15, ranksep=0.5,  fontname="Helvetica", bgcolor="transparent"]
+          graph [rankdir=LR, nodesep=0.15, ranksep=0.5,  fontname="Helvetica", bgcolor="transparent"]
           node [shape=plain, fontname="Helvetica", fontsize=11]
           edge [color="#4b5320", arrowsize=0.7]
           everyone [shape=ellipse, style="dashed,filled", fillcolor="#9bb08a", color="#4b5320", fontsize=11, label="everyone"]
@@ -91,7 +91,7 @@ final class ModuleGraph {
       for (var requires : module.requires().stream().sorted().toList())
         if (isDrawn(requires.name()))
           dot.append("  ").append(id(module.name())).append(" -> ").append(id(requires.name()))
-              .append(requires.modifiers().contains(Requires.Modifier.TRANSITIVE) ? " [" + TRANSITIVE + "]" : "")
+              .append(" [").append(requires.modifiers().contains(Requires.Modifier.TRANSITIVE) ? TRANSITIVE : REQUIRES).append("]")
               .append('\n');
     for (var module : modules)
       for (Exports exports : drawnExports(module)) {
@@ -105,34 +105,37 @@ final class ModuleGraph {
         else
           dot.append("  everyone -> ").append(to).append(" [style=dashed, dir=back, arrowtail=empty]\n");
       }
-    dot.append(LEGEND);
-    // The legend is put in the columns of http and core, where the graph has room for it, rather than above it
-    if (isDrawn(LIBRARY + "http") && isDrawn(LIBRARY + "core"))
-      dot.append("  { rank=same; legend_a; legend_b; legend_c; ").append(id(LIBRARY + "http")).append(" }\n")
-          .append("  { rank=same; legend_requires; legend_transitive; legend_exports; ").append(id(LIBRARY + "core"))
-          .append(" }\n");
     return dot.append("}\n").toString();
   }
 
-  /// A `requires transitive` is drawn with a double arrowhead, as the module is passed on
-  private static final String TRANSITIVE = "arrowhead=normalnormal";
+  /// A `requires transitive` is drawn with a long arrowhead, a `requires` with a short one
+  private static final String TRANSITIVE = "arrowsize=1.3";
+  private static final String REQUIRES = "arrowsize=0.6";
 
-  /// What the arrows mean, drawn with arrows like those of the graph, in a box like the info boxes of the documentation:
-  /// a title bar in the colour of the modules, under which the box is transparent
-  private static final String LEGEND = """
-        subgraph cluster_legend {
-          class=legend; labeljust=l; margin=8; color="#4b5320"
-          label=<<table border="0" cellpadding="4" bgcolor="#9bb08a" width="440"><tr><td align="left"><font point-size="11"><b>Legend</b></font></td></tr></table>>
-          node [shape=point, width=0.01, height=0.01, color=transparent]
-          node [fontsize=10, class=legend]
-          legend_requires [shape=plaintext, width=4.1, height=0.3, fixedsize=true, label="requires the module, using the packages it exports\\l"]
-          legend_transitive [shape=plaintext, width=4.1, height=0.45, fixedsize=true, label="requires transitive: requires, and passes the module on,\\lso that a module requiring this one may use it too\\l"]
-          legend_exports [shape=plaintext, width=4.1, height=0.3, fixedsize=true, label="exports the package to the module, or to everyone\\l"]
-          legend_a -> legend_requires
-          legend_b -> legend_transitive [%s]
-          legend_c -> legend_exports [style=dashed, arrowhead=empty]
-        }
-      """.formatted(TRANSITIVE);
+  /// What the arrows mean, in the DOT language, to be drawn under the graph: each kind of arrow as it is drawn in the
+  /// graph, followed by what it means, one under the other
+  static final String LEGEND = """
+      digraph legend {
+        graph [rankdir=LR, nodesep=0.05, ranksep=0.6, fontname="Helvetica", bgcolor="transparent"]
+        node [fontname="Helvetica"]
+        edge [color="#4b5320", arrowsize=0.7]
+        // The arrows start at empty nodes as high as the text they point to, so that they are level
+        node [shape=plaintext, label="", width=0.01, height=0.3, fixedsize=true]
+        legend_a; legend_b [height=0.45]; legend_c
+        node [shape=plaintext, fontsize=10, width=4.1, height=0.3, fixedsize=true, class=legend]
+        legend_requires [label="requires the module, using the packages it exports\\l"]
+        legend_transitive [height=0.45, label="requires transitive: requires, and passes the module on,\\lso that a module requiring this one may use it too\\l"]
+        legend_exports [label="exports the package to the module, or to everyone\\l"]
+        legend_a -> legend_requires [%s]
+        legend_b -> legend_transitive [%s]
+        legend_c -> legend_exports [style=dashed, arrowhead=empty]
+        // In the same column, an edge between two nodes puts the second under the first
+        legend_a -> legend_b -> legend_c [style=invis]
+        legend_requires -> legend_transitive -> legend_exports [style=invis]
+        { rank=same; legend_a; legend_b; legend_c }
+        { rank=same; legend_requires; legend_transitive; legend_exports }
+      }
+      """.formatted(REQUIRES, TRANSITIVE);
 
   private boolean isDrawn(String name) {
     return modules.stream().anyMatch(module -> module.name().equals(name));
