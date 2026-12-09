@@ -98,3 +98,43 @@ leads to, and `Info` unless said otherwise (see [Monitoring](monitoring.md#sever
 remembered to add a log statement. The events are written for the
 platform the application runs on to collect and raise alerts on, so the alerts follow the same model as the
 application.
+
+## Layers and abstractions
+
+Each layer talks to the others in its own concepts, and doesn't leak the concepts of the layer below through its
+abstraction. The state machine speaks of entity types, entities and events. The storage layer under it translates
+tables, keys and database errors into those: when an event is already stored, it says which entity type the conflict
+is on, not which table. The layer above never needs to know how the layer below is built, so either can change
+without the other.
+
+Modules and packages draw the lines between the layers. What a module or package exports is its abstraction, and what
+lies behind it stays in packages that are not exported, or are `internal` and exported only to the other modules of
+the library (see [Modules](modules.md)): the queries of a schema, the JDBC client and the drivers. Some exported
+packages are about the layer below by design, and using their concepts is no leak: `core.database` is the interface
+of the databases, which speaks of databases, clients and SQL, and `http` speaks of HTTP messages and clients. A leak is
+the state machine, or an application, having to speak of tables, SQL or drivers to do its work.
+
+The same goes for the classes within a package:
+
+* **Answer in the caller's concepts.** A method returns what its callers need, in the concepts they work in. It
+  doesn't return a helper's working types for them to take apart, and a facade doesn't pass such types on. The class
+  that walks the event log of an entity keeps its steps to itself, and answers the state machine with the current
+  state or the events to reverse.
+* **The most restrictive access level.** Every class, method and field is as private as its users allow: private if
+  it can be, package-private before public. A package-private class has no public members, and a class that nothing
+  extends is `final`.
+* **No dependency cycles**, between modules, between packages or between classes. A type that both sides need goes
+  where neither has to depend on the other, such as a file of its own rather than a type nested in one of them.
+
+Where it can, the build checks these rules:
+
+* Between modules, the module system checks them: a module reaches only the packages another one exports. New or wider
+  exports in a `module-info.java` are reviewed as changes to an abstraction.
+* Within core, [ArchUnit](https://www.archunit.org) tests in `ArchitectureTest` check that the exported `core.database`
+  doesn't depend on core's internals, that nothing else in core depends on the JDBC client, which only the database
+  modules of the JDBC drivers use, and that the storage layer doesn't depend on the state machine. The packages of core
+  still depend on each other in cycles, which
+  [#439](https://github.com/the-backend-project/backend/issues/439) is to break and check.
+* Concepts leaking as names or strings, such as the name of a table in an exception, are no dependency between
+  classes, and nothing but review catches them. Nor does anything check the cycles between the classes of a package,
+  or a helper's types passed through a facade.

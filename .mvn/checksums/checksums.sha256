@@ -756,6 +756,7 @@
 9c56654ceff62d08b19b802d7d4d77dca54b17548b9802a0ba493f72f2adaf34  org/apache/maven/doxia/doxia-modules/2.0.0/doxia-modules-2.0.0.pom
 9c5f7cd5226ac8c3798cb1f800c031f7dedc1606dc50dc29567877c8224459a7  org/sonatype/forge/forge-parent/6/forge-parent-6.pom
 9c79f575a59ab5b622f591169411a4fdcfab71f8dc0440beaed87ac6b9b941f7  org/apache/apache/40/apache-40.pom
+9cb67cd704b6cb3be76ffa7fe2a028f3b676fa9cb489de61aa91d324f3af6933  com/tngtech/archunit/archunit/1.5.1/archunit-1.5.1.pom
 9d2c65943eead0e717c98479871fdbef6fda1587bd0f1129fba30b9c0cb03750  org/apache/maven/surefire/maven-surefire-common/3.6.1/maven-surefire-common-3.6.1.pom
 9d3698b9787ddb46226c3e3e4d1d51415503b18eb3be9da19b4918b4cb6e63bf  io/netty/netty-codec-http3/4.2.20.Final/netty-codec-http3-4.2.20.Final.jar
 9d6a7765c1baffa7d6dfd651d8e555105f1ccd218fbb2ee6123d42f03c4848b3  io/r2dbc/r2dbc-spi/1.0.0.RELEASE/r2dbc-spi-1.0.0.RELEASE.pom
@@ -788,6 +789,7 @@ a413c74fe45c32b9ea7e8c418c84864aad8acb00776894abd66c96d372016fae  com/fasterxml/
 a47438b2bbbdcc6fcb6d4ac831cb27a5ea002de092551174692c5a53ec7c85f7  io/r2dbc/r2dbc-pool/1.0.2.RELEASE/r2dbc-pool-1.0.2.RELEASE.jar
 a4774ae923c109544034aeae7c762cf017fbcdd1342403ba90e0921984b608c3  org/junit/platform/junit-platform-commons/6.1.3/junit-platform-commons-6.1.3.jar
 a4b200ec57cfbe4653384e40c0c1ebeb14e063001aa8aeb751240d25c54554d1  io/netty/netty-codec-classes-quic/4.2.21.Final/netty-codec-classes-quic-4.2.21.Final.jar
+a4dbfc51c90005ad6ac9967672a7efb43aa6928287a57238b28e60e0a75c5c6f  com/tngtech/archunit/archunit/1.5.1/archunit-1.5.1.jar
 a56e782b5b50811ac204073a355a21d915a2107fce13ec711331ad036f660fcc  com/google/errorprone/error_prone_annotations/2.41.0/error_prone_annotations-2.41.0.jar
 a5846c59fea336431a4ae72ca14edbf5299b78486fa308eafb383f4ae0ea74e5  io/r2dbc/r2dbc-spi/1.0.0.RELEASE/r2dbc-spi-1.0.0.RELEASE.jar
 a58c932e967e85e7bcb8d4adaedd14a5221a1750a1d089c5086c4d73df505155  org/apache/maven/resolver/maven-resolver-util/1.4.1/maven-resolver-util-1.4.1.pom

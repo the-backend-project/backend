@@ -29,7 +29,8 @@ from an internal package. It also maps the tables of its schema to their `TableT
 id entities. Its constraint violations give the type of their table, so core tells which entity a conflict is on without
 knowing the tables. The internal package of database-pgsql-jdbc is exported to the other PostgreSQL modules, which
 share it. To create a schema or look into a database without a state machine, use `Database.createSchema` and the [test
-API](testing.md).
+API](testing.md). Why the internals stay behind the exports, and how the build checks it, is in
+[Layers and abstractions](principles.md#layers-and-abstractions).
 
 ## Java version
 

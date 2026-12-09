@@ -7,7 +7,6 @@ import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.IdEntityType;
 import com.github.thxmasj.backend.core.Severity;
-import com.github.thxmasj.backend.core.StateMachine.ProcessResult;
 import com.github.thxmasj.backend.core.TriggerType;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.DatabaseClient.PrimaryKeyConstraintViolation;
@@ -170,26 +169,26 @@ public abstract class ChangeState {
       };
     }
 
-    static Change fromAcceptedEvent(ProcessResult.Accepted<?> acceptedEvent) {
+    static Change fromAcceptedEvent(EntityType entityType, Event<?> event, Severity severity) {
       return new Change() {
         @Override
         public EntityType entityType() {
-          return acceptedEvent.entityType();
+          return entityType;
         }
 
         @Override
         public UUID entityId() {
-          return acceptedEvent.event().entityId();
+          return event.entityId();
         }
 
         @Override
         public Event<?> newEvent() {
-          return acceptedEvent.event();
+          return event;
         }
 
         @Override
         public Severity severity() {
-          return acceptedEvent.severity();
+          return severity;
         }
 
 
