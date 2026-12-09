@@ -115,14 +115,10 @@ flowchart TB
     app["<b>Application</b><br>its entity types, transition models and data types"]
     io["<b>Inboxes and outboxes</b> · http-inbox, http-outbox<br>HttpInbox, AtLeastOnce, AtMostOnce:<br>HTTP requests as entities"]
     sm["<b>State machine</b> · core<br>StateMachine, TransitionModelBuilder,<br>EntityType, EventType, Event, EventLog"]
-    http["<b>HTTP</b> · http<br>HttpClient, HttpRequest, HttpResponse"]
+    http["<b>HTTP</b> · http<br>HttpClient, HttpRequest, HttpResponse,<br>on Reactor Netty or the JDK HTTP client"]
     storage["<b>Storage</b> · core.internal.database<br>Storage, StorageProvider, EventsByEntityId,<br>ChangeState, EventAlreadyExists"]
     dbapi["<b>Database interface</b> · core.database<br>Database, DatabaseClient, TableType,<br>PrimaryKeyConstraintViolation"]
-    dbmod["<b>Databases</b> · database-mssql, database-pgsql-*<br>MssqlDatabase, PgsqlDatabase, ... and their clients;<br>internally the tables and queries of the schema"]
-    netty["Reactor Netty, JDK HTTP client"]
-    driver["JDBC, R2DBC and Vert.x drivers"]
-    db[(Database)]
-    remote([Other systems])
+    dbmod["<b>Databases</b> · database-mssql, database-pgsql-*<br>MssqlDatabase, PgsqlDatabase, ... and their clients,<br>on JDBC, R2DBC or Vert.x drivers;<br>internally the tables and queries of the schema"]
 
     app --> io
     app --> sm
@@ -133,8 +129,6 @@ flowchart TB
     storage --> dbapi
     dbmod -. implements .-> storage
     dbmod -. implements .-> dbapi
-    dbmod --> driver --> db
-    http --> netty --> remote
 
     classDef internal stroke-dasharray: 5 5
     class storage internal
