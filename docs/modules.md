@@ -7,9 +7,11 @@ is already stored, it says which entity type the conflict is on, not which table
 how the layer below is built, so either can change without the other. Contributions are expected to follow the rules on
 this page.
 
-The graph below shows the modules, which module may use which at compile time, and the packages each one exports. The
-services show how the core module finds its database: it uses `Database` and `StorageProvider`, and each database module
-provides them. The modules the library requires from elsewhere, such as Reactor, are left out, as are the apps.
+The graph below is the compile-time view: which module may use which, and the packages each one exports. A module that
+implements an interface of another, as the database modules and the outboxes do for core, depends on it, so it is drawn
+using it. The services are the one link of the runtime in it: they show how the core module finds its database, as it
+uses `Database` and `StorageProvider` and each database module provides them. The modules the library requires from
+elsewhere, such as Reactor, are left out, as are the apps.
 
 <object data="../images/com.github.thxmasj.backend.modules.svg" type="image/svg+xml"></object>
 
@@ -35,12 +37,16 @@ the application and on backoffice. See the [apps](apps.md) for complete applicat
 
 ## Layers
 
-The layers are packages, stacked below as they serve each other at runtime, each on the layers it uses. A layer may use
-any layer below it, not only the one beneath it. A box is a package, named in its top left corner, with the types it
-serves the layers above. Below them, in italics, are the types of the library's other modules that a layer passes on in
-its API, which its module therefore requires transitively. The lower a layer, the darker its shade, and a dashed border
-marks an internal package. The package `backend.core` is drawn twice, as the state machine and as the model, which share
-it for now.
+The diagram below is the runtime view, where the layers are packages. Each layer is stacked on the layers it starts or
+calls, which may be any layer below it, not only the one beneath it. The core module calls the databases and the
+outboxes through interfaces of its own, `Database` and `StorageProvider` for a database and `Action` for an outbox,
+which they implement: here they are beneath it, as it calls them, while in the graph above they depend on it. The one
+call up is the core module running the transition functions of the application, which it also does through a type of its
+own, `TransitionModel`, so it never depends on the application. A box is a package, named in its top left corner, with
+the types it serves the layers above. Below them, in italics, are the types of the library's other modules that a layer
+passes on in its API, which its module therefore requires transitively. The lower a layer, the darker its shade, and a
+dashed border marks an internal package. The package `backend.core` is drawn twice, as the state machine and as the
+model, which share it for now.
 
 <div class="layers">
 <div class="package l1 w12 open-below"><div class="name">application</div><div class="types">entity types, transition models, data types</div></div>
@@ -55,15 +61,14 @@ it for now.
 <div class="package l7 w6"><div class="name">backend.http.outbox</div><div class="types">AtLeastOnce, AtMostOnce</div><div class="passes">HttpRequest, HttpResponse, HttpClient (backend.http), TransitionModel, EntityType, EventType, EventLog, DataType (backend.core)</div></div>
 </div>
 
-The application is on top: it builds its inboxes, and declares its entity types with the core module. An inbox receives
-requests and triggers events on the entities of the application, through the core module. The outboxes and the databases
-plug in beneath it, and the core module calls them through interfaces of core, which they implement. The application
-doesn't call an outbox, but triggers an event on an outbox request, and once the transaction has committed, the core
-module runs the `Action` of the outbox that sends it. The storage and the database interface serve `StateMachine`, and
-the core module finds the databases that implement them as services. Core knows nothing of HTTP: the inboxes and the
-outboxes use `backend.http`, the package of the HTTP messages and clients, which their modules pass on to the
-application. The model is the language all the layers speak, so it is at the bottom, where each of them can use it, the
-outboxes and databases too.
+The application is on top: it builds the state machine and its entity types with the core module, and starts its
+inboxes. An inbox receives requests and triggers events on the entities of the application through the core module,
+which runs the application's transition functions. The application doesn't call an outbox, but triggers an event on an
+outbox request, and once the transaction has committed, the core module runs the `Action` of the outbox that sends it.
+The storage and the database interface serve `StateMachine`, and the core module finds the databases that implement them
+as services. Core knows nothing of HTTP: the inboxes and the outboxes use `backend.http`, the package of the HTTP
+messages and clients, which their modules pass on to the application. The model is the language all the layers speak, so
+it is at the bottom, where each of them can use it, the outboxes and databases too.
 
 Not every layer is on top of the ones beneath it yet. The model and `StateMachine` share the package `backend.core`, so
 the packages of core depend on each other in cycles: `StateMachine` uses the storage and the database interface, which
