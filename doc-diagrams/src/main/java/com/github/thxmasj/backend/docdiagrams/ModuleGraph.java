@@ -74,10 +74,11 @@ final class ModuleGraph {
   String dot() {
     var dot = new StringBuilder("""
         digraph modules {
-          graph [rankdir=TB, nodesep=0.4, ranksep=0.6, fontname="Helvetica", bgcolor="transparent"]
+          graph [rankdir=LR, nodesep=0.15, ranksep=0.4, fontname="Helvetica", bgcolor="transparent"]
           node [shape=plain, fontname="Helvetica", fontsize=11]
           edge [color="#4b5320", arrowsize=0.7]
         """);
+    dot.append("  legend [label=<").append(LEGEND).append(">]\n");
     for (var module : modules)
       dot.append("  \"").append(module.name()).append("\" [label=<").append(label(module)).append(">]\n");
     for (var module : modules)
@@ -89,6 +90,18 @@ final class ModuleGraph {
     return dot.append("}\n").toString();
   }
 
+  /// What the boxes and arrows mean, drawn in the graph as a box of its own
+  private static final String LEGEND = "<table border=\"1\" cellborder=\"0\" cellspacing=\"0\" cellpadding=\"3\" "
+      + "color=\"#4b5320\" style=\"dashed\">"
+      + "<tr><td align=\"left\"><b>Legend</b></td></tr>"
+      + row("A box is a module, with")
+      + row("exports: the packages it exports, without backend.")
+      + row("<i>exports … to n modules: only to modules of the library</i>")
+      + row("uses, provides: the services it uses or provides")
+      + row("━━▶ requires transitive")
+      + row("──▶ requires")
+      + "</table>";
+
   private boolean isLibrary(String name) {
     return modules.stream().anyMatch(module -> module.name().equals(name));
   }
@@ -98,10 +111,10 @@ final class ModuleGraph {
     rows.add("<tr><td align=\"left\"><b>" + shortName(module.name()) + "</b></td></tr>");
     for (Exports exports : module.exports().stream().sorted().toList()) {
       if (exports.isQualified())
-        rows.add(row("<i>exports " + shortName(exports.source()) + " to " + exports.targets().size() + " "
+        rows.add(row("<i>exports " + packageName(exports.source()) + " to " + exports.targets().size() + " "
             + (exports.targets().size() == 1 ? "module" : "modules") + "</i>"));
       else
-        rows.add(row("exports " + shortName(exports.source())));
+        rows.add(row("exports " + packageName(exports.source())));
     }
     if (!module.uses().isEmpty())
       rows.add(row("uses " + module.uses().stream().sorted().map(ModuleGraph::simpleName).collect(joining(", "))));
@@ -119,6 +132,12 @@ final class ModuleGraph {
   /// The name of a module or package without the common prefix, e.g. `backend.core`
   private static String shortName(String name) {
     return name.startsWith(PREFIX) ? name.substring(PREFIX.length()) : name;
+  }
+
+  /// The name of a package without the prefix the library's packages have in common, e.g. `core.database`, which
+  /// keeps the boxes narrow. The name of the module in the box gives the prefix.
+  private static String packageName(String name) {
+    return name.startsWith(LIBRARY) ? name.substring(LIBRARY.length()) : name;
   }
 
   private static String simpleName(String className) {

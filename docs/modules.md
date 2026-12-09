@@ -35,11 +35,9 @@ API](testing.md). Why the internals stay behind the exports, and how the build c
 ## The graph of the modules
 
 The graph below is drawn from the `module-info.java` of each module when the documentation is built, so it shows the
-modules as they are. A box is a module, with the packages it exports, in italics those it exports only to other modules
-of the library, and the services it uses or provides: core uses `Database` and `StorageProvider`, and a database module
-provides them, which is how the state machine finds its database. An arrow is a `requires`, bold if it is `requires
-transitive`, which gives the modules requiring this one the module it requires as well. The modules the library requires
-from elsewhere, such as Reactor, are left out, as are the apps.
+modules as they are. The services show how the state machine finds its database: core uses `Database` and
+`StorageProvider`, and each database module provides them. The modules the library requires from elsewhere, such as
+Reactor, are left out, as are the apps.
 
 <object data="../images/com.github.thxmasj.backend.modules.svg" type="image/svg+xml"></object>
 
