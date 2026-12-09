@@ -43,8 +43,9 @@ marks an internal package. The package `backend.core` is drawn twice, as the sta
 it for now.
 
 <div class="layers">
-<div class="package l1 w12"><div class="name">application</div><div class="types">entity types, transition models, data types</div></div>
-<div class="package l2 w12"><div class="name">backend.http.inbox</div><div class="types">HttpInbox, HttpInboxListener</div><div class="passes">HttpRequest, HttpResponse, HttpDataType (backend.http), StateMachine, TransitionModel, EntityType, EventType, DataType (backend.core)</div></div>
+<div class="package l1 w12 open-below"><div class="name">application</div><div class="types">entity types, transition models, data types</div></div>
+<div class="package l1 w4 continued"></div>
+<div class="package l2 w8"><div class="name">backend.http.inbox</div><div class="types">HttpInbox, HttpInboxListener</div><div class="passes">HttpRequest, HttpResponse, HttpDataType (backend.http), StateMachine, TransitionModel, EntityType, EventType, DataType (backend.core)</div></div>
 <div class="package l3 w12"><div class="name">backend.core</div><div class="types">StateMachine, TransitionModelBuilder</div></div>
 <div class="package l4 internal w12"><div class="name">backend.core.internal.database</div><div class="types">Storage, ChangeState, EventAlreadyExists</div></div>
 <div class="package l5 w12"><div class="name">backend.core.database</div><div class="types">Database, DatabaseClient, TableType</div></div>
