@@ -20,8 +20,8 @@ import java.util.stream.Stream;
 /// The graph of the modules of the library, drawn from their `module-info.class` in the jars that doc-diagrams depends
 /// on, so it is never out of date. Each module is a box with the packages it exports, and the services it uses or
 /// provides. A solid arrow is a `requires` between modules of the library, bold if it is `requires transitive`. A
-/// dashed arrow goes from a package to a module it is exported to only, and a dotted one to "everyone" if the package
-/// is exported to all modules. The modules the library requires from elsewhere, such as Reactor, are left out, as are
+/// dashed arrow goes from a package to each module it is exported to, or to "everyone" if it is exported to all
+/// modules. The modules the library requires from elsewhere, such as Reactor, are left out, as are
 /// the apps, which aren't part of the library.
 final class ModuleGraph {
 
@@ -99,7 +99,7 @@ final class ModuleGraph {
             dot.append("  ").append(id(target)).append(" -> ").append(to)
                 .append(" [style=dashed, dir=back, arrowtail=empty]\n");
         else
-          dot.append("  everyone -> ").append(to).append(" [style=dotted, dir=back, arrowtail=empty]\n");
+          dot.append("  everyone -> ").append(to).append(" [style=dashed, dir=back, arrowtail=empty]\n");
       }
     return dot.append("}\n").toString();
   }
@@ -112,8 +112,7 @@ final class ModuleGraph {
       + row("and the services it uses or provides")
       + row("━━▶ requires transitive")
       + row("──▶ requires")
-      + row("- - ▷ exports the package only to the module")
-      + row("····▷ exports the package to everyone")
+      + row("- - ▷ exports the package to the module, or to everyone")
       + "</table>";
 
   private boolean isLibrary(String name) {
