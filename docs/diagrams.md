@@ -96,6 +96,9 @@ List<EventLog> related = List.of(paymentRequest, authentication, authorisation, 
 new SequenceDiagramFormatter(payment, related, inbox.entityTypes()).formatToImage(new File("payment.svg"));
 ```
 
+The [backoffice](backoffice.md#sequence-diagram-of-an-entity) draws the same diagram of an entity on its page, from
+the logs in the database, without PlantUML.
+
 ### How the logs are replayed
 
 An event doesn't record what caused it, so the logs are replayed through the transitions of their entity types, to find
