@@ -134,7 +134,7 @@ docker build --platform linux/amd64 -f modules/apps/identity-provider/app/Docker
 mvn package -pl :deploy -am -DskipTests
 ```
 
-Then, from the `deploy` directory:
+Then, from the `modules/tools/deploy` directory:
 
 ```shell
 pulumi stack init identity-provider
