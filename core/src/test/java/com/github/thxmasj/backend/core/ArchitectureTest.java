@@ -9,7 +9,7 @@ import java.net.URISyntaxException;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
-/// Checks the rules of [Layers and abstractions](https://the-backend-project.github.io/backend/principles/#layers-and-abstractions)
+/// Checks the rules of [Modules](https://the-backend-project.github.io/backend/modules/)
 /// that the module system can't check, because they are about the packages within core. Between modules, the exports of
 /// `module-info.java` check them.
 class ArchitectureTest {

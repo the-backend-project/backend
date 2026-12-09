@@ -29,9 +29,9 @@ user-level instructions or memory.
 
 ## Architecture
 
-- Follow the rules in [Layers and abstractions](docs/principles.md#layers-and-abstractions): each layer speaks its own
-  concepts and doesn't leak those of the layer below, a method answers in its callers' concepts rather than returning
-  its helpers' working types, everything is as private as its users allow, and there are no dependency cycles.
+- Follow the rules in [Modules](docs/modules.md): each layer speaks its own concepts and doesn't leak those of the
+  layer below, a method answers in its callers' concepts rather than returning its helpers' working types, everything
+  is as private as its users allow, and there are no dependency cycles.
 - Design a change that would break one of them differently. If that isn't possible, raise it with the user before
   committing the change, with what leaks and why.
 - Review new or wider exports in a `module-info.java` as changes to an abstraction. Keep the ArchUnit rules in

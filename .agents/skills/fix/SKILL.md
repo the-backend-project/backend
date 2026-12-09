@@ -191,8 +191,8 @@ git remote -v
    run the tests of every module.
 
 7. **Check the change against the architecture rules.** Before committing the
-   change, read its diff (`git diff <base>/main`) against the section "Layers
-   and abstractions" of `docs/principles.md`, the rules `AGENTS.md` points to:
+   change, read its diff (`git diff <base>/main`) against the rules in
+   `docs/modules.md`, which `AGENTS.md` points to:
 
    - Does a layer speak of the concepts of the layer below, such as tables, SQL,
      keys, drivers or HTTP clients in the state machine? Look for names leaking as
