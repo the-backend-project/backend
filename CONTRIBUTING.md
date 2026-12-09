@@ -131,6 +131,19 @@ This requires Graphviz (`dot`) and Python 3.10 or later in addition to the [buil
 installed into a `.venv` on first run. Set `PYTHON` to choose another interpreter, set `SKIP_DIAGRAMS=1` to reuse the
 diagrams already generated in `docs/images`, or pass `--build` to do a strict build into `site` like CI does.
 
+The Mermaid diagrams in the Markdown are drawn by the browser. To look at one without a browser, e.g. in a coding
+agent's sandbox, render it to a PNG file in `target/diagrams`:
+
+```shell
+bin/render-diagram.sh docs/architecture.md        # every Mermaid diagram of a Markdown file, in Mermaid's own style
+bin/render-diagram.sh docs/http-outbox.md 2       # only the second one
+bin/render-diagram.sh --page architecture/        # as the site shows them, from the docs served by bin/serve-docs.sh
+```
+
+It reports the line and the error of a diagram that Mermaid can't parse. The script drives a headless Chromium with
+[Playwright](https://playwright.dev/python/), which it installs into `.venv` on first run, except in the agents'
+sandboxes, where the backend kit has installed it. Mermaid is loaded from unpkg.com, as on the site.
+
 ## Working on issues with a coding agent
 
 The [fix](.agents/skills/fix/SKILL.md) skill takes a GitHub issue from the board to a pull request. It works with

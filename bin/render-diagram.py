@@ -1,0 +1,184 @@
+"""Renders the Mermaid diagrams of a Markdown file, or of a page of the served docs, to PNG files.
+
+Run it with bin/render-diagram.sh, which finds a Python that has Playwright. See there for the usage.
+"""
+
+import argparse
+import os
+import re
+import sys
+from pathlib import Path
+from urllib.parse import urljoin, urlparse
+
+from playwright.sync_api import Error, sync_playwright
+
+# The bundle the site loads. Zensical takes Mermaid from unpkg, in the major version given here.
+MERMAID = "https://unpkg.com/mermaid@12/dist/mermaid.min.js"
+
+FENCE = re.compile(r"^(?P<indent>[ \t]*)(?P<fence>`{3,}|~{3,})[ \t]*mermaid\b.*$")
+
+PAGE = """<!doctype html>
+<html>
+<head><meta charset="utf-8"><script src="{mermaid}"></script></head>
+<body style="margin: 16px; background: white">
+<div class="mermaid"></div>
+</body>
+</html>
+"""
+
+
+def diagrams(markdown):
+    """The Mermaid blocks of a Markdown file, with the line each starts on."""
+    found = []
+    lines = markdown.splitlines()
+    i = 0
+    while i < len(lines):
+        start = FENCE.match(lines[i])
+        if start:
+            indent, fence = start.group("indent"), start.group("fence")
+            body = []
+            i += 1
+            while i < len(lines) and not re.match(
+                rf"^[ \t]*{re.escape(fence[0])}{{{len(fence)},}}[ \t]*$", lines[i]
+            ):
+                line = lines[i]
+                body.append(line[len(indent):] if line.startswith(indent) else line.lstrip())
+                i += 1
+            found.append((i - len(body), "\n".join(body)))
+        i += 1
+    return found
+
+
+def proxy():
+    """The sandbox's proxy, which Chromium doesn't take from the environment by itself."""
+    server = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    if not server:
+        return None
+    return {"server": server, "bypass": "localhost,127.0.0.1,::1"}
+
+
+def pick(items, index, what):
+    if index is None:
+        return list(enumerate(items, 1))
+    if not 1 <= index <= len(items):
+        sys.exit(f"There is no diagram {index}: {what} has {len(items)}.")
+    return [(index, items[index - 1])]
+
+
+def render_markdown(browser, args, out):
+    path = Path(args.source)
+    found = diagrams(path.read_text(encoding="utf-8"))
+    if not found:
+        sys.exit(f"{path} has no Mermaid diagrams.")
+    failed = False
+    for n, (line, diagram) in pick(found, args.index, path):
+        page = browser.new_page(viewport={"width": args.width, "height": 800}, device_scale_factor=args.scale)
+        page.set_content(PAGE.format(mermaid=MERMAID))
+        try:
+            page.wait_for_function("window.mermaid !== undefined", timeout=30000)
+        except Error:
+            sys.exit(f"Mermaid didn't load from {MERMAID}. Is unpkg.com allowed?")
+        # mermaid.render reports a syntax error, where mermaid.run would draw a picture of a bomb instead.
+        error = page.evaluate(
+            """async diagram => {
+                 mermaid.initialize({ startOnLoad: false });
+                 try {
+                   const { svg } = await mermaid.render('diagram', diagram);
+                   document.querySelector('.mermaid').innerHTML = svg;
+                   return null;
+                 } catch (e) {
+                   return String(e.message || e);
+                 }
+               }""",
+            diagram,
+        )
+        if error:
+            print(f"{path}:{line}: diagram {n}: {error}", file=sys.stderr)
+            failed = True
+            page.close()
+            continue
+        target = out / f"{path.stem}-{n}.png"
+        page.locator(".mermaid svg").screenshot(path=target)
+        print(f"{path}:{line}: diagram {n}: {target}")
+        page.close()
+    return failed
+
+
+def render_page(browser, args, out):
+    url = args.source if re.match(r"^https?://", args.source) else urljoin(args.base, args.source.lstrip("/"))
+    page = browser.new_page(viewport={"width": args.width, "height": 1000}, device_scale_factor=args.scale)
+    # The theme draws each diagram into a closed shadow root of its .mermaid element, which nothing outside the theme's
+    # script can look into. Opening the page's shadow roots instead lets Playwright's CSS selectors reach the diagram.
+    page.add_init_script(
+        """const attachShadow = Element.prototype.attachShadow;
+           Element.prototype.attachShadow = function (init) { return attachShadow.call(this, { ...init, mode: 'open' }); };"""
+    )
+    try:
+        response = page.goto(url)
+    except Error as e:
+        sys.exit(f"{url} didn't answer ({e.message.splitlines()[0]}). Is bin/serve-docs.sh running?")
+    if response is None or not response.ok:
+        sys.exit(f"{url} answered {response.status if response else 'nothing'}. Is bin/serve-docs.sh running?")
+    blocks = page.locator(".mermaid")
+    if blocks.count() == 0:
+        if not args.index:
+            target = out / f"{name(url)}.png"
+            page.screenshot(path=target, full_page=True)
+            print(f"{url}: no diagrams, whole page: {target}")
+            return False
+        sys.exit(f"{url} has no Mermaid diagrams.")
+    try:
+        page.wait_for_function("window.mermaid !== undefined", timeout=30000)
+    except Error:
+        sys.exit(f"Mermaid didn't load from {MERMAID}. Is unpkg.com allowed?")
+    failed = False
+    for n, _ in pick(range(blocks.count()), args.index, url):
+        block = blocks.nth(n - 1)
+        try:
+            block.locator("svg").first.wait_for(timeout=10000)
+        except Error:
+            # The theme leaves a diagram that Mermaid can't parse as it is, as code, and doesn't say why.
+            error = block.evaluate(
+                """async block => {
+                     try { await mermaid.parse(block.textContent); return 'not drawn'; }
+                     catch (e) { return String(e.message || e); }
+                   }"""
+            )
+            print(f"{url}: diagram {n}: {error}", file=sys.stderr)
+            failed = True
+            continue
+        target = out / f"{name(url)}-{n}.png"
+        block.scroll_into_view_if_needed()
+        block.screenshot(path=target)
+        print(f"{url}: diagram {n}: {target}")
+    return failed
+
+
+def name(url):
+    return urlparse(url).path.strip("/").replace("/", "-") or "index"
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="bin/render-diagram.sh", description=__doc__.splitlines()[0])
+    parser.add_argument("source", help="a Markdown file, or with --page, a URL or a path of the served docs")
+    parser.add_argument("index", nargs="?", type=int, help="render only the diagram with this number, from 1")
+    parser.add_argument("--page", action="store_true", help="render the diagrams of a page of the served docs")
+    parser.add_argument("--base", default="http://localhost:8000/", help="the served docs, for a path given with --page")
+    parser.add_argument("-o", "--out", default="target/diagrams", help="the directory for the PNG files")
+    parser.add_argument("--width", type=int, default=1300, help="the width of the window, in CSS pixels")
+    parser.add_argument("--scale", type=float, default=1, help="device pixels per CSS pixel")
+    args = parser.parse_args()
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(proxy=proxy())
+        try:
+            failed = (render_page if args.page else render_markdown)(browser, args, out)
+        finally:
+            browser.close()
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

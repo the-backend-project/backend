@@ -41,4 +41,11 @@ first run, the script installs Zensical into `.venv`. It also generates the diag
    Python 3.10 or later on the PATH (the script picks the newest `python3.x`, or set `PYTHON`), or a templates build
    failure. A `.venv` made with an older Python is recreated automatically.
 
+6. **Look at changed Mermaid diagrams.** The served page draws them in the browser, which the agent may not have. Run
+   `bin/render-diagram.sh --page <path> [index]`, with the page's path such as `architecture/`, and `--base
+   http://localhost:<port>/` if the server isn't on port 8000. It writes each diagram, as the site shows it, to a PNG
+   file and prints its path, or the error of a diagram that Mermaid can't parse. View the PNG if you can, before asking
+   the user to review the page. `bin/render-diagram.sh <file.md>` does the same without the server, in Mermaid's
+   default style.
+
 To stop the server, stop the background command.

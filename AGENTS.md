@@ -47,6 +47,10 @@ user-level instructions or memory.
 - Keep [docs](docs), the [README](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md) in line with the change, in the same
   pull request. A new page in `docs` also needs an entry in `nav` in `zensical.toml`.
 - When `docs` changed, do a strict build like CI with `bin/serve-docs.sh --build` and fix any warnings.
+- Look at a new or changed Mermaid diagram before asking the user to review it: render it with
+  `bin/render-diagram.sh <file.md> [index]`, or with the site's theme with `--page <path>` while `bin/serve-docs.sh`
+  serves the docs, and view the PNG it prints the path of. If you can't view images, tell the user the path instead.
+  Check that every label is legible, nothing is cut off and the outlines and arrows are visible.
 
 ## Git and GitHub
 
