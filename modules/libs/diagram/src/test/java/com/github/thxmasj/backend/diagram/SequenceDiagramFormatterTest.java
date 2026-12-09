@@ -63,8 +63,9 @@ class SequenceDiagramFormatterTest {
 
   static final Action<String> Notify = new Action<>() {
     @Override public String name() {return "Notify customer";}
-    @Override public Duration timeout() {return Duration.ZERO;} // No outcome
-    @Override public Mono<InputEvent<?>> execute(String data) {return Mono.empty();}
+    @Override public Duration timeout() {return Duration.ofSeconds(1);}
+    @Override public Mono<InputEvent<?>> execute(String data) {return Mono.just(new InputEvent<>(Notified, null));}
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Notified, null);}
   };
 
   static final EntityType Order = EntityType.of("Order", UUID.randomUUID(), SequenceDiagramFormatterTest::orderTransitions);

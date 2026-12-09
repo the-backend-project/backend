@@ -66,6 +66,7 @@ public class MonitoringTest {
     @Override public Mono<InputEvent<?>> execute(String data) {
       return Mono.delay(Duration.ofMillis(200)).<InputEvent<?>>map(_ -> new InputEvent<>(CourierArrived, null));
     }
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(CourierArrived, null);}
   };
 
   private static final List<String> lines = new CopyOnWriteArrayList<>();

@@ -2,6 +2,7 @@ package com.github.thxmasj.backend.http;
 
 import java.net.ConnectException;
 import java.net.http.HttpConnectTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
@@ -15,7 +16,7 @@ import reactor.core.publisher.Mono;
 /// `SecureRandom` created when the image is built.
 ///
 /// A connection which fails is told the outbox as a [ConnectException], as the outbox treats it as a request never
-/// sent.
+/// sent. A response which doesn't come in time is told as a [TimeoutException], as [NettyHttpClient] does.
 public final class JdkHttpClient implements HttpClient {
 
   private static final Duration timeout = Duration.ofSeconds(10);
@@ -41,7 +42,9 @@ public final class JdkHttpClient implements HttpClient {
           return new HttpResponse<>(response.statusCode(), "", headers(response.headers()), responseBody != null && responseBody.length > 0 ? responseBody : null);
         })
         .onErrorMap(CompletionException.class, e -> e.getCause() != null ? e.getCause() : e)
-        .onErrorMap(HttpConnectTimeoutException.class, e -> (ConnectException) new ConnectException(e.getMessage()).initCause(e));
+        .onErrorMap(HttpConnectTimeoutException.class, e -> (ConnectException) new ConnectException(e.getMessage()).initCause(e))
+        // After the connect timeout, which is a timeout too
+        .onErrorMap(HttpTimeoutException.class, e -> new TimeoutException(timeout, e));
   }
 
   /// The headers of a response, with every value of a name, cleaned up as [Headers#ofResponseEntries(List)] does.

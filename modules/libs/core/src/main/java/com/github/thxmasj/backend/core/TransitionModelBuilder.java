@@ -493,9 +493,13 @@ public class TransitionModelBuilder<I, T, O> {
 
   public record WithAction<I, T, O, I1>(TransitionModelBuilder<I, T, O> builder, Action<I1> action) {
 
-    /// @throws NullPointerException if the timeout of the action is null
+    /// @throws NullPointerException     if the timeout of the action is null
+    /// @throws IllegalArgumentException if the timeout of the action isn't positive, as every action gives an outcome
+    ///                                  within it
     public WithAction {
       requireNonNull(action.timeout(), () -> "The timeout of the action " + action.name() + " is null");
+      if (!action.timeout().isPositive())
+        throw new IllegalArgumentException("The timeout of the action " + action.name() + " is " + action.timeout() + ", but must be positive");
     }
 
     public TransitionModelBuilder<I, T, O> with(Function<T, I1> dataAdapter) {

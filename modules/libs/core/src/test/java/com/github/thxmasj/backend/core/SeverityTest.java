@@ -41,8 +41,9 @@ public class SeverityTest {
   public void theStepsOfATransitionKeepItsSeverity() {
     Action<String> notify = new Action<>() {
       @Override public String name() {return "Notify";}
-      @Override public Duration timeout() {return Duration.ZERO;} // No outcome
-      @Override public Mono<InputEvent<?>> execute(String data) {return Mono.empty();}
+      @Override public Duration timeout() {return Duration.ofSeconds(1);}
+      @Override public Mono<InputEvent<?>> execute(String data) {return Mono.just(new InputEvent<>(ParcelWeighed, data));}
+      @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(ParcelWeighed, "");}
     };
     TransitionModel<String, String> transition = onEvent(ParcelDelivered).to(States.Delivered).severity(Severity.Critical)
         .assembleInput()

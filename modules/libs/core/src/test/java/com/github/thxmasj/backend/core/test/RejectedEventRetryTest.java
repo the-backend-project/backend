@@ -28,6 +28,9 @@ import com.github.thxmasj.backend.core.database.Parameter;
 import com.github.thxmasj.backend.core.database.Row;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -58,7 +61,7 @@ public class RejectedEventRetryTest {
   static EventType<Void, Void> Installed = EventType.of("Installed", UUID.fromString("7c1e5a3b-2d4f-4e8a-9b6c-0f2e4a6c8d11"));
   /// Runs the action opening the gate
   static EventType<String, String> OpeningRequested = EventType.of("Opening requested", UUID.fromString("9e3a7c5d-4f6b-4a0c-8d2e-2b4c6e8a0f22"), DataType.string());
-  /// Runs the action opening the gate, with a timeout which has passed as soon as the action is triggered
+  /// Runs the action opening the gate, with a timeout of a second, which the test lets pass at once by moving the clock
   static EventType<String, String> HastyOpeningRequested = EventType.of("Hasty opening requested", UUID.fromString("5b7d9f1a-3c5e-4f7a-8b9c-1d3e5f7a9b88"), DataType.string());
   /// Runs the action opening the gate, with a timeout of a second, after which [#OpeningTimedOut] opens the gate, as
   /// the timeout of an outbox request moves it on
@@ -115,6 +118,7 @@ public class RejectedEventRetryTest {
     @Override public Mono<InputEvent<?>> execute(String data) {
       return Mono.just(new InputEvent<>(Opened, data));
     }
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Opened, "failed");}
   };
 
   static Action<String> hastyOpening = new Action<>() {
@@ -122,7 +126,8 @@ public class RejectedEventRetryTest {
     @Override public Mono<InputEvent<?>> execute(String data) {
       return Mono.just(new InputEvent<>(Opened, data));
     }
-    @Override public Duration timeout() {return Duration.ZERO;}
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Opened, "failed");}
+    @Override public Duration timeout() {return Duration.ofSeconds(1);}
   };
 
   static Action<String> timedOpening = new Action<>() {
@@ -131,6 +136,7 @@ public class RejectedEventRetryTest {
     @Override public Mono<InputEvent<?>> execute(String data) {
       return Mono.just(new InputEvent<>(Opened, data));
     }
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Opened, "failed");}
   };
 
   static Action<UUID> askingKeeper = new Action<>() {
@@ -139,6 +145,7 @@ public class RejectedEventRetryTest {
     @Override public Mono<InputEvent<?>> execute(UUID gateId) {
       return Mono.just(new InputEvent<>(KeeperAnswered, gateId));
     }
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(KeeperAnswered, null);}
   };
 
   static Action<UUID> askingConfusedKeeper = new Action<>() {
@@ -147,6 +154,7 @@ public class RejectedEventRetryTest {
     @Override public Mono<InputEvent<?>> execute(UUID gateId) {
       return Mono.just(new InputEvent<>(ConfusedKeeperAnswered, gateId));
     }
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(ConfusedKeeperAnswered, null);}
   };
 
   static Action<UUID> askingBystander = new Action<>() {
@@ -155,6 +163,7 @@ public class RejectedEventRetryTest {
     @Override public Mono<InputEvent<?>> execute(UUID gateId) {
       return Mono.just(new InputEvent<>(BystanderAnswered, gateId));
     }
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(BystanderAnswered, null);}
   };
 
   static EntityType Bystander = EntityType.of("Bystander", UUID.fromString("0b2d4f6b-8e0a-4c2d-9f4b-6c8e0a2c4dff"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
@@ -474,16 +483,19 @@ public class RejectedEventRetryTest {
     Reads reads = new Reads();
     // The outcome of the action is held until the end of the test, so it is pending when the event is triggered
     CompletableFuture<Void> released = new CompletableFuture<>();
+    var clock = new MovableClock();
     StateMachine machine = Init.stateMachine(
         UUID.randomUUID().toString(),
         List.of(Gate, Visitor),
         reads.counting(Init.client()),
-        Clock.systemUTC(),
+        clock,
         new Logger("Test"),
         keys -> keys.contains(correlationId + "-" + Opened.id()) ? Mono.fromFuture(released) : Mono.empty()
     );
     UUID gateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
     machine.onEvent(trigger(HastyOpeningRequested, Gate, gateId).withCorrelationId(correlationId), "open").blockFirst(Duration.ofSeconds(20));
+    // Past the timeout of the action, and the time it counts as pending after it, without waiting for them
+    clock.move(hastyOpening.timeout().plusSeconds(3));
     int readsBefore = reads.of(gateId);
 
     try {
@@ -918,6 +930,21 @@ public class RejectedEventRetryTest {
         .map(row -> row.get("N", Integer.class))
         .one()
         .block();
+  }
+
+  /// The system clock, moved forward by the test
+  static final class MovableClock extends Clock {
+
+    private volatile Duration offset = Duration.ZERO;
+
+    void move(Duration by) {
+      offset = offset.plus(by);
+    }
+
+    @Override public ZoneId getZone() {return ZoneOffset.UTC;}
+    @Override public Clock withZone(ZoneId zone) {throw new UnsupportedOperationException();}
+    @Override public Instant instant() {return Instant.now().plus(offset);}
+
   }
 
 }

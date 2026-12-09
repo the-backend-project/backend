@@ -25,10 +25,12 @@ change causing it, and sending it afterwards. The state machine does this for ev
    transaction fails, nothing is sent.
 2. The same transaction stores a delayed trigger, `TimeoutExpired`, after the inflight timeout of the outbox, and
    the action sending the request.
-3. After the transaction is committed, the action sends the request. Its outcome, a response or a failure to
-   connect, is fed back to the outbox request as an event, in a transaction of its own. The outbox request moves on
-   by its inflight timeout at the latest: a timeout of the HTTP client gives no outcome, and an outcome which comes
-   after `TimeoutExpired` is dropped. Until then, an event which the state of the outbox request rejects is tried
+3. After the transaction is committed, the action sends the request. Its outcome is fed back to the outbox request as
+   an event, in a transaction of its own: `ResponseReceived` with the response, `ConnectionFailed` if the connection
+   failed, or `TimeoutExpired` if no response came, as the HTTP client timed out, the connection dropped, or the
+   inflight timeout passed, which cancels the request. The outbox request moves on by its inflight timeout at the
+   latest. The delayed `TimeoutExpired` is for an instance which stops before the action gives its outcome: whichever
+   is stored first wins, and the other is dropped. Until then, an event which the state of the outbox request rejects is tried
    again. So is one which the state of the entity that dispatched it rejects, as long as the dispatch was its last
    event, if a response may trigger a callback on it, such as the success callback (see
    [Processing an event](entities.md#processing-an-event)).
@@ -51,7 +53,8 @@ sequenceDiagram
 Since the request is stored before it is sent, the application always knows which requests it has started. What it
 can't know is whether a request whose response never came was received: the instance may have stopped before
 sending it, the connection may have broken, or the other system may have handled it without the response getting
-back. In all these cases the delayed `TimeoutExpired` is fired, by any instance, and moves the request on. What happens
+back. In all these cases the request moves on with `TimeoutExpired`: the outcome of the action, or, if the instance
+stopped, the delayed trigger, fired by any instance. What happens
 next is the delivery semantics of the outbox.
 
 ## Delivery semantics

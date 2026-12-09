@@ -97,6 +97,7 @@ public class NotStoredTest {
     @Override public Mono<InputEvent<?>> execute(String data) {
       return Mono.delay(Duration.ofMillis(100)).<InputEvent<?>>map(_ -> new InputEvent<>(DeliveryArrived, null));
     }
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(DeliveryArrived, null);}
   };
 
   /// A visit, which is not stored, waits for a delivery, which is
@@ -134,6 +135,7 @@ public class NotStoredTest {
     @Override public Mono<InputEvent<?>> execute(String data) {
       return Mono.<InputEvent<?>>just(new InputEvent<>(LockerChecked, null));
     }
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(LockerChecked, null);}
   };
   /// A locker opened with a code, which arms itself in the same transaction, with an action whose result is taken in a
   /// later transaction, which reads the code

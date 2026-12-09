@@ -76,6 +76,7 @@ public class SessionTest {
       @Override public String name() {return name;}
       @Override public Duration timeout() {return Duration.ofSeconds(1);}
       @Override public Mono<InputEvent<?>> execute(Void data) {return Mono.just(new InputEvent<>(outcome, null));}
+      @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(outcome, null);}
     };
   }
 

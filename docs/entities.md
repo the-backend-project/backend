@@ -161,13 +161,21 @@ A transition has four kinds of triggers:
   processing is only done again if the transaction failed on the event number of another entity it triggers an event
   on, which may be the id or index entity of its own entity, with the same entity id, or if an event it triggers was
   rejected but may be accepted shortly (see event triggers above). The action itself is run at most once: only the
-  processing of its outcome is done again. An action which gives no outcome has a timeout (`Action.timeout()`) of
-  zero. An action may not call `StateMachine.onEvent`: what it leads to is its outcome, whose transition triggers the
-  events on other entities, in the same transaction.
+  processing of its outcome is done again. An action may not call `StateMachine.onEvent`: what it leads to is its
+  outcome, whose transition triggers the events on other entities, in the same transaction.
+
+  Every action gives exactly one outcome within its timeout (`Action.timeout()`, which must be positive), counted from
+  the event which triggered it, the same time the retries of a rejected event wait for (see event triggers above). If
+  the action fails, completes empty, or hasn't given its outcome when the timeout has passed, it is cancelled, and its
+  outcome is what `Action.failed(failure)` makes of why it gave none: the action's failure, `Action.NoOutcome`, or
+  Reactor's `TimeoutException`. The state the action's transition leads to needs a transition accepting that outcome
+  too, so an action which has nothing to report, such as a notification, names an outcome all the same. If `failed`
+  throws or returns null, the failure is logged and no outcome is stored, and the entity waits for an event which
+  doesn't come. An outcome the action gives after its timeout is dropped, as the one of `failed` took its number.
 
 Since side effects only happen after the events causing them are stored, an entity always knows what it has started.
-If the instance stops before an action completes, a delayed trigger stored with the action, such as the timeout of an
-outbox request, moves the entity on.
+If the instance stops before an action completes, so that neither its outcome nor that of `failed` is stored, a delayed
+trigger stored with the action, such as the timeout of an outbox request, moves the entity on.
 
 [Transitions, transactions and sessions](sessions.md) describes how an event is processed in transitions, stored in a
 transaction, and followed by the transactions of the outcomes of its actions, in one session.

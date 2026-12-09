@@ -130,6 +130,7 @@ class ReplayTest {
     @Override public String name() {return "Forward";}
     @Override public Duration timeout() {return Duration.ofSeconds(1);}
     @Override public Mono<InputEvent<?>> execute(Void data) {return Mono.just(new InputEvent<>(Replied, null));}
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Expired, null);}
   };
 
   /// Sends a request by an action, whose outcome is Replied, and expires by a delayed trigger, like an outbox request

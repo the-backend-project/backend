@@ -24,9 +24,10 @@ class ForwardAction implements Action<HttpRequest<byte[]>> {
   @Override
   public String name() {return "Forward";}
 
-  /// The inflight timeout of the outbox. An outbox request moves on by then at the latest: `TimeoutExpired` is stored
-  /// after it, unless an outcome was stored first, and an outcome which comes later is dropped, as the timeout took
-  /// its number. A timeout of the HTTP client alone doesn't move the request on, as it gives no outcome.
+  /// The inflight timeout of the outbox. An outbox request moves on by then at the latest: the action gives
+  /// `TimeoutExpired` (see [#failed]) if it has no response then. The delayed `TimeoutExpired` at the same time is the
+  /// safety net for an instance which stops before the action has run. Whichever outcome is stored first wins, and
+  /// one which comes later is dropped, as the first took its number.
   @Override
   public Duration timeout() {
     return inflightTimeout;
@@ -54,5 +55,13 @@ class ForwardAction implements Action<HttpRequest<byte[]>> {
     return forwarder.exchange(request)
         .<InputEvent<?>>map(response -> new InputEvent<>(ResponseReceived, response))
         .onErrorResume(ConnectException.class, _ -> Mono.just(new InputEvent<>(ConnectionFailed, null)));
+  }
+
+  /// `TimeoutExpired`, as the request may have been sent but no response came, e.g. at a timeout of the HTTP client
+  /// ([HttpClient.TimeoutException]) or of the action, or another failure of the exchange. Both outboxes handle it from
+  /// `InFlight` as no response in time. A connection which failed is `ConnectionFailed` (see [#execute]).
+  @Override
+  public InputEvent<?> failed(Throwable failure) {
+    return new InputEvent<>(TimeoutExpired, null);
   }
 }

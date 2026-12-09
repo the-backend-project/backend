@@ -3,23 +3,44 @@ package com.github.thxmasj.backend.core;
 import java.time.Duration;
 import reactor.core.publisher.Mono;
 
+/// A side effect run after the transaction of the event triggering it is stored, whose outcome is the entity's next
+/// event. Every action gives exactly one outcome within its [#timeout()]: what [#execute] gives, or else what
+/// [#failed] makes of why it gave none. An action is run at most once: it isn't run again if it gives no outcome.
 public interface Action<T> {
 
   String name();
 
-  /// Runs the side effect, and gives its outcome, the entity's next event, if it has one. Not to call
-  /// `StateMachine#onEvent`: what the action leads to is its outcome, whose transition triggers events on other
-  /// entities.
+  /// Runs the side effect, and gives its outcome, the entity's next event. Not to call `StateMachine#onEvent`: what
+  /// the action leads to is its outcome, whose transition triggers events on other entities. If it fails, completes
+  /// empty or doesn't give the outcome within the [#timeout()], the outcome is [#failed]'s. An outcome which comes
+  /// later is dropped.
   Mono<InputEvent<?>> execute(T data);
 
-  /// How long the action may take to give its outcome, counted from the event which triggered it. Until then, an event
-  /// triggered on the entity which its state rejects is tried again, as the outcome, the entity's next event, may take
-  /// it to a state which accepts it. So is one triggered on an entity whose last event triggered the event running the
-  /// action, e.g. a process waiting for the response to an outbox request it dispatched. That is for an event given
-  /// to `StateMachine#onEvent`, or triggered by the outcome of an action, which is tried again for at most 10 s, not
-  /// for one fired by a worker, of a delayed or conditional trigger, which isn't tried again. An action which gives no
-  /// outcome, e.g. a notification whose [#execute] completes empty, has [Duration#ZERO], so that such an event is
-  /// rejected at once. Never null, which a transition triggering the action checks when it is created.
+  /// The outcome of the action when [#execute] gives none: it failed, completed empty ([NoOutcome]), or didn't give
+  /// one within the [#timeout()] (Reactor's `java.util.concurrent.TimeoutException`). The entity's state after the
+  /// transition which triggered the action needs a transition accepting it. If this throws or returns null, no outcome
+  /// is stored, and the entity waits for an event which doesn't come.
+  ///
+  /// @param failure why [#execute] gave no outcome
+  InputEvent<?> failed(Throwable failure);
+
+  /// How long the action may take to give its outcome, counted from the timestamp of the event which triggered it. The
+  /// action is cancelled when it has passed, and the outcome is [#failed]'s. Until then, an event triggered on the
+  /// entity which its state rejects is tried again, as the outcome, the entity's next event, may take it to a state
+  /// which accepts it. So is one triggered on an entity whose last event triggered the event running the action, e.g.
+  /// a process waiting for the response to an outbox request it dispatched. That is for an event given to
+  /// `StateMachine#onEvent`, or triggered by the outcome of an action, which is tried again for at most 10 s, not for
+  /// one fired by a worker, of a delayed or conditional trigger, which isn't tried again. Positive, which a transition
+  /// triggering the action checks when it is created.
   Duration timeout();
+
+  /// The failure given to [#failed] when [#execute] completes empty
+  final class NoOutcome extends RuntimeException {
+
+    public NoOutcome(Action<?> action) {
+      super("The action " + action.name() + " completed without an outcome");
+    }
+
+  }
 
 }

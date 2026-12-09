@@ -48,6 +48,7 @@ public class EntityTypeChecksTest {
     Action<Void> untimed = new Action<>() {
       @Override public String name() {return "Untimed";}
       @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data) {return reactor.core.publisher.Mono.empty();}
+      @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Retried, null);}
       @Override public Duration timeout() {return null;}
     };
     var broken = EntityType.of("Untimed", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a30"), () -> Map.of(
@@ -55,6 +56,23 @@ public class EntityTypeChecksTest {
     ));
     var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(broken)));
     assertTrue(e.getMessage().contains("The timeout of the action Untimed is null"), e.getMessage());
+  }
+
+  /// Every action gives an outcome within its timeout, so a transition triggering an action whose timeout is zero, as
+  /// it gives its outcome at once, can't be created
+  @Test
+  public void aTransitionTriggeringAnActionWithATimeoutOfZeroCantBeCreated() {
+    Action<Void> instant = new Action<>() {
+      @Override public String name() {return "Instant";}
+      @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data) {return reactor.core.publisher.Mono.empty();}
+      @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Retried, null);}
+      @Override public Duration timeout() {return Duration.ZERO;}
+    };
+    var broken = EntityType.of("Instant", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a31"), () -> Map.of(
+        Begin, List.of(onEvent(Requested).to(States.Accepted).assembleInput().trigger(instant).with(d -> d).output(d -> d))
+    ));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(broken)));
+    assertTrue(e.getMessage().contains("The timeout of the action Instant is PT0S, but must be positive"), e.getMessage());
   }
 
   /// Two event types of an entity type with the same id are refused, as its event log and its transitions tell its
@@ -231,8 +249,9 @@ public class EntityTypeChecksTest {
   public void pathsToTheSameEventTypeWithDifferentActionsAreRefused() {
     Action<Void> notify = new Action<>() {
       @Override public String name() {return "Notify";}
-      @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data) {return reactor.core.publisher.Mono.empty();}
-      @Override public Duration timeout() {return Duration.ZERO;}
+      @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data) {return reactor.core.publisher.Mono.just(new InputEvent<>(Retried, null));}
+      @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Retried, null);}
+      @Override public Duration timeout() {return Duration.ofSeconds(1);}
     };
     var notifying = onEvent(Rejected).to(States.Rejected).assembleInput().trigger(notify).with(d -> d).output();
     var e = assertThrows(IllegalArgumentException.class, () -> check(Map.of(
