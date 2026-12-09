@@ -98,6 +98,24 @@ public interface Listener {
       Throwable failure
   ) {}
 
+  /// An action gave no outcome which was stored, so its entity waits for an event which doesn't come, unless a delayed
+  /// trigger moves it on: [Action#failed] threw or returned null, as the action gave no outcome itself, or the
+  /// processing of the outcome failed, after its retries. Not if the outcome was dropped as another event was stored on
+  /// the entity first, e.g. a delayed trigger at the action's timeout, which moved the entity on.
+  ///
+  /// @param correlationId the correlation id of the event which triggered the action
+  /// @param entityType    the entity type of the action's entity
+  /// @param entityId      the id of that entity
+  /// @param action        the name of the action
+  /// @param failure       why no outcome was stored
+  default void actionFailed(
+      String correlationId,
+      EntityType entityType,
+      UUID entityId,
+      String action,
+      Throwable failure
+  ) {}
+
   /// A delayed or conditional trigger was deleted without its event being stored: the event was rejected by the state
   /// of its entity, or an event its transition triggered was rejected, and the transition doesn't handle the
   /// rejection. That is the choice of the transition model, not a failure, so the trigger isn't fired again, and, as

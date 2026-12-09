@@ -4,12 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.Action.NoOutcome;
 import com.github.thxmasj.backend.core.Action.NotRun;
+import com.github.thxmasj.backend.core.internal.ActionTrigger.NoOutcomeStored;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.InputEvent;
@@ -113,18 +115,42 @@ public class ActionTriggerTest {
     assertEquals(0, runs.get());
   }
 
+  /// The exception failed throws is the cause, and isn't changed, as it may be the application's, e.g. a constant
   @Test
-  public void noOutcomeIfFailedThrows() {
-    var action = action(Duration.ofMinutes(1), _ -> Mono.empty(), _ -> {throw new IllegalStateException("Broken");});
-    assertNull(outcome(action));
+  public void noOutcomeStoredIfFailedThrows() {
+    var thrown = new IllegalStateException("Broken");
+    var action = action(Duration.ofMinutes(1), _ -> Mono.empty(), _ -> {throw thrown;});
+    var e = assertThrows(NoOutcomeStored.class, () -> outcome(action));
+    assertSame(thrown, e.getCause());
+    assertEquals(0, thrown.getSuppressed().length);
+    assertInstanceOf(NoOutcome.class, e.getSuppressed()[0]);
     assertEquals(1, runs.get());
   }
 
   @Test
-  public void noOutcomeIfFailedReturnsNull() {
+  public void noOutcomeStoredIfFailedReturnsNull() {
     var action = action(Duration.ofMinutes(1), _ -> Mono.empty(), _ -> null);
-    assertNull(outcome(action));
+    var e = assertThrows(NoOutcomeStored.class, () -> outcome(action));
+    assertInstanceOf(NoOutcome.class, e.getCause());
     assertEquals(1, runs.get());
+  }
+
+  /// The timeout bounds an action which blocks before it gives its Mono, e.g. waiting for an access token, which would
+  /// give its own outcome only long after the timeout
+  @Test
+  public void actionWhichBlocksBeforeGivingItsMonoIsBoundByItsTimeout() {
+    var action = action(Duration.ofMillis(200), _ -> {
+      try {
+        Thread.sleep(Duration.ofSeconds(5));
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+      }
+      return Mono.just(new InputEvent<>(Answered, null));
+    }, _ -> new InputEvent<>(Unanswered, null));
+    assertEquals(Unanswered, new ActionTrigger<>(action, null, EventLog.empty(UUID.randomUUID(), null), ZonedDateTime.now(clock))
+        .trigger(clock)
+        .block(Duration.ofSeconds(2)).eventType());
+    assertInstanceOf(TimeoutException.class, failure);
   }
 
 }

@@ -20,9 +20,9 @@ public interface Action<T> {
 
   /// The outcome of the action when [#execute] gives none: it failed, completed empty ([NoOutcome]), didn't give one
   /// within the [#timeout()] (`java.util.concurrent.TimeoutException`), or wasn't run as the timeout had passed already
-  /// ([NotRun], a `TimeoutException` too), so that its side effect certainly didn't happen. The entity's state after the transition which triggered the action
-  /// needs a transition accepting it. If this throws or returns null, no outcome is stored, and the entity waits for an
-  /// event which doesn't come.
+  /// ([NotRun], a `TimeoutException` too), so that its side effect certainly didn't happen. The entity's state after
+  /// the transition which triggered the action needs a transition accepting it. If this throws or returns null, no
+  /// outcome is stored, and the entity waits for an event which doesn't come.
   ///
   /// @param failure why [#execute] gave no outcome
   InputEvent<?> failed(Throwable failure);

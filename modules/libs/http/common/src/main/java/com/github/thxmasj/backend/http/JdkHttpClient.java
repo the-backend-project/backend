@@ -16,8 +16,8 @@ import reactor.core.publisher.Mono;
 /// `SecureRandom` created when the image is built.
 ///
 /// A connection which can't be made is told the outbox as a [ConnectException], as the outbox treats it as a request
-/// never sent (see [ExchangeFailures]). A response which doesn't come in time is told as a [TimeoutException], and a connection which broke after it
-/// was made as a [ConnectionDroppedException], as [NettyHttpClient] does.
+/// never sent (see [ExchangeFailures]). A response which doesn't come in time is told as a [TimeoutException], and a
+/// connection which broke after it was made as a [ConnectionDroppedException], as [NettyHttpClient] does.
 public final class JdkHttpClient implements HttpClient {
 
   private static final Duration timeout = Duration.ofSeconds(10);

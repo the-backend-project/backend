@@ -167,15 +167,16 @@ A transition has four kinds of triggers:
   Every action gives exactly one outcome within its timeout (`Action.timeout()`, which must be positive), counted from
   the event which triggered it, the same time the retries of a rejected event wait for (see event triggers above). If
   the action fails, completes empty, or hasn't given its outcome when the timeout has passed, its outcome is what
-  `Action.failed(failure)` makes of why it gave none: the action's failure, `Action.NoOutcome`, or a
-  `TimeoutException`. An action is cancelled when its timeout passes, so a result it would have given later is
-  discarded, and an action whose timeout has passed before it is run, e.g. as the transaction of its event took that
-  long, isn't run at all: `failed` is then given `Action.NotRun`, a `TimeoutException` too, as the side effect
-  certainly didn't happen, which an outbox request takes for a connection which failed. The state the action's transition leads to needs a transition accepting that outcome
-  too, so an action which has nothing to report, such as a notification, names an outcome all the same. If `failed`
-  throws or returns null, the failure is logged and no outcome is stored, and the entity waits for an event which
-  doesn't come. The outcome of the action or of `failed` is dropped if another event was stored on the entity first,
-  such as a delayed trigger at the same timeout.
+  `Action.failed(failure)` makes of why it gave none: the action's failure, `Action.NoOutcome`, or a `TimeoutException`.
+  An action is cancelled when its timeout passes, so a result it would have given later is discarded, and an action
+  whose timeout has passed before it is run, e.g. as the transaction of its event took that long, isn't run at all:
+  `failed` is then given `Action.NotRun`, a `TimeoutException` too, as the side effect certainly didn't happen, which an
+  outbox request takes for a connection which failed. The state the action's transition leads to needs a transition
+  accepting that outcome too, so an action which has nothing to report, such as a notification, names an outcome all the
+  same. If `failed` throws or returns null, no outcome is stored, and the entity waits for an event which doesn't come.
+  The failure is logged, and the listener is told with `Listener.actionFailed` (see
+  [monitoring](monitoring.md#the-lines)), as it is when the processing of an outcome fails. The outcome of the action or of `failed` is dropped if another event was stored on the
+  entity first, such as a delayed trigger at the same timeout.
 
 Since side effects only happen after the events causing them are stored, an entity always knows what it has started.
 If the instance stops before an action completes, so that neither its outcome nor that of `failed` is stored, a delayed

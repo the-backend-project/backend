@@ -1582,10 +1582,10 @@ public class StateMachine implements AutoCloseable {
   /// Not if the entity's log is taken from the transaction or the session, as an action of it runs only after the
   /// transaction is stored. The path of transitions of the last event is found from the log alone (see
   /// [Traverser#path]). A last event which is a rollback, whose rolled back events have no transitions, e.g. of an
-  /// earlier version of the application, has no action pending.
-  /// Whether the outcome is still on its way, or already processed, isn't known, so an outcome which was processed
-  /// already is waited for too ([#429](https://github.com/the-backend-project/backend/issues/429)). Not the action whose outcome
-  /// is processed, or which is run, in the context (see [OutcomeOf]), which would wait for itself.
+  /// earlier version of the application, has no action pending. Whether the outcome is still on its way, or already
+  /// processed, isn't known, so an outcome which was processed already is waited for too
+  /// ([#429](https://github.com/the-backend-project/backend/issues/429)). Not the action whose outcome is processed, or
+  /// which is run, in the context (see [OutcomeOf]), which would wait for itself.
   private boolean actionPending(EventLog log, TransitionStep<?> tail, ContextView ctx) {
     OutcomeOf outcomeOf = ctx.getOrDefault(OUTCOME_OF, null);
     if (log.events().isEmpty() || logFromNestedChanges(log.entityId(), log.entityType(), tail) != null)
@@ -1971,17 +1971,24 @@ public class StateMachine implements AutoCloseable {
                           // processing which triggered the action, as the outcome's processing gets one of its own,
                           // bounded by the deadline of a caller still waiting (see CALLER_DEADLINE), and with the
                           // action, which isn't pending for its own run and outcome. A failure, e.g. of the processing
-                          // of the outcome once its retries are spent, is logged, as no one waits for it.
+                          // of the outcome once its retries are spent, is logged and told the listener, as no one waits for it.
                           triggerAction(actionTrigger, correlationId, transitionStep)
                               .contextWrite(Context.of(ctx).delete(RETRY_DEADLINE).put(OUTCOME_OF, new OutcomeOf(actionTrigger.action(), stored)))
-                              .subscribe(
-                                  _ -> {},
-                                  e -> Debug.log("ERROR: The action " + actionTrigger.action().name() + " on " + actionTrigger.eventLog().entityType().name() + " " + actionTrigger.eventLog().entityId() + " failed, or the processing of its outcome did", e)
-                              ));
+                              .subscribe(_ -> {}, e -> actionFailed(correlationId, actionTrigger, e)));
                     })
                 )
                 .then()
         );
+  }
+
+  /// Logs that the action gave no outcome which was stored, and tells the listener, as no one waits for the failure
+  private void actionFailed(String correlationId, ActionTrigger<?> actionTrigger, Throwable failure) {
+    EntityType entityType = actionTrigger.eventLog().entityType();
+    UUID entityId = actionTrigger.eventLog().entityId();
+    String action = actionTrigger.action().name();
+    Debug.log("ERROR: The action " + action + " on " + entityType.name() + " " + entityId + " gave no outcome which was stored", failure);
+    if (listener != null)
+      listener.actionFailed(correlationId, entityType, entityId, action, failure);
   }
 
   /// Emits the stored event to the caller of [#onEvent(Immediate, Object)] whose sink it is. An event which can't be

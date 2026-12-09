@@ -93,6 +93,22 @@ public class JsonLinesListenerTest {
     );
   }
 
+  /// The entity waits for an event which doesn't come, so the action's failure is an error, of the entity and action
+  @Test
+  public void anActionWhichGaveNoOutcomeIsWrittenAsAnError() {
+    UUID id = UUID.fromString("2c7e4a1b-8d3f-4e6a-9b2c-5d1e7f3a8b4f");
+    listener.actionFailed("SYS-1", Notification, id, "Notify", new IllegalStateException("No outcome"));
+
+    assertEquals(
+        List.of(
+            "{\"time\":\"2026-11-13T12:00:01Z\",\"severity\":\"ERROR\","
+                + "\"message\":\"The action Notify on Notification " + id + " gave no outcome which was stored: java.lang.IllegalStateException: No outcome\","
+                + "\"entityType\":\"Notification\",\"entityId\":\"" + id + "\",\"action\":\"Notify\",\"correlationId\":\"SYS-1\"}"
+        ),
+        lines
+    );
+  }
+
   private static final EntityType Notification = EntityType.of("Notification", UUID.fromString("2c7e4a1b-8d3f-4e6a-9b2c-5d1e7f3a8b40"), Map::of);
   private static final EntityType Customer = EntityType.of("Customer", UUID.fromString("2c7e4a1b-8d3f-4e6a-9b2c-5d1e7f3a8b41"), Map::of);
   private static final EventType<Void, Void> TimeoutExpired = EventType.of("Timeout expired", UUID.fromString("2c7e4a1b-8d3f-4e6a-9b2c-5d1e7f3a8b42"));
