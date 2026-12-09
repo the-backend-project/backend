@@ -221,7 +221,7 @@ git remote -v
    documentation describes what the branch does now:
 
    - Look up what the change touches (`git diff <merge-base> --stat`, with the
-     merge base from step 7) and grep
+     merge base found again as in step 7, since merging main moves it) and grep
      `docs/*.md`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md` and the Javadoc of the touched public types for the
      classes, methods, configuration, endpoints, tables and behaviour involved.
    - Fix whatever the change made wrong or out of date, including code samples,

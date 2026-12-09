@@ -39,8 +39,9 @@ public final class GraphvizFormatter {
   private static String stack(List<String> svgs) {
     var nested = new StringBuilder();
     double width = 0, height = 0;
-    for (var svg : svgs) {
-      var root = svg.substring(svg.indexOf("<svg"));
+    for (int i = 0; i < svgs.size(); i++) {
+      // Each SVG written by dot numbers its ids from the start, so they are prefixed to stay unique in the stack
+      var root = svgs.get(i).substring(svgs.get(i).indexOf("<svg")).replace(" id=\"", " id=\"s" + i + "_");
       var size = SIZE.matcher(root);
       if (!size.lookingAt())
         throw new IllegalStateException("No size in the SVG written by dot");

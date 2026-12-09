@@ -249,13 +249,6 @@ body {
 .md-typeset .layers .w8 { grid-column: span 8; }
 .md-typeset .layers .w12 { grid-column: span 12; }
 
-/* On a narrow screen the boxes are stacked, each the width of the page, so that their names and types don't break */
-@media screen and (max-width: 44.9375em) {
-  .md-typeset .layers > .package { grid-column: span 12; }
-  .md-typeset .layers .open-below { border-bottom: 1px solid var(--md-default-fg-color--light); }
-  .md-typeset .layers .continued { display: none; }
-}
-
 .md-typeset .layers .package {
   display: flex;
   flex-direction: column;
@@ -285,6 +278,14 @@ body {
   border-top: none;
 }
 
+/* On a narrow screen the boxes are stacked, each the width of the page, so that their names and types don't
+   break. It comes after the rules it overrides. */
+@media screen and (max-width: 44.9375em) {
+  .md-typeset .layers > .package { grid-column: span 12; }
+  .md-typeset .layers .open-below { border-bottom: 1px solid var(--md-default-fg-color--light); }
+  .md-typeset .layers .continued { display: none; }
+}
+
 .md-typeset .layers .internal {
   border-style: dashed;
 }
@@ -311,4 +312,3 @@ body {
   font-family: var(--md-code-font-family);
 }
 
-/* A module the module of the box requires, shown in the box rather than as a box of its own */
