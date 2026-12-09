@@ -5,8 +5,12 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.jar.JarFile;
 import org.junit.jupiter.api.Test;
 
 /// Checks the rules of [Modules](https://the-backend-project.github.io/backend/modules/)
@@ -25,7 +29,14 @@ class ArchitectureTest {
     } catch (URISyntaxException e) {
       throw new IllegalStateException(e);
     }
-    JavaClasses imported = new ClassFileImporter().importPath(location);
+    JavaClasses imported;
+    try {
+      imported = Files.isDirectory(location)
+          ? new ClassFileImporter().importPath(location)
+          : new ClassFileImporter().importJar(new JarFile(location.toFile()));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
     if (!imported.contain(StateMachine.class))
       throw new IllegalStateException("The classes of core were not found in " + location);
     return imported;

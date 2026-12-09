@@ -148,9 +148,9 @@ public class Main {
     stateDiagram("com.github.thxmasj.backend.backoffice.BackofficeSession", backoffice.sessionEntityType());
   }
 
-  /// The graph of the modules of the library, from the jars copied next to the jar of doc-diagrams
+  /// The graph of the modules of the library, from the modules on the class path
   private static void modules() throws IOException {
-    var dot = ModuleGraph.of(Path.of("doc-diagrams/target/dependency")).dot();
+    var dot = ModuleGraph.of(Path.of(".")).dot();
     System.out.println(new GraphvizFormatter(dot).formatToImage(new File(directory, "com.github.thxmasj.backend.modules.svg")));
   }
 

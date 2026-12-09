@@ -3,7 +3,6 @@ package com.github.thxmasj.backend.docdiagrams;
 import static java.util.stream.Collectors.joining;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.lang.module.ModuleDescriptor;
 import java.lang.module.ModuleDescriptor.Exports;
 import java.lang.module.ModuleDescriptor.Provides;
@@ -11,19 +10,20 @@ import java.lang.module.ModuleDescriptor.Requires;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
-import java.util.jar.JarFile;
-import java.util.stream.Stream;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
 
-/// The graph of the modules of the library, drawn from their `module-info.class` in the jars that doc-diagrams depends
-/// on, so it follows the descriptors as they change. A module of the library is in the graph only if doc-diagrams
-/// depends on it, and drawing the graph fails if a module in it requires, or exports a package to, one that isn't. Each module is a box with the packages it exports, and the services it uses or
-/// provides. A solid arrow is a `requires` between modules of the library, bold if it is `requires transitive`. A
-/// dashed arrow goes from a package to each module it is exported to, or to "everyone" if it is exported to all
-/// modules. The modules the library requires from elsewhere, such as Reactor, are left out, as are
-/// the apps, which aren't part of the library.
+/// The graph of the modules of the library, drawn from their `module-info.class` on the class path of doc-diagrams, so
+/// it follows the descriptors as they change. Drawing the graph fails if a module of the library, one of the modules
+/// of the parent pom with a `module-info.java`, isn't on the class path. Each module is a box with the packages it
+/// exports, and the services it uses or provides. A solid arrow is a `requires` between modules of the library, bold if
+/// it is `requires transitive`. A dashed arrow goes from a package to each module it is exported to, or to "everyone"
+/// if it is exported to all modules. The modules the library requires from elsewhere, such as Reactor, are left out, as
+/// are the apps, which aren't part of the library.
 final class ModuleGraph {
 
   private static final String LIBRARY = "com.github.thxmasj.backend.";
@@ -40,47 +40,48 @@ final class ModuleGraph {
     this.modules = modules;
   }
 
-  /// The modules of the library among the jars in the directory
-  static ModuleGraph of(Path jars) throws IOException {
-    try (Stream<Path> files = Files.list(jars)) {
-      var modules = files
-          .filter(file -> file.toString().endsWith(".jar"))
-          .map(ModuleGraph::descriptor)
-          .flatMap(Stream::ofNullable)
-          .filter(module -> module.name().startsWith(LIBRARY) && !APPS.contains(module.name()))
-          .sorted(Comparator.comparing(ModuleDescriptor::name))
-          .toList();
-      if (modules.isEmpty())
-        throw new IOException("No modules of the library in " + jars.toAbsolutePath());
-      var names = modules.stream().map(ModuleDescriptor::name).toList();
-      var missing = modules.stream()
-          .flatMap(module -> Stream.concat(
-              module.requires().stream().map(Requires::name),
-              module.exports().stream().flatMap(exports -> exports.targets().stream())))
-          .filter(name -> name.startsWith(LIBRARY) && !APPS.contains(name) && !names.contains(name))
-          .distinct()
-          .sorted()
-          .toList();
-      if (!missing.isEmpty())
-        throw new IOException("Modules of the library missing from " + jars.toAbsolutePath() + ": " + missing
-            + ". Add them as dependencies of doc-diagrams.");
-      return new ModuleGraph(modules);
-    }
+  /// The modules of the library on the class path, checked against the modules of the parent pom in the repository
+  static ModuleGraph of(Path repository) throws IOException {
+    var modules = new TreeMap<String, ModuleDescriptor>();
+    for (var url : Collections.list(ModuleGraph.class.getClassLoader().getResources("module-info.class")))
+      try (var input = url.openStream()) {
+        var module = ModuleDescriptor.read(input);
+        if (isLibrary(module.name()))
+          modules.putIfAbsent(module.name(), module);
+      }
+    var missing = new TreeSet<>(declared(repository));
+    missing.removeAll(modules.keySet());
+    if (!missing.isEmpty())
+      throw new IOException("Modules of the library missing from the class path of doc-diagrams: " + missing
+          + ". Add them as dependencies of doc-diagrams.");
+    return new ModuleGraph(List.copyOf(modules.values()));
   }
 
-  /// The descriptor of the module in the jar, or null if it isn't a module of its own, such as a library on the class
-  /// path, which would get an automatic module
-  private static ModuleDescriptor descriptor(Path jar) {
-    try (var file = new JarFile(jar.toFile())) {
-      var entry = file.getEntry("module-info.class");
-      if (entry == null)
-        return null;
-      try (var input = file.getInputStream(entry)) {
-        return ModuleDescriptor.read(input);
-      }
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
+  /// The names of the modules of the library declared by the modules of the parent pom
+  private static List<String> declared(Path repository) throws IOException {
+    var names = new ArrayList<String>();
+    var pom = Files.readString(repository.resolve("pom.xml"));
+    for (var module : MODULE.matcher(pom).results().map(result -> result.group(1)).toList()) {
+      var descriptor = repository.resolve(module).resolve("src/main/java/module-info.java");
+      if (!Files.exists(descriptor))
+        continue;
+      var name = MODULE_NAME.matcher(Files.readString(descriptor)).results().findFirst()
+          .orElseThrow(() -> new IOException("No module declared in " + descriptor))
+          .group(1);
+      if (isLibrary(name))
+        names.add(name);
     }
+    if (names.isEmpty())
+      throw new IOException("No modules of the library in " + repository.toAbsolutePath().resolve("pom.xml"));
+    return names;
+  }
+
+  private static final Pattern MODULE = Pattern.compile("<module>([^<]+)</module>");
+  private static final Pattern MODULE_NAME = Pattern.compile("^\\s*(?:open\\s+)?module\\s+([\\w.]+)", Pattern.MULTILINE);
+
+  /// Whether the module is one of the library's, and not an app
+  private static boolean isLibrary(String name) {
+    return name.startsWith(LIBRARY) && !APPS.contains(name);
   }
 
   /// The graph in the DOT language of Graphviz, in the colours of the other diagrams
@@ -90,7 +91,7 @@ final class ModuleGraph {
           graph [rankdir=LR, nodesep=0.15, ranksep=0.5,  fontname="Helvetica", bgcolor="transparent"]
           node [shape=plain, fontname="Helvetica", fontsize=11]
           edge [color="#4b5320", arrowsize=0.7]
-          everyone [shape=ellipse, style=dashed, color="#4b5320", fontsize=11, label="everyone"]
+          everyone [shape=ellipse, style="dashed,filled", fillcolor="#9bb08a", color="#4b5320", fontsize=11, label="everyone"]
           { rank=min; everyone }
         """);
     dot.append("  legend [label=<").append(LEGEND).append(">]\n");
@@ -98,7 +99,7 @@ final class ModuleGraph {
       dot.append("  ").append(id(module.name())).append(" [label=<").append(label(module)).append(">]\n");
     for (var module : modules)
       for (var requires : module.requires().stream().sorted().toList())
-        if (isLibrary(requires.name()))
+        if (isDrawn(requires.name()))
           dot.append("  ").append(id(module.name())).append(" -> ").append(id(requires.name()))
               .append(requires.modifiers().contains(Requires.Modifier.TRANSITIVE) ? " [penwidth=2.2]" : "")
               .append('\n');
@@ -108,7 +109,7 @@ final class ModuleGraph {
         // them, and drawn with the arrowhead at its start
         var to = id(module.name()) + ":" + port(exports.source()) + ":w";
         if (exports.isQualified())
-          for (var target : exports.targets().stream().filter(this::isLibrary).sorted().toList())
+          for (var target : exports.targets().stream().filter(this::isDrawn).sorted().toList())
             dot.append("  ").append(id(target)).append(" -> ").append(to)
                 .append(" [style=dashed, dir=back, arrowtail=empty]\n");
         else
@@ -119,7 +120,7 @@ final class ModuleGraph {
 
   /// What the boxes and arrows mean, drawn in the graph as a box of its own
   private static final String LEGEND = "<table border=\"1\" cellborder=\"0\" cellspacing=\"0\" cellpadding=\"3\" "
-      + "color=\"#4b5320\" style=\"dashed\">"
+      + "bgcolor=\"#9bb08a\" color=\"#4b5320\" style=\"dashed\">"
       + "<tr><td align=\"left\"><b>Legend</b></td></tr>"
       + row("A box is a module, with the packages it exports,")
       + row("and the services it uses or provides")
@@ -128,7 +129,7 @@ final class ModuleGraph {
       + row("- - ▷ exports the package to the module, or to everyone")
       + "</table>";
 
-  private boolean isLibrary(String name) {
+  private boolean isDrawn(String name) {
     return modules.stream().anyMatch(module -> module.name().equals(name));
   }
 
