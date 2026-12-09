@@ -79,20 +79,19 @@ final class ModuleGraph {
   String dot() {
     var dot = new StringBuilder("""
         digraph modules {
-          graph [rankdir=LR, nodesep=0.15, ranksep=0.5,  fontname="Helvetica", bgcolor="transparent"]
+          graph [rankdir=LR, newrank=true, nodesep=0.15, ranksep=0.5,  fontname="Helvetica", bgcolor="transparent"]
           node [shape=plain, fontname="Helvetica", fontsize=11]
           edge [color="#4b5320", arrowsize=0.7]
           everyone [shape=ellipse, style="dashed,filled", fillcolor="#9bb08a", color="#4b5320", fontsize=11, label="everyone"]
           { rank=min; everyone }
         """);
-    dot.append("  legend [label=<").append(LEGEND).append(">]\n");
     for (var module : modules)
       dot.append("  ").append(id(module.name())).append(" [label=<").append(label(module)).append(">]\n");
     for (var module : modules)
       for (var requires : module.requires().stream().sorted().toList())
         if (isDrawn(requires.name()))
           dot.append("  ").append(id(module.name())).append(" -> ").append(id(requires.name()))
-              .append(requires.modifiers().contains(Requires.Modifier.TRANSITIVE) ? " [penwidth=2.2]" : "")
+              .append(requires.modifiers().contains(Requires.Modifier.TRANSITIVE) ? " [" + TRANSITIVE + "]" : "")
               .append('\n');
     for (var module : modules)
       for (Exports exports : drawnExports(module)) {
@@ -106,18 +105,34 @@ final class ModuleGraph {
         else
           dot.append("  everyone -> ").append(to).append(" [style=dashed, dir=back, arrowtail=empty]\n");
       }
+    dot.append(LEGEND);
+    // The legend is put in the columns of http and core, where the graph has room for it, rather than above it
+    if (isDrawn(LIBRARY + "http") && isDrawn(LIBRARY + "core"))
+      dot.append("  { rank=same; legend_a; legend_b; legend_c; ").append(id(LIBRARY + "http")).append(" }\n")
+          .append("  { rank=same; legend_transitive; legend_requires; legend_exports; ").append(id(LIBRARY + "core"))
+          .append(" }\n");
     return dot.append("}\n").toString();
   }
 
-  /// What the arrows mean, drawn in the graph as a box of its own, in a lighter colour and with rounded corners, so that
+  /// A `requires transitive` is drawn as a double line
+  private static final String TRANSITIVE = "color=\"#4b5320:transparent:#4b5320\"";
+
+  /// What the arrows mean, drawn with arrows like those of the graph, in a box of its own with a dashed border, so that
   /// it isn't taken for a module
-  private static final String LEGEND = "<table border=\"1\" cellborder=\"0\" cellspacing=\"0\" cellpadding=\"3\" "
-      + "bgcolor=\"#e3e8d0\" color=\"#4b5320\" style=\"rounded,dashed\">"
-      + "<tr><td align=\"left\"><b>Legend</b></td></tr>"
-      + row("━━▶ requires transitive")
-      + row("──▶ requires")
-      + row("- - ▷ exports the package to the module, or to everyone")
-      + "</table>";
+  private static final String LEGEND = """
+        subgraph cluster_legend {
+          class=legend; label=<<b>Legend</b>>; labeljust=l; fontsize=11; margin=10
+          style="rounded,dashed,filled"; fillcolor="#c7d2b9"; color="#4b5320"
+          node [shape=point, width=0.01, height=0.01, color=transparent]
+          node [fontsize=10, class=legend]
+          legend_transitive [shape=plaintext, width=3.65, height=0.25, fixedsize=true, label="requires transitive\\l"]
+          legend_requires [shape=plaintext, width=3.65, height=0.25, fixedsize=true, label="requires\\l"]
+          legend_exports [shape=plaintext, width=3.65, height=0.25, fixedsize=true, label="exports the package to the module, or to everyone\\l"]
+          legend_a -> legend_transitive [%s]
+          legend_b -> legend_requires
+          legend_c -> legend_exports [style=dashed, arrowhead=empty]
+        }
+      """.formatted(TRANSITIVE);
 
   private boolean isDrawn(String name) {
     return modules.stream().anyMatch(module -> module.name().equals(name));
