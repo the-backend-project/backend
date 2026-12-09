@@ -288,6 +288,12 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* The types of other modules a layer passes on */
+.md-typeset .layers .passes {
+  color: var(--md-default-fg-color--light);
+  font-style: italic;
+}
+
 .md-typeset .layers .types {
   font-family: var(--md-code-font-family);
 }
