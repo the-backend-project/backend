@@ -60,7 +60,8 @@ final class ModuleGraph {
   /// The names of the modules of the library declared by the modules of the parent pom
   private static List<String> declared(Path repository) throws IOException {
     var names = new ArrayList<String>();
-    var pom = Files.readString(repository.resolve("pom.xml"));
+    // Without comments, so that a module commented out isn't counted
+    var pom = Files.readString(repository.resolve("pom.xml")).replaceAll("(?s)<!--.*?-->", "");
     for (var module : MODULE.matcher(pom).results().map(result -> result.group(1)).toList()) {
       var descriptor = repository.resolve(module).resolve("src/main/java/module-info.java");
       if (!Files.exists(descriptor))

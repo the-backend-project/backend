@@ -30,10 +30,10 @@ class ArchitectureTest {
       throw new IllegalStateException(e);
     }
     JavaClasses imported;
-    try {
-      imported = Files.isDirectory(location)
-          ? new ClassFileImporter().importPath(location)
-          : new ClassFileImporter().importJar(new JarFile(location.toFile()));
+    if (Files.isDirectory(location))
+      imported = new ClassFileImporter().importPath(location);
+    else try (var jar = new JarFile(location.toFile())) {
+      imported = new ClassFileImporter().importJar(jar);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

@@ -191,8 +191,10 @@ git remote -v
    run the tests of every module.
 
 7. **Check the change against the architecture rules.** Before committing the
-   change, stage it (`git add -A`), so that new files are in the diff too. Find
-   where the branch left main with `git merge-base HEAD <base>/main`, and read
+   change, stage the files it adds or changes (`git add <paths>`), so that new
+   files are in the diff too, and check with `git status` that no scratch files,
+   logs or local configuration are staged with them. Find where the branch left
+   main with `git merge-base HEAD <base>/main`, and read
    the diff from there (`git diff --cached <merge-base>`), with the printed
    commit in place of `<merge-base>`. A diff against `<base>/main` itself would
    also show what landed on main since, reversed, as a fetch in any worktree
@@ -218,7 +220,8 @@ git remote -v
 8. **Make the documentation match the change.** Before pushing, check that the
    documentation describes what the branch does now:
 
-   - Look up what the change touches (`git diff <base>/main --stat`) and grep
+   - Look up what the change touches (`git diff <merge-base> --stat`, with the
+     merge base from step 7) and grep
      `docs/*.md`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md` and the Javadoc of the touched public types for the
      classes, methods, configuration, endpoints, tables and behaviour involved.
    - Fix whatever the change made wrong or out of date, including code samples,

@@ -70,12 +70,14 @@ final class DiagramColours {
         .collect(joining());
   }
 
-  /// CSS for the `style` element of an SVG written by Graphviz, whose edges are groups of class `edge`
+  /// CSS for the `style` element of an SVG written by Graphviz, whose edges are groups of class `edge`. A hollow
+  /// arrowhead, which Graphviz writes with `fill="none"`, stays hollow.
   static final String GRAPHVIZ_STYLE = """
       svg{color-scheme:light dark}
       @media (prefers-color-scheme:dark){
       g.edge path{stroke:%1$s}
-      g.edge polygon{fill:%1$s;stroke:%1$s}
+      g.edge polygon{stroke:%1$s}
+      g.edge polygon:not([fill="none"]){fill:%1$s}
       g.edge text{fill:%2$s}
       }
       """.formatted(ARROW, TEXT);
