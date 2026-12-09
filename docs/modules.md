@@ -1,17 +1,17 @@
 # Modules
 
 The library is made of modules, and the modules and their packages are layers. Each layer talks to the others in its own
-concepts, and doesn't leak the concepts of the layer below through its abstraction. The state machine speaks of entity
-types, entities and events. The storage layer under it translates tables, keys and database errors into those: when an
-event is already stored, it says which entity type the conflict is on, not which table. The layer above never needs to
-know how the layer below is built, so either can change without the other. Contributions are expected to follow the
-rules on this page.
+concepts, and doesn't leak the concepts of the layer below through its abstraction. The core module speaks of entity
+types, entities and events, and its storage layer translates tables, keys and database errors into those: when an event
+is already stored, it says which entity type the conflict is on, not which table. The layer above never needs to know
+how the layer below is built, so either can change without the other. Contributions are expected to follow the rules on
+this page.
 
 ## The modules
 
 The graph below is drawn from the `module-info.java` of each module when the documentation is built, so it shows the
-modules as they are, and which module may use which at compile time. The services show how the state machine finds its
-database: core uses `Database` and `StorageProvider`, and each database module provides them. The modules the library
+modules as they are, and which module may use which at compile time. The services show how the core module finds its
+database: it uses `Database` and `StorageProvider`, and each database module provides them. The modules the library
 requires from elsewhere, such as Reactor, are left out, as are the apps.
 
 <object data="../images/com.github.thxmasj.backend.modules.svg" type="image/svg+xml"></object>
@@ -39,8 +39,8 @@ the application and on backoffice. See the [apps](apps.md) for complete applicat
 ## Layers
 
 The layers are stacked below as they serve each other at runtime, each on the layers it uses. A box is a module, named
-in its top left corner, and the layers in core are its packages, in boxes of their own. In a box are the types it
-serves the layers above. A dashed border marks an internal package.
+in its top left corner, and the layers in core are its packages, in boxes of their own. In a box are the types it serves
+the layers above. A dashed border marks an internal package.
 
 <div class="layers">
 <div class="module w4"><div class="name">application</div><div class="types">entity types, transition models, data types</div></div>
@@ -56,38 +56,38 @@ serves the layers above. A dashed border marks an internal package.
 <div class="module w6"><div class="name">backend.http.outbox</div><div class="types">AtLeastOnce, AtMostOnce</div><div class="requires">requires backend.http</div></div>
 </div>
 
-The application and the inboxes are on top of the state machine: they give it events, and an inbox triggers events on
-the entities of the application. The outboxes and the databases plug in beneath it, and the state machine calls them
-through interfaces of core, which they implement. The application doesn't call an outbox, but triggers an event on an
-outbox request, and once the transaction has committed, the state machine runs the `Action` of the outbox that sends it.
-The storage and the database interface serve the state machine, and the state machine finds the databases that implement
-them as services. Core knows nothing of HTTP: the inboxes and the outboxes require `backend.http`, the module of the HTTP
+The application and the inboxes are on top of the core module: they give it events, and an inbox triggers events on the
+entities of the application. The outboxes and the databases plug in beneath it, and the core module calls them through
+interfaces of core, which they implement. The application doesn't call an outbox, but triggers an event on an outbox
+request, and once the transaction has committed, the core module runs the `Action` of the outbox that sends it. The
+storage and the database interface serve `StateMachine`, and the core module finds the databases that implement them as
+services. Core knows nothing of HTTP: the inboxes and the outboxes require `backend.http`, the module of the HTTP
 messages and clients, and pass it on to the application. The model is the language all the layers speak, so it is at the
 bottom of core, where each of them can use it, the outboxes and databases too.
 
-Not every layer is on top of the ones beneath it yet. The model and the state machine share the package `backend.core`,
-so the packages of core depend on each other in cycles: the state machine uses the storage and the database interface,
-which use the model in its package, and the storage also uses the internals of the state machine, which use the state
-machine in turn. Giving the model and the internals of the state machine packages of their own breaks these cycles,
-see [#439](https://github.com/the-backend-project/backend/issues/439).
+Not every layer is on top of the ones beneath it yet. The model and `StateMachine` share the package `backend.core`, so
+the packages of core depend on each other in cycles: `StateMachine` uses the storage and the database interface, which
+use the model in its package, and the storage also uses the internals of `StateMachine`, which use `StateMachine` in
+turn. Giving the model and the internals of `StateMachine` packages of their own breaks these cycles, see
+[#439](https://github.com/the-backend-project/backend/issues/439).
 
 ## Exports
 
-What a module or package exports is its abstraction, and what lies behind it stays in packages that are not exported,
-or are internal and exported only to the other modules of the library. Core exports to everyone only what applications
-use: the packages `com.github.thxmasj.backend.core` (the state machine and the building of entity types) and
-`core.database` (the databases, their clients and `DataSourceBuilder`). The packages under `core.internal`, such as the
-queries and updates of the databases and the steps of a transition, are exported only to the other modules of the
-library, as is `http.internal` to http-inbox and http-outbox. A database module exports only its `Database`, and
-provides the queries and updates of its schema to the state machine as a service from an internal package. It also maps
-the tables of its schema to their `TableType`, such as the table of the events of id entities. Its constraint
-violations give the type of their table, so core tells which entity a conflict is on without knowing the tables. The
-internal package of database-pgsql-jdbc is exported to the other PostgreSQL modules, which share it. To create a schema
-or look into a database without a state machine, use `Database.createSchema` and the [test API](testing.md).
+What a module or package exports is its abstraction, and what lies behind it stays in packages that are not exported, or
+are internal and exported only to the other modules of the library. Core exports to everyone only what applications use:
+the packages `com.github.thxmasj.backend.core` (`StateMachine` and the building of entity types) and `core.database`
+(the databases, their clients and `DataSourceBuilder`). The packages under `core.internal`, such as the queries and
+updates of the databases and the steps of a transition, are exported only to the other modules of the library, as is
+`http.internal` to http-inbox and http-outbox. A database module exports only its `Database`, and provides the queries
+and updates of its schema to the core module as a service from an internal package. It also maps the tables of its
+schema to their `TableType`, such as the table of the events of id entities. Its constraint violations give the type of
+their table, so core tells which entity a conflict is on without knowing the tables. The internal package of
+database-pgsql-jdbc is exported to the other PostgreSQL modules, which share it. To create a schema or look into a
+database without a state machine, use `Database.createSchema` and the [test API](testing.md).
 
 Some exported packages are about the layer below by design, and using their concepts is no leak: `core.database` is the
 interface of the databases, which speaks of databases, clients and SQL, and `http` speaks of HTTP messages and clients.
-A leak is the state machine, or an application, having to speak of tables, SQL or drivers to do its work.
+A leak is the rest of the core module, or an application, having to speak of tables, SQL or drivers to do its work.
 
 ## Classes
 
@@ -95,7 +95,7 @@ The same goes for the classes within a package:
 
 * **Answer in the caller's concepts.** A method returns what its callers need, in the concepts they work in. It
   doesn't return a helper's working types for them to take apart, and a facade doesn't pass such types on. The class
-  that walks the event log of an entity keeps its steps to itself, and answers the state machine with the current
+  that walks the event log of an entity keeps its steps to itself, and answers `StateMachine` with the current
   state or the events to reverse.
 * **The most restrictive access level.** Every class, method and field is as private as its users allow: private if
   it can be, package-private before public. A package-private class has no public members, and a class that nothing
