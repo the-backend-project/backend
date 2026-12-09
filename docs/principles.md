@@ -107,6 +107,44 @@ tables, keys and database errors into those: when an event is already stored, it
 is on, not which table. The layer above never needs to know how the layer below is built, so either can change
 without the other.
 
+The layers, with the module or package of each and the abstractions it offers the layer above. The layers with a
+dashed border are internal: their packages are exported only to the other modules of the library.
+
+```mermaid
+flowchart TB
+    app["<b>Application</b><br>its entity types, transition models and data types"]
+    io["<b>Inboxes and outboxes</b> · http-inbox, http-outbox<br>HttpInbox, AtLeastOnce, AtMostOnce:<br>HTTP requests as entities"]
+    sm["<b>State machine</b> · core<br>StateMachine, TransitionModelBuilder,<br>EntityType, EventType, Event, EventLog"]
+    http["<b>HTTP</b> · http<br>HttpClient, HttpRequest, HttpResponse"]
+    storage["<b>Storage</b> · core.internal.database<br>Storage, StorageProvider, EventsByEntityId,<br>ChangeState, EventAlreadyExists"]
+    dbapi["<b>Database interface</b> · core.database<br>Database, DatabaseClient, TableType,<br>PrimaryKeyConstraintViolation"]
+    dbmod["<b>Databases</b> · database-mssql, database-pgsql-*<br>MssqlDatabase, PgsqlDatabase, ... and their clients;<br>internally the tables and queries of the schema"]
+    netty["Reactor Netty, JDK HTTP client"]
+    driver["JDBC, R2DBC and Vert.x drivers"]
+    db[(Database)]
+    remote([Other systems])
+
+    app --> io
+    app --> sm
+    io --> sm
+    io --> http
+    sm --> storage
+    sm -- "sets up its storage" --> dbapi
+    storage --> dbapi
+    dbmod -. implements .-> storage
+    dbmod -. implements .-> dbapi
+    dbmod --> driver --> db
+    http --> netty --> remote
+
+    classDef internal stroke-dasharray: 5 5
+    class storage internal
+```
+
+A solid arrow is "uses", a dotted one "implements". The state machine uses the `Database` only to get a client and
+the storage that the module of the database provides for it. From then on it works on the storage, in entities and
+events, never on tables or SQL. The inboxes and outboxes are entity types of the state machine like the
+application's, and only they use HTTP.
+
 Modules and packages draw the lines between the layers. What a module or package exports is its abstraction, and what
 lies behind it stays in packages that are not exported, or are `internal` and exported only to the other modules of
 the library (see [Modules](modules.md)): the queries of a schema, the JDBC client and the drivers. Some exported
