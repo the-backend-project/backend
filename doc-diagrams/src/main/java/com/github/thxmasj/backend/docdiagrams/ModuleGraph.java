@@ -18,14 +18,14 @@ import java.util.jar.JarFile;
 import java.util.stream.Stream;
 
 /// The graph of the modules of the library, drawn from their `module-info.class` in the jars that doc-diagrams depends
-/// on, so it is never out of date. Each module is a box with what it exports, what it exports only to other modules
-/// of the library, and the services it uses or provides. An arrow is a `requires` between modules of the library, bold
-/// if it is `requires transitive`. The modules the library requires from elsewhere, such as Reactor, are left out, as
-/// are the apps, which aren't part of the library.
+/// on, so it is never out of date. Each module is a box with the packages it exports, and the services it uses or
+/// provides. A solid arrow is a `requires` between modules of the library, bold if it is `requires transitive`. A
+/// dashed arrow goes from a package to a module it is exported to only, and a dotted one to "everyone" if the package
+/// is exported to all modules. The modules the library requires from elsewhere, such as Reactor, are left out, as are
+/// the apps, which aren't part of the library.
 final class ModuleGraph {
 
-  private static final String PREFIX = "com.github.thxmasj.";
-  private static final String LIBRARY = PREFIX + "backend.";
+  private static final String LIBRARY = "com.github.thxmasj.backend.";
   private static final Set<String> APPS = Set.of(
       LIBRARY + "helloworld",
       LIBRARY + "helloworld.backoffice",
@@ -74,19 +74,33 @@ final class ModuleGraph {
   String dot() {
     var dot = new StringBuilder("""
         digraph modules {
-          graph [rankdir=LR, nodesep=0.15, ranksep=0.4, fontname="Helvetica", bgcolor="transparent"]
+          graph [rankdir=LR, nodesep=0.15, ranksep=0.5,  fontname="Helvetica", bgcolor="transparent"]
           node [shape=plain, fontname="Helvetica", fontsize=11]
           edge [color="#4b5320", arrowsize=0.7]
+          everyone [shape=ellipse, style=dashed, color="#4b5320", fontsize=11, label="everyone"]
+          { rank=min; everyone }
         """);
     dot.append("  legend [label=<").append(LEGEND).append(">]\n");
     for (var module : modules)
-      dot.append("  \"").append(module.name()).append("\" [label=<").append(label(module)).append(">]\n");
+      dot.append("  ").append(id(module.name())).append(" [label=<").append(label(module)).append(">]\n");
     for (var module : modules)
       for (var requires : module.requires().stream().sorted().toList())
         if (isLibrary(requires.name()))
-          dot.append("  \"").append(module.name()).append("\" -> \"").append(requires.name()).append('"')
+          dot.append("  ").append(id(module.name())).append(" -> ").append(id(requires.name()))
               .append(requires.modifiers().contains(Requires.Modifier.TRANSITIVE) ? " [penwidth=2.2]" : "")
               .append('\n');
+    for (var module : modules)
+      for (Exports exports : module.exports().stream().sorted().toList()) {
+        // Declared from the module the package is exported to, the way the requires go, so that it is laid out with
+        // them, and drawn with the arrowhead at its start
+        var to = id(module.name()) + ":" + port(exports.source()) + ":w";
+        if (exports.isQualified())
+          for (var target : exports.targets().stream().sorted().toList())
+            dot.append("  ").append(id(target)).append(" -> ").append(to)
+                .append(" [style=dashed, dir=back, arrowtail=empty]\n");
+        else
+          dot.append("  everyone -> ").append(to).append(" [style=dotted, dir=back, arrowtail=empty]\n");
+      }
     return dot.append("}\n").toString();
   }
 
@@ -94,12 +108,12 @@ final class ModuleGraph {
   private static final String LEGEND = "<table border=\"1\" cellborder=\"0\" cellspacing=\"0\" cellpadding=\"3\" "
       + "color=\"#4b5320\" style=\"dashed\">"
       + "<tr><td align=\"left\"><b>Legend</b></td></tr>"
-      + row("A box is a module, with")
-      + row("exports: the packages it exports, without backend.")
-      + row("<i>exports … to n modules: only to modules of the library</i>")
-      + row("uses, provides: the services it uses or provides")
+      + row("A box is a module, with the packages it exports,")
+      + row("and the services it uses or provides")
       + row("━━▶ requires transitive")
       + row("──▶ requires")
+      + row("- - ▷ exports the package only to the module")
+      + row("····▷ exports the package to everyone")
       + "</table>";
 
   private boolean isLibrary(String name) {
@@ -109,18 +123,14 @@ final class ModuleGraph {
   private static String label(ModuleDescriptor module) {
     var rows = new ArrayList<String>();
     rows.add("<tr><td align=\"left\"><b>" + shortName(module.name()) + "</b></td></tr>");
-    for (Exports exports : module.exports().stream().sorted().toList()) {
-      if (exports.isQualified())
-        rows.add(row("<i>exports " + packageName(exports.source()) + " to " + exports.targets().size() + " "
-            + (exports.targets().size() == 1 ? "module" : "modules") + "</i>"));
-      else
-        rows.add(row("exports " + packageName(exports.source())));
-    }
+    for (Exports exports : module.exports().stream().sorted().toList())
+      rows.add("<tr><td align=\"left\" port=\"" + port(exports.source()) + "\"><font point-size=\"10\">"
+          + shortName(exports.source()) + "</font></td></tr>");
     if (!module.uses().isEmpty())
-      rows.add(row("uses " + module.uses().stream().sorted().map(ModuleGraph::simpleName).collect(joining(", "))));
+      rows.add(row("<i>uses " + module.uses().stream().sorted().map(ModuleGraph::simpleName).collect(joining(", ")) + "</i>"));
     if (!module.provides().isEmpty())
-      rows.add(row("provides " + module.provides().stream().map(Provides::service).sorted().map(ModuleGraph::simpleName)
-          .collect(joining(", "))));
+      rows.add(row("<i>provides " + module.provides().stream().map(Provides::service).sorted()
+          .map(ModuleGraph::simpleName).collect(joining(", ")) + "</i>"));
     return "<table border=\"1\" cellborder=\"0\" cellspacing=\"0\" cellpadding=\"3\" bgcolor=\"#9bb08a\" color=\"#4b5320\">"
         + String.join("", rows) + "</table>";
   }
@@ -129,15 +139,20 @@ final class ModuleGraph {
     return "<tr><td align=\"left\"><font point-size=\"10\">" + text + "</font></td></tr>";
   }
 
-  /// The name of a module or package without the common prefix, e.g. `backend.core`
+  /// The name of a module or package without the prefix the library's modules and packages have in common, e.g.
+  /// `core.database`
   private static String shortName(String name) {
-    return name.startsWith(PREFIX) ? name.substring(PREFIX.length()) : name;
+    return name.startsWith(LIBRARY) ? name.substring(LIBRARY.length()) : name;
   }
 
-  /// The name of a package without the prefix the library's packages have in common, e.g. `core.database`, which
-  /// keeps the boxes narrow. The name of the module in the box gives the prefix.
-  private static String packageName(String name) {
-    return name.startsWith(LIBRARY) ? name.substring(LIBRARY.length()) : name;
+  /// The quoted name of a module as a node of the graph
+  private static String id(String module) {
+    return "\"" + module + "\"";
+  }
+
+  /// The port of a package in the box of its module
+  private static String port(String pkg) {
+    return pkg.replace('.', '_');
   }
 
   private static String simpleName(String className) {
