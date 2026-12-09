@@ -87,8 +87,8 @@ software and configuration, such as the network rules, described in a YAML file.
 its agent, and further kits can be added to it. Both agents run the same way here, with the kit in
 [.agents/sandbox/backend](https://github.com/the-backend-project/backend/tree/main/.agents/sandbox/backend), which
 adds the JDK, Maven and Graphviz to the agent's image, and the headless Chromium of
-[Playwright](https://playwright.dev/python/) in `/opt/playwright`, with which `bin/render-diagram.sh` draws the Mermaid
-diagrams of the docs for the agent to look at. It also allows the hosts the `/fix` skill needs: Maven Central, GitHub,
+[Playwright](https://playwright.dev/python/) in `/opt/playwright`, with which `bin/render-diagram.sh` renders the
+diagrams of the docs, Mermaid and Graphviz, to PNG files for the agent to look at. It also allows the hosts the `/fix` skill needs: Maven Central, GitHub,
 PyPI (for the docs), unpkg.com (for Mermaid, which the docs load from there) and the test databases on the host. While
 the sandbox is installed, it allows the package sources of the agents' images, PyPI and Playwright's CDN as well. Each
 agent's kit allows its own API.

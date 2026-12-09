@@ -47,10 +47,16 @@ user-level instructions or memory.
 - Keep [docs](docs), the [README](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md) in line with the change, in the same
   pull request. A new page in `docs` also needs an entry in `nav` in `zensical.toml`.
 - When `docs` changed, do a strict build like CI with `bin/serve-docs.sh --build` and fix any warnings.
-- Look at a new or changed Mermaid diagram before asking the user to review it: render it with
-  `bin/render-diagram.sh <file.md> [index]`, or with the site's theme with `--page <path>` while `bin/serve-docs.sh`
-  serves the docs, and view the PNG it prints the path of. If you can't view images, tell the user the path instead.
-  Check that every label is legible, nothing is cut off and the outlines and arrows are visible.
+- Look at a new or changed diagram before asking the user to review it, in the light and the dark colour scheme
+  (`--dark`), by rendering it to a PNG with `bin/render-diagram.sh` and viewing the PNG it prints the path of:
+    - A Mermaid diagram in the Markdown: `bin/render-diagram.sh <file.md> [index]`, or with the site's theme
+      `bin/render-diagram.sh --page <path> [index]` while `bin/serve-docs.sh` serves the docs.
+    - A diagram that `doc-diagrams` generates with Graphviz into `docs/images`, e.g. after changing the diagram module,
+      a DOT file in the resources of `doc-diagrams` or an entity type the docs show: generate it again with
+      `bin/serve-docs.sh --build`, then `bin/render-diagram.sh docs/images/<name>.svg`.
+
+  If you can't view images, tell the user the paths instead. Check that every label is legible, nothing is cut off or
+  overlaps, and the outlines and arrows are visible against the background.
 
 ## Git and GitHub
 
