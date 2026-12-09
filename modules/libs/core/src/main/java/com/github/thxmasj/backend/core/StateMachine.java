@@ -10,6 +10,7 @@ import static java.time.Duration.ofHours;
 import static java.time.Duration.ofMinutes;
 import static java.time.Duration.ofSeconds;
 import static java.util.Comparator.comparing;
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toMap;
@@ -233,50 +234,68 @@ public class StateMachine implements AutoCloseable {
         .clock(clock).listener(listener));
   }
 
+  /// If the state machine can't be built, the client or data source it was given is closed, as it would have been with
+  /// the state machine
   private StateMachine(Builder builder) {
-    List<EntityType> checked = EntityTypeChecks.check(builder.entityTypes);
-    this.traversers = traversers(checked);
-    this.storedOnly = storedOnly(checked);
-    this.resolved = ResolvedEntityTypes.ofResolved(checked);
-    Debug.log("Supported entity types:\n" + checked.stream().map(EntityType::name).collect(joining("\n")));
-    this.eventTypesByEntityType = resolved.eventTypesByEntityType();
-    this.triggeredTypes = Replay.triggeredTypes(resolved.entityTypes());
-    this.delayer = builder.delayer != null ? builder.delayer : _ -> Mono.empty();
-    Database database = builder.database != null ? builder.database : Database.of(builder.dataSource);
-    if (builder.schemaDataSource != null) {
-      database.createSchema(builder.schemaDataSource, builder.schemaName, builder.role)
-          .timeout(Duration.ofSeconds(20), Mono.error(new RuntimeException("Schema creation timed out. Is the database running?")))
-          .block();
+    DatabaseClient client = null;
+    try {
+      List<EntityType> checked = EntityTypeChecks.check(builder.entityTypes);
+      this.traversers = traversers(checked);
+      this.storedOnly = storedOnly(checked);
+      this.resolved = ResolvedEntityTypes.ofResolved(checked);
+      Debug.log("Supported entity types:\n" + checked.stream().map(EntityType::name).collect(joining("\n")));
+      this.eventTypesByEntityType = resolved.eventTypesByEntityType();
+      this.triggeredTypes = Replay.triggeredTypes(resolved.entityTypes());
+      this.delayer = builder.delayer != null ? builder.delayer : _ -> Mono.empty();
+      Database database = builder.database != null ? builder.database : Database.of(builder.dataSource);
+      if (builder.schemaDataSource != null) {
+        database.createSchema(builder.schemaDataSource, builder.schemaName, builder.role)
+            .timeout(Duration.ofSeconds(20), Mono.error(new RuntimeException("Schema creation timed out. Is the database running?")))
+            .block();
+      }
+      this.clock = builder.clock;
+      client = builder.dataSource != null ? database.client(builder.dataSource) : builder.client;
+      this.client = client;
+      this.storage = StorageProvider.storage(database, client, resolved, builder.schemaName, clock);
+      this.listener = builder.listener;
+      if (builder.delayedTriggerWorker) {
+        Looper<WorkerStatus> delayedTriggerLooper = new Looper<>(
+            "DelayedTriggerWorker",
+            false,
+            () -> fireDelayedTriggers().flux().switchIfEmpty(Flux.just(WorkerStatus.Empty)),
+            status -> switch (status) {
+              case Ok -> Duration.ZERO;
+              case Empty -> ofSeconds(1);
+              case Error -> ofSeconds(10);
+            }
+        );
+        delayedTriggerLooper.loop();
+        workers.add(delayedTriggerLooper);
+      }
+      if (builder.conditionalTriggerWorker) {
+        Looper<WorkerStatus> conditionalTriggerLooper = new Looper<>(
+            "ConditionalTriggerWorker",
+            false,
+            () -> fireConditionalTriggers().flux(),
+            _ -> ofSeconds(1)
+        );
+        conditionalTriggerLooper.loop();
+        workers.add(conditionalTriggerLooper);
+      }
+      Debug.log("Initialized " + getClass().getName() + " on database schema " + builder.schemaName);
+    } catch (RuntimeException | Error e) {
+      try {
+        if (client != null)
+          client.close();
+        else if (builder.client != null)
+          builder.client.close();
+        else if (builder.dataSource instanceof AutoCloseable closeable)
+          closeable.close();
+      } catch (Exception closeFailure) {
+        e.addSuppressed(closeFailure);
+      }
+      throw e;
     }
-    this.clock = builder.clock;
-    this.client = builder.client != null ? builder.client : database.client(builder.dataSource);
-    this.storage = StorageProvider.storage(database, client, resolved, builder.schemaName, clock);
-    this.listener = builder.listener;
-    if (builder.delayedTriggerWorker) {
-      Looper<WorkerStatus> delayedTriggerLooper = new Looper<>(
-          "DelayedTriggerWorker",
-          false,
-          () -> fireDelayedTriggers().flux().switchIfEmpty(Flux.just(WorkerStatus.Empty)),
-          status -> switch (status) {
-            case Ok -> Duration.ZERO;
-            case Empty -> ofSeconds(1);
-            case Error -> ofSeconds(10);
-          }
-      );
-      delayedTriggerLooper.loop();
-      workers.add(delayedTriggerLooper);
-    }
-    if (builder.conditionalTriggerWorker) {
-      Looper<WorkerStatus> conditionalTriggerLooper = new Looper<>(
-          "ConditionalTriggerWorker",
-          false,
-          () -> fireConditionalTriggers().flux(),
-          _ -> ofSeconds(1)
-      );
-      conditionalTriggerLooper.loop();
-      workers.add(conditionalTriggerLooper);
-    }
-    Debug.log("Initialized " + getClass().getName() + " on database schema " + builder.schemaName);
   }
 
   /// A builder of a state machine on the database behind the data source (see [Database#of(DataSource)]), which is
@@ -285,7 +304,7 @@ public class StateMachine implements AutoCloseable {
   /// @param entityTypes the entity types to run, see
   ///                    [#StateMachine(Function, List, Database, DatabaseClient, DataSource, String, String, Clock, Listener)]
   public static Builder builder(List<? extends EntityType> entityTypes, DataSource dataSource, String schemaName) {
-    return new Builder(entityTypes, null, null, dataSource, schemaName);
+    return new Builder(entityTypes, null, null, requireNonNull(dataSource, "dataSource"), schemaName);
   }
 
   /// A builder of a state machine on the database with the client, which is closed with the state machine, e.g. that of
@@ -299,7 +318,7 @@ public class StateMachine implements AutoCloseable {
       DatabaseClient client,
       String schemaName
   ) {
-    return new Builder(entityTypes, database, client, null, schemaName);
+    return new Builder(entityTypes, requireNonNull(database, "database"), requireNonNull(client, "client"), null, schemaName);
   }
 
   /// Builds a [StateMachine]. By default it runs both of its workers in the background: one fires the delayed triggers
@@ -321,6 +340,7 @@ public class StateMachine implements AutoCloseable {
     private Listener listener;
     private boolean delayedTriggerWorker = true;
     private boolean conditionalTriggerWorker = true;
+    private boolean built;
 
     private Builder(
         List<? extends EntityType> entityTypes,
@@ -377,9 +397,17 @@ public class StateMachine implements AutoCloseable {
       return this;
     }
 
+    /// Builds the state machine, which may be done once only. If it fails, the client or data source given to the builder
+    /// is closed.
+    ///
     /// @throws IllegalArgumentException if the entity types are refused, see
     ///                                  [#StateMachine(Function, List, Database, DatabaseClient, DataSource, String, String, Clock, Listener)]
+    /// @throws IllegalStateException if the builder has built a state machine already, as the two would share the
+    ///                               client, or the data source, which closing one of them closes
     public StateMachine build() {
+      if (built)
+        throw new IllegalStateException("The builder has built a state machine already, which would share its client");
+      built = true;
       return new StateMachine(this);
     }
 
@@ -469,7 +497,7 @@ public class StateMachine implements AutoCloseable {
                     case Accepted<?> _ -> Mono.just(WorkerStatus.Ok);
                     case Completed<?> _ -> Mono.just(WorkerStatus.Ok);
                     case Rejected<?> rejected -> rejected(delayedTrigger, rejected.exception());
-                    case ProcessResult<?> r -> Mono.error(new IllegalStateException("Unexpected result for state resolving: " + r));
+                    case ProcessResult<?> r -> Mono.error(new IllegalStateException("Unexpected result of firing a delayed trigger: " + r));
                   }
               )
               // The event of the trigger's number was stored by another transaction first: by another instance which
