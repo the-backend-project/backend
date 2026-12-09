@@ -234,12 +234,11 @@ body {
   height: auto;
 }
 
-/* Diagrams of packages, drawn like UML packages: a box with its name in a corner label at the
-   top left. See the diagram of the layers in modules.md. */
+/* Diagrams of packages, drawn like UML packages: a box with its name in a corner label at the top left. See the
+   diagram of the layers in modules.md. */
 .md-typeset .layers {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 0.6em;
   margin: 1.2em 0;
   font-size: 0.7rem;
 }
@@ -260,14 +259,18 @@ body {
   flex-direction: column;
   gap: 0.5em;
   border: 1px solid var(--md-default-fg-color--light);
-  border-radius: 0.2rem;
+  /* The layers touch, so that neighbours share a border */
+  margin: 0 -1px -1px 0;
   padding: 0 0.7em 0.5em;
 }
 
-.md-typeset .layers .package {
-  align-self: start;
-  background-color: color-mix(in srgb, var(--md-primary-fg-color) 25%, transparent);
-}
+/* Each layer a shade darker than the one above it */
+.md-typeset .layers .l1 { background-color: color-mix(in srgb, var(--md-primary-fg-color) 10%, transparent); }
+.md-typeset .layers .l2 { background-color: color-mix(in srgb, var(--md-primary-fg-color) 20%, transparent); }
+.md-typeset .layers .l3 { background-color: color-mix(in srgb, var(--md-primary-fg-color) 30%, transparent); }
+.md-typeset .layers .l4 { background-color: color-mix(in srgb, var(--md-primary-fg-color) 40%, transparent); }
+.md-typeset .layers .l5 { background-color: color-mix(in srgb, var(--md-primary-fg-color) 50%, transparent); }
+.md-typeset .layers .l6 { background-color: color-mix(in srgb, var(--md-primary-fg-color) 60%, transparent); }
 
 .md-typeset .layers .internal {
   border-style: dashed;
@@ -281,7 +284,6 @@ body {
   border-color: inherit;
   border-style: inherit;
   border-width: 0 1px 1px 0;
-  border-radius: 0 0 0.3rem 0;
   font-weight: bold;
   overflow-wrap: anywhere;
 }
@@ -291,7 +293,3 @@ body {
 }
 
 /* A module the module of the box requires, shown in the box rather than as a box of its own */
-.md-typeset .layers .uses {
-  color: var(--md-default-fg-color--light);
-  font-style: italic;
-}
