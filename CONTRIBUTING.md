@@ -148,8 +148,11 @@ bin/render-diagram.sh docs/images/com.github.thxmasj.backend.diagram.state.Payme
 
 Add `--dark` to render a page or an SVG file in the dark colour scheme. The script reports the line and the error of a
 Mermaid diagram that Mermaid can't parse. The script drives a headless Chromium with
-[Playwright](https://playwright.dev/python/), which it installs into `.venv` on first run, except in the agents'
-sandboxes, where the backend kit has installed it. Mermaid is loaded from unpkg.com, as on the site.
+[Playwright](https://playwright.dev/python/), which it installs into `.venv-playwright` on first run, except in the
+agents' sandboxes, where the backend kit has installed it. On Linux, Chromium needs libraries that a minimal system may
+not have: `sudo .venv-playwright/bin/playwright install-deps chromium` installs them. On arm64, Playwright itself needs
+`libatomic1` first. Mermaid is loaded from unpkg.com,
+as on the site.
 
 ## Working on issues with a coding agent
 

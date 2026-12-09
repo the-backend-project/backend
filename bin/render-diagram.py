@@ -50,11 +50,19 @@ def diagrams(markdown):
 
 
 def proxy():
-    """The sandbox's proxy, which Chromium doesn't take from the environment by itself."""
+    """The sandbox's proxy, and the hosts reached without it, which Chromium doesn't take from the environment itself."""
     server = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
     if not server:
         return None
-    return {"server": server, "bypass": "localhost,127.0.0.1,::1"}
+    bypass = ["localhost", "127.0.0.1", "[::1]"]
+    for host in (os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or "").split(","):
+        host = host.strip()
+        # Chromium writes an IPv6 address in brackets, as in a URL.
+        if ":" in host and not host.startswith("[") and "/" not in host:
+            host = f"[{host}]"
+        if host and host not in bypass:
+            bypass.append(host)
+    return {"server": server, "bypass": ",".join(bypass)}
 
 
 def pick(items, index, what):
@@ -127,13 +135,16 @@ def render_page(browser, args, out):
         # The site doesn't follow the browser's colour scheme, but its own toggle, which it remembers in the browser's
         # storage. The page is loaded again, so that the diagrams are drawn in the dark scheme from the start.
         toggle = page.locator('label[title="Switch to dark mode"]')
-        if toggle.count():
-            toggle.first.click()
-            page.reload()
+        if toggle.count() == 0:
+            sys.exit(f"{url} has no toggle titled 'Switch to dark mode', which --dark clicks. Was it renamed?")
+        toggle.first.click()
+        page.reload()
+        if page.locator('[data-md-color-scheme="slate"]').count() == 0:
+            sys.exit(f"{url} didn't switch to the dark colour scheme.")
     blocks = page.locator(".mermaid")
     if blocks.count() == 0:
-        if not args.index:
-            target = out / f"{name(url)}.png"
+        if args.index is None:
+            target = out / f"{name(url)}{'-dark' if args.dark else ''}.png"
             page.screenshot(path=target, full_page=True)
             print(f"{url}: no diagrams, whole page: {target}")
             return False
@@ -196,15 +207,27 @@ def main():
     parser.add_argument("--page", action="store_true", help="render the diagrams of a page of the served docs")
     parser.add_argument("--base", default="http://localhost:8000/", help="the served docs, for a path given with --page")
     parser.add_argument("--dark", action="store_true", help="with the dark colour scheme, for --page and SVG files")
-    parser.add_argument("-o", "--out", default="target/diagrams", help="the directory for the PNG files")
+    parser.add_argument(
+        "-o", "--out", default=Path(__file__).resolve().parent.parent / "target/diagrams", type=Path,
+        help="the directory for the PNG files, by default target/diagrams in the checkout",
+    )
     parser.add_argument("--width", type=int, default=1300, help="the width of the window, in CSS pixels")
     parser.add_argument("--scale", type=float, default=1, help="device pixels per CSS pixel")
     args = parser.parse_args()
+    if args.dark and not (args.page or args.source.endswith(".svg")):
+        parser.error("--dark is for --page and SVG files. A Markdown file's diagrams are drawn in Mermaid's default style.")
 
-    out = Path(args.out)
+    out = args.out
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(proxy=proxy())
+        try:
+            browser = playwright.chromium.launch(proxy=proxy())
+        except Error as e:
+            sys.exit(
+                f"Chromium didn't start: {e.message}\n"
+                "If libraries are missing, install them with `sudo .venv-playwright/bin/playwright install-deps chromium`.\n"
+                "On arm64, Playwright itself needs libatomic1 first."
+            )
         try:
             if args.page:
                 failed = render_page(browser, args, out)
