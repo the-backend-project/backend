@@ -27,7 +27,7 @@ change causing it, and sending it afterwards. The state machine does this for ev
    the action sending the request.
 3. After the transaction is committed, the action sends the request. Its outcome is fed back to the outbox request as
    an event, in a transaction of its own: `ResponseReceived` with the response, `ConnectionFailed` if the connection
-   couldn't be made, `ConnectionDropped` if it broke after it was made, e.g. as the other system closed it before the
+   couldn't be made or the request wasn't sent as its inflight timeout had passed already, `ConnectionDropped` if it broke after it was made, e.g. as the other system closed it before the
    whole response came, or `TimeoutExpired` if no response came, as the HTTP client timed out, the inflight timeout
    passed, which cancels the request, or the exchange failed otherwise. The outbox request moves on by its inflight
    timeout at the latest. The delayed `TimeoutExpired` is for an instance which stops before the action gives its
@@ -55,8 +55,11 @@ sequenceDiagram
 Since the request is stored before it is sent, the application always knows which requests it has started. What it
 can't know is whether a request whose response never came was received: the instance may have stopped before
 sending it, the connection may have broken, or the other system may have handled it without the response getting
-back. In all these cases the request moves on with `TimeoutExpired`: the outcome of the action, or, if the instance
-stopped, the delayed trigger, fired by any instance. What happens
+back. A broken connection moves the request on with `ConnectionDropped`. No response in time moves it on with
+`TimeoutExpired`: the outcome of the action, or, if the instance stopped, the delayed trigger, fired by any instance.
+A request which certainly wasn't sent moves on with `ConnectionFailed`: the connection couldn't be made, as the host
+is unknown or unreachable, the connection was refused or the TLS handshake failed, or the inflight timeout had passed
+before the request was to be sent, e.g. as the transaction dispatching it took that long, so it wasn't. What happens
 next is the delivery semantics of the outbox.
 
 ## Delivery semantics

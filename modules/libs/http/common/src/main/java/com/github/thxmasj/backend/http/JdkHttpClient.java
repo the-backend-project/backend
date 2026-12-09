@@ -15,8 +15,8 @@ import reactor.core.publisher.Mono;
 /// JDK otherwise. The [NettyHttpClient] can't be built into a native image with its TLS context, which holds a
 /// `SecureRandom` created when the image is built.
 ///
-/// A connection which fails is told the outbox as a [ConnectException], as the outbox treats it as a request never
-/// sent. A response which doesn't come in time is told as a [TimeoutException], and a connection which broke after it
+/// A connection which can't be made is told the outbox as a [ConnectException], as the outbox treats it as a request
+/// never sent (see [ExchangeFailures]). A response which doesn't come in time is told as a [TimeoutException], and a connection which broke after it
 /// was made as a [ConnectionDroppedException], as [NettyHttpClient] does.
 public final class JdkHttpClient implements HttpClient {
 
@@ -46,8 +46,7 @@ public final class JdkHttpClient implements HttpClient {
         .onErrorMap(HttpConnectTimeoutException.class, e -> (ConnectException) new ConnectException(e.getMessage()).initCause(e))
         // After the connect timeout, which is a timeout too
         .onErrorMap(HttpTimeoutException.class, e -> new TimeoutException(timeout, e))
-        // After the timeouts, which are I/O failures too, e.g. a response which ended before it was whole
-        .onErrorMap(ConnectionDroppedException::isDropped, ConnectionDroppedException::new);
+        .onErrorMap(ExchangeFailures::classified);
   }
 
   /// The headers of a response, with every value of a name, cleaned up as [Headers#ofResponseEntries(List)] does.

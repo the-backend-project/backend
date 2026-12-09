@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
@@ -55,8 +56,9 @@ public class ActionOutcomeTest {
           default -> Mono.never();
         };
       }
+      /// A timeout as such, whether the action was cut off or not run, as the test can't tell which it will be
       @Override public InputEvent<?> failed(Throwable failure) {
-        return new InputEvent<>(Unanswered, failure.getClass().getSimpleName());
+        return new InputEvent<>(Unanswered, failure instanceof TimeoutException ? "TimeoutException" : failure.getClass().getSimpleName());
       }
     };
   }

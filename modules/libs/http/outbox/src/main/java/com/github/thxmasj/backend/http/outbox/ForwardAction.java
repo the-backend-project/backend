@@ -58,12 +58,13 @@ class ForwardAction implements Action<HttpRequest<byte[]>> {
         .onErrorResume(HttpClient.ConnectionDroppedException.class, _ -> Mono.just(new InputEvent<>(ConnectionDropped, null)));
   }
 
-  /// `TimeoutExpired`, as the request may have been sent but no response came, e.g. at a timeout of the HTTP client
-  /// ([HttpClient.TimeoutException]) or of the action, or another failure of the exchange. Both outboxes handle it from
-  /// `InFlight` as no response in time. A connection which failed is `ConnectionFailed`, and one which dropped after
-  /// it was made is `ConnectionDropped` (see [#execute]).
+  /// `ConnectionFailed` if the action wasn't run ([Action.NotRun]), as the inflight timeout had passed before the
+  /// request could be sent, so it certainly wasn't, as for a connection which couldn't be made (see [#execute]).
+  /// Otherwise `TimeoutExpired`, as the request may have been sent but no response came, e.g. at a timeout of the HTTP
+  /// client ([HttpClient.TimeoutException]) or of the action, or another failure of the exchange. Both outboxes handle
+  /// both from `InFlight`.
   @Override
   public InputEvent<?> failed(Throwable failure) {
-    return new InputEvent<>(TimeoutExpired, null);
+    return new InputEvent<>(failure instanceof Action.NotRun ? ConnectionFailed : TimeoutExpired, null);
   }
 }

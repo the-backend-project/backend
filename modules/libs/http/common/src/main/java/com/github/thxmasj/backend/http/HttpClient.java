@@ -23,12 +23,6 @@ public interface HttpClient {
       super("Connection dropped: " + cause, cause);
     }
 
-    /// Whether the failure of an exchange is a connection broken after it was made: an I/O failure which isn't one to
-    /// connect, after the timeouts are told apart, whose exceptions are I/O failures too in some clients
-    static boolean isDropped(Throwable failure) {
-      return failure instanceof java.io.IOException && !(failure instanceof java.net.ConnectException);
-    }
-
   }
 
   class TimeoutException extends RuntimeException {

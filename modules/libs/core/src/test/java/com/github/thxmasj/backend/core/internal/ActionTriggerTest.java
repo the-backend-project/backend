@@ -1,6 +1,7 @@
 package com.github.thxmasj.backend.core.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -8,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.Action.NoOutcome;
+import com.github.thxmasj.backend.core.Action.NotRun;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.InputEvent;
@@ -88,8 +90,19 @@ public class ActionTriggerTest {
   public void actionWhoseTimeoutHasPassedIsNotRunAndGivesTheOutcomeOfFailed() {
     var action = action(_ -> Mono.just(new InputEvent<>(Answered, null)));
     assertEquals(Unanswered, outcome(action, ZonedDateTime.now(clock).minus(action.timeout())).eventType());
-    assertInstanceOf(TimeoutException.class, failure);
+    assertInstanceOf(NotRun.class, failure);
     assertEquals(0, runs.get());
+  }
+
+  /// An action which runs, but doesn't give its outcome before its timeout passes, is cancelled. Unlike one which isn't
+  /// run, its side effect may have happened.
+  @Test
+  public void actionWhoseTimeoutPassesWhileItRunsGivesTheOutcomeOfFailed() {
+    var action = action(Duration.ofMillis(100), _ -> Mono.never(), _ -> new InputEvent<>(Unanswered, null));
+    assertEquals(Unanswered, outcome(action).eventType());
+    assertInstanceOf(TimeoutException.class, failure);
+    assertFalse(failure instanceof NotRun);
+    assertEquals(1, runs.get());
   }
 
   @Test

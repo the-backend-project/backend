@@ -1,0 +1,44 @@
+package com.github.thxmasj.backend.http;
+
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+
+import com.github.thxmasj.backend.http.HttpClient.ConnectionDroppedException;
+import java.io.EOFException;
+import java.io.IOException;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketException;
+import java.net.UnknownHostException;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLHandshakeException;
+import org.junit.jupiter.api.Test;
+
+/// The failures of an exchange are told apart by whether the request may have been sent
+class ExchangeFailuresTest {
+
+  /// Nothing is sent before the connection is made and its TLS handshake is done
+  @Test
+  void failureBeforeTheRequestCouldBeSentIsAConnectException() {
+    var refused = new ConnectException("Connection refused");
+    assertSame(refused, ExchangeFailures.classified(refused));
+    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new UnknownHostException("unknown.invalid")));
+    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new NoRouteToHostException("No route to host")));
+    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new SSLHandshakeException("Certificate unknown")));
+  }
+
+  @Test
+  void otherIoFailureIsADroppedConnection() {
+    assertInstanceOf(ConnectionDroppedException.class, ExchangeFailures.classified(new SocketException("Connection reset")));
+    assertInstanceOf(ConnectionDroppedException.class, ExchangeFailures.classified(new EOFException()));
+    assertInstanceOf(ConnectionDroppedException.class, ExchangeFailures.classified(new SSLException("Closed")));
+    assertInstanceOf(ConnectionDroppedException.class, ExchangeFailures.classified(new IOException("Premature close")));
+  }
+
+  @Test
+  void otherFailureIsAsItIs() {
+    var failure = new IllegalStateException();
+    assertSame(failure, ExchangeFailures.classified(failure));
+  }
+
+}

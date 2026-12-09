@@ -76,8 +76,7 @@ public class NettyHttpClient implements HttpClient {
             io.netty.handler.timeout.ReadTimeoutException.class,
             t -> new TimeoutException(Duration.ofNanos(System.nanoTime() - t0), t)
         )
-        // E.g. reactor-netty's PrematureCloseException, or a connection reset by the peer
-        .onErrorMap(ConnectionDroppedException::isDropped, ConnectionDroppedException::new);
+        .onErrorMap(ExchangeFailures::classified);
   }
 
 }

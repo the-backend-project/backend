@@ -2,13 +2,13 @@ package com.github.thxmasj.backend.core.internal;
 
 import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.Action.NoOutcome;
+import com.github.thxmasj.backend.core.Action.NotRun;
 import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.InputEvent;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZonedDateTime;
-import java.util.concurrent.TimeoutException;
 import reactor.core.publisher.Mono;
 
 /// An action to run with its data, the log of its entity, and the timestamp of the event which triggered it, from which
@@ -23,24 +23,22 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
   /// triggered it, or else the outcome of [Action#failed], which is given why there was none: the action's failure,
   /// [NoOutcome] if it completed empty, or a `TimeoutException` if its timeout passed, which cancels it. An action
   /// whose timeout has passed already, e.g. as the transaction of its event took that long to be stored, isn't run, so
-  /// that its side effect isn't started only to be cancelled: its outcome is that of `failed`. Empty if `failed` throws
+  /// that its side effect isn't started only to be cancelled: its outcome is that of `failed`, given [NotRun]. Empty if `failed` throws
   /// or returns null, which is logged.
   ///
-  /// Fails with an [IllegalStateException], which is logged, if the event which triggered the action isn't known.
+  /// Fails with an [IllegalStateException] if the event which triggered the action isn't known, which the state machine
+  /// logs, as any failure of an action it runs.
   public Mono<InputEvent<?>> trigger(Clock clock) {
     return Mono.defer(() -> {
-      if (triggeredAt == null) {
-        var e = new IllegalStateException("The action " + action.name() + " on " + eventLog.entityId() + " was triggered without the event which triggered it, so its timeout can't be counted");
-        Debug.log("ERROR: " + e.getMessage(), e);
-        return Mono.error(e);
-      }
+      if (triggeredAt == null)
+        return Mono.error(new IllegalStateException("The action " + action.name() + " on " + eventLog.entityId() + " was triggered without the event which triggered it, so its timeout can't be counted"));
       Duration remaining = Duration.between(ZonedDateTime.now(clock), triggeredAt.plus(action.timeout()));
       // Not a retry: the action is run at most once. Deferred, so that an action throwing gives the outcome of failed.
       Mono<InputEvent<?>> outcome = remaining.isPositive() ?
           Mono.defer(() -> action.execute(data))
               .switchIfEmpty(Mono.error(() -> new NoOutcome(action)))
               .timeout(remaining) :
-          Mono.error(() -> new TimeoutException("The timeout of the action " + action.name() + " had passed before it was run"));
+          Mono.error(() -> new NotRun(action));
       return outcome.onErrorResume(this::failed);
     });
   }

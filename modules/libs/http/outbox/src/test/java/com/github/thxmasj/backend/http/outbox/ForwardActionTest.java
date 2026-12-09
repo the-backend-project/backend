@@ -4,6 +4,7 @@ import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionDroppe
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.InputEvent;
@@ -20,6 +21,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
@@ -49,12 +51,29 @@ public class ForwardActionTest {
     assertEquals(ConnectionDropped, outcome(_ -> Mono.error(new HttpClient.ConnectionDroppedException(new IOException("Connection reset")))).eventType());
   }
 
+  /// A request whose inflight timeout had passed before it could be sent, e.g. as the transaction dispatching it took
+  /// that long, isn't sent, so it is as one whose connection failed: certainly not handled
+  @Test
+  public void requestNotSentAsTheInflightTimeoutHadPassedGivesConnectionFailed() {
+    var sent = new AtomicBoolean();
+    var clock = Clock.systemUTC();
+    var outcome = outcome(_ -> {sent.set(true); return Mono.empty();}, ZonedDateTime.now(clock).minus(inflightTimeout), clock);
+    assertEquals(ConnectionFailed, outcome.eventType());
+    assertFalse(sent.get());
+  }
+
+  private static final Duration inflightTimeout = Duration.ofMinutes(1);
+
   /// The outcome of the forward action with the client, as core runs it
   private static InputEvent<?> outcome(HttpClient client) {
-    var action = new ForwardAction(client, Duration.ofMinutes(1));
-    var request = new HttpRequest<byte[]>(Method.GET, URI.create("http://localhost/"));
     var clock = Clock.systemUTC();
-    return new ActionTrigger<>(action, request, EventLog.empty(UUID.randomUUID(), null), ZonedDateTime.now(clock))
+    return outcome(client, ZonedDateTime.now(clock), clock);
+  }
+
+  private static InputEvent<?> outcome(HttpClient client, ZonedDateTime dispatchedAt, Clock clock) {
+    var action = new ForwardAction(client, inflightTimeout);
+    var request = new HttpRequest<byte[]>(Method.GET, URI.create("http://localhost/"));
+    return new ActionTrigger<>(action, request, EventLog.empty(UUID.randomUUID(), null), dispatchedAt)
         .trigger(clock)
         .block(Duration.ofSeconds(10));
   }

@@ -1970,10 +1970,14 @@ public class StateMachine implements AutoCloseable {
                           // sinks, so that the events of the outcome reach the callers, but without the deadline of the
                           // processing which triggered the action, as the outcome's processing gets one of its own,
                           // bounded by the deadline of a caller still waiting (see CALLER_DEADLINE), and with the
-                          // action, which isn't pending for its own run and outcome
+                          // action, which isn't pending for its own run and outcome. A failure, e.g. of the processing
+                          // of the outcome once its retries are spent, is logged, as no one waits for it.
                           triggerAction(actionTrigger, correlationId, transitionStep)
                               .contextWrite(Context.of(ctx).delete(RETRY_DEADLINE).put(OUTCOME_OF, new OutcomeOf(actionTrigger.action(), stored)))
-                              .subscribe());
+                              .subscribe(
+                                  _ -> {},
+                                  e -> Debug.log("ERROR: The action " + actionTrigger.action().name() + " on " + actionTrigger.eventLog().entityType().name() + " " + actionTrigger.eventLog().entityId() + " failed, or the processing of its outcome did", e)
+                              ));
                     })
                 )
                 .then()

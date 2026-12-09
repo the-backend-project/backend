@@ -1,6 +1,7 @@
 package com.github.thxmasj.backend.core;
 
 import java.time.Duration;
+import java.util.concurrent.TimeoutException;
 import reactor.core.publisher.Mono;
 
 /// A side effect run after the transaction of the event triggering it is stored, whose outcome is the entity's next
@@ -17,9 +18,9 @@ public interface Action<T> {
   /// the action is to run, e.g. as the transaction of the event triggering it took that long, it isn't run at all.
   Mono<InputEvent<?>> execute(T data);
 
-  /// The outcome of the action when [#execute] gives none: it failed, completed empty ([NoOutcome]), or didn't give
-  /// one within the [#timeout()], or wasn't run as the timeout had passed already
-  /// (`java.util.concurrent.TimeoutException`). The entity's state after the transition which triggered the action
+  /// The outcome of the action when [#execute] gives none: it failed, completed empty ([NoOutcome]), didn't give one
+  /// within the [#timeout()] (`java.util.concurrent.TimeoutException`), or wasn't run as the timeout had passed already
+  /// ([NotRun], a `TimeoutException` too), so that its side effect certainly didn't happen. The entity's state after the transition which triggered the action
   /// needs a transition accepting it. If this throws or returns null, no outcome is stored, and the entity waits for an
   /// event which doesn't come.
   ///
@@ -35,6 +36,17 @@ public interface Action<T> {
   /// one fired by a worker, of a delayed or conditional trigger, which isn't tried again. Positive, which a transition
   /// triggering the action checks when it is created.
   Duration timeout();
+
+  /// The failure given to [#failed] when the action isn't run, as its [#timeout()] had passed already when it was to
+  /// run, e.g. as the transaction of the event triggering it took that long to be stored. Unlike a timeout while it
+  /// runs, its side effect certainly didn't happen.
+  final class NotRun extends TimeoutException {
+
+    public NotRun(Action<?> action) {
+      super("The timeout of the action " + action.name() + " had passed before it was run, so it wasn't");
+    }
+
+  }
 
   /// The failure given to [#failed] when [#execute] completes empty
   final class NoOutcome extends RuntimeException {
