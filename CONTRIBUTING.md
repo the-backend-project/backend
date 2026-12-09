@@ -51,8 +51,9 @@ The [Modules](docs/modules.md) page describes what an application depends on.
 
 ## Building
 
-Requires Java 25 and Maven 3.9 or later. The libraries target the latest LTS release of Java, see
-[Java version](docs/modules.md#java-version).
+Requires Java 25 and Maven 3.9 or later. The libraries target Java 25, the latest LTS release, so don't use language
+features or APIs of later releases. A newer JDK is fine for building, as the compiler targets release 25. See [Java
+version](docs/getting-started.md#java-version) for why.
 
 The tests need a database. They run on SQL Server by default, which can be started with `bin/start-mssql.sh`. To run
 them on PostgreSQL, start it with `bin/start-postgres.sh` and run the build with

@@ -6,9 +6,18 @@ the way it shows what an application consists of and where to read more about ea
 
 ## Requirements
 
-* Java 25 or later and Maven 3.9 or later. The libraries target [Java 25](modules.md#java-version).
+* Java 25 or later (see [Java version](#java-version)) and Maven 3.9 or later.
 * A database: SQL Server, Azure SQL or PostgreSQL (see [Databases](databases.md)). For development, the scripts in
   `bin` start one in a container: `bin/start-mssql.sh` on port 11433 or `bin/start-postgres.sh` on port 15432.
+
+### Java version
+
+The libraries require Java 25, the latest long-term support (LTS) release, and are compiled for it. They use no language
+features or APIs of later releases, so an application can stay on an LTS release, with its years of updates, and can be
+compiled to a native executable with [GraalVM](https://www.graalvm.org/), whose newest release is for Java 25. The
+[apps](apps.md) are built that way. The libraries move to a newer release of Java only when it is the next LTS release
+and GraalVM supports it, never for a feature of a release in between, so an application is never forced onto a newer
+Java than it can run on.
 
 ## Adding the libraries
 

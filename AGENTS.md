@@ -8,7 +8,7 @@ user-level instructions or memory.
 
 ## Building and testing
 
-- The libraries target Java 25, the latest LTS release (see [Java version](docs/modules.md#java-version)). A newer local
+- The libraries target Java 25, the latest LTS release (see [Java version](docs/getting-started.md#java-version)). A newer local
   JDK is fine for building, because the compiler targets release 25, but don't use language features or APIs newer than
   Java 25.
 - Run the tests of the modules a change affects before opening a pull request. They need a database: SQL Server
