@@ -209,18 +209,21 @@ stateDiagram-v2
 |--------------|-----------------------------------------------------------------------------------------------------------|
 | `InFlight`   | The request is sent, or about to be, and waits for its response                                           |
 | `Accepted`   | The receiver accepted the request                                                                         |
-| `Failed`     | The request was not handled: the connection failed before it was sent, or the receiver rejected it      |
+| `Failed`     | The request was not handled: it wasn't sent (see below), or the receiver rejected it                      |
 | `Unknown`    | The request may or may not have been handled: no response came, or the response doesn't tell             |
 | `RolledBack` | A rollback request is dispatched, to undo the request if it was handled                                   |
 
-A connection that fails is safe to treat as a failure, since the request never reached the receiver. A connection
-that drops, or a response that doesn't come before the inflight timeout, is not: the receiver may have handled it.
+A request that wasn't sent is safe to treat as a failure, since it never reached the receiver: the connection failed,
+as the host is unknown or unreachable, the connection was refused or the TLS handshake failed, the HTTP client refused
+the request, or the inflight timeout had passed before it was to be sent. A connection that drops, a timeout of the
+HTTP client, which moves the request on at once, or a response that doesn't come before the inflight timeout, is
+not: the receiver may have handled it. Neither is any other failure of the exchange, which is taken as a timeout.
 
 Every outcome has a callback, an event triggered on the entity of the process which dispatched the request:
 
 | Outcome                                    | Decided by                            | State      | Callback                   | Default             |
 |--------------------------------------------|---------------------------------------|------------|----------------------------|---------------------|
-| Connection failed                          |                                       | `Failed`   | `onPeerUnavailable`        | `ServiceFoundUnavailable` |
+| Connection failed, or not sent             |                                       | `Failed`   | `onPeerUnavailable`        | `ServiceFoundUnavailable` |
 | Connection dropped, or the timeout expired |                                       | `Unknown`  | `onMissingResponse`        | `TimeoutExpired`    |
 | A valid response, accepted                 | `isAccepted`                          | `Accepted` | `onSuccess`                | None                |
 | A valid response, rejected                 | `isRejected`                          | `Failed`   | `onFailure`                | None                |

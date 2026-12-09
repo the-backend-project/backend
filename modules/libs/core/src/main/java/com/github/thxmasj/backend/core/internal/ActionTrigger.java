@@ -52,11 +52,22 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
           return Mono.empty();
         }))
         .onErrorResume(f -> {
-          if (f != e)
-            f.addSuppressed(e);
+          // Both logged as they are, not one added to the other, as the exception failed throws may be the
+          // application's, e.g. a constant
           Debug.log("ERROR: The action " + action.name() + " on " + eventLog.entityId() + " gave no outcome, and failed to give one for its failure, so none is stored", f);
+          if (!causedBy(f, e))
+            Debug.log("The failure of the action " + action.name() + " on " + eventLog.entityId() + " which failed was given", e);
           return Mono.empty();
         });
+  }
+
+  /// Whether the failure is the cause, or has it in its chain of causes, of which a cyclic one is walked only so far
+  private static boolean causedBy(Throwable failure, Throwable cause) {
+    Throwable t = failure;
+    for (int depth = 0; t != null && depth < 100; t = t.getCause(), depth++)
+      if (t == cause)
+        return true;
+    return false;
   }
 
   public ActionTrigger<T> withEvent(Event<?> event) {

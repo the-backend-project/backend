@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import com.github.thxmasj.backend.http.HttpClient.ConnectionDroppedException;
+import io.netty.handler.ssl.NotSslRecordException;
 import java.io.EOFException;
 import java.io.IOException;
 import java.net.ConnectException;
@@ -25,6 +26,16 @@ class ExchangeFailuresTest {
     assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new UnknownHostException("unknown.invalid")));
     assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new NoRouteToHostException("No route to host")));
     assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new SSLHandshakeException("Certificate unknown")));
+    // A TLS client to a peer which doesn't speak TLS
+    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new NotSslRecordException("not an SSL/TLS record")));
+  }
+
+  /// Netty wraps some of the failures before the request could be sent
+  @Test
+  void wrappedFailureBeforeTheRequestCouldBeSentIsAConnectException() {
+    // As in Netty's DecoderException, which is a RuntimeException
+    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new RuntimeException(new SSLHandshakeException("Certificate unknown"))));
+    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new IOException(new UnknownHostException("unknown.invalid"))));
   }
 
   @Test

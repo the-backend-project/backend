@@ -26,7 +26,8 @@ class DroppedConnectionTest {
   /// A server which reads the start of each request and closes the connection without answering
   @BeforeEach
   void startServer() throws IOException {
-    server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+    // The address of the URI, whether the JVM prefers IPv4 or IPv6
+    server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
     acceptor = Thread.ofVirtual().start(() -> {
       while (!server.isClosed()) {
         try (Socket socket = server.accept()) {

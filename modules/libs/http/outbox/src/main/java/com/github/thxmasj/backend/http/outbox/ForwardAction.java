@@ -52,17 +52,26 @@ class ForwardAction implements Action<HttpRequest<byte[]>> {
     // Without the query and the user info, which may have secrets
     var uri = request.uri();
     Debug.log(ZonedDateTime.now() + ": Forwarding " + request.method() + " " + uri.getHost() + (uri.getPort() >= 0 ? ":" + uri.getPort() : "") + uri.getRawPath());
-    return forwarder.exchange(request)
+    Mono<HttpResponse<byte[]>> exchange;
+    try {
+      exchange = forwarder.exchange(request);
+    } catch (RuntimeException e) {
+      // Refused by the client before it could be sent, e.g. a URI or header it doesn't support, so certainly not sent
+      Debug.log("The request couldn't be sent: " + e);
+      return Mono.just(new InputEvent<>(ConnectionFailed, null));
+    }
+    return exchange
         .<InputEvent<?>>map(response -> new InputEvent<>(ResponseReceived, response))
         .onErrorResume(ConnectException.class, _ -> Mono.just(new InputEvent<>(ConnectionFailed, null)))
         .onErrorResume(HttpClient.ConnectionDroppedException.class, _ -> Mono.just(new InputEvent<>(ConnectionDropped, null)));
   }
 
   /// `ConnectionFailed` if the action wasn't run ([Action.NotRun]), as the inflight timeout had passed before the
-  /// request could be sent, so it certainly wasn't, as for a connection which couldn't be made (see [#execute]).
-  /// Otherwise `TimeoutExpired`, as the request may have been sent but no response came, e.g. at a timeout of the HTTP
-  /// client ([HttpClient.TimeoutException]) or of the action, or another failure of the exchange. Both outboxes handle
-  /// both from `InFlight`.
+  /// request could be sent, so it certainly wasn't, as for a connection which couldn't be made or a request the client
+  /// refused before sending it (see [#execute]). Otherwise `TimeoutExpired`, as the request may have been sent but no
+  /// response came, e.g. at a timeout of the HTTP client ([HttpClient.TimeoutException]) or of the action. So is any
+  /// other failure of the exchange, which the client doesn't tell is one before sending, as the request may have been
+  /// handled: the safe side for an outbox which sends it at most once. Both outboxes handle both from `InFlight`.
   @Override
   public InputEvent<?> failed(Throwable failure) {
     return new InputEvent<>(failure instanceof Action.NotRun ? ConnectionFailed : TimeoutExpired, null);
