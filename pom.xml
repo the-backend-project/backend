@@ -85,19 +85,21 @@
         </pluginManagement>
         <plugins>
             <plugin>
-                <!-- Older Maven versions silently ignore the trusted checksums configuration in .mvn/maven.config -->
                 <artifactId>maven-enforcer-plugin</artifactId>
                 <executions>
                     <execution>
-                        <id>require-maven-version</id>
+                        <id>enforce</id>
                         <goals>
                             <goal>enforce</goal>
                         </goals>
                         <configuration>
                             <rules>
+                                <!-- Older Maven versions silently ignore the trusted checksums configuration in .mvn/maven.config -->
                                 <requireMavenVersion>
                                     <version>[3.9,)</version>
                                 </requireMavenVersion>
+                                <!-- Fails when Maven's nearest wins picks an older version of a dependency than another dependency asks for -->
+                                <requireUpperBoundDeps/>
                             </rules>
                         </configuration>
                     </execution>
@@ -125,6 +127,18 @@
                 <groupId>io.projectreactor</groupId>
                 <artifactId>reactor-core</artifactId>
                 <version>${reactor.version}</version>
+            </dependency>
+            <dependency>
+                <!-- The version of reactor-core rather than the older one of R2DBC's SPI -->
+                <groupId>org.reactivestreams</groupId>
+                <artifactId>reactive-streams</artifactId>
+                <version>1.0.4</version>
+            </dependency>
+            <dependency>
+                <!-- The version of reactor-core and reactor-netty rather than the older one of JUnit -->
+                <groupId>org.jspecify</groupId>
+                <artifactId>jspecify</artifactId>
+                <version>1.0.1</version>
             </dependency>
             <dependency>
                 <groupId>jakarta.annotation</groupId>
@@ -180,9 +194,12 @@
                 <version>1.0.2.RELEASE</version>
             </dependency>
             <dependency>
-                <groupId>tools.jackson.core</groupId>
-                <artifactId>jackson-databind</artifactId>
+                <!-- All of Jackson 3 at one version, so that jackson-core can't fall behind jackson-databind, as the older one that Vert.x declares would -->
+                <groupId>tools.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
                 <version>${jackson.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
             </dependency>
             <dependency>
                 <!-- Shared by Jackson 3 and 2, the version of Jackson 3 rather than the older one of Jackson 2 in azure-core -->
@@ -304,6 +321,14 @@
                 <groupId>com.pulumi</groupId>
                 <artifactId>pulumi</artifactId>
                 <version>1.40.6</version>
+            </dependency>
+            <dependency>
+                <!-- One version of Kotlin's standard library for Pulumi's OkHttp, that of Okio rather than the older one of OkHttp itself -->
+                <groupId>org.jetbrains.kotlin</groupId>
+                <artifactId>kotlin-bom</artifactId>
+                <version>1.9.10</version>
+                <type>pom</type>
+                <scope>import</scope>
             </dependency>
             <dependency>
                 <groupId>com.pulumi</groupId>

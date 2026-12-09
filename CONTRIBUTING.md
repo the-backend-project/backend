@@ -117,6 +117,11 @@ mvn verify -Daether.artifactResolver.postProcessor.trustedChecksums.record=true
 The set of resolved artifacts can differ between Maven versions, so record with the Maven version used in CI as well
 as your local one if they differ.
 
+Where two dependencies ask for different versions of the same artifact, Maven takes the one nearest to the module,
+which may be the older one. The build fails when that happens (the enforcer rule `requireUpperBoundDeps` in the parent
+pom) and lists the paths to the artifact. Manage the newer version in `dependencyManagement` of the parent pom, or
+import the BOM of the library it belongs to so that its artifacts stay at one version, with a comment that says why.
+
 ## Documentation
 
 The documentation site is built with [Zensical](https://zensical.org) from the Markdown in [docs](docs), with diagrams
