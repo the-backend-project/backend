@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Start work on a GitHub issue. Use when the user says "Fix #N" (or invokes /fix N) — assigns the issue to the user and moves it to In Progress on the project board (if they have write access), names the branch of the worktree it was started in after the issue and bases it on main, asks for confirmation of the plan unless the task is trivial, brings the documentation in line with the change, syncs with main, and opens a PR when the fix is complete.
+description: Start work on a GitHub issue. Use when the user says "Fix #N" (or invokes /fix N) — assigns the issue to the user and moves it to In Progress on the project board (if they have write access), names the branch of the worktree it was started in after the issue and bases it on main, or, if the issue was worked on before, asks once whether to continue that work or start over, asks for confirmation of the plan unless the task is trivial, brings the documentation in line with the change, syncs with main, and opens a PR when the fix is complete.
 argument-hint: <issue-number>
 ---
 
@@ -66,19 +66,41 @@ git remote -v
    that they can move it with `git worktree move`, from the main checkout, once
    no agent works in it. Then go on there.
 
-   Then look for a worktree or branch from an earlier start on the issue:
+   Then look for earlier work on the issue: worktrees, branches, here or only on
+   a remote, and pull requests.
 
    ```sh
+   git fetch --all --prune
    git worktree list
-   git branch --list 'issue-N-*'
+   git branch --all --list '*issue-N-*'
+   gh issue view N --repo the-backend-project/backend --json closedByPullRequestsReferences --jq '.closedByPullRequestsReferences[].number'
    ```
 
-   If the worktree you are in is on a branch for the issue, the user started you
-   there to continue it: continue. A different worktree or branch for the issue
-   may belong to another agent working on it right now. Never continue in it on
-   your own: tell the user what you found (path, branch, last commit, uncommitted
-   changes) and ask whether it is their earlier work. If they want to continue
-   there, ask them to start you in that worktree. Otherwise leave it untouched.
+   For each pull request it prints, look up its state:
+   `gh pr view <number> --repo the-backend-project/backend --json url,state,isDraft,headRefName,reviewDecision,updatedAt`.
+
+   - If nothing turns up, this is a fresh start: go on.
+   - If the worktree you are in is already on a branch for the issue, the user
+     started you there to continue it: go on without asking.
+   - Otherwise ask the user a single question, with the agent's tool for asking
+     the user questions if it has one. Say what you found: for a worktree its
+     path, branch, last commit with its date, and whether it has uncommitted
+     changes; for a branch without a worktree its name, remote and last commit;
+     for a pull request its URL, state and review decision. Warn that a
+     worktree may belong to another agent session that is still working in it.
+     Then offer:
+     - **Continue**: carry on with the earlier branch, and its pull request if
+       there is one, in the worktree you are in (step 5). If there are several
+       earlier branches, offer one Continue option per branch.
+     - **Start over**: begin again from main in this worktree on a new branch,
+       and close the earlier pull request once the new one is open (step 10).
+       The earlier worktree and branches are left as they are.
+     - **Stop**: change nothing, for example because another session is still
+       working on the issue.
+
+     This is the only question about the earlier work. Once the user has
+     answered, carry out the choice without asking again about worktrees,
+     branches or pull requests.
 
 2. **Read the issue:**
    `gh issue view N --json number,title,body,state,comments,assignees`.
@@ -147,8 +169,35 @@ git remote -v
    ```
 
    If it has commits or changes, they may be the user's: ask before going on. If
-   a branch `issue-N-<slug>` already exists and the user did not say it is
-   theirs (step 1), choose a different slug instead of reusing it.
+   a branch `issue-N-<slug>` already exists, as when the user chose to start
+   over in step 1, choose a different slug instead of reusing it.
+
+   **When the user chose to continue** in step 1, bring the earlier branch into
+   this worktree instead, so that the session, and the IDE that shows its
+   worktree, has the work. Check first, as above, that the worktree's own branch
+   has no commits or changes, and note its name. Then:
+
+   - If the earlier branch is checked out in another worktree, move that
+     worktree's uncommitted changes, if any, over through the stash, which all
+     worktrees of a repository share, and remove the worktree, which frees the
+     branch. Its ignored files, such as build output, go with it.
+
+     ```sh
+     git -C <earlier-worktree> stash push --include-untracked -m "issue-N moved to <this-worktree>"
+     git worktree remove <earlier-worktree>
+     ```
+
+     If the earlier branch is checked out in the main checkout, or
+     `git worktree remove` refuses, for example because the worktree is
+     locked, leave it as it is: stop and tell the user why.
+   - Switch to the earlier branch: `git switch issue-N-<slug>` if it exists
+     here, or `git switch --track <remote>/issue-N-<slug>` if it is only on a
+     remote. Bring in commits pushed to it from elsewhere, such as suggestions
+     applied on GitHub, with `git pull --no-rebase`.
+   - Delete the branch the worktree was on: `git branch -D <previous-branch>`.
+   - If you stashed changes, apply them with `git stash pop stash@{K}`, where K
+     is the index `git stash list` shows for the entry with your message, and
+     resolve any conflicts.
 
    Do all the remaining steps in this worktree: edit files under its path and
    run git, Maven and the docs build there.
@@ -162,9 +211,19 @@ git remote -v
 
 6. **Plan, and confirm the plan if it needs it.** Tell the user the branch name
    and the absolute path of the worktree, on a line of their own before any
-   question, so they can open it in their editor. Then give your plan: what
-   you will change, where, and how you will test it. Then decide whether the
-   plan needs confirmation before you spend effort on it:
+   question, so they can open it in their editor.
+
+   When continuing earlier work, find out what is left instead of planning
+   from scratch: read the commits on the branch (`git log <base>/main..HEAD`),
+   and, if there is a pull request, its description, its review comments and
+   unresolved review threads, and its checks (`gh pr checks <number> --repo
+   the-backend-project/backend`). Tell the user what is done and what is left,
+   and go on without asking for confirmation, unless what is left is bigger or
+   different than the issue and the earlier work suggest.
+
+   Otherwise give your plan: what you will change, where, and how you will test
+   it. Then decide whether the plan needs confirmation before you spend effort
+   on it:
 
    - **Ask first** when the task is large or the plan is not obvious: it touches
      several modules or public API, changes the database schema or behaviour users
@@ -266,8 +325,19 @@ git remote -v
     When working from a fork, push to the fork's remote and add
     `--head <fork-owner>:issue-N-<slug>` to `gh pr create`.
 
-    Include `Closes #N` in the body so that merging closes the issue. Tell the user
-    the PR's URL and the absolute path of the worktree, since this is the
+    Include `Closes #N` in the body so that merging closes the issue.
+
+    When continuing earlier work that already has an open pull request, pushing
+    the branch updates it: don't open another one, but update its title and
+    description, with `gh pr edit <number> --repo the-backend-project/backend
+    --body-file -`, if the change has grown. If it was a draft and the fix is
+    now complete, mark it ready with `gh pr ready <number> --repo
+    the-backend-project/backend`. When the user chose to start over, close the
+    earlier pull request, if it is still open, once the new one is open:
+    `gh pr close <earlier-number> --repo the-backend-project/backend --comment
+    "Superseded by #<new-number>."`. Leave its branch and worktree to the user.
+
+    Tell the user the PR's URL and the absolute path of the worktree, since this is the
     message they read at the end. If the fix is not complete, for example
     because a question is still open or tests fail, don't open a PR. Tell the
     user what is left instead.
