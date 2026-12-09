@@ -162,7 +162,7 @@ The same goes for the classes within a package:
 Where it can, the build checks these rules:
 
 * Between modules, the module system checks them: a module reaches only the packages another one exports (see the [graph
-  of the modules](modules.md#the-graph-of-the-modules)). New or wider exports in a `module-info.java` are reviewed as
+  of the modules](modules.md)). New or wider exports in a `module-info.java` are reviewed as
   changes to an abstraction.
 * Within core, [ArchUnit](https://www.archunit.org) tests in `ArchitectureTest` check that the exported `core.database`
   doesn't depend on core's internals, that nothing else in core depends on the JDBC client, which only the database

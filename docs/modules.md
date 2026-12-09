@@ -1,5 +1,20 @@
 # Modules
 
+The graph below is drawn from the `module-info.java` of each module when the documentation is built, so it shows the
+modules as they are. The services show how the state machine finds its database: core uses `Database` and
+`StorageProvider`, and each database module provides them. The modules the library requires from elsewhere, such as
+Reactor, are left out, as are the apps.
+
+<object data="../images/com.github.thxmasj.backend.modules.svg" type="image/svg+xml"></object>
+
+[Open the graph of the modules in full size](images/com.github.thxmasj.backend.modules.svg)
+
+The graph shows which module may use which, at compile time. How the layers serve each other at runtime, where core
+calls the database modules and the outboxes through its interfaces, is shown in [Layers and
+abstractions](principles.md#layers-and-abstractions).
+
+What the modules contain, with the pages that describe them:
+
 | Module                                                                | Contains                                                                                       |
 |-----------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
 | core                                                                  | The state machine, the builder of transition models, and the interface of the databases        |
@@ -31,18 +46,3 @@ knowing the tables. The internal package of database-pgsql-jdbc is exported to t
 share it. To create a schema or look into a database without a state machine, use `Database.createSchema` and the [test
 API](testing.md). Why the internals stay behind the exports, and how the build checks it, is in
 [Layers and abstractions](principles.md#layers-and-abstractions).
-
-## The graph of the modules
-
-The graph below is drawn from the `module-info.java` of each module when the documentation is built, so it shows the
-modules as they are. The services show how the state machine finds its database: core uses `Database` and
-`StorageProvider`, and each database module provides them. The modules the library requires from elsewhere, such as
-Reactor, are left out, as are the apps.
-
-<object data="../images/com.github.thxmasj.backend.modules.svg" type="image/svg+xml"></object>
-
-[Open the graph of the modules in full size](images/com.github.thxmasj.backend.modules.svg)
-
-The graph shows which module may use which, at compile time. How the layers serve each other at runtime, where core
-calls the database modules and the outboxes through its interfaces, is shown in [Layers and
-abstractions](principles.md#layers-and-abstractions).
