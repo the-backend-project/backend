@@ -1,7 +1,7 @@
 # Getting started
 
 This page builds a small application step by step: the [hello world demo](hello-world.md), whose complete source is in
-`apps/hello-world`. Every `GET /` creates a `Greeting` entity, whose transition responds with a page saying hello. Along
+`modules/apps/hello-world`. Every `GET /` creates a `Greeting` entity, whose transition responds with a page saying hello. Along
 the way it shows what an application consists of and where to read more about each part.
 
 ## Requirements
@@ -27,7 +27,7 @@ repository first:
 ```shell
 git clone https://github.com/the-backend-project/backend.git
 cd backend
-mvn install -DskipTests -pl database-mssql,http-inbox -am
+mvn install -DskipTests -pl :database-mssql,:http-inbox -am
 ```
 
 Then depend on the module of your database, and on the HTTP inbox if the application receives HTTP requests. Both

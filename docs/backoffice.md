@@ -13,7 +13,7 @@ transition, from signing users in with the provider to rendering the pages. Ever
 tells who signed in and which pages they viewed. It reads the application's schema with a role which may only read it. The pages are HTML, made interactive with
 [htmx](https://htmx.org), which the backoffice serves itself.
 
-Both [apps](apps.md) have one, `apps/identity-provider-backoffice` and `apps/hello-world-backoffice`. The backoffice of
+Both [apps](apps.md) have one, `modules/apps/identity-provider/backoffice` and `modules/apps/hello-world/backoffice`. The backoffice of
 the [identity provider](identity-provider.md#backoffice) signs its users in with the identity provider.
 
 Kept apart, the backoffice doesn't add to the footprint or the attack surface of the application. It can be deployed
@@ -160,7 +160,7 @@ next to them, on port 8081, see the [identity provider](identity-provider.md#bac
 [hello world demo](hello-world.md#backoffice). Their images are built from the repository root, e.g.:
 
 ```shell
-docker build -f apps/identity-provider-backoffice/Dockerfile -t tits-identity-provider-backoffice .
+docker build -f modules/apps/identity-provider/backoffice/Dockerfile -t tits-identity-provider-backoffice .
 ```
 
 The [deploy](azure-functions.md) module doesn't yet deploy a backoffice to Azure Functions, as it creates a database

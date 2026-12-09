@@ -50,8 +50,8 @@ if [ ! -x .venv/bin/zensical ]; then
 fi
 
 if [ -z "$SKIP_DIAGRAMS" ]; then
-  mvn -B -q package -am -pl doc-diagrams -DskipTests
-  java -jar doc-diagrams/target/doc-diagrams.jar > /dev/null
+  mvn -B -q package -am -pl :doc-diagrams -DskipTests
+  java -jar modules/tools/doc-diagrams/target/doc-diagrams.jar > /dev/null
 fi
 
 if [ "$1" = "--build" ]; then

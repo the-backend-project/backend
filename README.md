@@ -11,7 +11,7 @@ with no framework or message broker.
 
 A transition says which event takes an entity from which state to which, and which events it triggers on other
 entities. Below on the left are the transitions of a client registration in the [identity provider](docs/identity-provider.md),
-abridged from [Clients.java](apps/identity-provider/src/main/java/com/github/thxmasj/backend/identityprovider/Clients.java).
+abridged from [Clients.java](modules/apps/identity-provider/app/src/main/java/com/github/thxmasj/backend/identityprovider/Clients.java).
 On the right is the state diagram the [diagram module](docs/diagrams.md) draws from the same transitions, with no
 separate description to keep in sync. Where it is [published](https://the-backend-project.github.io/backend/identity-provider/),
 it shows the data and triggers of an event when the mouse hovers over its name.
@@ -66,34 +66,34 @@ Documentation is available at https://the-backend-project.github.io/backend/:
 * [Design principles](docs/principles.md): what the project optimises for, and why.
 * [Architecture](docs/architecture.md): how the parts fit together.
 
-The [apps](apps) are applications built with the HTTP inbox and the state machine, compiled to native executables:
+The [apps](modules/apps) are applications built with the HTTP inbox and the state machine, compiled to native executables:
 
-* The [identity provider](apps/identity-provider) is an OAuth 2.0 authorization server for the client credentials
+* The [identity provider](modules/apps/identity-provider) is an OAuth 2.0 authorization server for the client credentials
   grant, and an OpenID Connect provider for web apps to sign users in with. See
   [Identity provider](docs/identity-provider.md).
-* The [hello world demo](apps/hello-world) is a web application following the principles of the twelve-factor app. See
+* The [hello world demo](modules/apps/hello-world) is a web application following the principles of the twelve-factor app. See
   [Hello world demo](docs/hello-world.md).
 
-Each has a [backoffice](backoffice), an application of its own built with htmx, in which users signed in with OpenID
+Each has a [backoffice](modules/libs/backoffice), an application of its own built with htmx, in which users signed in with OpenID
 Connect look up the entities of the application and follow the graph of an entity, with its inbox and outbox requests.
 See [Backoffice](docs/backoffice.md).
 
-The [deploy](deploy) module deploys either of them, or any application built the same way, to Azure Functions with a
+The [deploy](modules/tools/deploy) module deploys either of them, or any application built the same way, to Azure Functions with a
 serverless Azure SQL database. See [Deploying to Azure Functions](docs/azure-functions.md).
 
-The [test-api](test-api) module is an API for tests to look into and manipulate the database of a state machine.
+The [test-api](modules/libs/test-api) module is an API for tests to look into and manipulate the database of a state machine.
 See [Testing](docs/testing.md).
 
 ## Databases
 
 The state machine stores its event logs in SQL Server (including Azure SQL) or PostgreSQL. The SQL and JDBC driver of
-each are in a module of their own, [database-mssql](database-mssql) and [database-pgsql-jdbc](database-pgsql-jdbc), and
+each are in a module of their own, [database-mssql](modules/libs/database/mssql) and [database-pgsql-jdbc](modules/libs/database/pgsql-jdbc), and
 an application depends on the one for its database. The `StateMachine` finds it on the module path or class path, by the
 database behind the `DataSource` it is given. To build a data source, give `DataSourceBuilder` the module's `Database`,
-e.g. `new DataSourceBuilder(new PgsqlDatabase(), config)`. The [hello world demo](apps/hello-world) runs on SQL Server only.
+e.g. `new DataSourceBuilder(new PgsqlDatabase(), config)`. The [hello world demo](modules/apps/hello-world) runs on SQL Server only.
 
-PostgreSQL can also be used without blocking, through the R2DBC driver with [database-pgsql-r2dbc](database-pgsql-r2dbc)
-or through the Vert.x client with [database-pgsql-vertx](database-pgsql-vertx). A state machine is then given the
+PostgreSQL can also be used without blocking, through the R2DBC driver with [database-pgsql-r2dbc](modules/libs/database/pgsql-r2dbc)
+or through the Vert.x client with [database-pgsql-vertx](modules/libs/database/pgsql-vertx). A state machine is then given the
 module's `Database` and a `DatabaseClient` from its `client(config)`, which has a connection pool of its own, instead of
 a data source. See [Databases](docs/databases.md) for the pros and cons of each module.
 

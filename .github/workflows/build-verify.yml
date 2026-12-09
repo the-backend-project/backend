@@ -56,8 +56,8 @@ jobs:
           echo "$files"
           if grep -qvE '^(docs/|zensical\.toml$)|\.md$' <<< "$files"; then code=true; else code=false; fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
-          shared='^(pom\.xml|\.mvn/|\.dockerignore|\.github/workflows/build-verify\.yml|core/|database-[^/]+/|http/|http-inbox/|http-outbox/|backoffice/|diagram/)'
-          for app in 'hello-world:apps/hello-world(-backoffice)?/' 'identity-provider:apps/identity-provider(-backoffice)?/'; do
+          shared='^(pom\.xml|\.mvn/|\.dockerignore|\.github/workflows/build-verify\.yml|modules/pom\.xml|modules/libs/(pom\.xml|core/|database/|http/|backoffice/|diagram/)|modules/apps/pom\.xml)'
+          for app in 'hello-world:modules/apps/hello-world/' 'identity-provider:modules/apps/identity-provider/'; do
             if grep -qE "$shared|^${app#*:}" <<< "$files"; then affected=true; else affected=false; fi
             echo "${app%%:*}=$affected" | tee -a "$GITHUB_OUTPUT"
           done
@@ -71,11 +71,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
       - name: Build the native images of hello world and its backoffice
-        working-directory: apps/hello-world
+        working-directory: modules/apps/hello-world
         run: docker compose --profile backoffice build --build-arg NATIVE_IMAGE_OPTS="-Ob -H:+ReportExceptionStackTraces" migrate backoffice-migrate
       # The backoffice has no provider to sign in with here, which it discovers only when a user signs in
       - name: Run them with their database
-        working-directory: apps/hello-world
+        working-directory: modules/apps/hello-world
         run: |
           export BACKOFFICE_ISSUER=http://localhost:9 BACKOFFICE_CLIENT_ID=backoffice BACKOFFICE_CLAIM=roles BACKOFFICE_CLAIM_VALUES=backoffice
           docker compose --profile backoffice up --detach --no-build
@@ -85,14 +85,14 @@ jobs:
           curl -sf localhost:8080/ | grep 'Hello, world!'
       # jq fails if no line is the event
       - name: Check that it writes its events for monitoring
-        working-directory: apps/hello-world
+        working-directory: modules/apps/hello-world
         run: |
           docker compose logs --no-log-prefix app \
             | jq -Rce 'fromjson? | objects | select(.eventType == "Greeting requested" and .severity == "INFO")'
       # The provider can't be reached, which the session tells the user, and the files are served, which checks the
       # reachability metadata of the backoffice
       - name: Check that the backoffice starts signing in
-        working-directory: apps/hello-world
+        working-directory: modules/apps/hello-world
         run: |
           for i in $(seq 1 120); do curl -sf localhost:8081/health && break; sleep 1; done
           curl -sf localhost:8081/backoffice/static/htmx.min.js | grep -q htmx
@@ -104,7 +104,7 @@ jobs:
           ! jq -Rce 'fromjson? | objects | select(.severity == "ERROR")' backoffice.log
       - name: Show the logs
         if: always()
-        working-directory: apps/hello-world
+        working-directory: modules/apps/hello-world
         run: docker compose --profile backoffice logs
 
   identity-provider:
@@ -115,10 +115,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
       - name: Build the native images of the identity provider and its backoffice
-        working-directory: apps/identity-provider
+        working-directory: modules/apps/identity-provider
         run: docker compose build --build-arg NATIVE_IMAGE_OPTS="-Ob -H:+ReportExceptionStackTraces" migrate backoffice-migrate
       - name: Run it with its database
-        working-directory: apps/identity-provider
+        working-directory: modules/apps/identity-provider
         run: |
           export SIGNING_KEYS="$(docker run --rm tits-identity-provider generate-key)"
           docker compose up --detach --no-build
@@ -135,7 +135,7 @@ jobs:
       # for the backoffice to discover, which the session tells the user, and the files of the backoffice are served,
       # which checks the reachability metadata of the backoffice
       - name: Check that the backoffice starts signing in
-        working-directory: apps/identity-provider
+        working-directory: modules/apps/identity-provider
         run: |
           for i in $(seq 1 120); do curl -sf localhost:8081/health && break; sleep 1; done
           curl -sf localhost:8081/backoffice/static/htmx.min.js | grep -q htmx
@@ -147,14 +147,14 @@ jobs:
           ! jq -Rce 'fromjson? | objects | select(.severity == "ERROR")' backoffice.log
       # jq fails if no line is the event
       - name: Check that it warns of a refused token request
-        working-directory: apps/identity-provider
+        working-directory: modules/apps/identity-provider
         run: |
           curl -s -u ci:wrong -d grant_type=client_credentials localhost:8080/token | jq -e '.error == "invalid_client"'
           docker compose logs --no-log-prefix app \
             | jq -Rce 'fromjson? | objects | select(.eventType == "Token refused" and .severity == "WARNING")'
       - name: Show the logs
         if: always()
-        working-directory: apps/identity-provider
+        working-directory: modules/apps/identity-provider
         run: docker compose logs
 
   build-postgres:
@@ -177,7 +177,7 @@ jobs:
           cache: maven
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL
-        run: mvn -B verify --file pom.xml -pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams' -Ddatabase=pgsql-jdbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+        run: mvn -B verify --file pom.xml -pl '!:hello-world,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-jdbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
       # The container is removed when it stops, so its log is shown while it runs
       - name: Show the database's log
         if: failure()
@@ -203,7 +203,7 @@ jobs:
           cache: maven
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL through R2DBC
-        run: mvn -B verify --file pom.xml -pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams' -Ddatabase=pgsql-r2dbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+        run: mvn -B verify --file pom.xml -pl '!:hello-world,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-r2dbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
       # The container is removed when it stops, so its log is shown while it runs
       - name: Show the database's log
         if: failure()
@@ -229,7 +229,7 @@ jobs:
           cache: maven
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL through the Vert.x client
-        run: mvn -B verify --file pom.xml -pl '!apps/hello-world,!apps/hello-world-backoffice,!doc-diagrams' -Ddatabase=pgsql-vertx -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+        run: mvn -B verify --file pom.xml -pl '!:hello-world,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-vertx -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
       # The container is removed when it stops, so its log is shown while it runs
       - name: Show the database's log
         if: failure()

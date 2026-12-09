@@ -108,7 +108,7 @@ onEvent(GreetingRequested).to(States.Greeted)
 Run it with its database, then visit [http://localhost:8080/](http://localhost:8080/):
 
 ```shell
-cd apps/hello-world
+cd modules/apps/hello-world
 docker compose up --build
 ```
 

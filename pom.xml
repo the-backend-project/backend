@@ -11,25 +11,7 @@
     <packaging>pom</packaging>
 
     <modules>
-        <module>core</module>
-        <module>database-mssql</module>
-        <module>database-pgsql-jdbc</module>
-        <module>database-pgsql-r2dbc</module>
-        <module>database-pgsql-vertx</module>
-        <module>core-database-tests</module>
-        <module>http</module>
-        <module>http-inbox</module>
-        <module>http-outbox</module>
-        <module>backoffice</module>
-        <module>test-api</module>
-        <module>diagram</module>
-        <module>templates</module>
-        <module>apps/identity-provider</module>
-        <module>apps/hello-world</module>
-        <module>apps/identity-provider-backoffice</module>
-        <module>apps/hello-world-backoffice</module>
-        <module>doc-diagrams</module>
-        <module>deploy</module>
+        <module>modules</module>
     </modules>
 
     <build>

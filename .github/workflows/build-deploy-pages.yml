@@ -36,9 +36,9 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@v6
       - name: Build the diagram generator
-        run: mvn -B package -am -pl doc-diagrams -DskipTests -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+        run: mvn -B package -am -pl :doc-diagrams -DskipTests -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
       - name: Generate diagrams from the templates, the apps and the descriptors of the modules
-        run: java -jar doc-diagrams/target/doc-diagrams.jar
+        run: java -jar modules/tools/doc-diagrams/target/doc-diagrams.jar
       - name: Build Pages
         run: zensical build --strict
       - name: Upload Pages
