@@ -4,6 +4,7 @@ Run it with bin/render-diagram.sh, which finds a Python that has Playwright. See
 """
 
 import argparse
+import ipaddress
 import os
 import re
 import sys
@@ -57,9 +58,12 @@ def proxy():
     bypass = ["localhost", "127.0.0.1", "[::1]"]
     for host in (os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or "").split(","):
         host = host.strip()
-        # Chromium writes an IPv6 address in brackets, as in a URL.
-        if ":" in host and not host.startswith("[") and "/" not in host:
-            host = f"[{host}]"
+        # Chromium writes an IPv6 address in brackets, as in a URL. Other entries, such as host:port, stay as they are.
+        try:
+            if ipaddress.ip_address(host).version == 6:
+                host = f"[{host}]"
+        except ValueError:
+            pass
         if host and host not in bypass:
             bypass.append(host)
     return {"server": server, "bypass": ",".join(bypass)}
@@ -131,6 +135,9 @@ def render_page(browser, args, out):
         sys.exit(f"{url} didn't answer ({e.message.splitlines()[0]}). Is bin/serve-docs.sh running?")
     if response is None or not response.ok:
         sys.exit(f"{url} answered {response.status if response else 'nothing'}. Is bin/serve-docs.sh running?")
+    # The theme takes the class mermaid off a diagram's block until Mermaid has loaded, so the diagrams are counted in
+    # the page as it was served, before it is loaded again, and the blocks looked for once Mermaid has drawn them.
+    count = len(re.findall(r'<pre class="mermaid"', response.text()))
     if args.dark:
         # The site doesn't follow the browser's colour scheme, but its own toggle, which it remembers in the browser's
         # storage. The page is loaded again, so that the diagrams are drawn in the dark scheme from the start.
@@ -141,8 +148,7 @@ def render_page(browser, args, out):
         page.reload()
         if page.locator('[data-md-color-scheme="slate"]').count() == 0:
             sys.exit(f"{url} didn't switch to the dark colour scheme.")
-    blocks = page.locator(".mermaid")
-    if blocks.count() == 0:
+    if count == 0:
         if args.index is None:
             target = out / f"{name(url)}{'-dark' if args.dark else ''}.png"
             page.screenshot(path=target, full_page=True)
@@ -151,10 +157,12 @@ def render_page(browser, args, out):
         sys.exit(f"{url} has no Mermaid diagrams.")
     try:
         page.wait_for_function("window.mermaid !== undefined", timeout=30000)
+        page.wait_for_function(f"document.querySelectorAll('.mermaid').length >= {count}", timeout=30000)
     except Error:
         sys.exit(f"Mermaid didn't load from {MERMAID}. Is unpkg.com allowed?")
+    blocks = page.locator(".mermaid")
     failed = False
-    for n, _ in pick(range(blocks.count()), args.index, url):
+    for n, _ in pick(range(count), args.index, url):
         block = blocks.nth(n - 1)
         try:
             block.locator("svg").first.wait_for(timeout=10000)
@@ -215,7 +223,12 @@ def main():
     parser.add_argument("--scale", type=float, default=1, help="device pixels per CSS pixel")
     args = parser.parse_args()
     if args.dark and not (args.page or args.source.endswith(".svg")):
-        parser.error("--dark is for --page and SVG files. A Markdown file's diagrams are drawn in Mermaid's default style.")
+        parser.error(
+            "--dark is for --page and SVG files. A Markdown file's diagrams are drawn in Mermaid's default style: render"
+            " them with --page in the dark colour scheme."
+        )
+    if args.index is not None and not args.page and args.source.endswith(".svg"):
+        parser.error("an SVG file is one diagram, which takes no index.")
 
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
@@ -225,7 +238,8 @@ def main():
         except Error as e:
             sys.exit(
                 f"Chromium didn't start: {e.message}\n"
-                "If libraries are missing, install them with `sudo .venv-playwright/bin/playwright install-deps chromium`.\n"
+                f"If libraries are missing, install them with `sudo {Path(sys.prefix) / 'bin/playwright'} install-deps "
+                "chromium`.\n"
                 "On arm64, Playwright itself needs libatomic1 first."
             )
         try:

@@ -31,12 +31,19 @@ PLAYWRIGHT_VERSION=1.65.3
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 
-# The kit writes the marker once Playwright and Chromium are both installed, so a partial install isn't taken for one.
-if [ -d /opt/playwright ]; then
-  if ! ls /opt/playwright/installed-* > /dev/null 2>&1; then
-    echo "Playwright's install in /opt/playwright is incomplete. Add the backend kit to the sandbox again, or create" \
-      "the sandbox anew, to install it again." >&2
-    exit 1
+# In a sandbox with the backend kit, whose metadata is in /usr/share/sandbox/kit/backend, the kit's install is used. The
+# kit writes the marker once Playwright and Chromium are both installed, so a partial install isn't taken for one. The
+# sandbox can't download Chromium itself, so it has to be installed by the kit.
+if [ -d /usr/share/sandbox/kit/backend ]; then
+  if [ ! -f "/opt/playwright/installed-$PLAYWRIGHT_VERSION" ]; then
+    installed=$(ls /opt/playwright 2>/dev/null | sed -n 's/^installed-//p' | head -n 1)
+    if [ -z "$installed" ]; then
+      echo "Playwright isn't installed in /opt/playwright, or its install is incomplete. Add the backend kit to the" \
+        "sandbox again, or create the sandbox anew, to install it." >&2
+      exit 1
+    fi
+    echo "Using Playwright $installed from /opt/playwright, not $PLAYWRIGHT_VERSION. Add the backend kit to the" \
+      "sandbox again to install $PLAYWRIGHT_VERSION." >&2
   fi
   export PLAYWRIGHT_BROWSERS_PATH=/opt/playwright/browsers
   exec /opt/playwright/bin/python "$root/bin/render-diagram.py" "$@"
