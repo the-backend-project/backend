@@ -234,7 +234,7 @@ body {
   height: auto;
 }
 
-/* Diagrams of modules and packages, drawn like UML packages and frames: a box with its name in a corner label at the
+/* Diagrams of packages, drawn like UML packages: a box with its name in a corner label at the
    top left. See the diagram of the layers in modules.md. */
 .md-typeset .layers {
   display: grid;
@@ -252,10 +252,9 @@ body {
 
 /* On a narrow screen the boxes are stacked, each the width of the page, so that their names and types don't break */
 @media screen and (max-width: 44.9375em) {
-  .md-typeset .layers > .module { grid-column: span 12; }
+  .md-typeset .layers > .package { grid-column: span 12; }
 }
 
-.md-typeset .layers .module,
 .md-typeset .layers .package {
   display: flex;
   flex-direction: column;
@@ -265,11 +264,8 @@ body {
   padding: 0 0.7em 0.5em;
 }
 
-.md-typeset .layers .module {
-  align-self: start;
-}
-
 .md-typeset .layers .package {
+  align-self: start;
   background-color: color-mix(in srgb, var(--md-primary-fg-color) 25%, transparent);
 }
 
@@ -290,17 +286,12 @@ body {
   overflow-wrap: anywhere;
 }
 
-.md-typeset .layers .package > .name {
-  font-weight: normal;
-  font-style: italic;
-}
-
 .md-typeset .layers .types {
   font-family: var(--md-code-font-family);
 }
 
 /* A module the module of the box requires, shown in the box rather than as a box of its own */
-.md-typeset .layers .requires {
+.md-typeset .layers .uses {
   color: var(--md-default-fg-color--light);
   font-style: italic;
 }

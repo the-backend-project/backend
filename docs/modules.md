@@ -8,8 +8,8 @@ how the layer below is built, so either can change without the other. Contributi
 this page.
 
 The graph below shows the modules, which module may use which at compile time, and the packages each one exports. The
-services show how the core module finds its database: it uses `Database` and `StorageProvider`, and each database
-module provides them. The modules the library requires from elsewhere, such as Reactor, are left out, as are the apps.
+services show how the core module finds its database: it uses `Database` and `StorageProvider`, and each database module
+provides them. The modules the library requires from elsewhere, such as Reactor, are left out, as are the apps.
 
 <object data="../images/com.github.thxmasj.backend.modules.svg" type="image/svg+xml"></object>
 
@@ -35,22 +35,20 @@ the application and on backoffice. See the [apps](apps.md) for complete applicat
 
 ## Layers
 
-The layers are stacked below as they serve each other at runtime, each on the layers it uses. A box is a module, named
-in its top left corner, and the layers in core are its packages, in boxes of their own. In a box are the types it serves
-the layers above. A dashed border marks an internal package.
+The layers are packages, stacked below as they serve each other at runtime, each on the layers it uses. A box is a
+package, named in its top left corner, with the types it serves the layers above. A dashed border marks an internal
+package. The package `backend.core` is drawn twice, as the state machine and as the model, which share it for now.
 
 <div class="layers">
-<div class="module w4"><div class="name">application</div><div class="types">entity types, transition models, data types</div></div>
-<div class="module w8"><div class="name">backend.http.inbox</div><div class="types">HttpInbox, HttpInboxListener</div><div class="requires">requires backend.http</div></div>
-<div class="module w12"><div class="name">backend.core</div>
-<div class="package"><div class="name">backend.core</div><div class="types">StateMachine, TransitionModelBuilder</div></div>
-<div class="package internal"><div class="name">backend.core.internal.database</div><div class="types">Storage, ChangeState, EventAlreadyExists</div></div>
-<div class="package"><div class="name">backend.core.database</div><div class="types">Database, DatabaseClient, TableType</div></div>
-<div class="package"><div class="name">backend.core</div><div class="types">EntityType, EventType, Event, EventLog, DataType</div></div>
-</div>
-<div class="module w3"><div class="name">backend.database.mssql</div><div class="types">MssqlDatabase, MssqlClient</div></div>
-<div class="module w3"><div class="name">backend.database.pgsql.*</div><div class="types">PgsqlDatabase, PgsqlClient, ...</div></div>
-<div class="module w6"><div class="name">backend.http.outbox</div><div class="types">AtLeastOnce, AtMostOnce</div><div class="requires">requires backend.http</div></div>
+<div class="package w4"><div class="name">application</div><div class="types">entity types, transition models, data types</div></div>
+<div class="package w8"><div class="name">backend.http.inbox</div><div class="types">HttpInbox, HttpInboxListener</div><div class="uses">uses backend.http</div></div>
+<div class="package w12"><div class="name">backend.core</div><div class="types">StateMachine, TransitionModelBuilder</div></div>
+<div class="package internal w12"><div class="name">backend.core.internal.database</div><div class="types">Storage, ChangeState, EventAlreadyExists</div></div>
+<div class="package w12"><div class="name">backend.core.database</div><div class="types">Database, DatabaseClient, TableType</div></div>
+<div class="package w12"><div class="name">backend.core</div><div class="types">EntityType, EventType, Event, EventLog, DataType</div></div>
+<div class="package w3"><div class="name">backend.database.mssql</div><div class="types">MssqlDatabase, MssqlClient</div></div>
+<div class="package w3"><div class="name">backend.database.pgsql.*</div><div class="types">PgsqlDatabase, PgsqlClient, ...</div></div>
+<div class="package w6"><div class="name">backend.http.outbox</div><div class="types">AtLeastOnce, AtMostOnce</div><div class="uses">uses backend.http</div></div>
 </div>
 
 The application and the inboxes are on top of the core module: they give it events, and an inbox triggers events on the
@@ -58,9 +56,9 @@ entities of the application. The outboxes and the databases plug in beneath it, 
 interfaces of core, which they implement. The application doesn't call an outbox, but triggers an event on an outbox
 request, and once the transaction has committed, the core module runs the `Action` of the outbox that sends it. The
 storage and the database interface serve `StateMachine`, and the core module finds the databases that implement them as
-services. Core knows nothing of HTTP: the inboxes and the outboxes require `backend.http`, the module of the HTTP
-messages and clients, and pass it on to the application. The model is the language all the layers speak, so it is at the
-bottom of core, where each of them can use it, the outboxes and databases too.
+services. Core knows nothing of HTTP: the inboxes and the outboxes use `backend.http`, the package of the HTTP messages
+and clients, which their modules pass on to the application. The model is the language all the layers speak, so it is at
+the bottom, where each of them can use it, the outboxes and databases too.
 
 Not every layer is on top of the ones beneath it yet. The model and `StateMachine` share the package `backend.core`, so
 the packages of core depend on each other in cycles: `StateMachine` uses the storage and the database interface, which
