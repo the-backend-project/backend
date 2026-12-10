@@ -231,9 +231,10 @@ exchange, `ExchangeFailed`, which is handled as a timeout, also an exception the
 `Warning`, as the other system can't be reached, the transaction dispatching the request took longer than its inflight
 timeout, or the access token can't be had.
 
-The process is told of all three by the callback `onNotSent`, as it can't do anything else about one than about
-another: the request wasn't handled. Why it wasn't sent is the event of the outbox request, which monitoring shows by
-its type.
+The process is told of all three by the callback `onNotSent`, as it can't do anything else about one than about another:
+the request wasn't handled. Why it wasn't sent is the event of the outbox request, which monitoring shows by its type.
+The default event, `RequestNotSent`, is only for `onNotSent`: given to another callback, e.g. `onFailure`, it would tell
+a request which was sent and refused as one not sent, so the application defines an event of its own for that.
 
 A request whose inflight timeout had passed when the transaction dispatching it was committed, e.g. as the transaction
 took that long, isn't sent, so it is `Failed` by `NotSentInTime`, unless the delayed `TimeoutExpired`, which is due too,
