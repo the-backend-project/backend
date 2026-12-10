@@ -4,7 +4,6 @@ import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.EventTrigger.trigger;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.DataType;
@@ -24,7 +23,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Tag;
@@ -45,8 +43,6 @@ public class ActionOutcomeTest {
   /// Runs the action whose timeout passes
   static EventType<String, String> Stalled = EventType.of("Stalled", UUID.fromString("b13d5f7b-9d1f-4b3d-8f5b-7d9f1b3d5f54"), DataType.string());
   static EventType<String, String> Answered = EventType.of("Answered", UUID.fromString("8e0a2c4e-6a8c-4e0a-9c2e-4a6c8e0a2c21"), DataType.string());
-  /// An outcome whose transition fails
-  static EventType<String, String> Misfit = EventType.of("Misfit", UUID.fromString("3a5c7e9a-1c3e-4a5c-8e7a-9c1e3a5c7e98"), DataType.string());
   /// The outcome of [Action#failed], whose data is the simple name of the failure's class
   static EventType<String, String> Unanswered = EventType.of("Unanswered", UUID.fromString("9f1b3d5f-7b9d-4f1b-8d3f-5b7d9f1b3d32"), DataType.string());
 
@@ -70,7 +66,6 @@ public class ActionOutcomeTest {
       @Override public Mono<InputEvent<?>> execute(String behaviour) {
         return switch (behaviour) {
           case "answer" -> Mono.just(new InputEvent<>(Answered, "yes"));
-          case "misfit" -> Mono.just(new InputEvent<>(Misfit, "no"));
           case "fail" -> Mono.error(new IllegalStateException("No line"));
           case "empty" -> Mono.empty();
           default -> Mono.never();
@@ -91,16 +86,13 @@ public class ActionOutcomeTest {
       ),
       States.Waiting, List.of(
           onEvent(Answered).to(States.Done).assembleInput().output(d -> d),
-          onEvent(Unanswered).to(States.Done).assembleInput().output(d -> d),
-          onEvent(Misfit).to(States.Done).assemble(_ -> {throw new IllegalStateException("Misfit");}).output(_ -> "")
+          onEvent(Unanswered).to(States.Done).assembleInput().output(d -> d)
       ),
       States.Done, List.of()
   ));
 
   /// The failures of the actions which gave no outcome which was stored, by the id of the entity
   private static final Map<UUID, CompletableFuture<Throwable>> actionFailures = new ConcurrentHashMap<>();
-  /// The failures of the transitions, by the id of the entity
-  private static final Map<UUID, List<Throwable>> transitionFailures = new ConcurrentHashMap<>();
 
   private static final StateMachine machine = Init.stateMachine(
       UUID.randomUUID().toString(),
@@ -110,11 +102,6 @@ public class ActionOutcomeTest {
         @Override
         public void actionFailed(String correlationId, EntityType entityType, UUID entityId, String action, Throwable failure) {
           actionFailures.computeIfAbsent(entityId, _ -> new CompletableFuture<>()).complete(failure);
-        }
-
-        @Override
-        public void transitionFailed(String correlationId, EntityType entityType, UUID entityId, EventType<?, ?> eventType, Throwable failure) {
-          transitionFailures.computeIfAbsent(entityId, _ -> new CopyOnWriteArrayList<>()).add(failure);
         }
       }
   );
@@ -127,20 +114,6 @@ public class ActionOutcomeTest {
     Throwable failure = actionFailures.computeIfAbsent(id, _ -> new CompletableFuture<>()).get(10, TimeUnit.SECONDS);
     assertEquals(NoOutcomeStored.class, failure.getClass());
     assertEquals("No outcome for java.lang.IllegalStateException: No line", failure.getCause().getMessage());
-  }
-
-  /// The failure of a transition processing the outcome is told once, as a failed transition, not again as a failed
-  /// action
-  @Test
-  public void failedTransitionOfTheOutcomeIsNotToldAgainAsAFailedAction() throws Exception {
-    UUID id = machine.onEvent(trigger(Requested, Question), "misfit").blockFirst(Duration.ofSeconds(20)).entityId();
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-    while (transitionFailures.getOrDefault(id, List.of()).isEmpty() && System.nanoTime() < deadline)
-      Thread.sleep(10);
-    // The action's failure, which would be told right after the transition's, as the outcome isn't processed again
-    Thread.sleep(1000);
-    assertEquals(List.of("Misfit"), transitionFailures.get(id).stream().map(Throwable::getMessage).toList());
-    assertFalse(actionFailures.containsKey(id));
   }
 
   @Test

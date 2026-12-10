@@ -385,14 +385,14 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                     .output() :
                 onEvent(NotSentInTime).to(Failed).severity(Severity.Warning).output(),
             shape.callbacks().onNotSent() != null ?
-                onEvent(AccessTokenUnavailable).to(Failed)
+                onEvent(AccessTokenUnavailable).to(Failed).severity(Severity.Warning)
                     .assemble(c -> tuple(c.log().entityType(), shape.dispatched(c.log()).t2()))
                     .trigger(shape.callbacks().onNotSent().eventType())
                     .with(d -> shape.callbacks().onNotSent().dataAdapter().apply(d.t1()))
                     .on(shape.processType())
                     .identifiedBy(d -> entityId(d.t2()))
                     .output() :
-                onEvent(AccessTokenUnavailable).to(Failed).output(),
+                onEvent(AccessTokenUnavailable).to(Failed).severity(Severity.Warning).output(),
             shape.callbacks().onMissingResponse() != null ?
                 onEvent(ConnectionDropped).to(Unknown)
                     .assemble(c -> c.log().entityType())

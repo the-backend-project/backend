@@ -59,8 +59,8 @@ public interface Action<T> {
     /// @param cause   the exception [#failed] threw, as it is, or null if it returned null
     public NoOutcomeStored(Action<?> action, Throwable failure, Throwable cause) {
       super(
-          action.name() + " gave no outcome, as it failed with a " + failure.getClass().getName() + ", and failed "
-              + (cause == null ? "gave null" : "failed") + " for it, so none is stored",
+          "The action " + action.name() + " gave no outcome, as it failed with a " + failure.getClass().getName()
+              + ", and Action.failed " + (cause == null ? "returned null" : "threw") + " for that, so none is stored",
           cause
       );
     }

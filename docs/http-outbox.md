@@ -61,12 +61,13 @@ connection may have broken, or the other system may have handled it without the 
 connection moves the request on with `ConnectionDropped`, and another failure of the exchange with `ExchangeFailed`. No
 response in time moves it on with `TimeoutExpired`: the outcome of the action, or, if the instance stopped, the delayed
 trigger, fired by any instance. A request which certainly wasn't sent moves on with an event which tells why:
-`ConnectionFailed` if the connection couldn't be made, as the host is unknown or unreachable, the connection was refused
-or the TLS handshake failed, `AccessTokenUnavailable` if the `NettyHttpClient` has no access token for it, as its
-`AccessTokenSupplier` hasn't fetched one yet, which the client doesn't wait for, or the one it fetched last has expired,
-or `NotSentInTime` if the inflight timeout had passed before the request was to be sent, e.g. as the transaction
-dispatching it took that long. In the last case the delayed `TimeoutExpired` is due too, and moves the request on
-instead if it is fired first. What happens next is the delivery semantics of the outbox.
+`ConnectionFailed` if the connection couldn't be made, as the host is unknown or unreachable, the connection was
+refused, the TLS handshake failed or no connection was free in the pool of the `NettyHttpClient`,
+`AccessTokenUnavailable` if the `NettyHttpClient` has no access token for it, as its `AccessTokenSupplier` hasn't
+fetched one yet, which the client doesn't wait for, or the one it fetched last has expired, or `NotSentInTime` if the
+inflight timeout had passed before the request was to be sent, e.g. as the transaction dispatching it took that long. In
+the last case the delayed `TimeoutExpired` is due too, and moves the request on instead if it is fired first. What
+happens next is the delivery semantics of the outbox.
 
 ## Delivery semantics
 
@@ -226,8 +227,9 @@ come before the inflight timeout, is not: the receiver may have handled it. Neit
 exchange, `ExchangeFailed`, which is handled as a timeout, also an exception the HTTP client throws rather than giving a
 `Mono`, as a client may have sent the request before it throws.
 
-`ConnectionFailed` and `NotSentInTime` have the [severity](monitoring.md#severity) `Warning`, as the other system
-can't be reached, or the transaction dispatching the request took longer than its inflight timeout.
+`ConnectionFailed`, `NotSentInTime` and `AccessTokenUnavailable` have the [severity](monitoring.md#severity)
+`Warning`, as the other system can't be reached, the transaction dispatching the request took longer than its inflight
+timeout, or the access token can't be had.
 
 The process is told of all three by the callback `onNotSent`, as it can't do anything else about one than about
 another: the request wasn't handled. Why it wasn't sent is the event of the outbox request, which monitoring shows by
