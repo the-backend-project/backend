@@ -257,11 +257,9 @@ The lists of allowed commands are a convenience, not a boundary: an allowed `mvn
 matches commands by their beginning only. To limit what an agent can do, run it in a Docker Sandbox, with the kits in
 [.agents/sandbox](.agents/sandbox). [Working with coding agents](docs/coding-agents.md) on the documentation site
 describes how to create the sandboxes, with or without ACP for an editor such as JetBrains Air, set them up and run the
-agents in them, with IntelliJ's tools or access to the web, and what that lets an agent do. A sandbox mounts one
-directory with the checkouts of all the organization's repositories and their worktrees, e.g.
-`~/src/the-backend-project` with `backend` and `backend.worktrees` in it, and Air's worktree directory, so that the
-agent can work on any of the repositories and clone the ones it creates where you see them. Everything in those
-directories is visible to the agent, unpushed branches and untracked files included.
+agents in them, with IntelliJ's tools or access to the web, and what that lets an agent do. To work on a group of
+repositories, keep their main checkouts and worktrees in one directory that the sandbox mounts, as
+[Working on a group of repositories](docs/coding-agents.md#working-on-a-group-of-repositories) describes.
 
 An agent's GitHub account is a member of the organization with Write on every repository, and its token is for all
 of them, so that it can create repositories too: a classic token with `repo`, or a fine-grained one with the
