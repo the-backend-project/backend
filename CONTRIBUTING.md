@@ -220,3 +220,10 @@ matches commands by their beginning only. To limit what an agent can do, run it 
 [.agents/sandbox](.agents/sandbox). [Working with coding agents](docs/coding-agents.md) on the documentation site
 describes how to create the sandboxes, with or without ACP for an editor such as JetBrains Air, set them up and run the
 agents in them, with IntelliJ's tools or access to the web, and what that lets an agent do.
+
+An agent's GitHub account is a member of the organization with Write on every repository, and its token is for all
+of them, so that it can create repositories too: a classic token with `repo`, or a fine-grained one with the
+organization as resource owner, "All repositories" and Administration write. The role, not the token, is what keeps the
+agent from changing the rules of `main`. An agent that creates a repository is its admin until an owner takes it over,
+so it tells you when it does; [Repositories the agents create](docs/coding-agents.md#repositories-the-agents-create)
+describes the takeover.

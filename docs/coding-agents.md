@@ -230,6 +230,15 @@ account in a configuration directory of its own:
     sbx secret set github --sandbox backend-vibe --command 'GH_CONFIG_DIR=$HOME/.config/gh-vibe gh auth token'
     ```
 
+An agent works on every repository of the organization and can create new ones, so its token is for all of them: the
+classic token of a `gh` login, which has the scopes `repo`, `workflow` and `project`, or a fine-grained token with the
+organization as resource owner, "All repositories", and Administration write besides what the `/fix` skill needs. The
+token doesn't keep the agent from changing the rules of `main`; its role does. The agent's account is a member of the
+organization with Write on every repository, which lets it push branches and open pull requests, but not change a
+repository's rulesets or settings, nor delete or transfer a repository or change its visibility. Only a repository the
+agent created itself is its own until an owner takes it over, see
+[Repositories the agents create](#repositories-the-agents-create).
+
 Each agent also needs access to its model:
 
 === "Claude Code"
@@ -385,11 +394,44 @@ branch that has been pushed can be force-pushed by any account that can write to
 the sandbox can't reach where the artifacts are deployed. `sbx policy log <sandbox>` shows the requests the sandbox
 made and those it blocked, and `sbx policy allow network --sandbox <sandbox> <host>:443` allows another host.
 
+## Repositories the agents create
+
+The organization is on GitHub's Free plan, which doesn't enforce organization rulesets, so each repository has rulesets
+of its own. Whoever creates a repository becomes its admin and could change or delete them. An agent that creates a
+repository tells you so, as [AGENTS.md](https://github.com/the-backend-project/backend/blob/main/AGENTS.md) asks.
+Until an owner of the organization takes it over, the agent can merge or force-push to `main` of the new repository
+and change its settings. The other repositories aren't affected, as the agent has only Write there.
+
+To take a repository over, an owner, here with `gh`:
+
+1. Lowers the agent's role on it to Write:
+
+    ```shell
+    gh api -X PUT repos/the-backend-project/<repo>/collaborators/<agent> -f permission=push
+    ```
+
+2. Adds the rulesets that `backend` has. `gh api repos/the-backend-project/backend/rulesets` lists them. Export each
+   one without the fields that belong to `backend`'s ruleset, and create it in the new repository:
+
+    ```shell
+    gh api repos/the-backend-project/backend/rulesets/<id> \
+      --jq 'del(.id, .node_id, .source, .source_type, ._links, .created_at, .updated_at, .current_user_can_bypass)' \
+      > ruleset.json
+    gh api -X POST repos/the-backend-project/<repo>/rulesets --input ruleset.json
+    ```
+
+    The ruleset that requires status checks has to name the new repository's own checks: edit
+    `required_status_checks` in the file before creating it.
+
+3. Checks what the agent could change while it was admin: the repository's settings, collaborators, deploy keys,
+   webhooks and secrets.
+
+If the organization moves to GitHub Team, organization rulesets that target all repositories can replace the takeover.
+
 ## Letting the sandbox reach the web
 
-The sandbox keeps the host safe, and the agent's GitHub token limits what it can do on GitHub: give it a fine-grained
-token for this repository only, without the administration permission, so that it can't change the rules of `main`.
-Then letting the sandbox reach the web, so that the agent can read documentation without your approving each
+The sandbox keeps the host safe, and the role of the agent's GitHub account limits what it can do on GitHub: with Write,
+it can't change the rules of `main` (see [Setting up the sandboxes](#setting-up-the-sandboxes)). Then letting the sandbox reach the web, so that the agent can read documentation without your approving each
 site, adds little risk. The kit [.agents/sandbox/web](https://github.com/the-backend-project/backend/tree/main/.agents/sandbox/web) allows every host on ports 443 and
 80, the ports of the web. Add it like the other kits, when you create the sandbox or later, and accept the wider network
 rules that `sbx` shows you:
