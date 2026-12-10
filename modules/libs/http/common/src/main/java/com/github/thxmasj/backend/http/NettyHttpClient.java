@@ -21,6 +21,14 @@ public class NettyHttpClient implements HttpClient {
     this.fixedHeaderNames = Set.of();
   }
 
+  /// A client which sends the token the supplier fetched last, and doesn't send a request without one, at once rather
+  /// than wait for the supplier to fetch one, so that the request is told as one not sent within its timeout (see
+  /// [#exchange])
+  public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, AccessTokenSupplier accessToken) {
+    this(nettyHttpClient, (Supplier<String>) accessToken::current);
+  }
+
+  /// A client which sends the token the supplier gives, which is to give it at once, or throw if it has none
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, Supplier<String> accessToken) {
     this.nettyHttpClient = nettyHttpClient;
     this.fixedHeaders = () -> Map.of("Authorization", "Bearer " + accessToken.get());

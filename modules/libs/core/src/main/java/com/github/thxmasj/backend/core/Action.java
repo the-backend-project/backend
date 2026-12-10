@@ -48,6 +48,25 @@ public interface Action<T> {
 
   }
 
+  /// The action gave no outcome, and [#failed] didn't give one either, as it threw or returned null, so none is stored,
+  /// and the action's entity waits for an event which doesn't come, unless a delayed trigger moves it on. Told the
+  /// listener by `Listener.actionFailed`. The action's failure is told by its class only, as its message may have
+  /// data, e.g. the URI of a request, with its query and user info.
+  final class NoOutcomeStored extends RuntimeException {
+
+    /// @param action  the action
+    /// @param failure why the action gave no outcome, told by its class only
+    /// @param cause   the exception [#failed] threw, as it is, or null if it returned null
+    public NoOutcomeStored(Action<?> action, Throwable failure, Throwable cause) {
+      super(
+          action.name() + " gave no outcome, as it failed with a " + failure.getClass().getName() + ", and failed "
+              + (cause == null ? "gave null" : "failed") + " for it, so none is stored",
+          cause
+      );
+    }
+
+  }
+
   /// The failure given to [#failed] when [#execute] completes empty
   final class NoOutcome extends RuntimeException {
 

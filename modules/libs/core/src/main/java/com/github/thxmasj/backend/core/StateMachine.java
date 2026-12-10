@@ -68,6 +68,7 @@ import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -78,6 +79,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -161,6 +163,10 @@ public class StateMachine implements AutoCloseable {
   private final Function<List<String>, Mono<Void>> delayer;
   private final Clock clock;
   private final Listener listener;
+  /// The failures told the listener as failed transitions, so that the failure of the processing of an action's outcome
+  /// isn't told again as one of the action. Weak, as a failure is only looked up while it is passed on, and by
+  /// identity, as a throwable is equal only to itself.
+  private final Set<Throwable> toldTransitionFailures = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
   private final List<Looper<?>> workers = new ArrayList<>();
   private final DatabaseClient client;
   private final Storage storage;
@@ -949,7 +955,8 @@ public class StateMachine implements AutoCloseable {
     // Not a rejection of a triggered event which is retried
     if (failure instanceof RejectedEvent rejected && rejected.canRetry())
       return;
-    if (listener != null && inputStep.transaction().isNewFailure(failure))
+    if (listener != null && inputStep.transaction().isNewFailure(failure)) {
+      toldTransitionFailures.add(failure);
       listener.transitionFailed(
           inputStep.correlationId(),
           inputStep.log().entityType(),
@@ -957,6 +964,7 @@ public class StateMachine implements AutoCloseable {
           inputStep.transitionModel().eventType(),
           failure
       );
+    }
   }
 
   /// Calculates the changes of the transition from its input step and stores them. If an id of the changes is found to
@@ -1981,13 +1989,14 @@ public class StateMachine implements AutoCloseable {
         );
   }
 
-  /// Logs that the action gave no outcome which was stored, and tells the listener, as no one waits for the failure
+  /// Logs that the action gave no outcome which was stored, and tells the listener, as no one waits for the failure,
+  /// unless the failure is that of a transition processing the outcome, which the listener was told of already
   private void actionFailed(String correlationId, ActionTrigger<?> actionTrigger, Throwable failure) {
     EntityType entityType = actionTrigger.eventLog().entityType();
     UUID entityId = actionTrigger.eventLog().entityId();
     String action = actionTrigger.action().name();
     Debug.log("ERROR: The action " + action + " on " + entityType.name() + " " + entityId + " gave no outcome which was stored", failure);
-    if (listener != null)
+    if (listener != null && !toldTransitionFailures.remove(failure))
       listener.actionFailed(correlationId, entityType, entityId, action, failure);
   }
 

@@ -101,13 +101,14 @@ public interface Listener {
   /// An action gave no outcome which was stored, so its entity waits for an event which doesn't come, unless a delayed
   /// trigger moves it on: [Action#failed] threw or returned null, as the action gave no outcome itself, or the
   /// processing of the outcome failed, after its retries. Not if the outcome was dropped as another event was stored on
-  /// the entity first, e.g. a delayed trigger at the action's timeout, which moved the entity on.
+  /// the entity first, e.g. a delayed trigger at the action's timeout, which moved the entity on, and not if a
+  /// transition processing the outcome failed, which is told by [#transitionFailed], once.
   ///
   /// @param correlationId the correlation id of the event which triggered the action
   /// @param entityType    the entity type of the action's entity
   /// @param entityId      the id of that entity
   /// @param action        the name of the action
-  /// @param failure       why no outcome was stored
+  /// @param failure       why no outcome was stored: an [Action.NoOutcomeStored] if `failed` threw or returned null
   default void actionFailed(
       String correlationId,
       EntityType entityType,

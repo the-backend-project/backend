@@ -96,6 +96,23 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
     scheduleFetch(Duration.between(clock.instant(), token.expiry().minusSeconds(10)));
   }
 
+  /// The token fetched last, at once, without waiting for one to be fetched, e.g. for a request which is to be sent
+  /// within its timeout, as [NettyHttpClient] sends it
+  ///
+  /// @throws AccessFailed if no token has been fetched yet, or the one fetched last has expired, as fetching a new one
+  ///                      failed
+  public String current() {
+    AccessToken token = cachedToken.get();
+    if (token == null)
+      throw new AccessFailed("No access token fetched yet from " + url);
+    if (!clock.instant().isBefore(token.expiry()))
+      throw new AccessFailed("The access token from " + url + " expired at " + token.expiry());
+    return token.token();
+  }
+
+  /// The token fetched last, waiting up to 10 seconds for the first one to be fetched
+  ///
+  /// @throws AccessFailed if no token was fetched in time
   @Override
   public String get() {
     long t0 = System.currentTimeMillis();

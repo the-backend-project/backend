@@ -10,8 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.Action.NoOutcome;
+import com.github.thxmasj.backend.core.Action.NoOutcomeStored;
 import com.github.thxmasj.backend.core.Action.NotRun;
-import com.github.thxmasj.backend.core.internal.ActionTrigger.NoOutcomeStored;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.InputEvent;
@@ -97,10 +97,11 @@ public class ActionTriggerTest {
   }
 
   /// An action which runs, but doesn't give its outcome before its timeout passes, is cancelled. Unlike one which isn't
-  /// run, its side effect may have happened.
+  /// run, its side effect may have happened. The timeout is long enough for the action to be run on a busy machine,
+  /// before it passes.
   @Test
   public void actionWhoseTimeoutPassesWhileItRunsGivesTheOutcomeOfFailed() {
-    var action = action(Duration.ofMillis(100), _ -> Mono.never(), _ -> new InputEvent<>(Unanswered, null));
+    var action = action(Duration.ofSeconds(1), _ -> Mono.never(), _ -> new InputEvent<>(Unanswered, null));
     assertEquals(Unanswered, outcome(action).eventType());
     assertInstanceOf(TimeoutException.class, failure);
     assertFalse(failure instanceof NotRun);

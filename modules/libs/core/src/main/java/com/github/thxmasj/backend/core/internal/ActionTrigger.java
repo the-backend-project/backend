@@ -2,6 +2,7 @@ package com.github.thxmasj.backend.core.internal;
 
 import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.Action.NoOutcome;
+import com.github.thxmasj.backend.core.Action.NoOutcomeStored;
 import com.github.thxmasj.backend.core.Action.NotRun;
 import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventLog;
@@ -49,28 +50,17 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
   }
 
   /// The outcome of [Action#failed] for the failure, or a [NoOutcomeStored] if it throws or returns null. The action's
-  /// failure is told by its class only, here and in the [NoOutcomeStored], as its message may have data, e.g. the URI
-  /// of a request, with its query and user info.
+  /// failure is told by its class only, here and in the [NoOutcomeStored], as its message may have data, e.g. the URI of
+  /// a request, with its query and user info.
   private Mono<InputEvent<?>> failed(Throwable e) {
     String failure = e.getClass().getName();
     return Mono.<InputEvent<?>>fromSupplier(() -> action.failed(e))
         .doOnNext(outcome -> Debug.log("The action " + action.name() + " on " + eventLog.entityId() + " gave no outcome, so it is " + outcome.eventType().name() + ", that of its failure, a " + failure))
-        .switchIfEmpty(Mono.error(() -> new NoOutcomeStored(action.name() + " gave no outcome, as it failed with a " + failure + ", and failed gave null for it", null)))
+        .switchIfEmpty(Mono.error(() -> new NoOutcomeStored(action, e, null)))
         .onErrorResume(
             f -> !(f instanceof NoOutcomeStored),
-            f -> Mono.error(new NoOutcomeStored(action.name() + " gave no outcome, as it failed with a " + failure + ", and failed failed for it", f))
+            f -> Mono.error(new NoOutcomeStored(action, e, f))
         );
-  }
-
-  /// The action gave no outcome, and [Action#failed] didn't give one either, so none is stored, and the entity waits
-  /// for an event which doesn't come
-  public static final class NoOutcomeStored extends RuntimeException {
-
-    /// @param cause the exception `failed` threw, as it is, or null if it returned null
-    NoOutcomeStored(String message, Throwable cause) {
-      super(message + ", so none is stored", cause);
-    }
-
   }
 
   public ActionTrigger<T> withEvent(Event<?> event) {

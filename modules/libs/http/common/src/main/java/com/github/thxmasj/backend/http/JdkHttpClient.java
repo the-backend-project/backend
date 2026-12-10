@@ -8,6 +8,7 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicLong;
 import reactor.core.publisher.Mono;
 
 /// An HTTP client of the JDK, e.g. for the token requests an at-most-once outbox sends to an OpenID Connect provider,
@@ -37,7 +38,12 @@ public final class JdkHttpClient implements HttpClient {
     });
     byte[] body = message.body();
     request.method(message.method().name(), body != null ? BodyPublishers.ofByteArray(body) : BodyPublishers.noBody());
-    return Mono.fromFuture(() -> client.sendAsync(request.build(), BodyHandlers.ofByteArray()))
+    // The time a timeout tells is measured from when the request is sent, as the Netty client does
+    var sent = new AtomicLong();
+    return Mono.fromFuture(() -> {
+          sent.set(System.nanoTime());
+          return client.sendAsync(request.build(), BodyHandlers.ofByteArray());
+        })
         .map(response -> {
           byte[] responseBody = response.body();
           return new HttpResponse<>(response.statusCode(), "", headers(response.headers()), responseBody != null && responseBody.length > 0 ? responseBody : null);
@@ -45,7 +51,7 @@ public final class JdkHttpClient implements HttpClient {
         .onErrorMap(CompletionException.class, e -> e.getCause() != null ? e.getCause() : e)
         .onErrorMap(HttpConnectTimeoutException.class, e -> (ConnectException) new ConnectException(e.getMessage()).initCause(e))
         // After the connect timeout, which is a timeout too
-        .onErrorMap(HttpTimeoutException.class, e -> new TimeoutException(timeout, e))
+        .onErrorMap(HttpTimeoutException.class, e -> new TimeoutException(Duration.ofNanos(System.nanoTime() - sent.get()), e))
         .onErrorMap(ExchangeFailures::classified);
   }
 

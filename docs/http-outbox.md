@@ -62,8 +62,9 @@ connection moves the request on with `ConnectionDropped`, and another failure of
 response in time moves it on with `TimeoutExpired`: the outcome of the action, or, if the instance stopped, the delayed
 trigger, fired by any instance. A request which certainly wasn't sent moves on with an event which tells why:
 `ConnectionFailed` if the connection couldn't be made, as the host is unknown or unreachable, the connection was refused
-or the TLS handshake failed, `AccessTokenUnavailable` if the `NettyHttpClient` couldn't get an access token for it, or
-`NotSentInTime` if the inflight timeout had passed before the request was to be sent, e.g. as the transaction
+or the TLS handshake failed, `AccessTokenUnavailable` if the `NettyHttpClient` has no access token for it, as its
+`AccessTokenSupplier` hasn't fetched one yet, which the client doesn't wait for, or the one it fetched last has expired,
+or `NotSentInTime` if the inflight timeout had passed before the request was to be sent, e.g. as the transaction
 dispatching it took that long. In the last case the delayed `TimeoutExpired` is due too, and moves the request on
 instead if it is fired first. What happens next is the delivery semantics of the outbox.
 
