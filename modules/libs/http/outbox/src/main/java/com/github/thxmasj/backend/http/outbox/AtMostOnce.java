@@ -16,6 +16,7 @@ import static com.github.thxmasj.backend.http.outbox.EventTypes.AccessTokenUnava
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ExchangeFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.NotSentInTime;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.NotStarted;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ResponseReceived;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
 import static com.github.thxmasj.backend.http.outbox.HttpOutboxRequest.toHttpRequest;
@@ -384,6 +385,15 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                     .identifiedBy(d -> entityId(d.t2()))
                     .output() :
                 onEvent(NotSentInTime).to(Failed).severity(Severity.Warning).output(),
+            shape.callbacks().onNotSent() != null ?
+                onEvent(NotStarted).to(Failed).severity(Severity.Warning)
+                    .assemble(c -> tuple(c.log().entityType(), shape.dispatched(c.log()).t2()))
+                    .trigger(shape.callbacks().onNotSent().eventType())
+                    .with(d -> shape.callbacks().onNotSent().dataAdapter().apply(d.t1()))
+                    .on(shape.processType())
+                    .identifiedBy(d -> entityId(d.t2()))
+                    .output() :
+                onEvent(NotStarted).to(Failed).severity(Severity.Warning).output(),
             shape.callbacks().onNotSent() != null ?
                 onEvent(AccessTokenUnavailable).to(Failed).severity(Severity.Warning)
                     .assemble(c -> tuple(c.log().entityType(), shape.dispatched(c.log()).t2()))

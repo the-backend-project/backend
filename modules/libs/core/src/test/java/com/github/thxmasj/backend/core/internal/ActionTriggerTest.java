@@ -12,6 +12,7 @@ import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.Action.NoOutcome;
 import com.github.thxmasj.backend.core.Action.NoOutcomeStored;
 import com.github.thxmasj.backend.core.Action.NotRun;
+import com.github.thxmasj.backend.core.Action.NotStarted;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.InputEvent;
@@ -202,10 +203,11 @@ public class ActionTriggerTest {
     assertEquals(1, runs.get());
   }
 
-  /// An action the scheduler refuses, e.g. as its queue is full under load, is never started, so it is NotRun, as its
-  /// side effect certainly didn't happen, not a failure of the action, which may have done it
+  /// An action the scheduler refuses, e.g. as its queue is full under load, is never started, so it is NotStarted, as
+  /// its side effect certainly didn't happen, not a failure of the action, which may have done it, nor NotRun, as its
+  /// timeout hadn't passed
   @Test
-  public void actionTheSchedulerRefusesIsNotRun() {
+  public void actionTheSchedulerRefusesIsNotStarted() {
     var refused = new RejectedExecutionException("Full");
     Scheduler full = Schedulers.fromExecutor(_ -> {throw refused;});
     var action = action(_ -> Mono.just(new InputEvent<>(Answered, null)));
@@ -213,7 +215,7 @@ public class ActionTriggerTest {
         .trigger(clock, full)
         .block(Duration.ofSeconds(10));
     assertEquals(Unanswered, outcome.eventType());
-    assertInstanceOf(NotRun.class, failure);
+    assertInstanceOf(NotStarted.class, failure);
     assertInstanceOf(RejectedExecutionException.class, failure.getCause());
     assertEquals(0, runs.get());
   }

@@ -24,8 +24,9 @@ public interface Action<T> {
 
   /// The outcome of the action when [#execute] gives none: it failed, completed empty ([NoOutcome]), didn't give one
   /// within the [#timeout()] (`java.util.concurrent.TimeoutException`), or wasn't run as the timeout had passed already
-  /// ([NotRun], a `TimeoutException` too), so that its side effect certainly didn't happen. The entity's state after
-  /// the transition which triggered the action needs a transition accepting it. If this throws or returns null, no
+  /// ([NotRun], a `TimeoutException` too), or couldn't be started at all ([NotStarted]), so that its side effect
+  /// certainly didn't happen in either case. The entity's state after the transition which triggered the action needs
+  /// a transition accepting it. If this throws or returns null, no
   /// outcome is stored, and the entity waits for an event which doesn't come.
   ///
   /// @param failure why [#execute] gave no outcome
@@ -46,20 +47,22 @@ public interface Action<T> {
 
   /// The failure given to [#failed] when the action isn't run, as its [#timeout()] had passed already when it was to
   /// run, e.g. as the transaction of the event triggering it took that long to be stored, or as it waited that long
-  /// for a thread to run on, or as it couldn't be started at all, e.g. as the scheduler refused it. Unlike a timeout
-  /// while it runs, its side effect certainly didn't happen.
+  /// for a thread to run on. Unlike a timeout while it runs, its side effect certainly didn't happen.
   final class NotRun extends TimeoutException {
 
     public NotRun(Action<?> action) {
       super("The timeout of the action " + action.name() + " had passed before it was run, so it wasn't");
     }
 
-    /// The action couldn't be started, e.g. as the scheduler to run it on refused it, under load
-    ///
-    /// @param cause why it couldn't be
-    public NotRun(Action<?> action, Throwable cause) {
-      super("The action " + action.name() + " couldn't be started, as of a " + cause.getClass().getName());
-      initCause(cause);
+  }
+
+  /// The failure given to [#failed] when the action couldn't be started, before its [#timeout()] passed, e.g. as the
+  /// scheduler to run it on refused it, under load. Its side effect certainly didn't happen.
+  final class NotStarted extends RuntimeException {
+
+    /// @param cause why it couldn't be started
+    public NotStarted(Action<?> action, Throwable cause) {
+      super("The action " + action.name() + " couldn't be started, as of a " + cause.getClass().getName(), cause);
     }
 
   }

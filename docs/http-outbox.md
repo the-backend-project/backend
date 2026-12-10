@@ -28,6 +28,7 @@ change causing it, and sending it afterwards. The state machine does this for ev
 3. After the transaction is committed, the action sends the request. Its outcome is fed back to the outbox request as an
    event, in a transaction of its own: `ResponseReceived` with the response, `ConnectionFailed` if the connection
    couldn't be made, `NotSentInTime` if the inflight timeout had passed already before the request was to be sent,
+   `NotStarted` if sending it couldn't be started, e.g. as the scheduler refused it under load,
    `AccessTokenUnavailable` if no access token could be had for it, `ConnectionDropped` if the connection broke after it
    was made, e.g. as the other system closed it before the whole response came, `TimeoutExpired` if no response came in
    time, as the HTTP client timed out or the inflight timeout passed, which cancels the request, or `ExchangeFailed` if
@@ -66,10 +67,10 @@ refused, another I/O failure came before the request was started, e.g. of the TL
 `NettyHttpClient` can tell, so with the `JdkHttpClient` such a failure is taken to have come after it), or no connection
 was free in the pool of the `NettyHttpClient`, `AccessTokenUnavailable` if the `NettyHttpClient` has no access token for
 it which hasn't expired by shortly before the inflight timeout, as its `AccessTokenSupplier` hasn't fetched one yet or
-the one it fetched last has expired before it fetched the next one, or `NotSentInTime` if the inflight timeout had
-passed before the request was to be sent, e.g. as the transaction dispatching it took that long. In the last case the
-delayed `TimeoutExpired` is due too, and moves the request on instead if it is fired first. What happens next is the
-delivery semantics of the outbox.
+the one it fetched last has expired before it fetched the next one, `NotStarted` if sending it couldn't be started, e.g.
+as the scheduler refused it under load, or `NotSentInTime` if the inflight timeout had passed before the request was to
+be sent, e.g. as the transaction dispatching it took that long. In the last case the delayed `TimeoutExpired` is due
+too, and moves the request on instead if it is fired first. What happens next is the delivery semantics of the outbox.
 
 ## Delivery semantics
 
@@ -223,17 +224,18 @@ stateDiagram-v2
 | `RolledBack` | A rollback request is dispatched, to undo the request if it was handled                                   |
 
 A request that wasn't sent is safe to treat as a failure, since it never reached the receiver: `ConnectionFailed`,
-`NotSentInTime` or `AccessTokenUnavailable` (see [The transactional outbox pattern](#the-transactional-outbox-pattern)).
-A connection that drops, a timeout of the HTTP client, which moves the request on at once, or a response that doesn't
-come before the inflight timeout, is not: the receiver may have handled it. Neither is any other failure of the
-exchange, `ExchangeFailed`, which is handled as a timeout, also an exception the HTTP client throws rather than giving a
-`Mono`, as a client may have sent the request before it throws.
+`NotSentInTime`, `NotStarted` or `AccessTokenUnavailable` (see
+[The transactional outbox pattern](#the-transactional-outbox-pattern)). A connection that drops, a timeout of the HTTP
+client, which moves the request on at once, or a response that doesn't come before the inflight timeout, is not: the
+receiver may have handled it. Neither is any other failure of the exchange, `ExchangeFailed`, which is handled as a
+timeout, also an exception the HTTP client throws rather than giving a `Mono`, as a client may have sent the request
+before it throws.
 
-`ConnectionFailed`, `NotSentInTime` and `AccessTokenUnavailable` have the [severity](monitoring.md#severity)
-`Warning`, as the other system can't be reached, the transaction dispatching the request took longer than its inflight
-timeout, or the access token can't be had.
+`ConnectionFailed`, `NotSentInTime`, `NotStarted` and `AccessTokenUnavailable` have the
+[severity](monitoring.md#severity) `Warning`, as the other system can't be reached, the transaction dispatching the
+request took longer than its inflight timeout, the instance is overloaded, or the access token can't be had.
 
-The process is told of all three by the callback `onNotSent`, as it can't do anything else about one than about another:
+The process is told of all four by the callback `onNotSent`, as it can't do anything else about one than about another:
 the request wasn't handled. Why it wasn't sent is the event of the outbox request, which monitoring shows by its type.
 The default event, `RequestNotSent`, is only for `onNotSent`: given to another callback, e.g. `onFailure`, it would tell
 a request which was sent and refused as one not sent, so the application defines an event of its own for that.

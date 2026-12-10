@@ -4,12 +4,14 @@ import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionDroppe
 import static com.github.thxmasj.backend.http.outbox.EventTypes.AccessTokenUnavailable;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.NotSentInTime;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.NotStarted;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ExchangeFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.InputEvent;
 import com.github.thxmasj.backend.core.internal.ActionTrigger;
@@ -25,6 +27,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.UUID;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -112,6 +115,15 @@ public class ForwardActionTest {
     var outcome = outcome((_, _) -> {sent.set(true); return Mono.empty();}, triggeredAt, clock);
     assertEquals(NotSentInTime, outcome.eventType());
     assertFalse(sent.get());
+  }
+
+  /// A request whose action couldn't be started, e.g. as the scheduler refused it under load, isn't sent: certainly not
+  /// handled, and told apart from one whose inflight timeout had passed
+  @Test
+  public void requestWhoseActionCouldNotBeStartedGivesNotStarted() {
+    var action = new ForwardAction((_, _) -> Mono.empty(), inflightTimeout);
+    var outcome = action.failed(new Action.NotStarted(action, new RejectedExecutionException("Full")));
+    assertEquals(NotStarted, outcome.eventType());
   }
 
   private static final Duration inflightTimeout = Duration.ofMinutes(1);

@@ -12,9 +12,9 @@ public interface EventTypes {
 
   /// The default event of the callback `onNotSent` of an `AtMostOnce` outbox, triggered on the process: the request
   /// certainly wasn't sent, so it wasn't handled. The outbox request's own event tells why: `ConnectionFailed`,
-  /// `NotSentInTime` or `AccessTokenUnavailable`. Only for `onNotSent`: given to another callback, e.g. `onFailure`, it
-  /// would tell a request which was sent and refused as one not sent, so an application which wants an event of its
-  /// own for another callback defines one.
+  /// `NotSentInTime`, `NotStarted` or `AccessTokenUnavailable`. Only for `onNotSent`: given to another callback, e.g.
+  /// `onFailure`, it would tell a request which was sent and refused as one not sent, so an application which wants an
+  /// event of its own for another callback defines one.
   EventType<Void, Void> RequestNotSent = of("Request not sent", UUID.fromString("f91e560f-ba7b-4e14-976a-82e592a627f5"));
   EventType<String, String>
       InvalidResponseReceived = of("Invalid response received", UUID.fromString("450679ab-bc60-46cb-bb97-d171c34c2750"), DataType.string());
@@ -42,6 +42,12 @@ public interface EventTypes {
   EventType<Void, Void> NotSentInTime = EventType.of(
       "Not sent in time",
       UUID.fromString("cd938500-c513-4e8f-9b5c-769f317553d3")
+  );
+  /// Sending the request couldn't be started, before the inflight timeout passed, e.g. as the scheduler to run it on
+  /// refused it, under load, so it wasn't sent
+  EventType<Void, Void> NotStarted = EventType.of(
+      "Not started",
+      UUID.fromString("a237f7e0-105e-4436-8622-66ffb4d7b6d7")
   );
   /// No access token could be had for the request, e.g. as the token endpoint is unavailable, so it wasn't sent
   EventType<Void, Void> AccessTokenUnavailable = EventType.of(

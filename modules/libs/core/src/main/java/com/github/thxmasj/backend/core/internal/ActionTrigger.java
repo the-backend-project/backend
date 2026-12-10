@@ -4,6 +4,7 @@ import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.Action.NoOutcome;
 import com.github.thxmasj.backend.core.Action.NoOutcomeStored;
 import com.github.thxmasj.backend.core.Action.NotRun;
+import com.github.thxmasj.backend.core.Action.NotStarted;
 import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.InputEvent;
@@ -32,10 +33,10 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
   /// [NoOutcome] if it completed empty, or a `TimeoutException` if its timeout passed, which cancels it. An action
   /// whose timeout has passed already, e.g. as the transaction of its event took that long to be stored, isn't run, so
   /// that its side effect isn't started only to be cancelled: its outcome is that of `failed`, given [NotRun], as it is
-  /// for an action whose timeout passes while it waits for a thread to run on, or which can't be started at all, e.g.
-  /// as the scheduler refuses it. The action is given the time left until its timeout passes, by the timer which
-  /// cancels it. Fails with a [NoOutcomeStored] if `failed` throws, returns null or gives an outcome without an event
-  /// type.
+  /// for an action whose timeout passes while it waits for a thread to run on. One which can't be started at all, e.g.
+  /// as the scheduler refuses it, is given [NotStarted]. The action is given the time left until its timeout passes, by
+  /// the timer which cancels it. Fails with a [NoOutcomeStored] if `failed` throws, returns null or gives an outcome
+  /// without an event type.
   public Mono<InputEvent<?>> trigger(Clock clock) {
     return trigger(clock, Schedulers.boundedElastic());
   }
@@ -63,12 +64,12 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
               .switchIfEmpty(Mono.error(() -> new NoOutcome(action)))
               .timeout(remaining) :
           Mono.error(() -> new NotRun(action));
-      // A failure before the action started, e.g. its timeout passing while it waited for a thread, or the scheduler
-      // refusing it, is NotRun, as its side effect certainly didn't happen
+      // A failure before the action started, its timeout passing while it waited for a thread or the scheduler refusing
+      // it, is NotRun or NotStarted, as its side effect certainly didn't happen
       return outcome.onErrorResume(e -> failed(
           e instanceof NotRun || !run.compareAndSet(null, false) ? e
               : e instanceof TimeoutException ? new NotRun(action)
-              : new NotRun(action, e)
+              : new NotStarted(action, e)
       ));
     });
   }

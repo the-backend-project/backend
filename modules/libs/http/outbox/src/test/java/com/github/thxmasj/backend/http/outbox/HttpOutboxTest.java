@@ -19,6 +19,7 @@ import static com.github.thxmasj.backend.http.outbox.EventTypes.ExchangeFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.AccessTokenUnavailable;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.NotSentInTime;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.NotStarted;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -498,12 +499,20 @@ public class HttpOutboxTest {
     transitionIdentifiesProcessEntity(NotSentInTime, AtMostOnce.States.Failed, fixture.processFailed(), fixture);
   }
 
-  /// A request which wasn't sent as its connection failed, as the transaction dispatching it took too long, or as no
-  /// access token could be had for it, is a warning, unlike one which the receiver rejected
+  /// A request whose action couldn't be started certainly wasn't sent, so it is Failed with the callback onNotSent
+  @Test
+  public void notStartedTransitionIdentifiesProcessEntity() {
+    var fixture = ProcessType.create();
+    transitionIdentifiesProcessEntity(NotStarted, AtMostOnce.States.Failed, fixture.processFailed(), fixture);
+  }
+
+  /// A request which wasn't sent as its connection failed, as the transaction dispatching it took too long, as its
+  /// action couldn't be started, or as no access token could be had for it, is a warning, unlike one which the receiver
+  /// rejected
   @Test
   public void notSentIsAWarning() {
     var inFlight = ProcessType.create().exchange().transitions().get(AtMostOnce.States.InFlight);
-    for (var eventType : List.of(ConnectionFailed, NotSentInTime, AccessTokenUnavailable))
+    for (var eventType : List.of(ConnectionFailed, NotSentInTime, NotStarted, AccessTokenUnavailable))
       assertEquals(
           Severity.Warning,
           inFlight.stream().filter(t -> t.eventType().equals(eventType)).findFirst().orElseThrow().severity(),
@@ -531,12 +540,13 @@ public class HttpOutboxTest {
     assertHandledAlike(atLeastOnceInFlight(), ExchangeFailed, TimeoutExpired);
   }
 
-  /// An AtLeastOnce request which wasn't sent in time, or for which no access token could be had, is retried, as one
-  /// whose connection failed
+  /// An AtLeastOnce request which wasn't sent in time, whose action couldn't be started, or for which no access token
+  /// could be had, is retried, as one whose connection failed
   @Test
   public void atLeastOnceRequestNotSentIsRetriedAsAFailedConnection() {
     var inFlight = atLeastOnceInFlight();
     assertHandledAlike(inFlight, NotSentInTime, ConnectionFailed);
+    assertHandledAlike(inFlight, NotStarted, ConnectionFailed);
     assertHandledAlike(inFlight, AccessTokenUnavailable, ConnectionFailed);
   }
 
