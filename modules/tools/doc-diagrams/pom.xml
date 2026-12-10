@@ -6,7 +6,7 @@
   <parent>
     <groupId>com.github.thxmasj.backend</groupId>
     <artifactId>backend-tools</artifactId>
-    <version>0.3.0-SNAPSHOT</version>
+    <version>0.4.0-SNAPSHOT</version>
   </parent>
 
   <!-- Generates the diagrams of the documentation site into docs/images, from the templates and the apps, and the
