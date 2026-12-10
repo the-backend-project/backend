@@ -105,6 +105,12 @@ The event logs of entities. Each event belongs to an entity and is numbered from
 `(EntityId, EventNumber)` also guards against concurrent changes to the same entity: two transitions computed from the
 same state both try to insert the same event number, and only one of them succeeds.
 
+The numbers of an entity's events have no gaps. A transaction numbers the events it stores on an entity on from the
+entity's last event, an event which isn't stored takes no number, and events are never deleted, also not when they are
+rolled back. So if an event of a number exists, so do all those before it. The delayed trigger worker relies on this:
+when the transaction firing a trigger fails because an event exists of its number or a later one on its entity,
+another transaction stored the trigger's event first, and the trigger is done with.
+
 `Type` is the id of the event type, and `Data` is the event's data as marshalled by the event type's data type, masked
 if its transition masks it. Events which are not stored, and the events of entities of the session only, have no rows
 (see [events and entities not stored](entities.md#events-and-entities-not-stored)).
