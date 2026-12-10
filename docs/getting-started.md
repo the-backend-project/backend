@@ -81,7 +81,8 @@ GitHub Packages asks for a token even to read public packages. Create a [persona
 
 The packages are public, so any token with `read:packages` reads them. A build in GitHub Actions can use the token the
 workflow gets, `GITHUB_TOKEN`, with `packages: read` in the job's `permissions`. `actions/setup-java` writes the
-`settings.xml` when given the id:
+`settings.xml` when given the id, with the credentials in the environment variables `GITHUB_ACTOR` and `GITHUB_TOKEN`
+(`server-username-env-var` and `server-password-env-var` name others, such as a secret's):
 
 ```yaml
 - uses: actions/setup-java@v6
@@ -89,8 +90,6 @@ workflow gets, `GITHUB_TOKEN`, with `packages: read` in the job's `permissions`.
     java-version: '25'
     distribution: 'temurin'
     server-id: github-backend
-    server-username: GITHUB_ACTOR
-    server-password: GITHUB_TOKEN
 - run: mvn -B verify
   env:
     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
