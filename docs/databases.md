@@ -169,7 +169,7 @@ can't be built, e.g. as the schema creation times out. Don't share it with anyth
 ## Testing
 
 The tests run on SQL Server by default. To run them on PostgreSQL, run the build with
-`-pl '!:hello-world,!:hello-world-backoffice,!:doc-diagrams'` and `-Ddatabase=pgsql-jdbc`,
+`-pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams'` and `-Ddatabase=pgsql-jdbc`,
 `-Ddatabase=pgsql-r2dbc` or `-Ddatabase=pgsql-vertx`. The tests of the core module that need a database are run by the
 core-database-tests module, on the database `-Ddatabase` names, like the tests of the other modules. See the
 [contributing guide](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#building).

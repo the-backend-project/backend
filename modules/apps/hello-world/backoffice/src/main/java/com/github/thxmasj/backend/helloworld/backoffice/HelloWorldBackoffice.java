@@ -1,7 +1,7 @@
 package com.github.thxmasj.backend.helloworld.backoffice;
 
 import com.github.thxmasj.backend.backoffice.BackofficeApp;
-import com.github.thxmasj.backend.helloworld.Greetings;
+import com.github.thxmasj.backend.helloworld.api.Api;
 
 /// The backoffice of the hello world, an application of its own which reads the entities of the
 /// hello world from its schema, with the hello world's entity types. See [BackofficeApp].
@@ -17,7 +17,7 @@ public final class HelloWorldBackoffice {
   private HelloWorldBackoffice() {}
 
   public static void main(String[] args) {
-    BackofficeApp.run("Hello world", "hello_world", Greetings.Inbox.entityTypes(), args, System.getenv());
+    BackofficeApp.run("Hello world", "hello_world", Api.Inbox.entityTypes(), args, System.getenv());
   }
 
 }

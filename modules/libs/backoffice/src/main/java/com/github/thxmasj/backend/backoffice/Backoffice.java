@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
 /// [BackofficeApp] runs it:
 ///
 /// ```java
-/// BackofficeApp.run("Orders", "orders", Orders.Inbox.entityTypes(), args, System.getenv());
+/// BackofficeApp.run("Orders", "orders", Api.Inbox.entityTypes(), args, System.getenv());
 /// ```
 public final class Backoffice {
 

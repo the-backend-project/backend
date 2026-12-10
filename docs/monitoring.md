@@ -37,7 +37,7 @@ warns of the token requests it refuses:
 ```java
 onEvent(TokenRefused).to(States.Refused).severity(Severity.Warning)
     .assembleInput()
-    .trigger(Inbox.ReplyCreated).with(Tokens::reply).on(Request).identifiedBy(entityIdFromSession())
+    .trigger(Replies.ReplyCreated).with(Tokens::reply).on(Request).identifiedBy(entityIdFromSession())
     .output(Tuple2::t1)
 ```
 
@@ -142,7 +142,7 @@ the events which call for attention, as `2026-11-13T12:00:00.123Z ERROR Attempts
 9f0c5a2e-...`:
 
 ```shell
-docker compose logs --follow --no-log-prefix app \
+docker compose logs --follow --no-log-prefix api \
   | jq -Rr 'fromjson? | objects | select(.severity != null and .severity != "INFO") | "\(.time) \(.severity) \(.message)"'
 ```
 

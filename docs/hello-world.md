@@ -1,8 +1,11 @@
 # Hello world demo
 
-The `modules/apps/hello-world/app` module is a hello world web application built with the HTTP inbox and the state machine. It
+The hello world demo, `modules/apps/hello-world`, is a web application built with the HTTP inbox and the state machine. It
 aims at following the principles of [the twelve-factor app](https://12factor.net/), is compiled with GraalVM to a native
 executable which boots in a few tens of milliseconds, and is packaged in a container image built from `scratch`.
+
+It has the [modules of an app](apps.md#modules-of-an-app): `domain` holds the greeting, `api` the request creating it, the
+page it is answered with and the main class, and `backoffice` the backoffice.
 
 ## Model
 
@@ -10,8 +13,9 @@ executable which boots in a few tens of milliseconds, and is packaged in a conta
 |---|---|
 | `Greeting` | A greeting, created for every `GET /`. Its transition to `Greeted` responds with a page saying hello, showing the greeting's entity id. |
 
-The request itself is an entity of the [HTTP inbox](http-inbox.md), of the inbox request `GreetingRequest`: the
-transition of the greeting triggers the response on the request, which the listener sends to the client.
+The request itself is an entity of the [HTTP inbox](http-inbox.md), of the inbox request `GreetingRequest` of the API:
+the transition of the greeting triggers the response event `GreetingResponseCreated` with the greeting's id on the
+request, whichever it is, and the request makes the page of it, which the listener sends to the client.
 
 The [state diagram](diagrams.md#state-diagrams-of-entity-types) is generated from the model. Hover over the name of an event for its details.
 
@@ -48,7 +52,7 @@ database and login for the demo, runs the schema migration as a one-off process,
 The image can also be built alone, from the repository root:
 
 ```shell
-docker build -f modules/apps/hello-world/app/Dockerfile -t tits-hello-world .
+docker build -f modules/apps/hello-world/api/Dockerfile -t hello-world-api .
 ```
 
 ### Backoffice
@@ -69,12 +73,12 @@ Native compilation takes a few minutes. For a quicker build of a less optimized 
 `native-image` through a build argument:
 
 ```shell
-docker build -f modules/apps/hello-world/app/Dockerfile -t tits-hello-world --build-arg NATIVE_IMAGE_OPTS=-Ob .
+docker build -f modules/apps/hello-world/api/Dockerfile -t hello-world-api --build-arg NATIVE_IMAGE_OPTS=-Ob .
 ```
 
 To run the demo in Azure, see [Deploying to Azure Functions](azure-functions.md).
 
-The application without native compilation is an ordinary Maven module. `HelloWorldTest` runs it against the test database
+The API without native compilation is an ordinary Maven module, `hello-world-api`. `HelloWorldTest` runs it against the test database
 the build uses (see `bin/start-mssql.sh`).
 
 ### Reachability metadata
@@ -132,7 +136,7 @@ The modes with Microsoft Entra ID are for Azure SQL only.
 | Factor | How the demo follows it |
 |---|---|
 | I. Codebase | The demo lives in the same repository as the libraries, and the same image is deployed everywhere. |
-| II. Dependencies | Dependencies are declared in `modules/apps/hello-world/app/pom.xml` and verified against pinned checksums. Maven and the GraalVM builder image are pinned by checksum and digest. The executable is statically linked except for glibc, which is copied into the image, so the image contains nothing it does not declare. |
+| II. Dependencies | Dependencies are declared in the poms of the modules of `modules/apps/hello-world`, each process with only those it needs, and verified against pinned checksums. Maven and the GraalVM builder image are pinned by checksum and digest. The executable is statically linked except for glibc, which is copied into the image, so the image contains nothing it does not declare. |
 | III. Config | All configuration is read from environment variables, see [Configuration](#configuration). Credentials and the location of the database have no defaults. |
 | IV. Backing services | The database is an attached resource, located by `DATABASE_HOST`, `DATABASE_PORT` and `DATABASE_NAME`. |
 | V. Build, release, run | The `Dockerfile` is the build stage. An image combined with an environment is a release, which is run without modification. |
@@ -142,7 +146,7 @@ The modes with Microsoft Entra ID are for Azure SQL only.
 | IX. Disposability | The native executable is listening after a few tens of milliseconds. On `SIGTERM` it stops accepting requests and lets those in flight complete, then stops the state machine's workers once their ongoing work completes, and closes the database connection pool. |
 | X. Dev/prod parity | Locally, Compose runs the same image against the same kind of database as other environments. |
 | XI. Logs | The events of the state machine are written unbuffered to stdout, as a line of JSON each, for the execution environment to collect and raise alerts on (see [monitoring](monitoring.md)). |
-| XII. Admin processes | The schema is created by `hello-world migrate`, run as a one-off process from the same image with the same configuration, but with credentials allowed to create the schema. |
+| XII. Admin processes | The schema is created by `hello-world-api migrate`, run as a one-off process from the same image with the same configuration, but with credentials allowed to create the schema. |
 
 ## Gaps
 

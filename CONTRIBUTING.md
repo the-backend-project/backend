@@ -36,7 +36,7 @@ stay as they were: `modules/libs/http/inbox` is `http-inbox`, for example.
 | [modules/libs/diagram](modules/libs/diagram)                                | State, ER and sequence diagrams of entity types, bounded contexts and event logs |
 | [modules/templates](modules/templates)                                      | Ready-made models of a domain, such as card payments                             |
 | [modules/tests/core-database](modules/tests/core-database)                  | `core-database-tests`: runs the tests of core that need a database, on the database of `-Ddatabase` |
-| [modules/apps](modules/apps)                                                | The identity provider and the hello world demo, each in a directory of its own with its backoffice, compiled to native executables |
+| [modules/apps](modules/apps)                                                | The identity provider and the hello world demo, each in a directory of its own with its domain and a module per process, the API and the backoffice, compiled to native executables |
 | [modules/tools/doc-diagrams](modules/tools/doc-diagrams)                    | Generates the diagrams of the documentation, from the templates, the apps and the modules |
 | [modules/tools/deploy](modules/tools/deploy)                                | Deployment of the apps to Azure Functions with Pulumi                            |
 | [docs](docs)                                                                | The documentation site, see [Documentation](#documentation)                      |
@@ -61,7 +61,7 @@ version](docs/getting-started.md#java-version) for why.
 
 The tests need a database. They run on SQL Server by default, which can be started with `bin/start-mssql.sh`. To run
 them on PostgreSQL, start it with `bin/start-postgres.sh` and run the build with
-`-Ddatabase=pgsql-jdbc -pl '!:hello-world,!:hello-world-backoffice,!:doc-diagrams'`, or with
+`-Ddatabase=pgsql-jdbc -pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams'`, or with
 `-Ddatabase=pgsql-r2dbc` or `-Ddatabase=pgsql-vertx` for its reactive drivers. The hello world demo runs on SQL Server
 only, and its backoffice and the doc-diagrams module depend on it, so all three are left out. The tests of the core module that
 need a database are run by the core-database-tests module, on the database `-Ddatabase` names. No module depends on

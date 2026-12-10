@@ -8,8 +8,8 @@ import com.github.thxmasj.backend.backoffice.BackofficeApp;
 import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.database.DataSourceBuilder;
 import com.github.thxmasj.backend.core.database.Database;
-import com.github.thxmasj.backend.helloworld.HelloWorld;
-import com.github.thxmasj.backend.helloworld.Greetings;
+import com.github.thxmasj.backend.helloworld.api.Api;
+import com.github.thxmasj.backend.helloworld.api.HelloWorld;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -56,11 +56,11 @@ public class HelloWorldBackofficeTest {
     // The application is migrated into its own schema, which the backoffice is given as APPLICATION_SCHEMA
     var applicationAdmin = new HashMap<>(admin);
     applicationAdmin.put("DATABASE_SCHEMA", applicationSchema);
-    HelloWorld.migrate(com.github.thxmasj.backend.helloworld.Config.fromEnvironment(applicationAdmin));
+    HelloWorld.migrate(com.github.thxmasj.backend.helloworld.api.Config.fromEnvironment(applicationAdmin));
     BackofficeApp.migrate(BackofficeApp.Config.fromEnvironment(admin, "hello_world", false));
     var config = BackofficeApp.Config.fromEnvironment(env("testlogin", "Please_hide_me!", issuer), "hello_world", true);
     DataSource dataSource = new DataSourceBuilder(Database.named(config.database()), config.databaseConfig()).buildPooled();
-    var backoffice = BackofficeApp.backoffice("Hello world", config, dataSource, Greetings.Inbox.entityTypes());
+    var backoffice = BackofficeApp.backoffice("Hello world", config, dataSource, Api.Inbox.entityTypes());
     stateMachine = BackofficeApp.stateMachine(config, dataSource, backoffice);
     server = BackofficeApp.serve(config, stateMachine, backoffice);
   }

@@ -17,12 +17,12 @@ import reactor.netty.DisposableServer;
 /// Runs the backoffice of an application as an application of its own, following the conventions of the apps: it is
 /// configured by environment variables, serves HTTP on `$PORT` until terminated, and has a migrate admin process.
 ///
-/// An application's backoffice is a module of its own, depending on the application for its entity types, whose main
-/// method is one line:
+/// An application's backoffice is a module of its own, depending on the module of the application's API for its entity
+/// types, those of its domain and of the requests of the API, whose main method is one line:
 ///
 /// ```java
 /// public static void main(String[] args) {
-///   BackofficeApp.run("Orders", "orders", Orders.Inbox.entityTypes(), args, System.getenv());
+///   BackofficeApp.run("Orders", "orders", Api.Inbox.entityTypes(), args, System.getenv());
 /// }
 /// ```
 ///
