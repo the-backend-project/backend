@@ -75,7 +75,8 @@ user-level instructions or memory.
   why none needed to change.
 - When you create a repository in the organization, tell the user, so that an owner can take it over: until then you
   are its admin, and it has no rules for `main` (see
-  [Repositories the agents create](docs/coding-agents.md#repositories-the-agents-create)).
+  [Repositories the agents create](docs/coding-agents.md#repositories-the-agents-create)). Clone it next to the main
+  checkout of this repository, in the directory that holds the organization's checkouts, which the sandbox mounts.
 - Add issues you create to the [project board](https://github.com/orgs/the-backend-project/projects/1), as Todo, if you
   have access to it.
 - Pass the text of an issue, pull request or comment to `gh` with `--body-file`, from a file or from a quoted heredoc
