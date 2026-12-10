@@ -154,6 +154,40 @@ not have: `sudo .venv-playwright/bin/playwright install-deps chromium` installs 
 `libatomic1` first. Mermaid is loaded from unpkg.com,
 as on the site.
 
+## Making a release
+
+A release publishes the libraries to [GitHub Packages](https://github.com/orgs/the-backend-project/packages?repo_name=backend),
+where applications get them from (see [Adding the libraries](docs/getting-started.md#adding-the-libraries)). Someone who
+can write to the repository makes it from `main`, once the build of `main` has passed, by creating a GitHub release
+whose tag is the version, without a `v`:
+
+```shell
+gh release create 0.3.0 --repo the-backend-project/backend --target main --generate-notes
+```
+
+The workflow [Publish package to GitHub Packages](.github/workflows/maven-deploy.yml) then sets the version of every
+pom to the tag with `versions:set`, builds without running the tests, which have passed on `main`, and deploys to the
+repository `github` of the `distributionManagement` in the root pom, with the workflow's token. GitHub Packages doesn't
+replace a version that has been published, so a failed or wrong release is made again under the next version, or after
+deleting the package versions on GitHub.
+
+A release publishes the libraries under `modules/libs`, the `templates`, and the poms they inherit from: `backend-parent`,
+`backend-modules`, `backend-libs`, `backend-http` and `backend-database`. The aggregator poms of `modules/apps`,
+`modules/tests` and `modules/tools` set `maven.deploy.skip`, which their modules inherit, so a module added below one of
+them isn't published either. To see what a release would publish, without publishing it, run the steps of the workflow
+on a copy of the repository, as `versions:set` changes the poms, with the artifacts deployed into a directory:
+
+```shell
+mvn -B versions:set -DnewVersion=0.3.0 -DgenerateBackupPoms=false
+mvn -B deploy -DskipTests -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=false \
+  -DaltDeploymentRepository=local::file:$PWD/target/staging
+find target/staging -name '*.pom'
+```
+
+After the release, raise the version on `main` to the next snapshot in a pull request, with
+`mvn versions:set -DnewVersion=0.4.0-SNAPSHOT -DgenerateBackupPoms=false`, which changes the versions of the modules
+in their dependencies on each other too.
+
 ## Working on issues with a coding agent
 
 The [fix](.agents/skills/fix/SKILL.md) skill takes a GitHub issue from the board to a pull request. It works with

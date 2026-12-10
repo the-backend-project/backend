@@ -28,7 +28,8 @@ covers the rest:
 * [pinning the checksums](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#dependency-checksums)
   of new dependencies,
 * [previewing this documentation](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#documentation)
-  locally, and
+  locally,
+* [making a release](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#making-a-release), and
 * [working on issues with an agentic workflow](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#working-on-issues-with-a-coding-agent).
 
 How to run the coding agents in a Docker Sandbox is on a page of its own, [Working with coding agents](coding-agents.md).

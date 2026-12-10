@@ -15,6 +15,11 @@
     <artifactId>backend-apps</artifactId>
     <packaging>pom</packaging>
 
+    <properties>
+        <!-- Not published on a release: only the libraries and the templates are, see Making a release in CONTRIBUTING.md -->
+        <maven.deploy.skip>true</maven.deploy.skip>
+    </properties>
+
     <modules>
         <module>hello-world</module>
         <module>identity-provider</module>

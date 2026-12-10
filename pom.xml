@@ -14,6 +14,16 @@
         <module>modules</module>
     </modules>
 
+    <!-- Where a release publishes the libraries and the templates. The id is that of the server in Maven's
+         settings.xml with the credentials, which the workflow Publish package to GitHub Packages writes. -->
+    <distributionManagement>
+        <repository>
+            <id>github</id>
+            <name>GitHub Packages</name>
+            <url>https://maven.pkg.github.com/the-backend-project/backend</url>
+        </repository>
+    </distributionManagement>
+
     <build>
         <pluginManagement>
             <plugins>

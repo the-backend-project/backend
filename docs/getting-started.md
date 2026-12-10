@@ -21,17 +21,9 @@ Java than it can run on.
 
 ## Adding the libraries
 
-No release has been published to a Maven repository yet, so install the libraries from source into your local Maven
-repository first:
-
-```shell
-git clone https://github.com/the-backend-project/backend.git
-cd backend
-mvn install -DskipTests -pl :database-mssql,:http-inbox -am
-```
-
-Then depend on the module of your database, and on the HTTP inbox if the application receives HTTP requests. Both
-bring in the core module:
+The libraries are published to [GitHub Packages](https://github.com/orgs/the-backend-project/packages?repo_name=backend)
+on each [release](https://github.com/the-backend-project/backend/releases). Depend on the module of your database, and
+on the HTTP inbox if the application receives HTTP requests. Both bring in the core module:
 
 ```xml
 <dependency>
@@ -46,8 +38,8 @@ bring in the core module:
 </dependency>
 ```
 
-Set `backend.version` to the version in the repository's `pom.xml`. For PostgreSQL, use `database-pgsql-jdbc` or one of
-the reactive modules instead of `database-mssql`. See [Modules](modules.md) for what each module contains.
+Set `backend.version` to the version of a release. For PostgreSQL, use `database-pgsql-jdbc` or one of the reactive
+modules instead of `database-mssql`. See [Modules](modules.md) for what each module contains.
 
 The libraries are Java modules. An application that is a module itself requires them in its `module-info.java`:
 
@@ -56,6 +48,63 @@ module com.example.helloworld {
   requires com.github.thxmasj.backend.database.mssql;
   requires com.github.thxmasj.backend.http.inbox;
 }
+```
+
+### Getting the libraries from GitHub Packages
+
+Add the repository to the application's `pom.xml`:
+
+```xml
+<repositories>
+  <repository>
+    <id>github-backend</id>
+    <url>https://maven.pkg.github.com/the-backend-project/backend</url>
+  </repository>
+</repositories>
+```
+
+GitHub Packages asks for a token even to read public packages. Create a [personal access token
+(classic)](https://github.com/settings/tokens) with the scope `read:packages`, and give it to Maven in
+`~/.m2/settings.xml`, in a server with the id of the repository:
+
+```xml
+<settings>
+  <servers>
+    <server>
+      <id>github-backend</id>
+      <username>your GitHub user name</username>
+      <password>the token</password>
+    </server>
+  </servers>
+</settings>
+```
+
+The packages are public, so any token with `read:packages` reads them. A build in GitHub Actions can use the token the
+workflow gets, `GITHUB_TOKEN`, with `packages: read` in the job's `permissions`. `actions/setup-java` writes the
+`settings.xml` when given the id:
+
+```yaml
+- uses: actions/setup-java@v6
+  with:
+    java-version: '25'
+    distribution: 'temurin'
+    server-id: github-backend
+    server-username: GITHUB_ACTOR
+    server-password: GITHUB_TOKEN
+- run: mvn -B verify
+  env:
+    GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+### Building the libraries from source
+
+To try a change that hasn't been released yet, install the libraries from source into the local Maven repository, and
+set `backend.version` to the version in the repository's `pom.xml`, which ends in `-SNAPSHOT`:
+
+```shell
+git clone https://github.com/the-backend-project/backend.git
+cd backend
+mvn install -DskipTests -pl :database-mssql,:http-inbox -am
 ```
 
 ## Declaring the model
