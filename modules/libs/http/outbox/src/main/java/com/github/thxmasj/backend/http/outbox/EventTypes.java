@@ -14,7 +14,7 @@ public interface EventTypes {
   /// certainly wasn't sent, so it wasn't handled. The outbox request's own event tells why: `ConnectionFailed`,
   /// `NotSentInTime` or `AccessTokenUnavailable`. Only for `onNotSent`: given to another callback, e.g. `onFailure`, it
   /// would tell a request which was sent and refused as one not sent, so an application which wants an event of its
-  /// own for another callback defines one. Named `ServiceFoundUnavailable` before, with the same id.
+  /// own for another callback defines one.
   EventType<Void, Void> RequestNotSent = of("Request not sent", UUID.fromString("f91e560f-ba7b-4e14-976a-82e592a627f5"));
   EventType<String, String>
       InvalidResponseReceived = of("Invalid response received", UUID.fromString("450679ab-bc60-46cb-bb97-d171c34c2750"), DataType.string());
