@@ -159,7 +159,11 @@ as on the site.
 The [fix](.agents/skills/fix/SKILL.md) skill takes a GitHub issue from the board to a pull request. It works with
 [Claude Code](https://claude.com/claude-code) and [Mistral Vibe](https://github.com/mistralai/mistral-vibe), and needs
 the [GitHub CLI](https://cli.github.com) (`gh`), logged in with your account. Run it with `/fix N` (or say "Fix #N"),
-where N is the number of the issue, in a worktree of its own (see [Worktrees](#worktrees) below). The agent then:
+where N is the number of the issue, in a worktree of its own (see [Worktrees](#worktrees) below). It works on any
+repository of the organization: it takes the repository from the remote of the checkout that points to
+`the-backend-project`, or from the repository a fork was made from, and uses the organization's board. Steps that
+need what only some repositories have, such as `backend`'s architecture rules, its docs site or its dependency updates
+issue, it skips where the repository doesn't have them. The agent then:
 
 1. Assigns the issue to you (the user `gh` is logged in as) and moves it to In Progress on the board. If someone else,
    such as another agent's account, is already assigned, it asks you first. Without write access to the repository it
