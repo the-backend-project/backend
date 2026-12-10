@@ -14,9 +14,10 @@ into its entities: `modules/apps/identity-provider/backoffice` and `modules/apps
 ## Modules of an app
 
 An app is a directory with an aggregator pom, which holds a module for its domain and a module for each of its
-processes. Each process is a native image of its own, built from a module whose class path holds only what the process
-needs, so that the image of the API, which serves the public, has no code of the backoffice, and an SBOM or a
-vulnerability scan of an image only lists what the process runs.
+processes. Each process is a native image of its own, built from its own module and the modules it depends on. The
+image of the API, which serves the public, therefore has no code of the backoffice, and an SBOM or a vulnerability
+scan of it doesn't list the backoffice's dependencies. The reverse doesn't hold: the backoffice depends on the API, so
+its image also has the code and the dependencies of the API (see below).
 
 ```
 modules/apps/hello-world/
@@ -34,7 +35,8 @@ modules/apps/hello-world/
   answers of the domain, the configuration, the main class, its `Dockerfile` and its native-image configuration. The
   admin process that creates the schema is its subcommand `migrate`.
 - **backoffice** depends on the API, as the requests are entities too, stored in the schema with the entities of the
-  domain, and the backoffice shows both. The API doesn't depend on the backoffice.
+  domain, and the backoffice shows both. Its image therefore also has what the API needs, such as the endpoints and
+  their dependencies, though the backoffice doesn't run them. The API doesn't depend on the backoffice.
 
 The artifact ids follow the directories, as `hello-world-api`, and so do the names of the images and of the executables
 in them. The Java modules can't share a package, so the domain keeps the package of the app, e.g.
