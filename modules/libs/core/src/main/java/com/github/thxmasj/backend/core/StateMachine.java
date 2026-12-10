@@ -879,9 +879,8 @@ public class StateMachine implements AutoCloseable {
   /// The action trigger with the log of its entity as the transaction of the action's result reads it, a later one:
   /// with its events as stored, e.g. masked, also those of the same transaction before the transition's, and with the
   /// event of the transition if it is stored, as the next event stored follows one which isn't. An entity of the
-  /// session only has its events in the session, as they are. The action's timeout is counted from the event.
+  /// session only has its events in the session, as they are.
   private static <T> ActionTrigger<T> withEventAsRead(ActionTrigger<T> actionTrigger, Event<?> event) {
-    actionTrigger = actionTrigger.triggeredBy(event);
     if (actionTrigger.eventLog().isSessionOnlyWith(event))
       return actionTrigger.withEvent(event);
     var asRead = new ActionTrigger<>(actionTrigger.action(), actionTrigger.data(), actionTrigger.eventLog().asStored(), actionTrigger.triggeredAt());

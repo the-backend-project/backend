@@ -108,12 +108,11 @@ public class ActionTriggerTest {
     assertEquals(1, runs.get());
   }
 
+  /// The timeout is counted from the event which triggered the action, so the trigger can't be made without it
   @Test
-  public void actionWithoutTheEventWhichTriggeredItFails() {
-    var trigger = new ActionTrigger<>(action(_ -> Mono.just(new InputEvent<>(Answered, null))), null, EventLog.empty(UUID.randomUUID(), null));
-    var e = assertThrows(IllegalStateException.class, () -> trigger.trigger(clock).block(Duration.ofSeconds(10)));
-    assertTrue(e.getMessage().contains("without the event which triggered it"), e.getMessage());
-    assertEquals(0, runs.get());
+  public void actionTriggerWithoutTheTimestampOfItsEventIsRefused() {
+    var action = action(_ -> Mono.just(new InputEvent<>(Answered, null)));
+    assertThrows(NullPointerException.class, () -> new ActionTrigger<>(action, null, EventLog.empty(UUID.randomUUID(), null), null));
   }
 
   /// The exception failed throws is the cause, and isn't changed, as it may be the application's, e.g. a constant

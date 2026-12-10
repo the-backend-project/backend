@@ -7,6 +7,8 @@ import com.github.thxmasj.backend.core.Action.NotRun;
 import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.InputEvent;
+import static java.util.Objects.requireNonNull;
+
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZonedDateTime;
@@ -14,11 +16,11 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 /// An action to run with its data, the log of its entity, and the timestamp of the event which triggered it, from which
-/// its timeout is counted, null until the event is known (see [#triggeredBy])
+/// its timeout is counted, that of the transition triggering the action
 public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, ZonedDateTime triggeredAt) {
 
-  public ActionTrigger(Action<T> action, T data, EventLog eventLog) {
-    this(action, data, eventLog, null);
+  public ActionTrigger {
+    requireNonNull(triggeredAt, "the timestamp of the event which triggered the action");
   }
 
   /// Runs the action, once, and gives its outcome: what it gives within its timeout, counted from the event which
@@ -27,13 +29,8 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
   /// whose timeout has passed already, e.g. as the transaction of its event took that long to be stored, isn't run, so
   /// that its side effect isn't started only to be cancelled: its outcome is that of `failed`, given [NotRun]. Fails
   /// with a [NoOutcomeStored] if `failed` throws or returns null.
-  ///
-  /// Fails with an [IllegalStateException] if the event which triggered the action isn't known, which the state machine
-  /// logs, as any failure of an action it runs.
   public Mono<InputEvent<?>> trigger(Clock clock) {
     return Mono.defer(() -> {
-      if (triggeredAt == null)
-        return Mono.error(new IllegalStateException("The action " + action.name() + " on " + eventLog.entityId() + " was triggered without the event which triggered it, so its timeout can't be counted"));
       Duration remaining = Duration.between(ZonedDateTime.now(clock), triggeredAt.plus(action.timeout()));
       // Not a retry: the action is run at most once. Deferred, so that an action throwing gives the outcome of failed,
       // and subscribed on a thread of its own, after the timeout's timer has started, so that the timeout bounds an
@@ -65,11 +62,6 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
 
   public ActionTrigger<T> withEvent(Event<?> event) {
     return new ActionTrigger<>(action, data, eventLog.withNewEvent(event), triggeredAt);
-  }
-
-  /// The action trigger of the event, whose timestamp its timeout is counted from
-  public ActionTrigger<T> triggeredBy(Event<?> event) {
-    return new ActionTrigger<>(action, data, eventLog, event.timestamp());
   }
 
 }

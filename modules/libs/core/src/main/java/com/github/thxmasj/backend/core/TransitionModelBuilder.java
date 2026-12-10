@@ -511,7 +511,9 @@ public class TransitionModelBuilder<I, T, O> {
               new ActionTrigger<>(
                   action,
                   dataAdapter.apply(d.stepOutput()),
-                  d.inputStep().log()
+                  d.inputStep().log(),
+                  // That of the transition's event, which the action's timeout is counted from
+                  d.inputStep().timestamp()
               )
           )))))
       );
