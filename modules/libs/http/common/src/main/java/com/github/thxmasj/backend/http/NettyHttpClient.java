@@ -39,12 +39,23 @@ public class NettyHttpClient implements HttpClient {
     return fixedHeaderNames;
   }
 
+  /// The fixed headers, e.g. with the access token, are made when the response is subscribed to, as reactor-netty
+  /// adds headers to its client straight away. If no access token could be had, the request isn't sent, which is told
+  /// as an [AccessTokenUnavailableException].
   @Override
   public Mono<HttpResponse<byte[]>> exchange(HttpRequest<byte[]> message) {
+    return Mono.fromSupplier(fixedHeaders)
+        .onErrorMap(AccessTokenUnavailableException::new)
+        .flatMap(fixed -> exchange(message, fixed));
+  }
+
+  private Mono<HttpResponse<byte[]>> exchange(HttpRequest<byte[]> message, Map<String, String> fixed) {
     long t0 = System.nanoTime();
     return nettyHttpClient
-        .headers(h -> message.headers().forEach(h::add))
-        .headers(h -> fixedHeaders.get().forEach(h::add))
+        .headers(h -> {
+          message.headers().forEach(h::add);
+          fixed.forEach(h::add);
+        })
         .request(switch (message.method()) {
           case GET -> HttpMethod.GET;
           case POST -> HttpMethod.POST;

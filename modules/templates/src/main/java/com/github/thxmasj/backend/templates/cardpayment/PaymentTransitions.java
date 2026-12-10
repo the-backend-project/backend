@@ -19,7 +19,7 @@ import static com.github.thxmasj.backend.http.inbox.HttpInbox.InvalidRequestComp
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.RequestCompleted;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.Request;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.InvalidResponseReceived;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.ServiceFoundUnavailable;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.RequestNotSent;
 import static com.github.thxmasj.backend.templates.cardpayment.Identifiers.AcquirerBatchNumberClaimed;
 import static com.github.thxmasj.backend.templates.cardpayment.Identifiers.BatchNumberClaimed;
 import static com.github.thxmasj.backend.templates.cardpayment.Identifiers.MerchantIdClaimed;
@@ -630,7 +630,7 @@ public class PaymentTransitions {
                     ))
                     .trigger(failedAuthorisation.requestDispatched()).withReactive(d -> failedAuthorisation.input(d.t4(), tuple(d.t1(), d.t2()))).on(failedAuthorisation.outbox()).identifiedBy(newEntityId())
                     .output(d -> d.t1().t3()),
-                onEvent(ServiceFoundUnavailable).to(AuthorisationFailed)
+                onEvent(RequestNotSent).to(AuthorisationFailed)
                     .assemble(c -> tuple(
                         c.log().one(PaymentRequestValidated).t1(),
                         c.log().one(PaymentRequestValidated).t2(),
@@ -863,7 +863,7 @@ public class PaymentTransitions {
                 .on(failedRefund.outbox())
                 .identifiedBy(newEntityId())
                 .output(d -> d.t1().t2()),
-            onEvent(ServiceFoundUnavailable).to(anchor)
+            onEvent(RequestNotSent).to(anchor)
                 .assemble(c -> tuple(c.log().one(PaymentRequestValidated), DispatchContext.of(c)))
                 .trigger(failedRefund.requestDispatched()).withReactive(d -> failedRefund.input(d.t2(), d.t1()))
                 .on(failedRefund.outbox())

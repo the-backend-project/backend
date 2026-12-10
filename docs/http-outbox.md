@@ -25,20 +25,20 @@ change causing it, and sending it afterwards. The state machine does this for ev
    transaction fails, nothing is sent.
 2. The same transaction stores a delayed trigger, `TimeoutExpired`, after the inflight timeout of the outbox, and
    the action sending the request.
-3. After the transaction is committed, the action sends the request. Its outcome is fed back to the outbox request as
-   an event, in a transaction of its own: `ResponseReceived` with the response, `ConnectionFailed` if the request wasn't
-   sent, as the connection couldn't be made or its inflight timeout had passed already, `ConnectionDropped` if the
-   connection broke after it was made, e.g. as the other system closed it before the whole response came,
-   `TimeoutExpired` if no response came in time, as the HTTP client timed out or the inflight timeout passed, which
-   cancels the request, or `ExchangeFailed` if the exchange failed otherwise, e.g. as the HTTP client threw an
-   exception. The outbox request moves on by its inflight timeout at the latest. The delayed `TimeoutExpired` is for an
-   instance which stops before the action gives its outcome: whichever is stored first wins, and the other is dropped.
-   A request whose inflight timeout had passed when its transaction was committed, e.g. as the transaction took that
-   long, isn't sent, and its `ConnectionFailed` races the delayed `TimeoutExpired`, which is due already and may be
-   fired first by any instance, so such a request ends up either way. Until then, an event which the state of the
-   outbox request rejects is tried again. So is one which the state of the entity that dispatched it rejects, as long as
-   the dispatch was its last event, if a response may trigger a callback on it, such as the success callback (see
-   [Processing an event](entities.md#processing-an-event)).
+3. After the transaction is committed, the action sends the request. Its outcome is fed back to the outbox request as an
+   event, in a transaction of its own: `ResponseReceived` with the response, `ConnectionFailed` if the connection
+   couldn't be made, `NotSentInTime` if the inflight timeout had passed already before the request was to be sent,
+   `AccessTokenUnavailable` if no access token could be had for it, `ConnectionDropped` if the connection broke after it
+   was made, e.g. as the other system closed it before the whole response came, `TimeoutExpired` if no response came in
+   time, as the HTTP client timed out or the inflight timeout passed, which cancels the request, or `ExchangeFailed` if
+   the exchange failed otherwise, e.g. as the HTTP client threw an exception. The outbox request moves on by its
+   inflight timeout at the latest. The delayed `TimeoutExpired` is for an instance which stops before the action gives
+   its outcome: whichever is stored first wins, and the other is dropped. A request whose inflight timeout had passed
+   when its transaction was committed, e.g. as the transaction took that long, isn't sent, and its `NotSentInTime` races
+   the delayed `TimeoutExpired`, which is due already and may be fired first by any instance, so such a request ends up
+   either way. Until then, an event which the state of the outbox request rejects is tried again. So is one which the
+   state of the entity that dispatched it rejects, as long as the dispatch was its last event, if a response may trigger
+   a callback on it, such as the success callback (see [Processing an event](entities.md#processing-an-event)).
 4. The outbox request triggers an event on the entity which dispatched it, e.g. with the response.
 
 ```mermaid
@@ -60,11 +60,12 @@ know is whether a request whose response never came was received: the instance m
 connection may have broken, or the other system may have handled it without the response getting back. A broken
 connection moves the request on with `ConnectionDropped`, and another failure of the exchange with `ExchangeFailed`. No
 response in time moves it on with `TimeoutExpired`: the outcome of the action, or, if the instance stopped, the delayed
-trigger, fired by any instance. A request which certainly wasn't sent moves on with `ConnectionFailed`: the connection
-couldn't be made, as the host is unknown or unreachable, the connection was refused or the TLS handshake failed, or the
-inflight timeout had passed before the request was to be sent, e.g. as the transaction dispatching it took that long, so
-it wasn't. In the last case the delayed `TimeoutExpired` is due too, and moves the request on instead if it is fired
-first. What happens next is the delivery semantics of the outbox.
+trigger, fired by any instance. A request which certainly wasn't sent moves on with an event which tells why:
+`ConnectionFailed` if the connection couldn't be made, as the host is unknown or unreachable, the connection was refused
+or the TLS handshake failed, `AccessTokenUnavailable` if the `NettyHttpClient` couldn't get an access token for it, or
+`NotSentInTime` if the inflight timeout had passed before the request was to be sent, e.g. as the transaction
+dispatching it took that long. In the last case the delayed `TimeoutExpired` is due too, and moves the request on
+instead if it is fired first. What happens next is the delivery semantics of the outbox.
 
 ## Delivery semantics
 
@@ -87,7 +88,7 @@ different answer to on a new attempt, until it is accepted or its attempts run o
 stateDiagram-v2
     [*] --> InFlight: Request dispatched
     InFlight --> Accepted: Response, accepted
-    InFlight --> Compensating: Connection failed<br>or dropped, timeout<br>or exchange failed,<br>transient rejection<br>or invalid response,<br>attempts available
+    InFlight --> Compensating: Not sent, connection<br>dropped, timeout<br>or exchange failed,<br>transient rejection<br>or invalid response,<br>attempts available
     Compensating --> InFlight: Request redispatched, after the backoff
     InFlight --> Dead: Permanent rejection
     InFlight --> Dead: Attempts exhausted
@@ -118,7 +119,7 @@ The response is parsed by the content parser of the outbox, and the predicates o
 | An invalid response, rejected transiently   | `isRejectedByInvalidResponse`, `isFailureByInvalidResponseTransient` | Retry     |
 | An invalid response, rejected permanently   | `isRejectedByInvalidResponse`, `isFailureByInvalidResponseTransient` is false | `Dead` |
 | An invalid response, not a rejection        | `isRejectedByInvalidResponse` is false | Retry                                   |
-| Connection failed or dropped, no response before the inflight timeout, or the exchange failed otherwise | | Retry |
+| Not sent (connection failed, not sent in time, access token unavailable), connection dropped, no response before the inflight timeout, or the exchange failed otherwise | | Retry |
 
 A retry asks `isAttemptAvailable` with a `RetryContext` of when the request was dispatched, the time now and the number
 of the attempt. If an attempt is available, `backoffAlgorithm` gives the delay until the request is sent again, by a
@@ -196,7 +197,7 @@ An `AtMostOnce` request is sent once. If its outcome is unknown, it stays unknow
 stateDiagram-v2
     [*] --> InFlight: Request dispatched
     InFlight --> Accepted: Response, accepted
-    InFlight --> Failed: Connection failed
+    InFlight --> Failed: Not sent
     InFlight --> Failed: Response, rejected
     InFlight --> Unknown: Connection dropped,<br>timeout or exchange failed
     InFlight --> Unknown: Response, neither accepted nor rejected
@@ -217,23 +218,27 @@ stateDiagram-v2
 | `Unknown`    | The request may or may not have been handled: no response came, or the response doesn't tell             |
 | `RolledBack` | A rollback request is dispatched, to undo the request if it was handled                                   |
 
-A request that wasn't sent is safe to treat as a failure, since it never reached the receiver: the connection failed,
-as the host is unknown or unreachable, the connection was refused or the TLS handshake failed, or the inflight timeout
-had passed before it was to be sent. A connection that drops, a timeout of the HTTP client, which moves the request on
-at once, or a response that doesn't come before the inflight timeout, is not: the receiver may have handled it.
-Neither is any other failure of the exchange, `ExchangeFailed`, which is handled as a timeout, also an exception the
-HTTP client throws rather than giving a `Mono`, as a client may have sent the request before it throws.
+A request that wasn't sent is safe to treat as a failure, since it never reached the receiver: `ConnectionFailed`,
+`NotSentInTime` or `AccessTokenUnavailable` (see [The transactional outbox pattern](#the-transactional-outbox-pattern)).
+A connection that drops, a timeout of the HTTP client, which moves the request on at once, or a response that doesn't
+come before the inflight timeout, is not: the receiver may have handled it. Neither is any other failure of the
+exchange, `ExchangeFailed`, which is handled as a timeout, also an exception the HTTP client throws rather than giving a
+`Mono`, as a client may have sent the request before it throws.
+
+The process is told of all three by the callback `onNotSent`, as it can't do anything else about one than about
+another: the request wasn't handled. Why it wasn't sent is the event of the outbox request, which monitoring shows by
+its type.
 
 A request whose inflight timeout had passed when the transaction dispatching it was committed, e.g. as the transaction
-took that long, isn't sent, so it is `Failed`, unless the delayed `TimeoutExpired`, which is due too, is fired first,
-by any instance. Then it is `Unknown`, with `onMissingResponse`, and a rollback if the outbox has one, although it
-wasn't sent. Which comes first is a race.
+took that long, isn't sent, so it is `Failed` by `NotSentInTime`, unless the delayed `TimeoutExpired`, which is due too,
+is fired first, by any instance. Then it is `Unknown`, with `onMissingResponse`, and a rollback if the outbox has one,
+although it wasn't sent. Which comes first is a race.
 
 Every outcome has a callback, an event triggered on the entity of the process which dispatched the request:
 
 | Outcome                                    | Decided by                            | State      | Callback                   | Default             |
 |--------------------------------------------|---------------------------------------|------------|----------------------------|---------------------|
-| Connection failed, or not sent             |                                       | `Failed`   | `onPeerUnavailable`        | `ServiceFoundUnavailable` |
+| Not sent: connection failed, not sent in time, or access token unavailable | | `Failed`   | `onNotSent`                | `RequestNotSent`    |
 | Connection dropped, the timeout expired, or the exchange failed otherwise | | `Unknown`  | `onMissingResponse`        | `TimeoutExpired`    |
 | A valid response, accepted                 | `isAccepted`                          | `Accepted` | `onSuccess`                | None                |
 | A valid response, rejected                 | `isRejected`                          | `Failed`   | `onFailure`                | None                |

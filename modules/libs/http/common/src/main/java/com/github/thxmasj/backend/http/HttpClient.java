@@ -15,6 +15,15 @@ public interface HttpClient {
     return Set.of();
   }
 
+  /// No access token could be had for the request, e.g. as the token endpoint is unavailable, so it wasn't sent
+  class AccessTokenUnavailableException extends RuntimeException {
+
+    public AccessTokenUnavailableException(Throwable cause) {
+      super("No access token: " + cause, cause);
+    }
+
+  }
+
   /// The connection broke after it was made, e.g. as the peer closed it before the whole response came, so the request
   /// may have been sent and handled. A connection which couldn't be made is a `java.net.ConnectException` instead.
   class ConnectionDroppedException extends RuntimeException {

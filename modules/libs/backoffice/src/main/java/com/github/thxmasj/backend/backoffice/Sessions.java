@@ -341,7 +341,7 @@ final class Sessions {
         .forwarder(forwarder)
         .inflightTimeout(Duration.ofSeconds(10))
         .processType(session)
-        .onPeerUnavailable(TokenRequestFailed)
+        .onNotSent(TokenRequestFailed)
         .onMissingResponse(TokenRequestFailed)
         .onInvalidResponseRejection(TokenRequestFailed)
         .onInvalidResponseUnknown(TokenRequestFailed)

@@ -10,8 +10,10 @@ import static com.github.thxmasj.backend.http.outbox.AtLeastOnce.States.Dead;
 import static com.github.thxmasj.backend.http.outbox.AtLeastOnce.States.InFlight;
 import static com.github.thxmasj.backend.http.outbox.AtLeastOnce.States.Intermediate;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionDropped;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.AccessTokenUnavailable;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ExchangeFailed;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.NotSentInTime;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ResponseReceived;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
 import static com.github.thxmasj.backend.http.outbox.HttpOutboxRequest.toHttpRequest;
@@ -331,6 +333,28 @@ public final class AtLeastOnce<RQ> implements HttpOutboxRequest<RQ> {
     return Map.of(
         InFlight, List.of(
             onEvent(ConnectionFailed).to(Intermediate)
+                .assemble(shape.retry())
+                .when(shape.isAttemptAvailable)
+                .then(
+                    onEvent(shape.eventTypes().retryScheduled()).to(Compensating)
+                        .assembleInput()
+                        .trigger(shape.eventTypes().requestRedispatched()).after(shape.backoffAlgorithm)
+                        .output(),
+                    d -> d
+                )
+                .otherwise(attemptsExhaustedTransition(shape), _ -> null),
+            onEvent(NotSentInTime).to(Intermediate)
+                .assemble(shape.retry())
+                .when(shape.isAttemptAvailable)
+                .then(
+                    onEvent(shape.eventTypes().retryScheduled()).to(Compensating)
+                        .assembleInput()
+                        .trigger(shape.eventTypes().requestRedispatched()).after(shape.backoffAlgorithm)
+                        .output(),
+                    d -> d
+                )
+                .otherwise(attemptsExhaustedTransition(shape), _ -> null),
+            onEvent(AccessTokenUnavailable).to(Intermediate)
                 .assemble(shape.retry())
                 .when(shape.isAttemptAvailable)
                 .then(

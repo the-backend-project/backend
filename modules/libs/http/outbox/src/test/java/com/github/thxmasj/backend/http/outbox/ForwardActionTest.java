@@ -1,7 +1,9 @@
 package com.github.thxmasj.backend.http.outbox;
 
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionDropped;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.AccessTokenUnavailable;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionFailed;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.NotSentInTime;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ExchangeFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,6 +48,13 @@ public class ForwardActionTest {
     assertEquals(ConnectionFailed, outcome(_ -> Mono.error(new ConnectException("Connection refused"))).eventType());
   }
 
+  /// A request for which no access token could be had isn't sent
+  @Test
+  public void missingAccessTokenGivesAccessTokenUnavailable() {
+    var outcome = outcome(_ -> Mono.error(new HttpClient.AccessTokenUnavailableException(new IllegalStateException("No token"))));
+    assertEquals(AccessTokenUnavailable, outcome.eventType());
+  }
+
   /// The request may have been sent and handled, unlike one whose connection failed
   @Test
   public void droppedConnectionGivesConnectionDropped() {
@@ -74,13 +83,13 @@ public class ForwardActionTest {
   }
 
   /// A request whose inflight timeout had passed before it could be sent, e.g. as the transaction dispatching it took
-  /// that long, isn't sent, so it is as one whose connection failed: certainly not handled
+  /// that long, isn't sent: certainly not handled
   @Test
-  public void requestNotSentAsTheInflightTimeoutHadPassedGivesConnectionFailed() {
+  public void requestNotSentAsTheInflightTimeoutHadPassedGivesNotSentInTime() {
     var sent = new AtomicBoolean();
     var clock = Clock.systemUTC();
     var outcome = outcome(_ -> {sent.set(true); return Mono.empty();}, ZonedDateTime.now(clock).minus(inflightTimeout), clock);
-    assertEquals(ConnectionFailed, outcome.eventType());
+    assertEquals(NotSentInTime, outcome.eventType());
     assertFalse(sent.get());
   }
 

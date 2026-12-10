@@ -454,7 +454,7 @@ public class HttpInboxTest {
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
         .inflightTimeout(Duration.ofSeconds(10))
         .processType(Lamp)
-        .onPeerUnavailable(ExternalProcessingCompleted)
+        .onNotSent(ExternalProcessingCompleted)
         .onMissingResponse(ExternalProcessingCompleted)
         .onInvalidResponseRejection(ExternalProcessingCompleted)
         .onInvalidResponseUnknown(ExternalProcessingCompleted)
