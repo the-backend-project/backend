@@ -1,28 +1,47 @@
 ---
 name: fix
-description: Start work on a GitHub issue. Use when the user says "Fix #N" (or invokes /fix N) — assigns the issue to the user and moves it to In Progress on the project board (if they have write access), names the branch of the worktree it was started in after the issue and bases it on main, or, if the issue was worked on before, asks once whether to continue that work or start over, asks for confirmation of the plan unless the task is trivial, brings the documentation in line with the change, syncs with main, and opens a PR when the fix is complete.
+description: Start work on a GitHub issue of the repository of the-backend-project that the checkout belongs to. Use when the user says "Fix #N" (or invokes /fix N) — assigns the issue to the user and moves it to In Progress on the project board (if they have write access), names the branch of the worktree it was started in after the issue and bases it on main, or, if the issue was worked on before, asks once whether to continue that work or start over, asks for confirmation of the plan unless the task is trivial, brings the documentation in line with the change, syncs with main, and opens a PR when the fix is complete.
 argument-hint: <issue-number>
 ---
 
 Start work on the issue whose number the user gave, as in `/fix N` or "Fix #N". Below, N
 stands for that number.
 
-The repo is `the-backend-project/backend`; the board is
-org project 1 ("The Backend"). The skill works for anyone who runs it with their own
-`gh` login. Find out once what the user can do:
+The skill works on any repository of the organization `the-backend-project`, the
+one whose checkout it runs in; the board is the organization's project 1 ("The
+Backend"), shared by all its repositories. The skill works for anyone who runs it
+with their own `gh` login. Find out once which repository it is and what the user
+can do:
 
 ```sh
-gh repo view the-backend-project/backend --json viewerPermission --jq .viewerPermission
 git remote -v
 ```
 
+The remote whose URL points to `github.com/the-backend-project/<name>` is `<base>`
+below (usually `origin`, or `upstream` in a fork), and `the-backend-project/<name>`
+is `<repo>`. If no remote points to the organization, the checkout is a fork: look
+up the repository it was forked from with
+`gh repo view <fork-owner>/<fork-name> --json parent --jq '.parent.owner.login + "/" + .parent.name'`,
+with the fork's owner and name from `git remote -v`, and add it as `upstream`:
+`git remote add upstream https://github.com/<repo>.git`. Then:
+
+```sh
+gh repo view <repo> --json viewerPermission --jq .viewerPermission
+```
+
+Write the repository's name into each command in place of `<repo>`, as in
+`gh repo view the-backend-project/backend ...`, rather than keeping it in a shell
+variable (see step 4).
+
 - With `WRITE`, `MAINTAIN` or `ADMIN` the user can assign the issue, move it on the
-  board and push branches to the repo. `<base>` below is the remote that points to
-  `the-backend-project/backend` (usually `origin`), and branches are pushed there too.
-- With less, the user works from a fork: skip steps 3 and 4 and say so. `<base>` is
-  the remote that points to `the-backend-project/backend` (usually `upstream`; add it
-  with `git remote add upstream https://github.com/the-backend-project/backend.git` if
-  it is missing), and branches are pushed to the fork (usually `origin`).
+  board and push branches to the repo. Branches are pushed to `<base>`.
+- With less, the user works from a fork: skip steps 3 and 4 and say so. Branches
+  are pushed to the fork (usually `origin`).
+
+Some steps name files, scripts and skills that only some repositories have, such as
+`backend`'s `docs/modules.md` or `/serve-docs`. Follow those steps where the
+repository has what they name, and skip them where it doesn't. The repository's
+`AGENTS.md`, where there is one, says how to build and test it.
 
 1. **Check that you were started in a worktree.** The skill doesn't create
    worktrees: the user creates one, by hand or with the worktree option of
@@ -40,7 +59,8 @@ git remote -v
    each issue needs a directory of its own so that several can be worked on at
    the same time. Ask them to start you again in a worktree, created with Air's
    worktree option or by hand from the main checkout, in a directory outside it
-   (see docs/coding-agents.md, "Worktrees"):
+   (see "Worktrees" in
+   https://the-backend-project.github.io/backend/coding-agents/#worktrees):
 
    ```sh
    git fetch <base>
@@ -73,11 +93,11 @@ git remote -v
    git fetch --all --prune
    git worktree list
    git branch --all --list '*issue-N-*'
-   gh issue view N --repo the-backend-project/backend --json closedByPullRequestsReferences --jq '.closedByPullRequestsReferences[].number'
+   gh issue view N --repo <repo> --json closedByPullRequestsReferences --jq '.closedByPullRequestsReferences[].number'
    ```
 
    For each pull request it prints, look up its state:
-   `gh pr view <number> --repo the-backend-project/backend --json url,state,isDraft,headRefName,reviewDecision,updatedAt`.
+   `gh pr view <number> --repo <repo> --json url,state,isDraft,headRefName,reviewDecision,updatedAt`.
 
    - If nothing turns up, this is a fresh start: go on.
    - If the worktree you are in is already on a branch for the issue, the user
@@ -103,7 +123,7 @@ git remote -v
      branches or pull requests.
 
 2. **Read the issue:**
-   `gh issue view N --json number,title,body,state,comments,assignees`.
+   `gh issue view N --repo <repo> --json number,title,body,state,comments,assignees`.
    If it is closed, stop and tell the user. If anyone other than the user `gh` is
    logged in as (`gh api user --jq .login`) is assigned, such as another person or
    another agent's account, someone may already be working on it: stop and ask the
@@ -119,14 +139,14 @@ git remote -v
    session wasn't named and why. Outside Air, skip this.
 
 3. **Assign it** to the user `gh` is logged in as:
-   `gh issue edit N --add-assignee @me`
+   `gh issue edit N --repo <repo> --add-assignee @me`
 
 4. **Move it to In Progress.** `item-add` is idempotent and returns the existing
    item if the issue is already on the board. It prints the item's id:
 
    ```sh
    gh project item-add 1 --owner the-backend-project \
-     --url https://github.com/the-backend-project/backend/issues/N --format json --jq .id
+     --url https://github.com/<repo>/issues/N --format json --jq .id
    ```
 
    Then run a separate command that sets the item's Status, with the printed id in
@@ -200,7 +220,7 @@ git remote -v
      resolve any conflicts.
 
    Do all the remaining steps in this worktree: edit files under its path and
-   run git, Maven and the docs build there.
+   run git, the build and the docs build there.
 
    Don't rely on IntelliJ's MCP tools (`intellij`) for the code in the worktree.
    They only work on projects open in the IDE, and nothing opens a worktree as a
@@ -217,7 +237,7 @@ git remote -v
    from scratch: read the commits on the branch (`git log <base>/main..HEAD`),
    and, if there is a pull request, its description, its review comments and
    unresolved review threads, and its checks (`gh pr checks <number> --repo
-   the-backend-project/backend`). Tell the user what is done and what is left,
+   <repo>`). Tell the user what is done and what is left,
    and go on without asking for confirmation, unless what is left is bigger or
    different than the issue and the earlier work suggest.
 
@@ -238,8 +258,9 @@ git remote -v
    If the work turns out to be bigger or different than planned, stop and confirm
    the new plan before continuing.
 
-   An issue labelled `dependencies` lists newer versions of dependencies and
-   plugins, found daily by the Dependency updates workflow. Look for updates again
+   In a repository with a Dependency updates workflow, such as `backend`, an issue
+   labelled `dependencies` lists newer versions of dependencies and
+   plugins, found daily by that workflow. Look for updates again
    with the versions plugin (see `AGENTS.md`), since the list may be out of date,
    and plan to update them all, except those the issue says are ignored. Raising
    a dependency or plugin to a new major version, or one that needs code changes,
@@ -257,8 +278,10 @@ git remote -v
    the diff from there (`git diff --cached <merge-base>`), with the printed
    commit in place of `<merge-base>`. A diff against `<base>/main` itself would
    also show what landed on main since, reversed, as a fetch in any worktree
-   moves it. Read the diff against the rules in `docs/modules.md`, which
-   `AGENTS.md` points to:
+   moves it. Read the diff against the repository's architecture rules, such as
+   those in `backend`'s `docs/modules.md`, which its `AGENTS.md` points to, with
+   questions like these (the examples are `backend`'s, a Java code base with
+   modules):
 
    - Does a layer speak of the concepts of the layer below, such as tables, SQL,
      keys, drivers or HTTP clients in the state machine? Look for names leaking as
@@ -281,18 +304,21 @@ git remote -v
 
    - Look up what the change touches (`git diff <merge-base> --stat`, with the
      merge base found again as in step 7, since merging main moves it) and grep
-     `docs/*.md`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md` and the Javadoc of the touched public types for the
-     classes, methods, configuration, endpoints, tables and behaviour involved.
+     the repository's documentation, such as `docs/*.md`, `README.md`,
+     `CONTRIBUTING.md`, `AGENTS.md` and the API documentation (Javadoc in `backend`)
+     of the touched public types, for the classes, methods, configuration,
+     endpoints, tables and behaviour involved.
    - Fix whatever the change made wrong or out of date, including code samples,
      names and defaults that were renamed or removed. Document new behaviour that
      users of the library need to know about, on the page that already covers that
-     area. A new page also needs an entry in `nav` in `zensical.toml`.
-   - If the docs changed, do a strict build like CI with `/serve-docs --build` and
-     fix any warnings.
-   - If a diagram is new or changed, a Mermaid diagram in the Markdown or one that
-     `doc-diagrams` generates into `docs/images`, render it with
-     `bin/render-diagram.sh` and look at the PNG before asking the user to review it,
-     as `AGENTS.md` describes.
+     area. A new page also needs an entry in the site's navigation, if there is a
+     site, such as `nav` in `backend`'s `zensical.toml`.
+   - If the docs changed and the repository builds a site from them, do a strict
+     build like CI, with `/serve-docs --build` in `backend`, and fix any warnings.
+   - If a diagram is new or changed, such as a Mermaid diagram in the Markdown, or
+     one that `doc-diagrams` generates into `docs/images` in `backend`, look at it
+     before asking the user to review it, as `AGENTS.md` describes, with
+     `bin/render-diagram.sh` where the repository has it.
 
    Commit the documentation together with the change it describes. In the PR
    description, name the pages that were updated, or say why no documentation
@@ -316,7 +342,7 @@ git remote -v
 
     ```sh
     git push -u origin issue-N-<slug>
-    gh pr create --repo the-backend-project/backend --title "<what the change does>" --body-file - <<'EOF'
+    gh pr create --repo <repo> --title "<what the change does>" --body-file - <<'EOF'
     Closes #N. ...
     EOF
     ```
@@ -333,12 +359,12 @@ git remote -v
 
     When continuing earlier work that already has an open pull request, pushing
     the branch updates it: don't open another one, but update its title and
-    description, with `gh pr edit <number> --repo the-backend-project/backend
+    description, with `gh pr edit <number> --repo <repo>
     --body-file -`, if the change has grown. If it was a draft and the fix is
     now complete, mark it ready with `gh pr ready <number> --repo
-    the-backend-project/backend`. When the user chose to start over, close the
+    <repo>`. When the user chose to start over, close the
     earlier pull request, if it is still open, once the new one is open:
-    `gh pr close <earlier-number> --repo the-backend-project/backend --comment
+    `gh pr close <earlier-number> --repo <repo> --comment
     "Superseded by #<new-number>."`. Leave its branch and worktree to the user.
 
     Tell the user the PR's URL and the absolute path of the worktree, since this is the

@@ -11,8 +11,9 @@ each on its own issue. The agents follow the project's conventions in
 A skill is a set of instructions that an agent follows for a kind of task. The skill
 [`/fix`](https://github.com/the-backend-project/backend/tree/main/.agents/skills/fix) takes issue N from the
 [project board](https://github.com/orgs/the-backend-project/projects/1) to a pull request: run `/fix N`, or say
-"Fix #N". The agent assigns the issue to you, moves it to In Progress, names the branch after the issue, presents its
-plan, makes the change with its tests and documentation, and opens a pull request that closes the issue.
+"Fix #N". It works on the issues of any repository of the organization that has the skill, the one whose checkout
+the agent runs in. The agent assigns the issue to you, moves it to In Progress, names the branch after the issue,
+presents its plan, makes the change with its tests and documentation, and opens a pull request that closes the issue.
 [Working on issues with a coding agent](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#working-on-issues-with-a-coding-agent)
 describes the steps in detail, and what the skill needs, such as the GitHub CLI.
 
