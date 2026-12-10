@@ -495,11 +495,15 @@ public class TransitionModelBuilder<I, T, O> {
 
     /// @throws NullPointerException     if the timeout of the action is null
     /// @throws IllegalArgumentException if the timeout of the action isn't positive, as every action gives an outcome
-    ///                                  within it
+    ///                                  within it, or is longer than [Action#MAX_TIMEOUT], which the timer of the
+    ///                                  action can't count
     public WithAction {
       requireNonNull(action.timeout(), () -> "The timeout of the action " + action.name() + " is null");
-      if (!action.timeout().isPositive())
-        throw new IllegalArgumentException("The timeout of the action " + action.name() + " is " + action.timeout() + ", but must be positive");
+      if (!action.timeout().isPositive() || action.timeout().compareTo(Action.MAX_TIMEOUT) > 0)
+        throw new IllegalArgumentException(
+            "The timeout of the action " + action.name() + " is " + action.timeout()
+                + ", but must be positive and at most " + Action.MAX_TIMEOUT
+        );
     }
 
     public TransitionModelBuilder<I, T, O> with(Function<T, I1> dataAdapter) {

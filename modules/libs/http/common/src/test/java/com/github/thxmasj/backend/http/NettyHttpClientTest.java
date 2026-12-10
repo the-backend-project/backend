@@ -51,6 +51,30 @@ public class NettyHttpClientTest {
     assertEquals(1, fetches.get());
   }
 
+  /// A supplier which blocks is given up on shortly before the time the request may wait has passed, as an
+  /// [AccessTokenSupplier] is, so that the request of an action is told as one not sent within its timeout
+  @Test
+  public void requestGivesUpOnABlockingSupplierBeforeItMayWaitNoLonger() {
+    var client = new NettyHttpClient(new NettyHttpClientBuilder().build(), () -> {
+      try {
+        Thread.sleep(5000);
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+      }
+      return "late";
+    });
+    var maxWait = Duration.ofMillis(1500);
+    long start = System.nanoTime();
+    var e = assertThrows(
+        RuntimeException.class,
+        () -> client.exchange(new HttpRequest<>(Method.GET, URI.create("http://127.0.0.1:1/")), maxWait)
+            .block(Duration.ofSeconds(10))
+    );
+    assertInstanceOf(HttpClient.AccessTokenUnavailableException.class, e, () -> e.toString());
+    var waited = Duration.ofNanos(System.nanoTime() - start);
+    assertTrue(waited.compareTo(maxWait) < 0, "Gave up after the time it may wait: " + waited);
+  }
+
   /// A request waits for the first token until shortly before the time it may wait has passed, and then isn't sent, so
   /// that the request of an action is told as one not sent within its timeout rather than one which timed out
   @Test
@@ -93,7 +117,7 @@ public class NettyHttpClientTest {
     }
   }
 
-  /// An expired token is no token, e.g. as fetching a new one failed, whether it is asked for with or without waiting
+  /// An expired token is no token, e.g. as fetching a new one failed
   @Test
   public void expiredAccessTokenIsNotGiven() {
     var now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
@@ -113,7 +137,55 @@ public class NettyHttpClientTest {
       assertEquals("t0ken", supplier.current());
       now.set(now.get().plus(Duration.ofHours(1)));
       assertThrows(AccessTokenSupplier.AccessFailed.class, supplier::current);
-      assertThrows(AccessTokenSupplier.AccessFailed.class, supplier::get);
+      assertThrows(AccessTokenSupplier.AccessFailed.class, () -> supplier.token(Duration.ZERO).block());
     }
   }
+
+  /// A token endpoint which gives `first`, which expires in 11 s, so that it is fetched again after 1 s, and then
+  /// `second`, which doesn't expire within the test
+  private static HttpClient refreshingTokenEndpoint() {
+    var fetches = new AtomicInteger();
+    return (_, _) -> Mono.fromSupplier(() -> fetches.getAndIncrement() == 0
+        ? "{\"access_token\":\"first\",\"expires_in\":11}"
+        : "{\"access_token\":\"second\",\"expires_in\":3600}"
+    ).map(body -> new HttpResponse<>(200, "OK", Headers.of(), body.getBytes()));
+  }
+
+  /// A clock which stands still until moved
+  private static Clock movable(AtomicReference<Instant> now) {
+    return new Clock() {
+      public ZoneId getZone() {return ZoneOffset.UTC;}
+      public Clock withZone(ZoneId zone) {return this;}
+      public Instant instant() {return now.get();}
+    };
+  }
+
+  /// A request whose token has expired, as the endpoint is slow to give the next one, waits for it, without blocking
+  @Test
+  public void requestWaitsForTheNextTokenWhenTheLastOneHasExpired() {
+    var now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
+    try (var supplier = new AccessTokenSupplier.Builder(refreshingTokenEndpoint(), URI.create("http://localhost/token"))
+        .clientCredentials("id", "secret")
+        .clock(movable(now))
+        .build()) {
+      assertEquals("first", supplier.token(Duration.ofSeconds(5)).block());
+      now.set(now.get().plusSeconds(20));
+      assertEquals("second", supplier.token(Duration.ofSeconds(5)).block(Duration.ofSeconds(10)));
+    }
+  }
+
+  /// So does a caller of `get`, by blocking
+  @Test
+  public void getWaitsForTheNextTokenWhenTheLastOneHasExpired() {
+    var now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
+    try (var supplier = new AccessTokenSupplier.Builder(refreshingTokenEndpoint(), URI.create("http://localhost/token"))
+        .clientCredentials("id", "secret")
+        .clock(movable(now))
+        .build()) {
+      assertEquals("first", supplier.get());
+      now.set(now.get().plusSeconds(20));
+      assertEquals("second", supplier.get());
+    }
+  }
+
 }

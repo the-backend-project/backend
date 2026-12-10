@@ -35,8 +35,11 @@ class ExchangeFailuresTest {
   @Test
   void failureTheClientTellsIsBeforeSendingIsAConnectException() {
     var clients = new IllegalStateException("No connection");
-    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(clients, t -> t == clients));
-    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new RuntimeException(clients), t -> t == clients));
+    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(clients, t -> t == clients, false));
+    assertInstanceOf(
+        ConnectException.class,
+        ExchangeFailures.classified(new RuntimeException(clients), t -> t == clients, false)
+    );
     assertSame(clients, classified(clients));
   }
 
@@ -45,10 +48,13 @@ class ExchangeFailuresTest {
   /// the request may have been sent.
   @Test
   void failureOfNettyBeforeTheRequestCouldBeSentIsAConnectException() {
-    assertInstanceOf(ConnectException.class, NettyHttpClient.classified(new NotSslRecordException("not an SSL/TLS record")));
-    assertInstanceOf(ConnectException.class, NettyHttpClient.classified(new RuntimeException(new NotSslRecordException("not an SSL/TLS record"))));
-    assertInstanceOf(ConnectException.class, NettyHttpClient.classified(new PoolAcquireTimeoutException(Duration.ofSeconds(45))));
-    assertInstanceOf(ConnectException.class, NettyHttpClient.classified(new PoolAcquirePendingLimitException(10)));
+    var notTls = new NotSslRecordException("not an SSL/TLS record");
+    assertInstanceOf(ConnectException.class, NettyHttpClient.classified(notTls, false));
+    assertInstanceOf(ConnectException.class, NettyHttpClient.classified(new RuntimeException(notTls), false));
+    var acquireTimeout = new PoolAcquireTimeoutException(Duration.ofSeconds(45));
+    assertInstanceOf(ConnectException.class, NettyHttpClient.classified(acquireTimeout, false));
+    var pendingLimit = new PoolAcquirePendingLimitException(10);
+    assertInstanceOf(ConnectException.class, NettyHttpClient.classified(pendingLimit, false));
   }
 
   /// Netty wraps some of the failures before the request could be sent
@@ -57,6 +63,19 @@ class ExchangeFailuresTest {
     // As in Netty's DecoderException, which is a RuntimeException
     assertInstanceOf(ConnectException.class, classified(new RuntimeException(new SSLHandshakeException("Certificate unknown"))));
     assertInstanceOf(ConnectException.class, classified(new IOException(new UnknownHostException("unknown.invalid"))));
+  }
+
+  /// A handshake after the request was started, e.g. of TLS 1.3 post-handshake client authentication, which a server
+  /// may ask for once it has the request, comes after the request may have been handled
+  @Test
+  void failedHandshakeAfterTheRequestWasStartedIsADroppedConnection() {
+    var handshake = new SSLHandshakeException("Certificate required");
+    assertInstanceOf(ConnectionDroppedException.class, ExchangeFailures.classified(handshake, _ -> false, true));
+    assertInstanceOf(
+        ConnectionDroppedException.class,
+        ExchangeFailures.classified(new IOException(handshake), _ -> false, true)
+    );
+    assertInstanceOf(ConnectionDroppedException.class, NettyHttpClient.classified(handshake, true));
   }
 
   @Test
@@ -76,7 +95,7 @@ class ExchangeFailuresTest {
 
   /// As for a client without failures of its own before sending
   private static Throwable classified(Throwable failure) {
-    return ExchangeFailures.classified(failure, _ -> false);
+    return ExchangeFailures.classified(failure, _ -> false, false);
   }
 
 }

@@ -125,7 +125,8 @@ Every accepted event is a line of JSON, here an outbox request which is given up
   so its entity waits for an event which doesn't come, unless a delayed trigger moves it on (see
   [actions](entities.md#processing-an-event)). The line has the entity type, entity id and correlation id, and the name
   of the action in `action`, but no `eventType` or `eventNumber`, as no event was stored. The message ends with the
-  failure, which may have data.
+  failure, which may have data, except for a rejected outcome, which is described as a rejected trigger is, without the
+  message of the rejection.
 * **A failure to process a delayed trigger** is written as a line of severity `ERROR` with only `time`, `severity`
   and `message`, as there is no event to tell about. The message is the failure as it is, which may have data, e.g.
   the parameters of a query which failed. The worker tries again. If the transition of the delayed event failed, it

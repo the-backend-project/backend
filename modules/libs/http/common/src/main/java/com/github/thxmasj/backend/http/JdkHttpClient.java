@@ -18,7 +18,9 @@ import reactor.core.publisher.Mono;
 ///
 /// A connection which can't be made is told the outbox as a [ConnectException], as the outbox treats it as a request
 /// never sent (see [ExchangeFailures]). A response which doesn't come in time is told as a [TimeoutException], and a
-/// connection which broke after it was made as a [ConnectionDroppedException], as [NettyHttpClient] does.
+/// connection which broke after it was made as a [ConnectionDroppedException], as [NettyHttpClient] does. So is a
+/// failed TLS handshake, unlike with [NettyHttpClient], as this client doesn't tell whether the request was started
+/// before it, e.g. by a renegotiation.
 public final class JdkHttpClient implements HttpClient {
 
   private static final Duration timeout = Duration.ofSeconds(10);
@@ -53,7 +55,9 @@ public final class JdkHttpClient implements HttpClient {
         .onErrorMap(HttpConnectTimeoutException.class, e -> (ConnectException) new ConnectException(e.getMessage()).initCause(e))
         // After the connect timeout, which is a timeout too
         .onErrorMap(HttpTimeoutException.class, e -> new TimeoutException(Duration.ofNanos(System.nanoTime() - sent.get()), e))
-        .onErrorMap(failure -> ExchangeFailures.classified(failure, _ -> false));
+        // The JDK's client doesn't tell whether it started writing the request, so a failed TLS handshake is taken to
+        // be one after it was, e.g. of a renegotiation, which the request may have been handled before
+        .onErrorMap(failure -> ExchangeFailures.classified(failure, _ -> false, true));
   }
 
   /// The headers of a response, with every value of a name, cleaned up as [Headers#ofResponseEntries(List)] does.

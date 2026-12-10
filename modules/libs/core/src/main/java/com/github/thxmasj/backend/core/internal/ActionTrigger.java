@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
+import reactor.core.Exceptions;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
@@ -61,18 +62,25 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
     });
   }
 
-  /// The outcome of [Action#failed] for the failure, or a [NoOutcomeStored] if it throws or returns null. The action's
-  /// failure is told by its class only, here and in the [NoOutcomeStored], as its message may have data, e.g. the URI of
-  /// a request, with its query and user info.
+  /// The outcome of [Action#failed] for the failure, or a [NoOutcomeStored] if it throws, returns null or gives an
+  /// outcome without an event type. The action's failure is told by its class only, here and in the [NoOutcomeStored],
+  /// as its message may have data, e.g. the URI of a request, with its query and user info.
   private Mono<InputEvent<?>> failed(Throwable e) {
     String failure = e.getClass().getName();
-    return Mono.<InputEvent<?>>fromSupplier(() -> action.failed(e))
-        .doOnNext(outcome -> Debug.log("The action " + action.name() + " on " + eventLog.entityId() + " gave no outcome, so it is " + outcome.eventType().name() + ", that of its failure, a " + failure))
-        .switchIfEmpty(Mono.error(() -> new NoOutcomeStored(action, e, null)))
-        .onErrorResume(
-            f -> !(f instanceof NoOutcomeStored),
-            f -> Mono.error(new NoOutcomeStored(action, e, f))
-        );
+    InputEvent<?> outcome;
+    try {
+      outcome = action.failed(e);
+    } catch (Throwable f) {
+      Exceptions.throwIfJvmFatal(f);
+      return Mono.error(NoOutcomeStored.threw(action, e, f));
+    }
+    if (outcome == null)
+      return Mono.error(NoOutcomeStored.returnedNull(action, e));
+    if (outcome.eventType() == null)
+      return Mono.error(NoOutcomeStored.withoutEventType(action, e));
+    Debug.log("The action " + action.name() + " on " + eventLog.entityId() + " gave no outcome, so it is "
+        + outcome.eventType().name() + ", that of its failure, a " + failure);
+    return Mono.just(outcome);
   }
 
   public ActionTrigger<T> withEvent(Event<?> event) {

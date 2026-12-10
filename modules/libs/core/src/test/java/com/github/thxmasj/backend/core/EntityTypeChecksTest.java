@@ -79,6 +79,26 @@ public class EntityTypeChecksTest {
     assertTrue(e.getMessage().contains("The timeout of the action Instant is PT0S, but must be positive"), e.getMessage());
   }
 
+  /// A timeout too long for the timer of the action to count, e.g. one meant as never, is refused rather than fail
+  /// when the action is triggered, with no outcome
+  @Test
+  public void aTransitionTriggeringAnActionWithATimeoutTooLongCantBeCreated() {
+    Action<Void> forever = new Action<>() {
+      @Override public String name() {return "Forever";}
+      @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {
+        return reactor.core.publisher.Mono.empty();
+      }
+      @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Retried, null);}
+      @Override public Duration timeout() {return Duration.ofSeconds(Long.MAX_VALUE);}
+    };
+    var broken = EntityType.of("Forever", UUID.fromString("2c5f0a4e-8d1b-4f6a-9c3e-7b2d1e0f4a32"), () -> Map.of(
+        Begin,
+        List.of(onEvent(Requested).to(States.Accepted).assembleInput().trigger(forever).with(d -> d).output(d -> d))
+    ));
+    var e = assertThrows(IllegalArgumentException.class, () -> EntityTypeChecks.check(List.of(broken)));
+    assertTrue(e.getMessage().contains("but must be positive and at most " + Action.MAX_TIMEOUT), e.getMessage());
+  }
+
   /// Two event types of an entity type with the same id are refused, as its event log and its transitions tell its
   /// event types apart by their ids, while event types of different entity types may have the same id
   @Test

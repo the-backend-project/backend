@@ -109,6 +109,25 @@ public class JsonLinesListenerTest {
     );
   }
 
+  /// An outcome the entity's state rejects is written as the rejection lines write it, without the value of the index
+  /// key of an unknown entity, which may be personal data
+  @Test
+  public void anActionWhoseOutcomeWasRejectedIsWrittenWithoutTheKey() {
+    UUID id = UUID.fromString("2c7e4a1b-8d3f-4e6a-9b2c-5d1e7f3a8b4f");
+    listener.actionFailed("SYS-1", Notification, id, "Notify",
+        new RejectedEvent(Notified, new UnknownEntity(Customer, Email, "alice@example.com")));
+
+    assertEquals(1, lines.size());
+    assertFalse(lines.getFirst().contains("alice"), lines.getFirst());
+    assertTrue(
+        ((String) parse(lines.getFirst()).get("message")).endsWith(
+            "gave no outcome which was stored: [Notified] on [Customer]/<no entity id> rejected (UnknownEntity)"
+                + " for state [<no current state>]"
+        ),
+        lines.getFirst()
+    );
+  }
+
   private static final EntityType Notification = EntityType.of("Notification", UUID.fromString("2c7e4a1b-8d3f-4e6a-9b2c-5d1e7f3a8b40"), Map::of);
   private static final EntityType Customer = EntityType.of("Customer", UUID.fromString("2c7e4a1b-8d3f-4e6a-9b2c-5d1e7f3a8b41"), Map::of);
   private static final EventType<Void, Void> TimeoutExpired = EventType.of("Timeout expired", UUID.fromString("2c7e4a1b-8d3f-4e6a-9b2c-5d1e7f3a8b42"));

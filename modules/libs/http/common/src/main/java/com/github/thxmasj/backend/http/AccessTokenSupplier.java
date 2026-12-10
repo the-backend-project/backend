@@ -36,8 +36,9 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
     return thread;
   });
   private final Clock clock;
-  /// Completed when the first token is fetched
-  private final CompletableFuture<Void> fetched = new CompletableFuture<>();
+  /// Completed when the next token is fetched, and then replaced by a new one, so that a request without a token which
+  /// can be used, as none is fetched yet or the one fetched last has expired, can wait for the next one
+  private final AtomicReference<CompletableFuture<Void>> nextFetched = new AtomicReference<>(new CompletableFuture<>());
 
   private boolean shutDown;
 
@@ -98,23 +99,41 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
       return;
     }
     cachedToken.set(token);
-    fetched.complete(null);
+    // After the token is set, so that a waiter which read the future before finds either the token or its completion
+    nextFetched.getAndSet(new CompletableFuture<>()).complete(null);
     scheduleFetch(Duration.between(clock.instant(), token.expiry().minusSeconds(10)));
   }
 
-  /// The token fetched last, waiting without blocking for the first one to be fetched, for at most the time given, e.g.
-  /// what is left of the timeout of a request, so that one which can't be sent for want of a token is told so in time
+  /// The token fetched last, if it hasn't expired, or else the next one fetched, waited for without blocking for at
+  /// most the time given, e.g. what is left of the timeout of a request, so that one which can't be sent for want of a
+  /// token is told so in time. A token is waited for both before the first one is fetched and while one which has
+  /// expired is fetched again.
   ///
-  /// @param maxWait how long to wait for the first token, if none is fetched yet
-  /// @return the token, or an [AccessFailed] if none was fetched in time, or the one fetched last has expired, as
-  ///         fetching a new one failed
+  /// @param maxWait how long to wait for a token, if there is none which can be used
+  /// @return the token, or an [AccessFailed] if none was fetched in time
   public Mono<String> token(Duration maxWait) {
-    if (fetched.isDone() || !maxWait.isPositive())
-      return Mono.fromCallable(this::current);
-    // A future of its own, so that cancelling the wait doesn't cancel the fetch
-    return Mono.fromFuture(fetched.thenApply(_ -> true))
-        .timeout(maxWait, Mono.error(() -> new AccessFailed("No access token fetched from " + url + " within " + maxWait)))
-        .then(Mono.fromCallable(this::current));
+    return Mono.defer(() -> {
+      // Read before the token, so that a token fetched in between completes it
+      CompletableFuture<Void> next = nextFetched.get();
+      String token = usable();
+      if (token != null)
+        return Mono.just(token);
+      if (!maxWait.isPositive())
+        return Mono.fromCallable(this::current);
+      // A future of its own, so that cancelling the wait doesn't cancel the fetch
+      return Mono.fromFuture(next.thenApply(_ -> true))
+          .timeout(
+              maxWait,
+              Mono.error(() -> new AccessFailed("No access token fetched from " + url + " within " + maxWait))
+          )
+          .then(Mono.fromCallable(this::current));
+    });
+  }
+
+  /// The token fetched last, or null if none is fetched yet or it has expired
+  private String usable() {
+    AccessToken token = cachedToken.get();
+    return token != null && clock.instant().isBefore(token.expiry()) ? token.token() : null;
   }
 
   /// The token fetched last, at once, without waiting for one to be fetched
@@ -130,19 +149,22 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
     return token.token();
   }
 
-  /// The token fetched last, waiting up to 10 seconds for the first one to be fetched, as [#current()] gives it
+  /// The token fetched last, if it hasn't expired, or else the next one fetched, waited for for up to 10 seconds
   ///
-  /// @throws AccessFailed if no token was fetched in time, or the one fetched last has expired, as fetching a new one
-  ///                      failed
+  /// @throws AccessFailed if no token was fetched in time
   @Override
   public String get() {
+    CompletableFuture<Void> next = nextFetched.get();
+    String token = usable();
+    if (token != null)
+      return token;
     long t0 = System.currentTimeMillis();
     try {
-      fetched.get(10, TimeUnit.SECONDS);
+      next.get(10, TimeUnit.SECONDS);
     } catch (TimeoutException e) {
       throw new AccessFailed("No access token available from " + url);
     } catch (ExecutionException e) {
-      // Unreachable, as fetched is only ever completed normally, but Future.get declares it
+      // Unreachable, as the future is only ever completed normally, but Future.get declares it
       throw new IllegalStateException(e);
     } catch (InterruptedException e) {
       throw new AccessFailed(

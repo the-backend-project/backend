@@ -106,7 +106,8 @@ public class JsonLinesListener implements Listener {
     Map<String, Object> line = line(
         clock.instant(),
         Severity.Error,
-        "The action " + action + " on " + entityType.name() + " " + entityId + " gave no outcome which was stored: " + failure
+        "The action " + action + " on " + entityType.name() + " " + entityId + " gave no outcome which was stored: "
+            + (failure instanceof StateMachine.RejectedEvent rejection ? rejected(rejection) : failure)
     );
     line.put("entityType", entityType.name());
     line.put("entityId", entityId.toString());

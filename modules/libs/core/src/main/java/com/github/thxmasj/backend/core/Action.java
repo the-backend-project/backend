@@ -37,9 +37,12 @@ public interface Action<T> {
   /// which accepts it. So is one triggered on an entity whose last event triggered the event running the action, e.g.
   /// a process waiting for the response to an outbox request it dispatched. That is for an event given to
   /// `StateMachine#onEvent`, or triggered by the outcome of an action, which is tried again for at most 10 s, not for
-  /// one fired by a worker, of a delayed or conditional trigger, which isn't tried again. Positive, which a transition
-  /// triggering the action checks when it is created.
+  /// one fired by a worker, of a delayed or conditional trigger, which isn't tried again. Positive and at most
+  /// [#MAX_TIMEOUT], which a transition triggering the action checks when it is created.
   Duration timeout();
+
+  /// The longest [#timeout()], 100 years, well within the nanoseconds the timer of the action counts in a `long`
+  Duration MAX_TIMEOUT = Duration.ofDays(36_525);
 
   /// The failure given to [#failed] when the action isn't run, as its [#timeout()] had passed already when it was to
   /// run, e.g. as the transaction of the event triggering it took that long to be stored, or as it waited that long
@@ -53,21 +56,36 @@ public interface Action<T> {
 
   }
 
-  /// The action gave no outcome, and [#failed] didn't give one either, as it threw or returned null, so none is stored,
-  /// and the action's entity waits for an event which doesn't come, unless a delayed trigger moves it on. Told the
-  /// listener by `Listener.actionFailed`. The action's failure is told by its class only, as its message may have
-  /// data, e.g. the URI of a request, with its query and user info.
+  /// The action gave no outcome, and [#failed] didn't give one either, as it threw, returned null or gave one without
+  /// an event type, so none is stored, and the action's entity waits for an event which doesn't come, unless a delayed
+  /// trigger moves it on. Told the listener by `Listener.actionFailed`. The action's failure is told by its class only,
+  /// as its message may have data, e.g. the URI of a request, with its query and user info.
   final class NoOutcomeStored extends RuntimeException {
 
-    /// @param action  the action
-    /// @param failure why the action gave no outcome, told by its class only
-    /// @param cause   the exception [#failed] threw, as it is, or null if it returned null
-    public NoOutcomeStored(Action<?> action, Throwable failure, Throwable cause) {
+    private NoOutcomeStored(Action<?> action, Throwable failure, String what, Throwable cause) {
       super(
           "The action " + action.name() + " gave no outcome, as it failed with a " + failure.getClass().getName()
-              + ", and Action.failed " + (cause == null ? "returned null" : "threw") + " for that, so none is stored",
+              + ", and Action.failed " + what + " for that, so none is stored",
           cause
       );
+    }
+
+    /// [#failed] threw, given the action's failure
+    ///
+    /// @param failure why the action gave no outcome, told by its class only
+    /// @param cause   the exception [#failed] threw, as it is
+    public static NoOutcomeStored threw(Action<?> action, Throwable failure, Throwable cause) {
+      return new NoOutcomeStored(action, failure, "threw", cause);
+    }
+
+    /// [#failed] returned null, given the action's failure
+    public static NoOutcomeStored returnedNull(Action<?> action, Throwable failure) {
+      return new NoOutcomeStored(action, failure, "returned null", null);
+    }
+
+    /// [#failed] gave an outcome without an event type, given the action's failure
+    public static NoOutcomeStored withoutEventType(Action<?> action, Throwable failure) {
+      return new NoOutcomeStored(action, failure, "gave an outcome without an event type", null);
     }
 
   }

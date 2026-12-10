@@ -200,6 +200,15 @@ public class ActionTriggerTest {
     assertEquals(1, runs.get());
   }
 
+  /// An outcome without an event type can't be stored, and is told as such, not as a failure of failed
+  @Test
+  public void noOutcomeStoredIfFailedGivesAnOutcomeWithoutAnEventType() {
+    var action = action(Duration.ofMinutes(1), _ -> Mono.empty(), _ -> new InputEvent<>(null, null));
+    var e = assertThrows(NoOutcomeStored.class, () -> outcome(action));
+    assertNull(e.getCause());
+    assertTrue(e.getMessage().contains("Action.failed gave an outcome without an event type"), e.getMessage());
+  }
+
   /// The action's failure is told by its class only, as its message may have data, e.g. the URI of a request with its
   /// query
   @Test
