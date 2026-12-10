@@ -522,10 +522,12 @@ public class StateMachine implements AutoCloseable {
                   }
               )
               // The event of the trigger's number was stored by another transaction first: by another instance which
-              // fired the trigger too, or by an event which replaced it. Either way the trigger is done with, as when
-              // its event isn't stored (TriggerFiredElsewhere), so it is not a failure.
+              // fired the trigger too, or by an event which replaced it, such as the outcome of an action racing its
+              // timeout. Either way the trigger is done with, as when its event isn't stored (TriggerFiredElsewhere),
+              // so it is not a failure. The conflict may be reported for a later event the trigger's transition stores
+              // on the entity, which exists only if the trigger's own does.
               .onErrorResume(
-                  e -> e instanceof EventAlreadyExists exists && exists.isOf(delayedTrigger.entityType(), delayedTrigger.entityId(), delayedTrigger.eventNumber()),
+                  e -> e instanceof EventAlreadyExists exists && exists.isOfOrAfter(delayedTrigger.entityType(), delayedTrigger.entityId(), delayedTrigger.eventNumber()),
                   e -> {
                     Debug.log("The event of delayed trigger " + delayedTrigger + " was stored by another transaction first");
                     return Mono.just(WorkerStatus.Ok);

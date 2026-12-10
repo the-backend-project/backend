@@ -34,9 +34,11 @@ public class EventAlreadyExists extends RuntimeException {
     this.eventNumber = change.newEvent().eventNumber();
   }
 
-  /// Whether the event which exists is the one of the number on the entity
-  public boolean isOf(EntityType entityType, UUID entityId, int eventNumber) {
-    return isOn(entityType, entityId) && eventNumber == this.eventNumber;
+  /// Whether the event which exists is the one of the number on the entity, or a later one. An entity's events are
+  /// numbered without gaps, so a later event existing means that the one of the number does too. When a change stores
+  /// several events on the entity, the database may report a conflict on any of them, not necessarily the first.
+  public boolean isOfOrAfter(EntityType entityType, UUID entityId, int eventNumber) {
+    return isOn(entityType, entityId) && this.eventNumber >= eventNumber;
   }
 
   /// Whether the event which exists is one of the entity, and not of another one with the same entity id, such as its

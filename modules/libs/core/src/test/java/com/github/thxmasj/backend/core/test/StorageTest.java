@@ -5,6 +5,7 @@ import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.o
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.github.thxmasj.backend.core.EventType;
@@ -18,6 +19,7 @@ import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.database.UnknownEntity;
 import com.github.thxmasj.backend.core.internal.DelayedEvent;
 import com.github.thxmasj.backend.core.internal.database.ChangeState.Change;
+import com.github.thxmasj.backend.core.internal.database.EventAlreadyExists;
 import com.github.thxmasj.backend.core.internal.database.IdEventAlreadyExists;
 import com.github.thxmasj.backend.core.internal.database.Storage;
 import java.io.PrintWriter;
@@ -108,6 +110,25 @@ public class StorageTest {
     var e = assertThrows(IdEventAlreadyExists.class, () -> store(storage, person(UUID.randomUUID(), "Alice")));
 
     assertEquals("Alice", e.idEvent().getUnmarshalledData());
+  }
+
+  /// A change storing two events on an entity whose events of those numbers exist, the later one listed first as a
+  /// delayed trigger's transition may list them, conflicts on one of them, which tells that the first one exists too
+  @Test
+  public void aConflictOnALaterEventTellsThatTheFirstOneExists() {
+    Storage storage = storage();
+    UUID id = UUID.randomUUID();
+    store(storage, person(id, "Alice"));
+    store(storage, change(Person, new Event<>(id, 2, PersonCreated, clock)), change(Person, new Event<>(id, 3, PersonCreated, clock)));
+
+    var e = assertThrows(
+        EventAlreadyExists.class,
+        () -> store(storage, change(Person, new Event<>(id, 3, PersonCreated, clock)), change(Person, new Event<>(id, 2, PersonCreated, clock)))
+    );
+
+    assertTrue(e.isOfOrAfter(Person, id, 2));
+    assertFalse(e.isOfOrAfter(Person, id, 4));
+    assertFalse(e.isOfOrAfter(Names, id, 2));
   }
 
   @Test
