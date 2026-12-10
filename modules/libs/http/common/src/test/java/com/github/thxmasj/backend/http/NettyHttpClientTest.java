@@ -93,7 +93,7 @@ public class NettyHttpClientTest {
     }
   }
 
-  /// An expired token is no token, e.g. as fetching a new one failed
+  /// An expired token is no token, e.g. as fetching a new one failed, whether it is asked for with or without waiting
   @Test
   public void expiredAccessTokenIsNotGiven() {
     var now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
@@ -113,6 +113,7 @@ public class NettyHttpClientTest {
       assertEquals("t0ken", supplier.current());
       now.set(now.get().plus(Duration.ofHours(1)));
       assertThrows(AccessTokenSupplier.AccessFailed.class, supplier::current);
+      assertThrows(AccessTokenSupplier.AccessFailed.class, supplier::get);
     }
   }
 }

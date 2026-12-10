@@ -38,8 +38,9 @@ public final class JdkHttpClient implements HttpClient {
     });
     byte[] body = message.body();
     request.method(message.method().name(), body != null ? BodyPublishers.ofByteArray(body) : BodyPublishers.noBody());
-    // The time a timeout tells is measured from when the request is sent, as the Netty client does
-    var sent = new AtomicLong();
+    // The time a timeout tells is measured from when the request is sent, as the Netty client does, or from now if the
+    // timeout comes before it was
+    var sent = new AtomicLong(System.nanoTime());
     return Mono.fromFuture(() -> {
           sent.set(System.nanoTime());
           return client.sendAsync(request.build(), BodyHandlers.ofByteArray());

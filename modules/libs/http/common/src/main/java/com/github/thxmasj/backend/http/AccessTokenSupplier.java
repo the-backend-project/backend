@@ -130,16 +130,20 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
     return token.token();
   }
 
-  /// The token fetched last, waiting up to 10 seconds for the first one to be fetched
+  /// The token fetched last, waiting up to 10 seconds for the first one to be fetched, as [#current()] gives it
   ///
-  /// @throws AccessFailed if no token was fetched in time
+  /// @throws AccessFailed if no token was fetched in time, or the one fetched last has expired, as fetching a new one
+  ///                      failed
   @Override
   public String get() {
     long t0 = System.currentTimeMillis();
     try {
       fetched.get(10, TimeUnit.SECONDS);
-    } catch (TimeoutException | ExecutionException e) {
+    } catch (TimeoutException e) {
       throw new AccessFailed("No access token available from " + url);
+    } catch (ExecutionException e) {
+      // Unreachable, as fetched is only ever completed normally, but Future.get declares it
+      throw new IllegalStateException(e);
     } catch (InterruptedException e) {
       throw new AccessFailed(
           "Interrupted while waiting for access token after %d ms (from: %s)"
@@ -150,7 +154,7 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
           e
       );
     }
-    return cachedToken.get().token();
+    return current();
   }
 
   private void onError(Throwable throwable) {
