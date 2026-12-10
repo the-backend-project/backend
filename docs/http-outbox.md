@@ -225,6 +225,9 @@ come before the inflight timeout, is not: the receiver may have handled it. Neit
 exchange, `ExchangeFailed`, which is handled as a timeout, also an exception the HTTP client throws rather than giving a
 `Mono`, as a client may have sent the request before it throws.
 
+`ConnectionFailed` and `NotSentInTime` have the [severity](monitoring.md#severity) `Warning`, as the other system
+can't be reached, or the transaction dispatching the request took longer than its inflight timeout.
+
 The process is told of all three by the callback `onNotSent`, as it can't do anything else about one than about
 another: the request wasn't handled. Why it wasn't sent is the event of the outbox request, which monitoring shows by
 its type.

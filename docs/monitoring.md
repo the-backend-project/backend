@@ -71,6 +71,7 @@ These transitions have a severity of their own:
 | Model                                      | Events                                                    | Severity  |
 |--------------------------------------------|-----------------------------------------------------------|-----------|
 | `AtLeastOnce` [outbox requests](http-outbox.md#atleastonce) | The events leading to `Dead`: the attempts are exhausted, or the request is rejected permanently | `Error` |
+| `AtMostOnce` [outbox requests](http-outbox.md#atmostonce) | `Connection failed`, and `Not sent in time`, as the transaction dispatching the request took longer than the inflight timeout | `Warning` |
 | Inbox requests of the [HTTP inbox](http-inbox.md) | `Failed request completed`, which responds 500 Internal Server Error | `Error` |
 | `Token request` of the [identity provider](identity-provider.md) | `Token refused`, as many of them may be an attempt to guess a secret | `Warning` |
 | `Authorization` of the [identity provider](identity-provider.md) | `Authorization refused`, for an unknown client or redirect URI, and `User authentication failed` | `Warning` |

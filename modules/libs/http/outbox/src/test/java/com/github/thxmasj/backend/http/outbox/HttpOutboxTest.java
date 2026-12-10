@@ -498,6 +498,19 @@ public class HttpOutboxTest {
     transitionIdentifiesProcessEntity(NotSentInTime, AtMostOnce.States.Failed, fixture.processFailed(), fixture);
   }
 
+  /// A request which wasn't sent as its connection failed, or as the transaction dispatching it took too long, is a
+  /// warning, unlike one which the receiver rejected
+  @Test
+  public void notSentAsTheConnectionFailedOrNotInTimeIsAWarning() {
+    var inFlight = ProcessType.create().exchange().transitions().get(AtMostOnce.States.InFlight);
+    for (var eventType : List.of(ConnectionFailed, NotSentInTime))
+      assertEquals(
+          Severity.Warning,
+          inFlight.stream().filter(t -> t.eventType().equals(eventType)).findFirst().orElseThrow().severity(),
+          eventType::name
+      );
+  }
+
   /// A request for which no access token could be had is as one which wasn't sent in time
   @Test
   public void accessTokenUnavailableTransitionIdentifiesProcessEntity() {

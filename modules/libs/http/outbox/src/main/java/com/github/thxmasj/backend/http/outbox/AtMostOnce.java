@@ -24,6 +24,7 @@ import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
+import com.github.thxmasj.backend.core.Severity;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.TransitionModel;
 import com.github.thxmasj.backend.core.TransitionModelBuilder.TransitionContext;
@@ -366,23 +367,23 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                     .identifiedBy(newEntityId())
                     .output() : null,
             shape.callbacks().onNotSent() != null ?
-                onEvent(ConnectionFailed).to(Failed)
+                onEvent(ConnectionFailed).to(Failed).severity(Severity.Warning)
                     .assemble(c -> c.log().entityType())
                     .trigger(shape.callbacks().onNotSent().eventType())
                     .with(shape.callbacks().onNotSent().dataAdapter())
                     .on(shape.processType())
                     .identifiedBy(entityIdFromSession())
                     .output() :
-                onEvent(ConnectionFailed).to(Failed).output(),
+                onEvent(ConnectionFailed).to(Failed).severity(Severity.Warning).output(),
             shape.callbacks().onNotSent() != null ?
-                onEvent(NotSentInTime).to(Failed)
+                onEvent(NotSentInTime).to(Failed).severity(Severity.Warning)
                     .assemble(c -> tuple(c.log().entityType(), shape.dispatched(c.log()).t2()))
                     .trigger(shape.callbacks().onNotSent().eventType())
                     .with(d -> shape.callbacks().onNotSent().dataAdapter().apply(d.t1()))
                     .on(shape.processType())
                     .identifiedBy(d -> entityId(d.t2()))
                     .output() :
-                onEvent(NotSentInTime).to(Failed).output(),
+                onEvent(NotSentInTime).to(Failed).severity(Severity.Warning).output(),
             shape.callbacks().onNotSent() != null ?
                 onEvent(AccessTokenUnavailable).to(Failed)
                     .assemble(c -> tuple(c.log().entityType(), shape.dispatched(c.log()).t2()))
