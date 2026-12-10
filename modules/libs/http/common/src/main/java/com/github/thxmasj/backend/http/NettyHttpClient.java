@@ -46,20 +46,24 @@ public class NettyHttpClient implements HttpClient {
 
   /// A client which sends the token the supplier gives. The supplier may block, so it is called on a thread of its own,
   /// and a request gives up waiting for it shortly before the time it may wait has passed, as with an
-  /// [AccessTokenSupplier]. A request without a token isn't sent.
+  /// [AccessTokenSupplier]. A request with no time left to wait for it calls it at once, as one with an
+  /// [AccessTokenSupplier] takes the token it has, rather than give up before it could give one. A request without a
+  /// token isn't sent.
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, Supplier<String> accessToken) {
     this.nettyHttpClient = nettyHttpClient;
-    this.fixedHeaders = maxWait -> Mono.fromSupplier(() -> bearer(accessToken.get()))
-        .subscribeOn(Schedulers.boundedElastic())
-        .timeout(
-            nonNegative(maxWait.minus(TOKEN_WAIT_MARGIN)),
-            Mono.error(() -> new AccessTokenSupplier.AccessFailed("No access token supplied within " + maxWait))
-        );
+    this.fixedHeaders = maxWait -> {
+      Duration wait = maxWait.minus(TOKEN_WAIT_MARGIN);
+      Mono<Map<String, String>> supplied = Mono.fromSupplier(() -> bearer(accessToken.get()));
+      if (!wait.isPositive())
+        return supplied;
+      return supplied
+          .subscribeOn(Schedulers.boundedElastic())
+          .timeout(
+              wait,
+              Mono.error(() -> new AccessTokenSupplier.AccessFailed("No access token supplied within " + maxWait))
+          );
+    };
     this.fixedHeaderNames = Set.of("Authorization");
-  }
-
-  private static Duration nonNegative(Duration duration) {
-    return duration.isNegative() ? Duration.ZERO : duration;
   }
 
   private static Map<String, String> bearer(String token) {

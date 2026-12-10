@@ -69,7 +69,8 @@ class ForwardAction implements Action<HttpRequest<byte[]>> {
   ///
   /// - `NotSentInTime` if the action wasn't run ([Action.NotRun]), as the inflight timeout had passed before the
   ///   request could be sent, so it certainly wasn't. It races the delayed `TimeoutExpired` at the same timeout, which
-  ///   is due already, so the request may end up as one which timed out.
+  ///   is due already, so the request may end up as one which timed out. So is an action which couldn't be started at
+  ///   all, e.g. as the scheduler refused it under load.
   /// - `TimeoutExpired` for a timeout, of the HTTP client ([HttpClient.TimeoutException]) or of the action, as the
   ///   request may have been sent but no response came in time.
   /// - `ExchangeFailed` for any other failure, also an exception the client throws rather than giving a [Mono], as a

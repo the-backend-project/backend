@@ -171,17 +171,38 @@ class ReplayTest {
     assertEquals(List.of(1, 1), replay.steps().stream().map(Step::session).toList());
   }
 
+  /// Reminds by a delayed trigger, without an action
+  static final EntityType Reminder = EntityType.of("Reminder", UUID.randomUUID(), () -> Map.of(
+      Begin, List.<TransitionModel<?, ?>>of(
+          onEvent(Sent).to(OutboxStates.Waiting).assembleInput()
+              .trigger(Expired).with(d -> d).after(_ -> Duration.ofSeconds(5))
+              .output()
+      ),
+      OutboxStates.Waiting, List.<TransitionModel<?, ?>>of(onEvent(Expired).to(OutboxStates.Done).output()),
+      OutboxStates.Done, List.of()
+  ));
+
   @Test
-  void aDelayedEventStartsASessionOfItsOwn() {
-    Replay replay = Replay.of(outbox(Expired));
+  void aDelayedEventWhileNoActionWaitsForItsOutcomeStartsASessionOfItsOwn() {
+    UUID id = UUID.randomUUID();
+    Replay replay = Replay.of(new EventLog(Reminder, id, List.of(
+        new Event<>(id, 1, Sent, time),
+        new Event<>(id, 2, Expired, time.plusSeconds(5))
+    )));
+    assertTrue(replay.steps().getLast().outcomeOf().isEmpty());
     assertEquals(List.of(1, 2), replay.steps().stream().map(Step::session).toList());
   }
 
+  /// An action may give an event of the type of a delayed trigger as its outcome, as an outbox request gives
+  /// `TimeoutExpired` when its timeout passes, which can't be told apart from the delayed trigger firing it
   @Test
-  void aDelayedEventIsNotTheOutcomeOfAnAction() {
+  void anEventOfTheTypeOfADelayedTriggerIsTheOutcomeOfAnActionWithoutOne() {
     Replay replay = Replay.of(outbox(Expired));
-    assertTrue(replay.steps().getLast().outcomeOf().isEmpty());
-    assertTrue(replay.steps().getFirst().performed().getFirst().outcome().isEmpty());
+    Step sent = replay.steps().getFirst();
+    Step expired = replay.steps().getLast();
+    assertSame(sent, expired.outcomeOf().orElseThrow());
+    assertSame(expired, sent.performed().getFirst().outcome().orElseThrow());
+    assertEquals(List.of(1, 1), replay.steps().stream().map(Step::session).toList());
   }
 
   @Test

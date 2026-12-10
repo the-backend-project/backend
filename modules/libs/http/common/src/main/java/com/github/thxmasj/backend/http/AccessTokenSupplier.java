@@ -2,7 +2,6 @@ package com.github.thxmasj.backend.http;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
-import static java.util.stream.Collectors.joining;
 
 import com.github.thxmasj.backend.core.internal.Debug;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
@@ -15,16 +14,14 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
+import reactor.core.Exceptions;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 
 public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
 
@@ -37,8 +34,10 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
   });
   private final Clock clock;
   /// Completed when the next token is fetched, and then replaced by a new one, so that a request without a token which
-  /// can be used, as none is fetched yet or the one fetched last has expired, can wait for the next one
-  private final AtomicReference<CompletableFuture<Void>> nextFetched = new AtomicReference<>(new CompletableFuture<>());
+  /// can be used, as none is fetched yet or the one fetched last has expired, can wait for the next one. A sink rather
+  /// than a future, as it forgets a request which gives up waiting, which a dependent of a future wouldn't be until
+  /// the future completes, so that requests giving up while the token endpoint is unavailable don't pile up.
+  private final AtomicReference<Sinks.Empty<Void>> nextFetched = new AtomicReference<>(Sinks.empty());
 
   private boolean shutDown;
 
@@ -99,8 +98,8 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
       return;
     }
     cachedToken.set(token);
-    // After the token is set, so that a waiter which read the future before finds either the token or its completion
-    nextFetched.getAndSet(new CompletableFuture<>()).complete(null);
+    // After the token is set, so that a waiter which read the sink before finds either the token or its completion
+    nextFetched.getAndSet(Sinks.empty()).tryEmitEmpty();
     scheduleFetch(Duration.between(clock.instant(), token.expiry().minusSeconds(10)));
   }
 
@@ -114,14 +113,13 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
   public Mono<String> token(Duration maxWait) {
     return Mono.defer(() -> {
       // Read before the token, so that a token fetched in between completes it
-      CompletableFuture<Void> next = nextFetched.get();
+      Sinks.Empty<Void> next = nextFetched.get();
       String token = usable();
       if (token != null)
         return Mono.just(token);
       if (!maxWait.isPositive())
         return Mono.fromCallable(this::current);
-      // A future of its own, so that cancelling the wait doesn't cancel the fetch
-      return Mono.fromFuture(next.thenApply(_ -> true))
+      return next.asMono()
           .timeout(
               maxWait,
               Mono.error(() -> new AccessFailed("No access token fetched from " + url + " within " + maxWait))
@@ -151,32 +149,23 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
 
   /// The token fetched last, if it hasn't expired, or else the next one fetched, waited for for up to 10 seconds
   ///
-  /// @throws AccessFailed if no token was fetched in time
+  /// @throws AccessFailed if no token was fetched in time, or the thread was interrupted while it waited
   @Override
   public String get() {
-    CompletableFuture<Void> next = nextFetched.get();
-    String token = usable();
-    if (token != null)
-      return token;
-    long t0 = System.currentTimeMillis();
     try {
-      next.get(10, TimeUnit.SECONDS);
-    } catch (TimeoutException e) {
-      throw new AccessFailed("No access token available from " + url);
-    } catch (ExecutionException e) {
-      // Unreachable, as the future is only ever completed normally, but Future.get declares it
-      throw new IllegalStateException(e);
-    } catch (InterruptedException e) {
-      throw new AccessFailed(
-          "Interrupted while waiting for access token after %d ms (from: %s)"
-          .formatted(
-              System.currentTimeMillis() - t0,
-              Stream.of(e.getStackTrace()).map(StackTraceElement::toString).collect(joining("\n"))
-          ),
-          e
-      );
+      return token(Duration.ofSeconds(10)).block();
+    } catch (RuntimeException e) {
+      if (Exceptions.unwrap(e) instanceof InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        throw new AccessFailed("Interrupted while waiting for an access token from " + url, interrupted);
+      }
+      throw e;
     }
-    return current();
+  }
+
+  /// How many wait for the next token, which is none once they have given up
+  int waiting() {
+    return nextFetched.get().currentSubscriberCount();
   }
 
   private void onError(Throwable throwable) {

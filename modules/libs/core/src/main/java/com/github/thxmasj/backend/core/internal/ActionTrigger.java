@@ -16,6 +16,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import reactor.core.Exceptions;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 /// An action to run with its data, the log of its entity, and the timestamp of the event which triggered it, from which
@@ -31,10 +32,16 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
   /// [NoOutcome] if it completed empty, or a `TimeoutException` if its timeout passed, which cancels it. An action
   /// whose timeout has passed already, e.g. as the transaction of its event took that long to be stored, isn't run, so
   /// that its side effect isn't started only to be cancelled: its outcome is that of `failed`, given [NotRun], as it is
-  /// for an action whose timeout passes while it waits for a thread to run on. The action is given the time left until
-  /// its timeout passes, by the timer which cancels it. Fails with a [NoOutcomeStored] if `failed` throws or returns
-  /// null.
+  /// for an action whose timeout passes while it waits for a thread to run on, or which can't be started at all, e.g.
+  /// as the scheduler refuses it. The action is given the time left until its timeout passes, by the timer which
+  /// cancels it. Fails with a [NoOutcomeStored] if `failed` throws, returns null or gives an outcome without an event
+  /// type.
   public Mono<InputEvent<?>> trigger(Clock clock) {
+    return trigger(clock, Schedulers.boundedElastic());
+  }
+
+  /// As [#trigger(Clock)], running the action on the scheduler
+  Mono<InputEvent<?>> trigger(Clock clock, Scheduler scheduler) {
     return Mono.defer(() -> {
       ZonedDateTime deadline = triggeredAt.plus(action.timeout());
       Duration remaining = Duration.between(ZonedDateTime.now(clock), deadline);
@@ -52,12 +59,16 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
           Mono.defer(() -> run.compareAndSet(null, true)
                   ? action.execute(data, Duration.ofNanos(cancelledAt - System.nanoTime()))
                   : Mono.<InputEvent<?>>never())
-              .subscribeOn(Schedulers.boundedElastic())
+              .subscribeOn(scheduler)
               .switchIfEmpty(Mono.error(() -> new NoOutcome(action)))
               .timeout(remaining) :
           Mono.error(() -> new NotRun(action));
+      // A failure before the action started, e.g. its timeout passing while it waited for a thread, or the scheduler
+      // refusing it, is NotRun, as its side effect certainly didn't happen
       return outcome.onErrorResume(e -> failed(
-          e instanceof TimeoutException && !(e instanceof NotRun) && run.compareAndSet(null, false) ? new NotRun(action) : e
+          e instanceof NotRun || !run.compareAndSet(null, false) ? e
+              : e instanceof TimeoutException ? new NotRun(action)
+              : new NotRun(action, e)
       ));
     });
   }

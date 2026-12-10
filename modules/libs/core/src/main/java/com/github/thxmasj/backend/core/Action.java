@@ -46,12 +46,20 @@ public interface Action<T> {
 
   /// The failure given to [#failed] when the action isn't run, as its [#timeout()] had passed already when it was to
   /// run, e.g. as the transaction of the event triggering it took that long to be stored, or as it waited that long
-  /// for a thread to run on. Unlike a timeout while it
-  /// runs, its side effect certainly didn't happen.
+  /// for a thread to run on, or as it couldn't be started at all, e.g. as the scheduler refused it. Unlike a timeout
+  /// while it runs, its side effect certainly didn't happen.
   final class NotRun extends TimeoutException {
 
     public NotRun(Action<?> action) {
       super("The timeout of the action " + action.name() + " had passed before it was run, so it wasn't");
+    }
+
+    /// The action couldn't be started, e.g. as the scheduler to run it on refused it, under load
+    ///
+    /// @param cause why it couldn't be
+    public NotRun(Action<?> action, Throwable cause) {
+      super("The action " + action.name() + " couldn't be started, as of a " + cause.getClass().getName());
+      initCause(cause);
     }
 
   }

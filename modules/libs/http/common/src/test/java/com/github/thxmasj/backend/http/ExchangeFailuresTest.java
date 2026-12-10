@@ -29,6 +29,9 @@ class ExchangeFailuresTest {
     assertInstanceOf(ConnectException.class, classified(new UnknownHostException("unknown.invalid")));
     assertInstanceOf(ConnectException.class, classified(new NoRouteToHostException("No route to host")));
     assertInstanceOf(ConnectException.class, classified(new SSLHandshakeException("Certificate unknown")));
+    // Whether or not the client tells when it starts the request, as the JDK's doesn't
+    assertInstanceOf(ConnectException.class, started(new UnknownHostException("unknown.invalid")));
+    assertInstanceOf(ConnectException.class, started(new NoRouteToHostException("No route to host")));
   }
 
   /// A failure which the client tells is before sending, also when it is wrapped
@@ -78,24 +81,39 @@ class ExchangeFailuresTest {
     assertInstanceOf(ConnectionDroppedException.class, NettyHttpClient.classified(handshake, true));
   }
 
+  /// Before the client started the request, nothing was sent, whatever the I/O failure, e.g. of the NIO transport when
+  /// the network can't be reached
   @Test
-  void otherIoFailureIsADroppedConnection() {
-    assertInstanceOf(ConnectionDroppedException.class, classified(new SocketException("Connection reset")));
-    assertInstanceOf(ConnectionDroppedException.class, classified(new EOFException()));
-    assertInstanceOf(ConnectionDroppedException.class, classified(new SSLException("Closed")));
-    assertInstanceOf(ConnectionDroppedException.class, classified(new IOException("Premature close")));
+  void ioFailureBeforeTheRequestWasStartedIsAConnectException() {
+    assertInstanceOf(ConnectException.class, classified(new SocketException("Network is unreachable")));
+    assertInstanceOf(ConnectException.class, classified(new SocketException("Connection reset")));
+    assertInstanceOf(ConnectException.class, classified(new SSLException("Closed")));
+  }
+
+  @Test
+  void otherIoFailureOnceTheRequestWasStartedIsADroppedConnection() {
+    assertInstanceOf(ConnectionDroppedException.class, started(new SocketException("Connection reset")));
+    assertInstanceOf(ConnectionDroppedException.class, started(new EOFException()));
+    assertInstanceOf(ConnectionDroppedException.class, started(new SSLException("Closed")));
+    assertInstanceOf(ConnectionDroppedException.class, started(new IOException("Premature close")));
   }
 
   @Test
   void otherFailureIsAsItIs() {
     var failure = new IllegalStateException();
     assertSame(failure, classified(failure));
+    assertSame(failure, started(failure));
   }
 
 
-  /// As for a client without failures of its own before sending
+  /// As for a client without failures of its own before sending, which hadn't started the request
   private static Throwable classified(Throwable failure) {
     return ExchangeFailures.classified(failure, _ -> false, false);
+  }
+
+  /// As for a client without failures of its own before sending, which may have started the request
+  private static Throwable started(Throwable failure) {
+    return ExchangeFailures.classified(failure, _ -> false, true);
   }
 
 }

@@ -21,6 +21,7 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -29,6 +30,7 @@ import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import reactor.core.Disposable;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 public class ActionTriggerTest {
@@ -198,6 +200,22 @@ public class ActionTriggerTest {
     assertNull(e.getCause());
     assertTrue(e.getMessage().contains(NoOutcome.class.getName()), e.getMessage());
     assertEquals(1, runs.get());
+  }
+
+  /// An action the scheduler refuses, e.g. as its queue is full under load, is never started, so it is NotRun, as its
+  /// side effect certainly didn't happen, not a failure of the action, which may have done it
+  @Test
+  public void actionTheSchedulerRefusesIsNotRun() {
+    var refused = new RejectedExecutionException("Full");
+    Scheduler full = Schedulers.fromExecutor(_ -> {throw refused;});
+    var action = action(_ -> Mono.just(new InputEvent<>(Answered, null)));
+    var outcome = new ActionTrigger<>(action, null, EventLog.empty(UUID.randomUUID(), null), ZonedDateTime.now(clock))
+        .trigger(clock, full)
+        .block(Duration.ofSeconds(10));
+    assertEquals(Unanswered, outcome.eventType());
+    assertInstanceOf(NotRun.class, failure);
+    assertInstanceOf(RejectedExecutionException.class, failure.getCause());
+    assertEquals(0, runs.get());
   }
 
   /// An outcome without an event type can't be stored, and is told as such, not as a failure of failed

@@ -75,6 +75,25 @@ public class NettyHttpClientTest {
     assertTrue(waited.compareTo(maxWait) < 0, "Gave up after the time it may wait: " + waited);
   }
 
+  /// A request with no time left to wait for a token takes the one the supplier has, rather than give up before the
+  /// supplier could give it
+  @Test
+  public void requestWithNoTimeLeftToWaitTakesTheTokenTheSupplierHas() {
+    var supplied = new AtomicInteger();
+    var client = new NettyHttpClient(new NettyHttpClientBuilder().build(), () -> {
+      supplied.incrementAndGet();
+      return "t0ken";
+    });
+    var e = assertThrows(
+        RuntimeException.class,
+        () -> client.exchange(new HttpRequest<>(Method.GET, URI.create("http://127.0.0.1:1/")), Duration.ofMillis(100))
+            .block(Duration.ofSeconds(10))
+    );
+    // Sent, with the token, to a port where nothing listens
+    assertInstanceOf(ConnectException.class, e.getCause(), () -> e.toString());
+    assertEquals(1, supplied.get());
+  }
+
   /// A request waits for the first token until shortly before the time it may wait has passed, and then isn't sent, so
   /// that the request of an action is told as one not sent within its timeout rather than one which timed out
   @Test
@@ -185,6 +204,24 @@ public class NettyHttpClientTest {
       assertEquals("first", supplier.get());
       now.set(now.get().plusSeconds(20));
       assertEquals("second", supplier.get());
+    }
+  }
+
+
+  /// A request which gives up waiting for a token is forgotten, so that requests giving up while the token endpoint is
+  /// unavailable don't pile up until a token is fetched
+  @Test
+  public void requestWhichGivesUpWaitingForATokenIsForgotten() {
+    HttpClient tokenEndpoint = (_, _) -> Mono.never();
+    try (var supplier = new AccessTokenSupplier.Builder(tokenEndpoint, URI.create("http://localhost/token"))
+        .clientCredentials("id", "secret")
+        .build()) {
+      for (int i = 0; i < 100; i++)
+        assertThrows(AccessTokenSupplier.AccessFailed.class, () -> supplier.token(Duration.ofMillis(1)).block());
+      var waiting = supplier.token(Duration.ofSeconds(10)).subscribe(_ -> {}, _ -> {});
+      assertEquals(1, supplier.waiting());
+      waiting.dispose();
+      assertEquals(0, supplier.waiting());
     }
   }
 
