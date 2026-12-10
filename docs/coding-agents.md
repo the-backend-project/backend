@@ -76,10 +76,6 @@ The worktrees don't belong inside the main checkout, not even in an ignored dire
 - Git itself puts worktrees next to the main worktree, not in it: the examples of
   [git worktree](https://git-scm.com/docs/git-worktree) create them with `git worktree add ../hotfix` and `../temp`.
 
-Worktrees made earlier under `.worktrees` in the main checkout, as `/fix` used to, can stay there until their pull
-requests are merged. To move one, run `git worktree move .worktrees/issue-N-<slug> ../backend.worktrees/` from the
-main checkout, on the host, with no agent working in it.
-
 A main checkout made elsewhere, such as `~/src/backend`, moves into the directory with `mv`, followed by
 `git worktree repair` in its new place, which points its worktrees back to it. Do it with no agent working in any of
 them. A worktree moved with `mv` too, rather than with `git worktree move`, is repaired by giving its new path to
@@ -164,9 +160,7 @@ that talks to agents over ACP.
     A sandbox's workspaces are fixed when it is created. To change them, remove the sandbox with `sbx rm`, create it
     again, with the kits it had, such as [intellij-mcp](#intellijs-tools-in-the-sandbox) and
     [web](#letting-the-sandbox-reach-the-web), and [set it up](#setting-up-the-sandboxes) again, with its secrets and
-    git user. It starts with an empty Maven repository. A sandbox created with the main checkout of `backend` and its
-    worktree directory alone, as this page described earlier, has to be created again like this to mount the
-    organization's directory.
+    git user. It starts with an empty Maven repository.
 
 Set the directories for the commands below, with your own paths. They are created if they don't exist:
 
