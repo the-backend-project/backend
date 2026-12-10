@@ -47,8 +47,8 @@ services:
   migrate:
     build:
       context: ../../..
-      dockerfile: modules/apps/hello-world/app/Dockerfile
-    image: tits-hello-world
+      dockerfile: modules/apps/hello-world/api/Dockerfile
+    image: hello-world-api
     command: migrate
     depends_on:
       database-init:
@@ -59,8 +59,8 @@ services:
       DATABASE_PASSWORD: Hello_W0rld_Admin_Passw0rd
       DATABASE_ROLE: HelloWorld
 
-  app:
-    image: tits-hello-world
+  api:
+    image: hello-world-api
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -76,7 +76,7 @@ services:
     build:
       context: ../../..
       dockerfile: modules/apps/hello-world/backoffice/Dockerfile
-    image: tits-hello-world-backoffice
+    image: hello-world-backoffice
     command: migrate
     depends_on:
       migrate:
@@ -89,7 +89,7 @@ services:
 
   backoffice:
     profiles: [backoffice]
-    image: tits-hello-world-backoffice
+    image: hello-world-backoffice
     depends_on:
       backoffice-migrate:
         condition: service_completed_successfully

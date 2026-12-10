@@ -13,11 +13,12 @@ import com.github.thxmasj.backend.diagram.GraphvizFormatter;
 import com.github.thxmasj.backend.diagram.StateDiagramFormatter;
 import com.github.thxmasj.backend.diagram.SequenceDiagramFormatter;
 import com.github.thxmasj.backend.helloworld.Greetings;
+import com.github.thxmasj.backend.helloworld.api.Api;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.identityprovider.Authorizations;
 import com.github.thxmasj.backend.identityprovider.Clients;
-import com.github.thxmasj.backend.identityprovider.Inbox;
 import com.github.thxmasj.backend.identityprovider.Tokens;
+import com.github.thxmasj.backend.identityprovider.api.Inbox;
 import com.github.thxmasj.backend.templates.cardpayment.DummyTransitions;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentState;
 import java.io.File;
@@ -137,8 +138,8 @@ public class Main {
   private static void helloWorld() throws IOException {
     var name = "com.github.thxmasj.backend.helloworld";
     stateDiagram(name + ".Greeting", Greetings.Greeting);
-    stateDiagram(name + ".GreetingRequest", Greetings.GreetingRequest);
-    erDiagram(name, Greetings.Inbox.entityTypes());
+    stateDiagram(name + ".api.GreetingRequest", Api.GreetingRequest);
+    erDiagram(name, Api.Inbox.entityTypes());
   }
 
   private static void backoffice() throws IOException {

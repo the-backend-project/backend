@@ -85,7 +85,8 @@ ResponseEventType<String> GreetingResponseCreated = new ResponseEventType<>(
 
 The requests the application receives are entities too, of the [HTTP inbox](http-inbox.md). An inbox request matches
 requests and says which event they trigger on which entity, here `GreetingRequested` on a new `Greeting` for every
-`GET /`, and turns the response event into an HTTP response:
+`GET /`, and turns the response event into an HTTP response. The inbox requests are the API of the application, kept
+apart from its model, which doesn't know which requests reach it:
 
 ```java
 HttpInboxRequest<Void> GreetingRequest = HttpInboxRequest
@@ -104,9 +105,9 @@ HttpInboxRequest<Void> GreetingRequest = HttpInboxRequest
     .build("GreetingRequest", UUID.fromString("5e3d4a8c-0f2b-4c6e-b1d7-9a8f7e6d5c4b"));
 ```
 
-<object data="../images/com.github.thxmasj.backend.helloworld.GreetingRequest.svg" type="image/svg+xml"></object>
+<object data="../images/com.github.thxmasj.backend.helloworld.api.GreetingRequest.svg" type="image/svg+xml"></object>
 
-[Open the GreetingRequest diagram in full size](images/com.github.thxmasj.backend.helloworld.GreetingRequest.svg)
+[Open the GreetingRequest diagram in full size](images/com.github.thxmasj.backend.helloworld.api.GreetingRequest.svg)
 
 The [transitions](transition-models.md) say what happens on each event type in each state. A greeting starts in
 `Begin`, and `GreetingRequested` takes it to `Greeted`. On the way, the transition triggers the response on the request
@@ -147,7 +148,8 @@ request matching it and is not stored, `MessageIds` and `RequestIndex`, which in
 were processed on. The state machine is given them, and also runs the entity types their transitions trigger events on,
 here `Greeting`, and so on, so the entity types of the application are found from the inbox. The inbox also checks that
 the inbox request takes the response the greeting gives, `GreetingResponseCreated`, when the state machine asks for the
-entity types of the inbox. All of it is in `Greetings.java` in the demo.
+entity types of the inbox. The demo keeps the model in `Greetings.java`, in its module `domain`, and the inbox request
+and the inbox in `Api.java`, in its module `api` with the main class (see [Modules of an app](apps.md#modules-of-an-app)).
 
 ## Running it
 
@@ -158,7 +160,7 @@ HTTP with an `HttpInboxListener` of the inbox:
 Database database = new MssqlDatabase();
 StateMachine stateMachine = new StateMachine(
     null,                         // no delayer
-    Greetings.Inbox.entityTypes(),
+    Api.Inbox.entityTypes(),
     new DataSourceBuilder(database, config.database()).buildPooled(),
     null,                         // the schema is created by a separate admin process
     config.schema(),
@@ -166,7 +168,7 @@ StateMachine stateMachine = new StateMachine(
     Clock.systemUTC(),
     new JsonLinesListener()       // writes the events to stdout, one line of JSON each
 );
-DisposableServer server = new HttpInboxListener(stateMachine, Greetings.Inbox).listen(config.port());
+DisposableServer server = new HttpInboxListener(stateMachine, Api.Inbox).listen(config.port());
 ```
 
 The schema is created before the application starts by `database.createSchema(...)`, run with credentials that are
@@ -185,7 +187,7 @@ To look into the entities, or to put them in a given state before a scenario, ad
 and use its `TestApi` instead of querying the tables (see [Testing](testing.md)):
 
 ```java
-var api = new TestApi(dataSource, schema, Greetings.Inbox.entityTypes(), Clock.systemUTC());
+var api = new TestApi(dataSource, schema, Api.Inbox.entityTypes(), Clock.systemUTC());
 ```
 
 ## Next steps

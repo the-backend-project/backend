@@ -32,8 +32,10 @@ What the modules contain, with the pages that describe them:
 | [templates](cardpayments.md)                                          | Ready-made entity types of a domain, such as card payments                                     |
 
 An application depends on core, the database module of its database, and http-inbox and http-outbox if it receives or
-sends HTTP requests. The [backoffice](backoffice.md) of an application is an application of its own, which depends on
-the application and on backoffice. See the [apps](apps.md) for complete applications.
+sends HTTP requests. Its domain, the entity types, goes in a module of its own, which each of its processes depends
+on: the API, which routes its HTTP requests to the domain, and the [backoffice](backoffice.md), an application of its
+own, which depends on the API, whose requests it shows too, and on backoffice. See the [apps](apps.md#modules-of-an-app)
+for complete applications built this way.
 
 ## Layers
 

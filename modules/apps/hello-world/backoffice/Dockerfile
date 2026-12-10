@@ -1,7 +1,7 @@
 # Builds the backoffice of the hello world application as a native executable and packages it in an image from
 # scratch. Build from the repository root:
 #
-#   docker build -f modules/apps/hello-world/backoffice/Dockerfile -t tits-hello-world-backoffice .
+#   docker build -f modules/apps/hello-world/backoffice/Dockerfile -t hello-world-backoffice .
 
 # GraalVM Community 25 (multi-arch index digest), the Java version the libraries target.
 FROM ghcr.io/graalvm/native-image-community:25i5-25.0.5.0.3-ol10@sha256:2800b5bd11cbb9bf11c92591d05ea37d9a735522bdc0e86827302d998843ad79 AS build

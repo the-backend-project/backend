@@ -11,6 +11,39 @@ native executables, packaged in container images built from `scratch`, and run o
 Each has a [backoffice](backoffice.md), an application of its own in which users signed in with OpenID Connect look
 into its entities: `modules/apps/identity-provider/backoffice` and `modules/apps/hello-world/backoffice`.
 
+## Modules of an app
+
+An app is a directory with an aggregator pom, which holds a module for its domain and a module for each of its
+processes. Each process is a native image of its own, built from its own module and the modules it depends on. The
+image of the API, which serves the public, therefore has no code of the backoffice, and an SBOM or a vulnerability
+scan of it doesn't list the backoffice's dependencies. The reverse doesn't hold: the backoffice depends on the API, so
+its image also has the code and the dependencies of the API (see below).
+
+```
+modules/apps/hello-world/
+  pom.xml
+  domain/       hello-world-domain: the entity types and their transitions, a library without a main class
+  api/          hello-world-api: native image serving the HTTP API, the routes of its requests to the domain
+  backoffice/   hello-world-backoffice: native image of the backoffice
+```
+
+- **domain** holds the entity types of the app, their transitions and the events they answer requests with, and nothing
+  of HTTP but the [inbox](http-inbox.md) group `Request` and the response event types they answer on, as the
+  [card payment template](cardpayments.md) does. It doesn't know which requests reach it, so another API could be built on
+  the same domain.
+- **api** holds the routes of the HTTP requests (`HttpInboxRequest`s) to the domain, how its responses are made of the
+  answers of the domain, the configuration, the main class, its `Dockerfile` and its native-image configuration. The
+  admin process that creates the schema is its subcommand `migrate`.
+- **backoffice** depends on the API, as the requests are entities too, stored in the schema with the entities of the
+  domain, and the backoffice shows both. Its image therefore also has what the API needs, such as the endpoints and
+  their dependencies, though the backoffice doesn't run them. The API doesn't depend on the backoffice.
+
+The artifact ids follow the directories, as `hello-world-api`, and so do the names of the images and of the executables
+in them. The Java modules can't share a package, so the domain keeps the package of the app, e.g.
+`com.github.thxmasj.backend.helloworld`, and each process module has one below it, e.g. `...helloworld.api`. An app
+that runs other kinds of process, such as a worker running only the delayed triggers of its state machine, adds a
+module for each the same way.
+
 Both can be [deployed to Azure Functions](azure-functions.md) with a serverless Azure SQL database by the `deploy`
 module, as can any other application built the same way.
 

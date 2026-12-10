@@ -11,12 +11,13 @@
         <version>0.3.0-SNAPSHOT</version>
     </parent>
 
-    <!-- The hello world demo and its backoffice -->
+    <!-- The hello world demo: its domain, and its processes, the API and the backoffice -->
     <artifactId>backend-hello-world</artifactId>
     <packaging>pom</packaging>
 
     <modules>
-        <module>app</module>
+        <module>domain</module>
+        <module>api</module>
         <module>backoffice</module>
     </modules>
 

@@ -38,18 +38,19 @@ monitoring. A session expires after its lifetime, or after 30,000 events, as the
 
 ## The backoffice of an application
 
-An application's backoffice is a module of its own, which depends on the application for its entity types and on
-`backoffice`, and whose main method runs `BackofficeApp` with the name of the application, its default schema and the
-entity types of its state machine:
+An application's backoffice is a module of its own, which depends on the module of the application's API for its entity
+types, those of its domain and of the requests of the API, and on `backoffice` (see
+[Modules of an app](apps.md#modules-of-an-app)). Its main method runs `BackofficeApp` with the name of the application,
+its default schema and the entity types of its state machine:
 
 ```java
 public static void main(String[] args) {
-  BackofficeApp.run("Orders", "orders", Orders.Inbox.entityTypes(), args, System.getenv());
+  BackofficeApp.run("Orders", "orders", Api.Inbox.entityTypes(), args, System.getenv());
 }
 ```
 
-The application exports the package of its entity types to the module of its backoffice, e.g.
-`exports com.example.orders to com.example.orders.backoffice;`. The backoffice is built and deployed like the
+The API exports the package of its inbox to the module of the backoffice, e.g.
+`exports com.example.orders.api to com.example.orders.backoffice;`. The backoffice is built and deployed like the
 [apps](apps.md): a native executable in an image built from `scratch`, with a migrate admin process. It is named after
 the application, e.g. "Orders backoffice", in the header and the title of its pages.
 
@@ -160,7 +161,7 @@ next to them, on port 8081, see the [identity provider](identity-provider.md#bac
 [hello world demo](hello-world.md#backoffice). Their images are built from the repository root, e.g.:
 
 ```shell
-docker build -f modules/apps/identity-provider/backoffice/Dockerfile -t tits-identity-provider-backoffice .
+docker build -f modules/apps/identity-provider/backoffice/Dockerfile -t identity-provider-backoffice .
 ```
 
 The [deploy](azure-functions.md) module doesn't yet deploy a backoffice to Azure Functions, as it creates a database

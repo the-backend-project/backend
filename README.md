@@ -11,7 +11,7 @@ with no framework or message broker.
 
 A transition says which event takes an entity from which state to which, and which events it triggers on other
 entities. Below on the left are the transitions of a client registration in the [identity provider](docs/identity-provider.md),
-abridged from [Clients.java](modules/apps/identity-provider/app/src/main/java/com/github/thxmasj/backend/identityprovider/Clients.java).
+abridged from [Clients.java](modules/apps/identity-provider/domain/src/main/java/com/github/thxmasj/backend/identityprovider/Clients.java).
 On the right is the state diagram the [diagram module](docs/diagrams.md) draws from the same transitions, with no
 separate description to keep in sync. Where it is [published](https://the-backend-project.github.io/backend/identity-provider/),
 it shows the data and triggers of an event when the mouse hovers over its name.
