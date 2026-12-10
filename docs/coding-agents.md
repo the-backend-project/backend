@@ -26,7 +26,7 @@ checked out, which shares the main checkout's repository. You create a worktree 
 it. Started in the main checkout, `/fix` stops and asks you to start it in a worktree.
 
 Keep the worktrees in a directory outside the main checkout, one directory per repository, such as
-`backend.worktrees` next to the main checkout `backend`:
+`<repository>.worktrees` next to the main checkout `<repository>`:
 
 === "JetBrains Air"
 
@@ -40,17 +40,17 @@ Keep the worktrees in a directory outside the main checkout, one directory per r
 
 === "Terminal"
 
-    Create the worktree from the main checkout, in `backend.worktrees` next to it, and start the agent in it:
+    Create the worktree from the main checkout, in `<repository>.worktrees` next to it, and start the agent in it:
 
     ```shell
-    cd ~/repos/backend
+    cd ~/repos/<repository>
     git fetch origin
-    git worktree add --no-track -b issue-N-<slug> ../backend.worktrees/issue-N-<slug> origin/main
-    cd ../backend.worktrees/issue-N-<slug>
+    git worktree add --no-track -b issue-N-<slug> ../<repository>.worktrees/issue-N-<slug> origin/main
+    cd ../<repository>.worktrees/issue-N-<slug>
     claude    # or vibe
     ```
 
-    Remove it with `git worktree remove ../backend.worktrees/issue-N-<slug>` and `git branch -D issue-N-<slug>`, from
+    Remove it with `git worktree remove ../<repository>.worktrees/issue-N-<slug>` and `git branch -D issue-N-<slug>`, from
     the main checkout, once the pull request is merged.
 
 The worktrees don't belong inside the main checkout, not even in an ignored directory such as `.worktrees`:
@@ -74,17 +74,17 @@ machines. In the sandbox, the agents don't ask.
 
 ## Working on a group of repositories
 
-An agent can work on several repositories, such as `backend` and the repositories of the applications built on it,
-and clone a repository it creates. In a [sandbox](#sandboxing) it can do that only for the repositories in the
-directories the sandbox mounts, which are fixed when the sandbox is created. So put the main checkouts of the
-repositories the agents work on, and the worktrees of each, in one directory, such as `~/repos`, and mount that:
+An agent can work on several repositories, and clone a repository it creates. In a [sandbox](#sandboxing) it can do
+that only for the repositories in the directories the sandbox mounts, which are fixed when the sandbox is created. So
+put the main checkouts of the repositories the agents work on, and the worktrees of each, in one directory, such as
+`~/repos`, and mount that:
 
 ```text
 ~/repos/
-├── backend/                  # the main checkout of backend
-├── backend.worktrees/        # its worktrees, one per issue
-├── <repository>/             # the main checkout of another repository
-└── <repository>.worktrees/
+├── <repository>/             # a main checkout
+├── <repository>.worktrees/   # its worktrees, one per issue
+├── <another>/
+└── <another>.worktrees/
 ```
 
 - A worktree's `.git` file holds the path of its main checkout's `.git`, and the main checkout's `.git` holds the path
@@ -102,6 +102,18 @@ To move a main checkout into the directory, move it with `mv` and run `git workt
 points its worktrees back to it, with no agent working in any of them. Move its worktrees with
 `git worktree move <worktree> <new-path>` from the main checkout. A worktree moved with `mv` instead is repaired by
 giving its new path to `git worktree repair`.
+
+How much an agent can do in a repository depends on what the repository has:
+
+- In any Git repository in the directory, the agent can read and change the code and commit. It can push and open pull
+  requests where its GitHub account has access.
+- It can build and test the code only with the tools the sandbox has, and the hosts it may reach. The backend kit
+  (see [Sandboxing](#sandboxing)) has those of a Java project built with Maven. Another toolchain needs a kit that adds
+  it and allows its package registry, or the [web kit](#letting-the-sandbox-reach-the-web).
+- An `AGENTS.md` tells the agent the repository's conventions, and how to build and test it.
+- [`/fix`](#the-fix-skill) works in a repository that has the skill and belongs to the organization, whose board it
+  uses. It skips the steps for what the repository doesn't have, such as architecture rules, a documentation site or an
+  issue for dependency updates.
 
 ## Sandboxing
 
@@ -434,8 +446,8 @@ repository tells you so, as [AGENTS.md](https://github.com/the-backend-project/b
 Until an owner of the organization takes it over, the agent can merge or force-push to `main` of the new repository
 and change its settings. The other repositories aren't affected, as the agent has only Write there.
 
-The agent clones the new repository next to the main checkout of `backend`, where the sandbox has it and you have it
-on the host too (see [Working on a group of repositories](#working-on-a-group-of-repositories)).
+The agent clones the new repository next to the other main checkouts, where the sandbox has it and you have it on
+the host too (see [Working on a group of repositories](#working-on-a-group-of-repositories)).
 
 To take a repository over, an owner, here with `gh`:
 
