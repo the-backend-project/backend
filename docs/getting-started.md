@@ -105,9 +105,9 @@ HttpInboxRequest<Void> GreetingRequest = HttpInboxRequest
     .build("GreetingRequest", UUID.fromString("5e3d4a8c-0f2b-4c6e-b1d7-9a8f7e6d5c4b"));
 ```
 
-<object data="../images/com.github.thxmasj.backend.helloworld.GreetingRequest.svg" type="image/svg+xml"></object>
+<object data="../images/com.github.thxmasj.backend.helloworld.api.GreetingRequest.svg" type="image/svg+xml"></object>
 
-[Open the GreetingRequest diagram in full size](images/com.github.thxmasj.backend.helloworld.GreetingRequest.svg)
+[Open the GreetingRequest diagram in full size](images/com.github.thxmasj.backend.helloworld.api.GreetingRequest.svg)
 
 The [transitions](transition-models.md) say what happens on each event type in each state. A greeting starts in
 `Begin`, and `GreetingRequested` takes it to `Greeted`. On the way, the transition triggers the response on the request

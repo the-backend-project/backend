@@ -138,7 +138,7 @@ public class Main {
   private static void helloWorld() throws IOException {
     var name = "com.github.thxmasj.backend.helloworld";
     stateDiagram(name + ".Greeting", Greetings.Greeting);
-    stateDiagram(name + ".GreetingRequest", Api.GreetingRequest);
+    stateDiagram(name + ".api.GreetingRequest", Api.GreetingRequest);
     erDiagram(name, Api.Inbox.entityTypes());
   }
 
