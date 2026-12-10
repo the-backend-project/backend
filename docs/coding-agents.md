@@ -25,8 +25,8 @@ them should touch the main checkout, where you may have work in progress. A
 checked out, which shares the main checkout's repository. You create a worktree for the issue and start the agent in
 it. Started in the main checkout, `/fix` stops and asks you to start it in a worktree.
 
-Keep the worktrees in a directory outside the main checkout, one directory per repository, such as
-`<repository>.worktrees` next to the main checkout `<repository>`:
+Keep the worktrees in a directory outside the main checkout. One directory can hold the worktrees of several
+repositories, as long as a worktree's name says which repository it belongs to:
 
 === "JetBrains Air"
 
@@ -40,17 +40,17 @@ Keep the worktrees in a directory outside the main checkout, one directory per r
 
 === "Terminal"
 
-    Create the worktree from the main checkout, in `<repository>.worktrees` next to it, and start the agent in it:
+    Create the worktree from the main checkout, in a directory for worktrees next to it, and start the agent in it:
 
     ```shell
     cd ~/repos/<repository>
     git fetch origin
-    git worktree add --no-track -b issue-N-<slug> ../<repository>.worktrees/issue-N-<slug> origin/main
-    cd ../<repository>.worktrees/issue-N-<slug>
+    git worktree add --no-track -b issue-N-<slug> ../worktrees/<repository>-issue-N-<slug> origin/main
+    cd ../worktrees/<repository>-issue-N-<slug>
     claude    # or vibe
     ```
 
-    Remove it with `git worktree remove ../<repository>.worktrees/issue-N-<slug>` and `git branch -D issue-N-<slug>`, from
+    Remove it with `git worktree remove ../worktrees/<repository>-issue-N-<slug>` and `git branch -D issue-N-<slug>`, from
     the main checkout, once the pull request is merged.
 
 The worktrees don't belong inside the main checkout, not even in an ignored directory such as `.worktrees`:
@@ -76,15 +76,16 @@ machines. In the sandbox, the agents don't ask.
 
 An agent can work on several repositories, and clone a repository it creates. In a [sandbox](#sandboxing) it can do
 that only for the repositories in the directories the sandbox mounts, which are fixed when the sandbox is created. So
-put the main checkouts of the repositories the agents work on, and the worktrees of each, in one directory, such as
+put the main checkouts of the repositories the agents work on, and their worktrees, in one directory, such as
 `~/repos`, and mount that:
 
 ```text
 ~/repos/
-├── <repository>/             # a main checkout
-├── <repository>.worktrees/   # its worktrees, one per issue
-├── <another>/
-└── <another>.worktrees/
+├── <repository>/                        # a main checkout
+├── <another>/                           # another main checkout
+└── worktrees/                           # the worktrees of both
+    ├── <repository>-issue-N-<slug>/
+    └── <another>-issue-M-<slug>/
 ```
 
 - A worktree's `.git` file holds the path of its main checkout's `.git`, and the main checkout's `.git` holds the path
@@ -92,8 +93,8 @@ put the main checkouts of the repositories the agents work on, and the worktrees
   only if the main checkout and its worktrees are all mounted. With one directory for both, they are.
 - A repository added later, cloned by you or by the agent, is in the sandbox as soon as it is in the directory, with
   no need to create the sandbox again.
-- Worktrees that an editor creates in a directory of its own, such as JetBrains Air's `~/.air/worktrees`, are mounted
-  as well (see [Creating the sandbox](#creating-the-sandbox)).
+- Worktrees can be in another directory, if the sandbox mounts that as well, such as JetBrains Air's
+  `~/.air/worktrees`, where Air creates them (see [Creating the sandbox](#creating-the-sandbox)).
 - Everything in the directory is visible to the agent, and can be changed by it, also in repositories you give it no
   issues of: every checkout and worktree, with its unpushed branches and its untracked and ignored files, such as an
   `.env` or the IDE's settings. Keep secrets, and repositories the agents shouldn't see, out of the directory.
