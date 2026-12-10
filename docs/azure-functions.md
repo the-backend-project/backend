@@ -96,7 +96,7 @@ The deployment has been tested in `swedencentral`.
 Build the image for the platform Azure Functions runs on:
 
 ```shell
-docker build --platform linux/amd64 -f modules/apps/hello-world/app/Dockerfile -t tits-hello-world .
+docker build --platform linux/amd64 -f modules/apps/hello-world/api/Dockerfile -t hello-world-api .
 ```
 
 On an arm64 machine, such as a Mac with Apple Silicon, the build is emulated, and the native image takes long to
@@ -116,7 +116,7 @@ Then, from the `modules/tools/deploy` directory, create a stack, configure it, a
 ```shell
 pulumi stack init hello-world
 pulumi config set azure-native:location swedencentral
-pulumi config set image tits-hello-world
+pulumi config set image hello-world-api
 pulumi up
 ```
 
@@ -130,7 +130,7 @@ app, and its signing keys and bootstrap client kept as secrets in the stack conf
 Pulumi program:
 
 ```shell
-docker build --platform linux/amd64 -f modules/apps/identity-provider/app/Dockerfile -t tits-identity-provider .
+docker build --platform linux/amd64 -f modules/apps/identity-provider/api/Dockerfile -t identity-provider-api .
 mvn package -pl :deploy -am -DskipTests
 ```
 
@@ -139,9 +139,9 @@ Then, from the `modules/tools/deploy` directory:
 ```shell
 pulumi stack init identity-provider
 pulumi config set azure-native:location swedencentral
-pulumi config set image tits-identity-provider
+pulumi config set image identity-provider-api
 pulumi config set --path 'urlEnvironment[0]' ISSUER
-docker run --rm --platform linux/amd64 tits-identity-provider generate-key | tr -d '\n' \
+docker run --rm --platform linux/amd64 identity-provider-api generate-key | tr -d '\n' \
   | pulumi config set --secret --path secretEnvironment.SIGNING_KEYS
 pulumi config set --secret --path secretEnvironment.BOOTSTRAP_CLIENT_ID admin
 openssl rand -hex 32 | tr -d '\n' | pulumi config set --secret --path secretEnvironment.BOOTSTRAP_CLIENT_SECRET

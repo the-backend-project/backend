@@ -87,7 +87,7 @@ jobs:
       - name: Check that it writes its events for monitoring
         working-directory: modules/apps/hello-world
         run: |
-          docker compose logs --no-log-prefix app \
+          docker compose logs --no-log-prefix api \
             | jq -Rce 'fromjson? | objects | select(.eventType == "Greeting requested" and .severity == "INFO")'
       # The provider can't be reached, which the session tells the user, and the files are served, which checks the
       # reachability metadata of the backoffice
@@ -120,7 +120,7 @@ jobs:
       - name: Run it with its database
         working-directory: modules/apps/identity-provider
         run: |
-          export SIGNING_KEYS="$(docker run --rm tits-identity-provider generate-key)"
+          export SIGNING_KEYS="$(docker run --rm identity-provider-api generate-key)"
           docker compose up --detach --no-build
       - name: Check that it issues tokens and registers clients
         run: |
@@ -150,7 +150,7 @@ jobs:
         working-directory: modules/apps/identity-provider
         run: |
           curl -s -u ci:wrong -d grant_type=client_credentials localhost:8080/token | jq -e '.error == "invalid_client"'
-          docker compose logs --no-log-prefix app \
+          docker compose logs --no-log-prefix api \
             | jq -Rce 'fromjson? | objects | select(.eventType == "Token refused" and .severity == "WARNING")'
       - name: Show the logs
         if: always()
@@ -177,7 +177,7 @@ jobs:
           cache: maven
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL
-        run: mvn -B verify --file pom.xml -pl '!:hello-world,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-jdbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+        run: mvn -B verify --file pom.xml -pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-jdbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
       # The container is removed when it stops, so its log is shown while it runs
       - name: Show the database's log
         if: failure()
@@ -203,7 +203,7 @@ jobs:
           cache: maven
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL through R2DBC
-        run: mvn -B verify --file pom.xml -pl '!:hello-world,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-r2dbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+        run: mvn -B verify --file pom.xml -pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-r2dbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
       # The container is removed when it stops, so its log is shown while it runs
       - name: Show the database's log
         if: failure()
@@ -229,7 +229,7 @@ jobs:
           cache: maven
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL through the Vert.x client
-        run: mvn -B verify --file pom.xml -pl '!:hello-world,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-vertx -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+        run: mvn -B verify --file pom.xml -pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-vertx -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
       # The container is removed when it stops, so its log is shown while it runs
       - name: Show the database's log
         if: failure()

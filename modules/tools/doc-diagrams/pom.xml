@@ -63,12 +63,12 @@
     </dependency>
     <dependency>
       <groupId>com.github.thxmasj.backend</groupId>
-      <artifactId>identity-provider</artifactId>
+      <artifactId>identity-provider-api</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>
       <groupId>com.github.thxmasj.backend</groupId>
-      <artifactId>hello-world</artifactId>
+      <artifactId>hello-world-api</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>
