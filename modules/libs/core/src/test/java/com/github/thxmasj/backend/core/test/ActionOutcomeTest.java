@@ -15,6 +15,7 @@ import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.TransitionModel;
 import com.github.thxmasj.backend.core.Listener;
+import com.github.thxmasj.backend.core.StateMachine.RejectedEvent;
 import com.github.thxmasj.backend.core.Action.NoOutcomeStored;
 import java.time.Clock;
 import java.time.Duration;
@@ -43,6 +44,8 @@ public class ActionOutcomeTest {
   /// Runs the action whose timeout passes
   static EventType<String, String> Stalled = EventType.of("Stalled", UUID.fromString("b13d5f7b-9d1f-4b3d-8f5b-7d9f1b3d5f54"), DataType.string());
   static EventType<String, String> Answered = EventType.of("Answered", UUID.fromString("8e0a2c4e-6a8c-4e0a-9c2e-4a6c8e0a2c21"), DataType.string());
+  /// An outcome which the state the action leaves its entity in doesn't accept
+  static EventType<String, String> Unhandled = EventType.of("Unhandled", UUID.fromString("5e7a9c1e-3a5c-4e7a-9c1e-3a5c7e9a1c76"), DataType.string());
   /// The outcome of [Action#failed], whose data is the simple name of the failure's class
   static EventType<String, String> Unanswered = EventType.of("Unanswered", UUID.fromString("9f1b3d5f-7b9d-4f1b-8d3f-5b7d9f1b3d32"), DataType.string());
 
@@ -66,6 +69,7 @@ public class ActionOutcomeTest {
       @Override public Mono<InputEvent<?>> execute(String behaviour) {
         return switch (behaviour) {
           case "answer" -> Mono.just(new InputEvent<>(Answered, "yes"));
+          case "unhandled" -> Mono.just(new InputEvent<>(Unhandled, "no"));
           case "fail" -> Mono.error(new IllegalStateException("No line"));
           case "empty" -> Mono.empty();
           default -> Mono.never();
@@ -114,6 +118,14 @@ public class ActionOutcomeTest {
     Throwable failure = actionFailures.computeIfAbsent(id, _ -> new CompletableFuture<>()).get(10, TimeUnit.SECONDS);
     assertEquals(NoOutcomeStored.class, failure.getClass());
     assertEquals("No outcome for java.lang.IllegalStateException: No line", failure.getCause().getMessage());
+  }
+
+  /// An outcome which the entity's state rejects isn't stored, which the listener is told, as no one else waits for it
+  @Test
+  public void listenerIsToldOfAnOutcomeWhichIsRejected() throws Exception {
+    UUID id = machine.onEvent(trigger(Requested, Question), "unhandled").blockFirst(Duration.ofSeconds(20)).entityId();
+    Throwable failure = actionFailures.computeIfAbsent(id, _ -> new CompletableFuture<>()).get(20, TimeUnit.SECONDS);
+    assertEquals(RejectedEvent.class, failure.getClass());
   }
 
   @Test

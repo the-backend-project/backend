@@ -25,42 +25,58 @@ class ExchangeFailuresTest {
   @Test
   void failureBeforeTheRequestCouldBeSentIsAConnectException() {
     var refused = new ConnectException("Connection refused");
-    assertSame(refused, ExchangeFailures.classified(refused));
-    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new UnknownHostException("unknown.invalid")));
-    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new NoRouteToHostException("No route to host")));
-    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new SSLHandshakeException("Certificate unknown")));
-    // A TLS client to a peer which doesn't speak TLS
-    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new NotSslRecordException("not an SSL/TLS record")));
+    assertSame(refused, classified(refused));
+    assertInstanceOf(ConnectException.class, classified(new UnknownHostException("unknown.invalid")));
+    assertInstanceOf(ConnectException.class, classified(new NoRouteToHostException("No route to host")));
+    assertInstanceOf(ConnectException.class, classified(new SSLHandshakeException("Certificate unknown")));
   }
 
-  /// No connection could be had from the pool, so nothing was sent. The timeout of acquiring one is not one of the
-  /// exchange, which may have been sent.
+  /// A failure which the client tells is before sending, also when it is wrapped
   @Test
-  void failureToAcquireAPooledConnectionIsAConnectException() {
-    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new PoolAcquireTimeoutException(Duration.ofSeconds(45))));
-    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new PoolAcquirePendingLimitException(10)));
+  void failureTheClientTellsIsBeforeSendingIsAConnectException() {
+    var clients = new IllegalStateException("No connection");
+    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(clients, t -> t == clients));
+    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new RuntimeException(clients), t -> t == clients));
+    assertSame(clients, classified(clients));
+  }
+
+  /// A TLS client to a peer which doesn't speak TLS, and no connection had from reactor-netty's pool, are failures of
+  /// Netty before which nothing is sent. The timeout of acquiring a connection is not one of the exchange, after which
+  /// the request may have been sent.
+  @Test
+  void failureOfNettyBeforeTheRequestCouldBeSentIsAConnectException() {
+    assertInstanceOf(ConnectException.class, NettyHttpClient.classified(new NotSslRecordException("not an SSL/TLS record")));
+    assertInstanceOf(ConnectException.class, NettyHttpClient.classified(new RuntimeException(new NotSslRecordException("not an SSL/TLS record"))));
+    assertInstanceOf(ConnectException.class, NettyHttpClient.classified(new PoolAcquireTimeoutException(Duration.ofSeconds(45))));
+    assertInstanceOf(ConnectException.class, NettyHttpClient.classified(new PoolAcquirePendingLimitException(10)));
   }
 
   /// Netty wraps some of the failures before the request could be sent
   @Test
   void wrappedFailureBeforeTheRequestCouldBeSentIsAConnectException() {
     // As in Netty's DecoderException, which is a RuntimeException
-    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new RuntimeException(new SSLHandshakeException("Certificate unknown"))));
-    assertInstanceOf(ConnectException.class, ExchangeFailures.classified(new IOException(new UnknownHostException("unknown.invalid"))));
+    assertInstanceOf(ConnectException.class, classified(new RuntimeException(new SSLHandshakeException("Certificate unknown"))));
+    assertInstanceOf(ConnectException.class, classified(new IOException(new UnknownHostException("unknown.invalid"))));
   }
 
   @Test
   void otherIoFailureIsADroppedConnection() {
-    assertInstanceOf(ConnectionDroppedException.class, ExchangeFailures.classified(new SocketException("Connection reset")));
-    assertInstanceOf(ConnectionDroppedException.class, ExchangeFailures.classified(new EOFException()));
-    assertInstanceOf(ConnectionDroppedException.class, ExchangeFailures.classified(new SSLException("Closed")));
-    assertInstanceOf(ConnectionDroppedException.class, ExchangeFailures.classified(new IOException("Premature close")));
+    assertInstanceOf(ConnectionDroppedException.class, classified(new SocketException("Connection reset")));
+    assertInstanceOf(ConnectionDroppedException.class, classified(new EOFException()));
+    assertInstanceOf(ConnectionDroppedException.class, classified(new SSLException("Closed")));
+    assertInstanceOf(ConnectionDroppedException.class, classified(new IOException("Premature close")));
   }
 
   @Test
   void otherFailureIsAsItIs() {
     var failure = new IllegalStateException();
-    assertSame(failure, ExchangeFailures.classified(failure));
+    assertSame(failure, classified(failure));
+  }
+
+
+  /// As for a client without failures of its own before sending
+  private static Throwable classified(Throwable failure) {
+    return ExchangeFailures.classified(failure, _ -> false);
   }
 
 }

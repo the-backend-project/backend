@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
+import java.net.ConnectException;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
@@ -49,22 +51,43 @@ public class NettyHttpClientTest {
     assertEquals(1, fetches.get());
   }
 
-  /// A request isn't held back while the supplier waits for its first token, so that it is told as one not sent within
-  /// its timeout rather than one which timed out
+  /// The request of an action waits for the first token until shortly before the action's timeout passes, and then
+  /// isn't sent, so that it is told as one not sent within the timeout rather than one which timed out
   @Test
-  public void requestBeforeTheFirstAccessTokenFailsAtOnce() {
+  public void requestOfAnActionGivesUpWaitingForTheFirstAccessTokenBeforeItsTimeout() {
     HttpClient tokenEndpoint = _ -> Mono.never();
     try (var supplier = new AccessTokenSupplier.Builder(tokenEndpoint, URI.create("http://localhost/token"))
         .clientCredentials("id", "secret")
         .build()) {
       var client = new NettyHttpClient(new NettyHttpClientBuilder().build(), supplier);
-      long t0 = System.nanoTime();
+      var deadline = Instant.now().plus(Duration.ofMillis(1500));
+      var e = assertThrows(
+          RuntimeException.class,
+          () -> client.exchange(new HttpRequest<>(Method.GET, URI.create("http://127.0.0.1:1/")))
+              .contextWrite(ctx -> ctx.put(Action.Deadline.class, new Action.Deadline(deadline)))
+              .block(Duration.ofSeconds(10))
+      );
+      assertInstanceOf(HttpClient.AccessTokenUnavailableException.class, e, () -> e.toString());
+      assertTrue(Instant.now().isBefore(deadline), "Gave up after the deadline");
+    }
+  }
+
+  /// A request sent before the supplier has fetched its first token is sent once it has
+  @Test
+  public void requestWaitsForTheFirstAccessToken() {
+    HttpClient tokenEndpoint = _ -> Mono.delay(Duration.ofMillis(300)).map(_ -> new HttpResponse<>(
+        200, "OK", Headers.of(), "{\"access_token\":\"t0ken\",\"expires_in\":3600}".getBytes()
+    ));
+    try (var supplier = new AccessTokenSupplier.Builder(tokenEndpoint, URI.create("http://localhost/token"))
+        .clientCredentials("id", "secret")
+        .build()) {
+      var client = new NettyHttpClient(new NettyHttpClientBuilder().build(), supplier);
       var e = assertThrows(
           RuntimeException.class,
           () -> client.exchange(new HttpRequest<>(Method.GET, URI.create("http://127.0.0.1:1/"))).block(Duration.ofSeconds(10))
       );
-      assertInstanceOf(HttpClient.AccessTokenUnavailableException.class, e, () -> e.toString());
-      assertTrue(Duration.ofNanos(System.nanoTime() - t0).compareTo(Duration.ofSeconds(1)) < 0);
+      // Sent, with the token, to a port where nothing listens
+      assertInstanceOf(ConnectException.class, e.getCause(), () -> e.toString());
     }
   }
 

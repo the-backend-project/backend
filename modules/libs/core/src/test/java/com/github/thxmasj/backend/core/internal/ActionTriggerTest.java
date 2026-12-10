@@ -17,13 +17,21 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.InputEvent;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
+import reactor.core.Disposable;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 public class ActionTriggerTest {
 
@@ -94,6 +102,50 @@ public class ActionTriggerTest {
     assertEquals(Unanswered, outcome(action, ZonedDateTime.now(clock).minus(action.timeout())).eventType());
     assertInstanceOf(NotRun.class, failure);
     assertEquals(0, runs.get());
+  }
+
+  /// An action whose timeout passes while it waits for a thread to run on, as all are busy, isn't run either, so its
+  /// side effect certainly didn't happen
+  @Test
+  public void actionWhoseTimeoutPassesBeforeItGetsAThreadIsNotRun() throws InterruptedException {
+    int threads = Schedulers.DEFAULT_BOUNDED_ELASTIC_SIZE;
+    var busy = new CountDownLatch(threads);
+    var release = new CountDownLatch(1);
+    var blockers = new ArrayList<Disposable>();
+    try {
+      for (int i = 0; i < threads; i++)
+        blockers.add(Schedulers.boundedElastic().schedule(() -> {
+          busy.countDown();
+          try {
+            release.await();
+          } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+          }
+        }));
+      assertTrue(busy.await(10, TimeUnit.SECONDS));
+      var action = action(Duration.ofMillis(300), _ -> Mono.just(new InputEvent<>(Answered, null)), _ -> new InputEvent<>(Unanswered, null));
+      assertEquals(Unanswered, outcome(action).eventType());
+      assertInstanceOf(NotRun.class, failure);
+    } finally {
+      release.countDown();
+      blockers.forEach(Disposable::dispose);
+    }
+    // Not run later either, once a thread is free
+    Thread.sleep(200);
+    assertEquals(0, runs.get());
+  }
+
+  /// The action's context has when its timeout passes, so that what it waits for can give up in time
+  @Test
+  public void actionHasTheDeadlineOfItsTimeoutInItsContext() {
+    var deadline = new AtomicReference<Optional<Instant>>();
+    var action = action(Duration.ofMinutes(1), _ -> Mono.deferContextual(ctx -> {
+      deadline.set(Action.deadline(ctx));
+      return Mono.just(new InputEvent<>(Answered, null));
+    }), _ -> new InputEvent<>(Unanswered, null));
+    var triggeredAt = ZonedDateTime.now(clock);
+    assertEquals(Answered, outcome(action, triggeredAt).eventType());
+    assertEquals(Optional.of(triggeredAt.plusMinutes(1).toInstant()), deadline.get());
   }
 
   /// An action which runs, but doesn't give its outcome before its timeout passes, is cancelled. Unlike one which isn't

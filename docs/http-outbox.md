@@ -64,10 +64,10 @@ trigger, fired by any instance. A request which certainly wasn't sent moves on w
 `ConnectionFailed` if the connection couldn't be made, as the host is unknown or unreachable, the connection was
 refused, the TLS handshake failed or no connection was free in the pool of the `NettyHttpClient`,
 `AccessTokenUnavailable` if the `NettyHttpClient` has no access token for it, as its `AccessTokenSupplier` hasn't
-fetched one yet, which the client doesn't wait for, or the one it fetched last has expired, or `NotSentInTime` if the
-inflight timeout had passed before the request was to be sent, e.g. as the transaction dispatching it took that long. In
-the last case the delayed `TimeoutExpired` is due too, and moves the request on instead if it is fired first. What
-happens next is the delivery semantics of the outbox.
+fetched its first one by shortly before the inflight timeout, or the one it fetched last has expired, or `NotSentInTime`
+if the inflight timeout had passed before the request was to be sent, e.g. as the transaction dispatching it took that
+long. In the last case the delayed `TimeoutExpired` is due too, and moves the request on instead if it is fired first.
+What happens next is the delivery semantics of the outbox.
 
 ## Delivery semantics
 

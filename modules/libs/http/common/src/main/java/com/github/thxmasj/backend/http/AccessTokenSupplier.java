@@ -15,13 +15,16 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
+import reactor.core.publisher.Mono;
 
 public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
 
@@ -33,7 +36,8 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
     return thread;
   });
   private final Clock clock;
-  private final CountDownLatch readyLatch = new CountDownLatch(1);
+  /// Completed when the first token is fetched
+  private final CompletableFuture<Void> fetched = new CompletableFuture<>();
 
   private boolean shutDown;
 
@@ -92,12 +96,26 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
       return;
     }
     cachedToken.set(token);
-    readyLatch.countDown();
+    fetched.complete(null);
     scheduleFetch(Duration.between(clock.instant(), token.expiry().minusSeconds(10)));
   }
 
-  /// The token fetched last, at once, without waiting for one to be fetched, e.g. for a request which is to be sent
-  /// within its timeout, as [NettyHttpClient] sends it
+  /// The token fetched last, waiting without blocking for the first one to be fetched, for at most the time given, e.g.
+  /// what is left of the timeout of a request, so that one which can't be sent for want of a token is told so in time
+  ///
+  /// @param maxWait how long to wait for the first token, if none is fetched yet
+  /// @return the token, or an [AccessFailed] if none was fetched in time, or the one fetched last has expired, as
+  ///         fetching a new one failed
+  public Mono<String> token(Duration maxWait) {
+    if (fetched.isDone() || !maxWait.isPositive())
+      return Mono.fromCallable(this::current);
+    // A future of its own, so that cancelling the wait doesn't cancel the fetch
+    return Mono.fromFuture(fetched.thenApply(_ -> true))
+        .timeout(maxWait, Mono.error(() -> new AccessFailed("No access token fetched from " + url + " within " + maxWait)))
+        .then(Mono.fromCallable(this::current));
+  }
+
+  /// The token fetched last, at once, without waiting for one to be fetched
   ///
   /// @throws AccessFailed if no token has been fetched yet, or the one fetched last has expired, as fetching a new one
   ///                      failed
@@ -117,8 +135,9 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
   public String get() {
     long t0 = System.currentTimeMillis();
     try {
-      if (!readyLatch.await(10, TimeUnit.SECONDS))
-        throw new AccessFailed("No access token available from " + url);
+      fetched.get(10, TimeUnit.SECONDS);
+    } catch (TimeoutException | ExecutionException e) {
+      throw new AccessFailed("No access token available from " + url);
     } catch (InterruptedException e) {
       throw new AccessFailed(
           "Interrupted while waiting for access token after %d ms (from: %s)"

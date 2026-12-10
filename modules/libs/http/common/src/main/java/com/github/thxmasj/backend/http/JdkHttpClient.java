@@ -52,7 +52,7 @@ public final class JdkHttpClient implements HttpClient {
         .onErrorMap(HttpConnectTimeoutException.class, e -> (ConnectException) new ConnectException(e.getMessage()).initCause(e))
         // After the connect timeout, which is a timeout too
         .onErrorMap(HttpTimeoutException.class, e -> new TimeoutException(Duration.ofNanos(System.nanoTime() - sent.get()), e))
-        .onErrorMap(ExchangeFailures::classified);
+        .onErrorMap(failure -> ExchangeFailures.classified(failure, _ -> false));
   }
 
   /// The headers of a response, with every value of a name, cleaned up as [Headers#ofResponseEntries(List)] does.

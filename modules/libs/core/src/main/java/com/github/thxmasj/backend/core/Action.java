@@ -1,8 +1,11 @@
 package com.github.thxmasj.backend.core;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
 import java.util.concurrent.TimeoutException;
 import reactor.core.publisher.Mono;
+import reactor.util.context.ContextView;
 
 /// A side effect run after the transaction of the event triggering it is stored, whose outcome is the entity's next
 /// event. Every action gives exactly one outcome within its [#timeout()]: what [#execute] gives, or else what
@@ -37,8 +40,21 @@ public interface Action<T> {
   /// triggering the action checks when it is created.
   Duration timeout();
 
+  /// When the [#timeout()] of the action passes, from the Reactor context of the [Mono] [#execute] gives, so that what
+  /// the action waits for before its side effect, e.g. an access token, can give up in time, for the action to give an
+  /// outcome which tells why, rather than be cancelled. Empty outside an action.
+  static Optional<Instant> deadline(ContextView context) {
+    return context.getOrEmpty(Deadline.class).map(deadline -> ((Deadline) deadline).instant());
+  }
+
+  /// The value of [#deadline(ContextView)] in the Reactor context, under its own class as the key
+  ///
+  /// @param instant when the timeout of the action passes
+  record Deadline(Instant instant) {}
+
   /// The failure given to [#failed] when the action isn't run, as its [#timeout()] had passed already when it was to
-  /// run, e.g. as the transaction of the event triggering it took that long to be stored. Unlike a timeout while it
+  /// run, e.g. as the transaction of the event triggering it took that long to be stored, or as it waited that long
+  /// for a thread to run on. Unlike a timeout while it
   /// runs, its side effect certainly didn't happen.
   final class NotRun extends TimeoutException {
 

@@ -2041,6 +2041,9 @@ public class StateMachine implements AutoCloseable {
                 }
             )
             .retryWhen(retry())
+            // An outcome the entity's state rejects is no outcome stored, which is told the listener as a failure, as
+            // the entity waits for an event which doesn't come
+            .flatMap(result -> result instanceof Rejected<?> rejected ? Mono.error(rejected.exception()) : Mono.just(result))
             // A deadline of its own, from when the outcome is processed, not that of the event which triggered the
             // action, whose context the outcome is processed in, but before the caller of that event gives up
             .contextWrite(ctx -> ctx.put(
