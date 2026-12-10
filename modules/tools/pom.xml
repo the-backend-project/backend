@@ -15,6 +15,11 @@
     <artifactId>backend-tools</artifactId>
     <packaging>pom</packaging>
 
+    <properties>
+        <!-- Not published on a release: only the libraries and the templates are, see Making a release in CONTRIBUTING.md -->
+        <maven.deploy.skip>true</maven.deploy.skip>
+    </properties>
+
     <modules>
         <module>doc-diagrams</module>
         <module>deploy</module>
