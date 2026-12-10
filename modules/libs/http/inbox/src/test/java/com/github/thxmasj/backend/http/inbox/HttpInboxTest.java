@@ -703,7 +703,7 @@ public class HttpInboxTest {
               URI.create("http://localhost:" + listener.port() + "/internal/" + UUID.randomUUID()),
               Headers.of(),
               new ObjectMapper().writeValueAsBytes(new InternalProcess("Hello", 1))
-          ))
+          ), Duration.ofSeconds(5))
           .block(Duration.ofSeconds(5));
       assertEquals(201, response.statusCode());
       assertTrue(ProblemDetail.parse(response.body()).detail().startsWith("Light is on!"));
@@ -797,7 +797,7 @@ public class HttpInboxTest {
               URI.create("http://localhost:" + listener.port() + "/internal/" + UUID.randomUUID()),
               Headers.builder().add("X-Tag", "a, b").add("X-Other", "c").add("x-tag", "d").build(),
               new ObjectMapper().writeValueAsBytes(new InternalProcess("Hello", 1))
-          ))
+          ), Duration.ofSeconds(5))
           .block(Duration.ofSeconds(5));
       assertEquals(201, response.statusCode());
       assertEquals(List.of("a, b", "d"), received.get().headerValues("X-Tag"));
@@ -816,7 +816,7 @@ public class HttpInboxTest {
               URI.create("http://localhost:" + listener.port() + "/internal/" + UUID.randomUUID()),
               headers,
               new ObjectMapper().writeValueAsBytes(new InternalProcess("Hello", 1))
-          ))
+          ), Duration.ofSeconds(5))
           .block(Duration.ofSeconds(5));
       assertEquals(201, response.statusCode());
       return response;
@@ -833,10 +833,12 @@ public class HttpInboxTest {
     try {
       var client = new NettyHttpClient(new NettyHttpClientBuilder().build());
       URI uri = URI.create("http://localhost:" + listener.port() + "/normalized/" + UUID.randomUUID());
-      HttpResponse<byte[]> first = client.exchange(new HttpRequest<>(PUT, uri, Headers.of("X-Version", "1"), "Hello!".getBytes()))
+      var versioned = new HttpRequest<>(PUT, uri, Headers.of("X-Version", "1"), "Hello!".getBytes());
+      HttpResponse<byte[]> first = client.exchange(versioned, Duration.ofSeconds(5))
           .block(Duration.ofSeconds(5));
       assertEquals(201, first.statusCode());
-      HttpResponse<byte[]> retried = client.exchange(new HttpRequest<>(PUT, uri, Headers.of(), "Hello!".getBytes()))
+      HttpResponse<byte[]> retried = client
+          .exchange(new HttpRequest<>(PUT, uri, Headers.of(), "Hello!".getBytes()), Duration.ofSeconds(5))
           .block(Duration.ofSeconds(5));
       assertEquals(500, retried.statusCode());
     } finally {
@@ -861,7 +863,7 @@ public class HttpInboxTest {
               URI.create("http://localhost:" + listener.port() + "/rewritten/" + UUID.randomUUID()),
               Headers.of(),
               new ObjectMapper().writeValueAsBytes(new InternalProcess("Hello", 1))
-          ))
+          ), Duration.ofSeconds(5))
           .block(Duration.ofSeconds(5));
       assertEquals(201, response.statusCode());
     } finally {
@@ -897,7 +899,7 @@ public class HttpInboxTest {
               URI.create("http://localhost:" + listener.port() + "/zero/" + lampId),
               Headers.of(),
               null
-          ))
+          ), Duration.ofSeconds(5))
           .block(Duration.ofSeconds(10));
       Duration took = Duration.ofNanos(System.nanoTime() - start);
 
@@ -952,7 +954,7 @@ public class HttpInboxTest {
               URI.create("http://localhost:" + listener.port() + "/internal/" + UUID.randomUUID()),
               Headers.of(),
               "{}".getBytes()
-          ))
+          ), Duration.ofSeconds(5))
           .block(Duration.ofSeconds(5));
       assertEquals(401, response.statusCode());
       assertEquals(List.of("first", "second"), applied);

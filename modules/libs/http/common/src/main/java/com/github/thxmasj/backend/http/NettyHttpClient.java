@@ -1,11 +1,9 @@
 package com.github.thxmasj.backend.http;
 
-import com.github.thxmasj.backend.core.Action;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.ssl.NotSslRecordException;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Set;
@@ -14,20 +12,16 @@ import java.util.function.Supplier;
 import reactor.core.publisher.Mono;
 import reactor.netty.internal.shaded.reactor.pool.PoolAcquirePendingLimitException;
 import reactor.netty.internal.shaded.reactor.pool.PoolAcquireTimeoutException;
-import reactor.util.context.ContextView;
 
 public class NettyHttpClient implements HttpClient {
 
   private final reactor.netty.http.client.HttpClient nettyHttpClient;
-  /// How long a request waits for the first access token, unless it is the request of an action, which waits until
-  /// shortly before its timeout passes
-  private static final Duration TOKEN_WAIT = Duration.ofSeconds(10);
-  /// How long before the timeout of an action its request gives up waiting for the first access token, so that the
-  /// action gives the outcome of the missing token before the timeout cancels it
+  /// How long before the time a request may wait has passed it gives up waiting for the first access token, so that
+  /// the caller, e.g. the action of an outbox request, is told the token is missing before it gives up itself
   private static final Duration TOKEN_WAIT_MARGIN = Duration.ofMillis(500);
 
-  /// The fixed headers of a request, from the Reactor context it is sent in
-  private final Function<ContextView, Mono<Map<String, String>>> fixedHeaders;
+  /// The fixed headers of a request, given how long it may wait for them
+  private final Function<Duration, Mono<Map<String, String>>> fixedHeaders;
   private final Set<String> fixedHeaderNames;
 
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient) {
@@ -37,11 +31,11 @@ public class NettyHttpClient implements HttpClient {
   }
 
   /// A client which sends the token the supplier fetched last. Until the supplier has fetched its first token, a
-  /// request waits for it, without blocking: the request of an action until shortly before the action's timeout passes
-  /// (see [Action#deadline]), and another for up to 10 seconds. A request without a token isn't sent (see [#exchange]).
+  /// request waits for it, without blocking, until shortly before the time it may wait has passed (see [#exchange]). A
+  /// request without a token isn't sent.
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, AccessTokenSupplier accessToken) {
     this.nettyHttpClient = nettyHttpClient;
-    this.fixedHeaders = context -> accessToken.token(tokenWait(context)).map(NettyHttpClient::bearer);
+    this.fixedHeaders = maxWait -> accessToken.token(maxWait.minus(TOKEN_WAIT_MARGIN)).map(NettyHttpClient::bearer);
     this.fixedHeaderNames = Set.of("Authorization");
   }
 
@@ -54,13 +48,6 @@ public class NettyHttpClient implements HttpClient {
 
   private static Map<String, String> bearer(String token) {
     return Map.of("Authorization", "Bearer " + token);
-  }
-
-  /// How long a request sent in the context waits for the first access token
-  private static Duration tokenWait(ContextView context) {
-    return Action.deadline(context)
-        .map(deadline -> Duration.between(Instant.now(), deadline).minus(TOKEN_WAIT_MARGIN))
-        .orElse(TOKEN_WAIT);
   }
 
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, String clientId, String clientSecret) {
@@ -76,11 +63,12 @@ public class NettyHttpClient implements HttpClient {
   }
 
   /// The fixed headers, e.g. with the access token, are made when the response is subscribed to, as reactor-netty
-  /// adds headers to its client straight away. If no access token could be had, the request isn't sent, which is told
-  /// as an [AccessTokenUnavailableException].
+  /// adds headers to its client straight away. The first access token is waited for until shortly before `maxWait`,
+  /// counted from then, has passed. If no access token could be had, the request isn't sent, which is told as an
+  /// [AccessTokenUnavailableException].
   @Override
-  public Mono<HttpResponse<byte[]>> exchange(HttpRequest<byte[]> message) {
-    return Mono.deferContextual(fixedHeaders::apply)
+  public Mono<HttpResponse<byte[]>> exchange(HttpRequest<byte[]> message, Duration maxWait) {
+    return Mono.defer(() -> fixedHeaders.apply(maxWait))
         .onErrorMap(AccessTokenUnavailableException::new)
         .flatMap(fixed -> exchange(message, fixed));
   }

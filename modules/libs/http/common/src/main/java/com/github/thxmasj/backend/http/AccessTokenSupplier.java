@@ -41,6 +41,8 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
 
   private boolean shutDown;
 
+  /// How long the client fetching a token may wait before it sends the request for it, e.g. for a token of its own
+  private static final Duration FETCH_MAX_WAIT = Duration.ofSeconds(10);
   private final HttpClient httpClient;
   private final URI url;
   private final Headers headers;
@@ -71,7 +73,7 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
   }
 
   private void fetch() {
-    httpClient.exchange(new HttpRequest<>(Method.POST, url, headers, body))
+    httpClient.exchange(new HttpRequest<>(Method.POST, url, headers, body), FETCH_MAX_WAIT)
         .doOnNext(this::onNext)
         .doOnError(this::onError)
         .block();

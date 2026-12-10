@@ -30,7 +30,7 @@ public final class JdkHttpClient implements HttpClient {
   private final java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder().connectTimeout(timeout).build();
 
   @Override
-  public Mono<HttpResponse<byte[]>> exchange(HttpRequest<byte[]> message) {
+  public Mono<HttpResponse<byte[]>> exchange(HttpRequest<byte[]> message, Duration maxWait) {
     var request = java.net.http.HttpRequest.newBuilder(message.uri()).timeout(timeout);
     message.headers().forEach((name, value) -> {
       if (!restrictedHeaders.contains(name.toLowerCase()))

@@ -115,7 +115,7 @@ public class RejectedEventRetryTest {
   static Action<String> opening = new Action<>() {
     @Override public String name() {return "Opening";}
     @Override public Duration timeout() {return Duration.ofSeconds(10);}
-    @Override public Mono<InputEvent<?>> execute(String data) {
+    @Override public Mono<InputEvent<?>> execute(String data, Duration timeLeft) {
       return Mono.just(new InputEvent<>(Opened, data));
     }
     @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Opened, "failed");}
@@ -123,7 +123,7 @@ public class RejectedEventRetryTest {
 
   static Action<String> hastyOpening = new Action<>() {
     @Override public String name() {return "Hasty opening";}
-    @Override public Mono<InputEvent<?>> execute(String data) {
+    @Override public Mono<InputEvent<?>> execute(String data, Duration timeLeft) {
       return Mono.just(new InputEvent<>(Opened, data));
     }
     @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Opened, "failed");}
@@ -133,7 +133,7 @@ public class RejectedEventRetryTest {
   static Action<String> timedOpening = new Action<>() {
     @Override public String name() {return "Timed opening";}
     @Override public Duration timeout() {return Duration.ofSeconds(1);}
-    @Override public Mono<InputEvent<?>> execute(String data) {
+    @Override public Mono<InputEvent<?>> execute(String data, Duration timeLeft) {
       return Mono.just(new InputEvent<>(Opened, data));
     }
     @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Opened, "failed");}
@@ -142,7 +142,7 @@ public class RejectedEventRetryTest {
   static Action<UUID> askingKeeper = new Action<>() {
     @Override public String name() {return "Asking keeper";}
     @Override public Duration timeout() {return Duration.ofSeconds(10);}
-    @Override public Mono<InputEvent<?>> execute(UUID gateId) {
+    @Override public Mono<InputEvent<?>> execute(UUID gateId, Duration timeLeft) {
       return Mono.just(new InputEvent<>(KeeperAnswered, gateId));
     }
     @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(KeeperAnswered, null);}
@@ -151,7 +151,7 @@ public class RejectedEventRetryTest {
   static Action<UUID> askingConfusedKeeper = new Action<>() {
     @Override public String name() {return "Asking confused keeper";}
     @Override public Duration timeout() {return Duration.ofSeconds(30);}
-    @Override public Mono<InputEvent<?>> execute(UUID gateId) {
+    @Override public Mono<InputEvent<?>> execute(UUID gateId, Duration timeLeft) {
       return Mono.just(new InputEvent<>(ConfusedKeeperAnswered, gateId));
     }
     @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(ConfusedKeeperAnswered, null);}
@@ -160,7 +160,7 @@ public class RejectedEventRetryTest {
   static Action<UUID> askingBystander = new Action<>() {
     @Override public String name() {return "Asking bystander";}
     @Override public Duration timeout() {return Duration.ofSeconds(10);}
-    @Override public Mono<InputEvent<?>> execute(UUID gateId) {
+    @Override public Mono<InputEvent<?>> execute(UUID gateId, Duration timeLeft) {
       return Mono.just(new InputEvent<>(BystanderAnswered, gateId));
     }
     @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(BystanderAnswered, null);}

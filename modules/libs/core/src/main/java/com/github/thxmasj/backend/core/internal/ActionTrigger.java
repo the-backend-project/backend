@@ -30,13 +30,16 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
   /// [NoOutcome] if it completed empty, or a `TimeoutException` if its timeout passed, which cancels it. An action
   /// whose timeout has passed already, e.g. as the transaction of its event took that long to be stored, isn't run, so
   /// that its side effect isn't started only to be cancelled: its outcome is that of `failed`, given [NotRun], as it is
-  /// for an action whose timeout passes while it waits for a thread to run on. The Reactor context of the action has
-  /// when its timeout passes (see [Action#deadline]). Fails with a [NoOutcomeStored] if `failed` throws or returns
+  /// for an action whose timeout passes while it waits for a thread to run on. The action is given the time left until
+  /// its timeout passes, by the timer which cancels it. Fails with a [NoOutcomeStored] if `failed` throws or returns
   /// null.
   public Mono<InputEvent<?>> trigger(Clock clock) {
     return Mono.defer(() -> {
       ZonedDateTime deadline = triggeredAt.plus(action.timeout());
       Duration remaining = Duration.between(ZonedDateTime.now(clock), deadline);
+      // When the timeout's timer, started right after, cancels the action, by the clock the timer counts with, which
+      // the time left the action is given is counted from, whatever the clock of the state machine does meanwhile
+      long cancelledAt = System.nanoTime() + remaining.toNanos();
       // Whether the action was run, or given up before it was, as the timeout passed while it waited for a thread, so
       // that it is either run or told NotRun, never both
       var run = new AtomicReference<Boolean>();
@@ -45,8 +48,9 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
       // action which blocks before it gives its Mono, e.g. for an access token, and the thread which stored the
       // transaction isn't blocked.
       Mono<InputEvent<?>> outcome = remaining.isPositive() ?
-          Mono.defer(() -> run.compareAndSet(null, true) ? action.execute(data) : Mono.<InputEvent<?>>never())
-              .contextWrite(ctx -> ctx.put(Action.Deadline.class, new Action.Deadline(deadline.toInstant())))
+          Mono.defer(() -> run.compareAndSet(null, true)
+                  ? action.execute(data, Duration.ofNanos(cancelledAt - System.nanoTime()))
+                  : Mono.<InputEvent<?>>never())
               .subscribeOn(Schedulers.boundedElastic())
               .switchIfEmpty(Mono.error(() -> new NoOutcome(action)))
               .timeout(remaining) :

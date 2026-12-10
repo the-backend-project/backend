@@ -53,7 +53,9 @@ public class TransactionTest {
     Action<String> notify = new Action<>() {
       @Override public String name() {return "Notify";}
       @Override public Duration timeout() {return Duration.ofSeconds(1);}
-      @Override public Mono<InputEvent<?>> execute(String data) {return Mono.just(new InputEvent<>(OrderShipped, data));}
+      @Override public Mono<InputEvent<?>> execute(String data, Duration timeLeft) {
+        return Mono.just(new InputEvent<>(OrderShipped, data));
+      }
       @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(OrderShipped, "");}
     };
     TransitionModel<String, String> transition = onEvent(OrderPlaced).to(States.Placed)

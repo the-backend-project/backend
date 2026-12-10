@@ -43,7 +43,7 @@ public class CallerGoneTest {
   static Action<UUID> switching = new Action<>() {
     @Override public String name() {return "Switching";}
     @Override public Duration timeout() {return Duration.ofSeconds(10);}
-    @Override public Mono<InputEvent<?>> execute(UUID lampId) {
+    @Override public Mono<InputEvent<?>> execute(UUID lampId, Duration timeLeft) {
       return Mono.delay(Duration.ofMillis(300)).thenReturn(new InputEvent<>(Lit, lampId));
     }
     @Override public InputEvent<?> failed(Throwable failure) {throw new IllegalStateException("Not switched", failure);}
@@ -53,7 +53,7 @@ public class CallerGoneTest {
   static Action<UUID> reporting = new Action<>() {
     @Override public String name() {return "Reporting";}
     @Override public Duration timeout() {return Duration.ofSeconds(10);}
-    @Override public Mono<InputEvent<?>> execute(UUID lampId) {
+    @Override public Mono<InputEvent<?>> execute(UUID lampId, Duration timeLeft) {
       reported.computeIfAbsent(lampId, _ -> new CompletableFuture<>()).complete(null);
       return Mono.just(new InputEvent<>(Reported, null));
     }

@@ -58,7 +58,9 @@ public class ActionOutcomeTest {
   static Action<String> breaking = new Action<>() {
     @Override public String name() {return "Breaking";}
     @Override public Duration timeout() {return Duration.ofSeconds(30);}
-    @Override public Mono<InputEvent<?>> execute(String data) {return Mono.error(new IllegalStateException("No line"));}
+    @Override public Mono<InputEvent<?>> execute(String data, Duration timeLeft) {
+      return Mono.error(new IllegalStateException("No line"));
+    }
     @Override public InputEvent<?> failed(Throwable failure) {throw new IllegalStateException("No outcome for " + failure);}
   };
 
@@ -66,7 +68,7 @@ public class ActionOutcomeTest {
     return new Action<>() {
       @Override public String name() {return name;}
       @Override public Duration timeout() {return timeout;}
-      @Override public Mono<InputEvent<?>> execute(String behaviour) {
+      @Override public Mono<InputEvent<?>> execute(String behaviour, Duration timeLeft) {
         return switch (behaviour) {
           case "answer" -> Mono.just(new InputEvent<>(Answered, "yes"));
           case "unhandled" -> Mono.just(new InputEvent<>(Unhandled, "no"));

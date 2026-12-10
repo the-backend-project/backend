@@ -1145,9 +1145,10 @@ public class HttpOutboxTest {
         .requestPayloadType(DataType.string())
         .responsePayloadType(DataType.none());
     AtLeastOnce<String> notification = (repeatMessageCreator != null ? payloadTypes.repeatMessageCreator(repeatMessageCreator) : payloadTypes)
-        .forwarder(r -> {
-          return netty.exchange(new HttpRequest<>(r.method(), r.uri(), r.headers().with("Forwarder", "fixed"), r.body()));
-        })
+        .forwarder((r, maxWait) -> netty.exchange(
+            new HttpRequest<>(r.method(), r.uri(), r.headers().with("Forwarder", "fixed"), r.body()),
+            maxWait
+        ))
         .inflightTimeout(Duration.ofSeconds(10))
         .processType(process)
         .contentParser(_ -> valid(null))

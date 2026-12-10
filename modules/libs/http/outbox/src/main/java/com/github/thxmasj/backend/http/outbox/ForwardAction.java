@@ -48,13 +48,14 @@ class ForwardAction implements Action<HttpRequest<byte[]>> {
   }
 
   @Override
-  public Mono<InputEvent<?>> execute(HttpRequest<byte[]> request) {
+  public Mono<InputEvent<?>> execute(HttpRequest<byte[]> request, Duration timeLeft) {
     // Without the query and the user info, which may have secrets
     var uri = request.uri();
     Debug.log(ZonedDateTime.now() + ": Forwarding " + request.method() + " " + uri.getHost() + (uri.getPort() >= 0 ? ":" + uri.getPort() : "") + uri.getRawPath());
     // An exception the client throws rather than giving a Mono goes to failed, as one in the Mono does: a client may
-    // have sent the request before it throws
-    return forwarder.exchange(request)
+    // have sent the request before it throws. The client may wait for an access token until shortly before the
+    // action's timeout passes.
+    return forwarder.exchange(request, timeLeft)
         .<InputEvent<?>>map(response -> new InputEvent<>(ResponseReceived, response))
         .onErrorResume(ConnectException.class, _ -> Mono.just(new InputEvent<>(ConnectionFailed, null)))
         .onErrorResume(

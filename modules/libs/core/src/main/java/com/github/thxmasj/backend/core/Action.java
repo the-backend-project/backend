@@ -1,11 +1,8 @@
 package com.github.thxmasj.backend.core;
 
 import java.time.Duration;
-import java.time.Instant;
-import java.util.Optional;
 import java.util.concurrent.TimeoutException;
 import reactor.core.publisher.Mono;
-import reactor.util.context.ContextView;
 
 /// A side effect run after the transaction of the event triggering it is stored, whose outcome is the entity's next
 /// event. Every action gives exactly one outcome within its [#timeout()]: what [#execute] gives, or else what
@@ -19,7 +16,11 @@ public interface Action<T> {
   /// empty or doesn't give the outcome within the [#timeout()], the outcome is [#failed]'s: the [Mono] is cancelled
   /// when the timeout passes, so what it would have given later is discarded. If the timeout has passed already when
   /// the action is to run, e.g. as the transaction of the event triggering it took that long, it isn't run at all.
-  Mono<InputEvent<?>> execute(T data);
+  ///
+  /// @param timeLeft the time left until the timeout passes, when this is called, so that what the action waits for
+  ///                 before its side effect, e.g. an access token, can give up in time, for the action to give an
+  ///                 outcome which tells why, rather than be cancelled
+  Mono<InputEvent<?>> execute(T data, Duration timeLeft);
 
   /// The outcome of the action when [#execute] gives none: it failed, completed empty ([NoOutcome]), didn't give one
   /// within the [#timeout()] (`java.util.concurrent.TimeoutException`), or wasn't run as the timeout had passed already
@@ -39,18 +40,6 @@ public interface Action<T> {
   /// one fired by a worker, of a delayed or conditional trigger, which isn't tried again. Positive, which a transition
   /// triggering the action checks when it is created.
   Duration timeout();
-
-  /// When the [#timeout()] of the action passes, from the Reactor context of the [Mono] [#execute] gives, so that what
-  /// the action waits for before its side effect, e.g. an access token, can give up in time, for the action to give an
-  /// outcome which tells why, rather than be cancelled. Empty outside an action.
-  static Optional<Instant> deadline(ContextView context) {
-    return context.getOrEmpty(Deadline.class).map(deadline -> ((Deadline) deadline).instant());
-  }
-
-  /// The value of [#deadline(ContextView)] in the Reactor context, under its own class as the key
-  ///
-  /// @param instant when the timeout of the action passes
-  record Deadline(Instant instant) {}
 
   /// The failure given to [#failed] when the action isn't run, as its [#timeout()] had passed already when it was to
   /// run, e.g. as the transaction of the event triggering it took that long to be stored, or as it waited that long

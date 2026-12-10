@@ -52,14 +52,20 @@ class DroppedConnectionTest {
 
   @Test
   void jdkClientTellsADroppedConnection() {
-    var e = assertThrows(RuntimeException.class, () -> new JdkHttpClient().exchange(request()).block(Duration.ofSeconds(10)));
+    var e = assertThrows(
+        RuntimeException.class,
+        () -> new JdkHttpClient().exchange(request(), Duration.ofSeconds(1)).block(Duration.ofSeconds(10))
+    );
     assertInstanceOf(ConnectionDroppedException.class, e, () -> e.toString());
   }
 
   @Test
   void nettyClientTellsADroppedConnection() {
     var client = new NettyHttpClient(new NettyHttpClientBuilder().build());
-    var e = assertThrows(RuntimeException.class, () -> client.exchange(request()).block(Duration.ofSeconds(10)));
+    var e = assertThrows(
+        RuntimeException.class,
+        () -> client.exchange(request(), Duration.ofSeconds(1)).block(Duration.ofSeconds(10))
+    );
     assertInstanceOf(ConnectionDroppedException.class, e, () -> e.toString());
   }
 

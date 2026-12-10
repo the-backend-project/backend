@@ -17,10 +17,8 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.InputEvent;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -41,14 +39,16 @@ public class ActionTriggerTest {
   private final Clock clock = Clock.systemUTC();
   private final AtomicInteger runs = new AtomicInteger();
   private Throwable failure;
+  private Duration timeLeft;
 
   /// An action with the timeout, which runs the function, counts its runs, and records the failure it is given
   private Action<Void> action(Duration timeout, Function<Void, Mono<InputEvent<?>>> execute, Function<Throwable, InputEvent<?>> failed) {
     return new Action<>() {
       @Override public String name() {return "Asking";}
       @Override public Duration timeout() {return timeout;}
-      @Override public Mono<InputEvent<?>> execute(Void data) {
+      @Override public Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {
         runs.incrementAndGet();
+        ActionTriggerTest.this.timeLeft = timeLeft;
         return execute.apply(data);
       }
       @Override public InputEvent<?> failed(Throwable f) {
@@ -63,6 +63,10 @@ public class ActionTriggerTest {
   }
 
   private InputEvent<?> outcome(Action<Void> action, ZonedDateTime triggeredAt) {
+    return outcome(action, triggeredAt, clock);
+  }
+
+  private InputEvent<?> outcome(Action<Void> action, ZonedDateTime triggeredAt, Clock clock) {
     return new ActionTrigger<>(action, null, EventLog.empty(UUID.randomUUID(), null), triggeredAt)
         .trigger(clock)
         .block(Duration.ofSeconds(10));
@@ -135,17 +139,25 @@ public class ActionTriggerTest {
     assertEquals(0, runs.get());
   }
 
-  /// The action's context has when its timeout passes, so that what it waits for can give up in time
+  /// The action is given the time left until its timeout passes, so that what it waits for can give up in time
   @Test
-  public void actionHasTheDeadlineOfItsTimeoutInItsContext() {
-    var deadline = new AtomicReference<Optional<Instant>>();
-    var action = action(Duration.ofMinutes(1), _ -> Mono.deferContextual(ctx -> {
-      deadline.set(Action.deadline(ctx));
-      return Mono.just(new InputEvent<>(Answered, null));
-    }), _ -> new InputEvent<>(Unanswered, null));
-    var triggeredAt = ZonedDateTime.now(clock);
-    assertEquals(Answered, outcome(action, triggeredAt).eventType());
-    assertEquals(Optional.of(triggeredAt.plusMinutes(1).toInstant()), deadline.get());
+  public void actionIsGivenTheTimeLeftUntilItsTimeout() {
+    var action = action(_ -> Mono.just(new InputEvent<>(Answered, null)));
+    assertEquals(Answered, outcome(action, ZonedDateTime.now(clock).minusSeconds(30)).eventType());
+    assertTrue(timeLeft.compareTo(Duration.ofSeconds(30)) <= 0, "Time left: " + timeLeft);
+    assertTrue(timeLeft.compareTo(Duration.ofSeconds(20)) > 0, "Time left: " + timeLeft);
+  }
+
+  /// The time left is counted by the timer which cancels the action, not by the clock of the state machine, which may
+  /// be another than the system's, e.g. one moved in a test. The clock only tells how much of the timeout was left
+  /// when the action was triggered.
+  @Test
+  public void timeLeftIsCountedByTheTimerWhichCancelsTheAction() {
+    var offset = Clock.offset(clock, Duration.ofHours(1));
+    var action = action(_ -> Mono.just(new InputEvent<>(Answered, null)));
+    assertEquals(Answered, outcome(action, ZonedDateTime.now(offset).minusSeconds(30), offset).eventType());
+    assertTrue(timeLeft.compareTo(Duration.ofSeconds(30)) <= 0, "Time left: " + timeLeft);
+    assertTrue(timeLeft.compareTo(Duration.ofSeconds(20)) > 0, "Time left: " + timeLeft);
   }
 
   /// An action which runs, but doesn't give its outcome before its timeout passes, is cancelled. Unlike one which isn't

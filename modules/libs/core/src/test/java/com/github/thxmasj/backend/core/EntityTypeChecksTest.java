@@ -47,7 +47,9 @@ public class EntityTypeChecksTest {
   public void aTransitionTriggeringAnActionWithoutATimeoutCantBeCreated() {
     Action<Void> untimed = new Action<>() {
       @Override public String name() {return "Untimed";}
-      @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data) {return reactor.core.publisher.Mono.empty();}
+      @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {
+        return reactor.core.publisher.Mono.empty();
+      }
       @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Retried, null);}
       @Override public Duration timeout() {return null;}
     };
@@ -64,7 +66,9 @@ public class EntityTypeChecksTest {
   public void aTransitionTriggeringAnActionWithATimeoutOfZeroCantBeCreated() {
     Action<Void> instant = new Action<>() {
       @Override public String name() {return "Instant";}
-      @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data) {return reactor.core.publisher.Mono.empty();}
+      @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {
+        return reactor.core.publisher.Mono.empty();
+      }
       @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Retried, null);}
       @Override public Duration timeout() {return Duration.ZERO;}
     };
@@ -249,7 +253,9 @@ public class EntityTypeChecksTest {
   public void pathsToTheSameEventTypeWithDifferentActionsAreRefused() {
     Action<Void> notify = new Action<>() {
       @Override public String name() {return "Notify";}
-      @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data) {return reactor.core.publisher.Mono.just(new InputEvent<>(Retried, null));}
+      @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {
+        return reactor.core.publisher.Mono.just(new InputEvent<>(Retried, null));
+      }
       @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Retried, null);}
       @Override public Duration timeout() {return Duration.ofSeconds(1);}
     };
