@@ -99,11 +99,6 @@ put the main checkouts of the repositories the agents work on, and their worktre
   issues of: every checkout and worktree, with its unpushed branches and its untracked and ignored files, such as an
   `.env` or the IDE's settings. Keep secrets, and repositories the agents shouldn't see, out of the directory.
 
-To move a main checkout into the directory, move it with `mv` and run `git worktree repair` in its new place, which
-points its worktrees back to it, with no agent working in any of them. Move its worktrees with
-`git worktree move <worktree> <new-path>` from the main checkout. A worktree moved with `mv` instead is repaired by
-giving its new path to `git worktree repair`.
-
 How much an agent can do in a repository depends on what the repository has:
 
 - In any Git repository in the directory, the agent can read and change the code and commit. It can push and open pull
