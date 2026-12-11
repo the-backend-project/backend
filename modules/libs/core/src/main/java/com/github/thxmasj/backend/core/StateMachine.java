@@ -125,7 +125,7 @@ public class StateMachine implements AutoCloseable {
 
   /// When the caller of [#onEvent(Immediate, Object, Duration)] gives up, by [System#nanoTime()], and whether it still
   /// waits for the events, which it stops doing once its flux ends, e.g. as it cancelled it after the event it waited
-  /// for, as the HTTP inbox listener does
+  /// for, as the HTTP server of an inbox does
   record CallerDeadline(long deadline, AtomicBoolean subscribed) {
 
     CallerDeadline(long deadline) {

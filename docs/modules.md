@@ -22,10 +22,10 @@ What the modules contain, with the pages that describe them:
 | Module                                                                | Contains                                                                                       |
 |-----------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
 | core                                                                  | The state machine, the builder of transition models, and the interface of the databases        |
-| [http](http-outbox.md#dispatching-a-request)                          | HTTP messages, HTTP clients and their data types, shared by http-inbox and http-outbox         |
+| [http](http-outbox.md#dispatching-a-request)                          | HTTP messages and their data types, shared by http-inbox and http-outbox                       |
 | [database-mssql, database-pgsql-*](databases.md)                      | The SQL of a database and the driver it is reached through, one module per database and driver |
-| [http-inbox](http-inbox.md)                                           | Inboxes: entity types receiving HTTP requests and routing them to the entities of an application |
-| [http-outbox](http-outbox.md)                                         | Outboxes: entity types sending HTTP requests at least once or at most once                     |
+| [http-inbox](http-inbox.md)                                           | Inboxes: entity types receiving HTTP requests and routing them to the entities of an application, and the HTTP server receiving them |
+| [http-outbox](http-outbox.md)                                         | Outboxes: entity types sending HTTP requests at least once or at most once, and the HTTP clients sending them |
 | [backoffice](backoffice.md)                                           | A web application for users signed in with OpenID Connect to look into the entities of an application |
 | [test-api](testing.md)                                                | An API for tests to look into and manipulate the database of a state machine                   |
 | [diagram](diagrams.md)                                                | State diagrams of entity types, ER diagrams of bounded contexts, sequence diagrams of logs     |
@@ -53,14 +53,14 @@ model, which share it for now.
 <div class="layers">
 <div class="package l1 w12 open-below"><div class="name">application</div><div class="types">entity types, transition models, data types</div></div>
 <div class="package l1 w4 continued"></div>
-<div class="package l2 w8"><div class="name">backend.http.inbox</div><div class="types">HttpInbox, HttpInboxListener</div><div class="passes">HttpRequest, HttpResponse, HttpDataType (backend.http), StateMachine, TransitionModel, EntityType, EventType, DataType (backend.core)</div></div>
+<div class="package l2 w8"><div class="name">backend.http.inbox</div><div class="types">HttpInbox, HttpServer</div><div class="passes">HttpRequest, HttpResponse, HttpDataType (backend.http), StateMachine, TransitionModel, EntityType, EventType, DataType (backend.core)</div></div>
 <div class="package l3 w12"><div class="name">backend.core</div><div class="types">StateMachine, TransitionModelBuilder</div></div>
 <div class="package l4 internal w12"><div class="name">backend.core.internal.database</div><div class="types">Storage, ChangeState, EventAlreadyExists</div></div>
 <div class="package l5 w12"><div class="name">backend.core.database</div><div class="types">Database, DatabaseClient, TableType</div></div>
 <div class="package l6 w12"><div class="name">backend.core</div><div class="types">EntityType, EventType, Event, EventLog, DataType</div></div>
 <div class="package l7 w3"><div class="name">backend.database.mssql</div><div class="types">MssqlDatabase, MssqlClient</div><div class="passes">Database, DatabaseClient (backend.core.database)</div></div>
 <div class="package l7 w3"><div class="name">backend.database.pgsql.*</div><div class="types">PgsqlDatabase, PgsqlClient, ...</div><div class="passes">Database, DatabaseClient (backend.core.database)</div></div>
-<div class="package l7 w6"><div class="name">backend.http.outbox</div><div class="types">AtLeastOnce, AtMostOnce</div><div class="passes">HttpRequest, HttpResponse, HttpClient (backend.http), TransitionModel, EntityType, EventType, EventLog, DataType (backend.core)</div></div>
+<div class="package l7 w6"><div class="name">backend.http.outbox</div><div class="types">AtLeastOnce, AtMostOnce, HttpClient</div><div class="passes">HttpRequest, HttpResponse (backend.http), TransitionModel, EntityType, EventType, EventLog, DataType (backend.core)</div></div>
 </div>
 
 The application is on top: it builds the state machine and its entity types with the core module, and starts its
@@ -69,8 +69,10 @@ which runs the application's transition functions. The application doesn't call 
 outbox request, and once the transaction has committed, the core module runs the `Action` of the outbox that sends it.
 The storage and the database interface serve `StateMachine`, and the core module finds the databases that implement them
 as services. Core knows nothing of HTTP: the inboxes and the outboxes use `backend.http`, the package of the HTTP
-messages and clients, which their modules pass on to the application. The model is the language all the layers speak, so
-it is at the bottom, where each of them can use it, the outboxes and databases too.
+messages, which their modules pass on to the application. An inbox receives its requests with an `HttpServer`, and an
+outbox sends them with an `HttpClient`, interfaces of their own modules, so that only the implementations, such as
+`NettyHttpServer` and `NettyHttpClient`, speak of the library they serve or send HTTP with. The model is the language
+all the layers speak, so it is at the bottom, where each of them can use it, the outboxes and databases too.
 
 Not every layer is on top of the ones beneath it yet. The model and `StateMachine` share the package `backend.core`, so
 the packages of core depend on each other in cycles: `StateMachine` uses the storage and the database interface, which
@@ -93,7 +95,7 @@ database-pgsql-jdbc is exported to the other PostgreSQL modules, which share it.
 database without a state machine, use `Database.createSchema` and the [test API](testing.md).
 
 Some exported packages are about the layer below by design, and using their concepts is no leak: `core.database` is the
-interface of the databases, which speaks of databases, clients and SQL, and `http` speaks of HTTP messages and clients.
+interface of the databases, which speaks of databases, clients and SQL, and `http` speaks of HTTP messages.
 A leak is the rest of the core module, or an application, having to speak of tables, SQL or drivers to do its work.
 
 ## Classes

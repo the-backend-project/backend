@@ -30,7 +30,7 @@ import java.util.function.Function;
 /// ```java
 /// HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder));
 /// StateMachine stateMachine = new StateMachine(inbox.entityTypes(), dataSource, schemaName);
-/// DisposableServer server = new HttpInboxListener(stateMachine, inbox).listen(port);
+/// HttpServer.Listening server = new NettyHttpServer(stateMachine, inbox).listen(port);
 /// ```
 public interface HttpInbox {
 

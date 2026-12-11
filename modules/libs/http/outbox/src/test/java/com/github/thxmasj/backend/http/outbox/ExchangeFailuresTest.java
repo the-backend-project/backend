@@ -1,9 +1,9 @@
-package com.github.thxmasj.backend.http;
+package com.github.thxmasj.backend.http.outbox;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
-import com.github.thxmasj.backend.http.HttpClient.ConnectionDroppedException;
+import com.github.thxmasj.backend.http.outbox.HttpClient.ConnectionDroppedException;
 import io.netty.handler.ssl.NotSslRecordException;
 import reactor.netty.internal.shaded.reactor.pool.PoolAcquirePendingLimitException;
 import reactor.netty.internal.shaded.reactor.pool.PoolAcquireTimeoutException;

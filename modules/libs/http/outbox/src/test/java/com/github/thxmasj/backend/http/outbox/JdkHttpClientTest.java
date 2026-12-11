@@ -1,4 +1,4 @@
-package com.github.thxmasj.backend.http;
+package com.github.thxmasj.backend.http.outbox;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

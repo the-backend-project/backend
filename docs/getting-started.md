@@ -202,7 +202,7 @@ and the inbox in `Api.java`, in its module `api` with the main class (see [Modul
 ## Running it
 
 Build a data source with the database module, give it to a `StateMachine` with the entity types of the inbox, and serve
-HTTP with an `HttpInboxListener` of the inbox:
+HTTP with an `HttpServer` of the inbox, here `NettyHttpServer`, which serves it with reactor-netty:
 
 ```java
 Database database = new MssqlDatabase();
@@ -216,7 +216,7 @@ StateMachine stateMachine = new StateMachine(
     Clock.systemUTC(),
     new JsonLinesListener()       // writes the events to stdout, one line of JSON each
 );
-DisposableServer server = new HttpInboxListener(stateMachine, Api.Inbox).listen(config.port());
+HttpServer.Listening server = new NettyHttpServer(stateMachine, Api.Inbox).listen(config.port());
 ```
 
 The schema is created before the application starts by `database.createSchema(...)`, run with credentials that are
@@ -228,7 +228,7 @@ To run the demo with its database in containers, see [Running](hello-world.md#ru
 ## Testing it
 
 The demo's `HelloWorldTest` runs the application against the test database the way it is deployed: it creates a
-schema with a random name, starts the state machine and the listener, and sends HTTP requests to it. Most tests of an
+schema with a random name, starts the state machine and the server, and sends HTTP requests to it. Most tests of an
 application should drive it like this, the way its clients do.
 
 To look into the entities, or to put them in a given state before a scenario, add the `test-api` module in test scope

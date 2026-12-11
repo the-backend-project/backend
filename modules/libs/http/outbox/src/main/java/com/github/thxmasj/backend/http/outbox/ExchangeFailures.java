@@ -1,6 +1,6 @@
-package com.github.thxmasj.backend.http;
+package com.github.thxmasj.backend.http.outbox;
 
-import com.github.thxmasj.backend.http.HttpClient.ConnectionDroppedException;
+import com.github.thxmasj.backend.http.outbox.HttpClient.ConnectionDroppedException;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;

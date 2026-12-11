@@ -15,7 +15,7 @@ page it is answered with and the main class, and `backoffice` the backoffice.
 
 The request itself is an entity of the [HTTP inbox](http-inbox.md), of the inbox request `GreetingRequest` of the API:
 the transition of the greeting triggers the response event `GreetingResponseCreated` with the greeting's id on the
-request, whichever it is, and the request makes the page of it, which the listener sends to the client.
+request, whichever it is, and the request makes the page of it, which the HTTP server sends to the client.
 
 The [state diagram](diagrams.md#state-diagrams-of-entity-types) is generated from the model. Hover over the name of an event for its details.
 
@@ -199,7 +199,7 @@ work around.
 - **Unroutable requests are bad requests.** The HTTP inbox responds with `400 Bad Request` to requests not matching
   any inbox request, where `404 Not Found` or `405 Method Not Allowed` would be expected for a web page.
 - **No readiness check.** Whether the state machine can reach its database is not exposed, so the demo's health check
-  only tells whether the process serves HTTP. The demo implements it with an HTTP inbox listener filter, so it does not
+  only tells whether the process serves HTTP. The demo implements it with a filter of its HTTP server, so it does not
   write to the database.
 - **Every request is written to the database.** The HTTP inbox records every request as entities and events, even
   read-only requests like `GET /`, and there is no retention of these records.

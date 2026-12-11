@@ -1,10 +1,13 @@
-package com.github.thxmasj.backend.http;
+package com.github.thxmasj.backend.http.outbox;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
 
 import com.github.thxmasj.backend.core.internal.Debug;
+import com.github.thxmasj.backend.http.Headers;
+import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
+import com.github.thxmasj.backend.http.HttpResponse;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.time.Clock;

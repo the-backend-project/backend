@@ -1,15 +1,16 @@
-package com.github.thxmasj.backend.http;
+package com.github.thxmasj.backend.http.outbox;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.util.regex.Pattern;
 
-public class AccessToken {
+/// An access token, and when it expires
+final class AccessToken {
 
   private final String token;
   private final Instant expiry;
 
-  public AccessToken(String token, long expiresIn, Clock clock) {
+  AccessToken(String token, long expiresIn, Clock clock) {
     this.token = token;
     this.expiry = clock.instant().plusSeconds(expiresIn);
   }
@@ -19,11 +20,11 @@ public class AccessToken {
   }
 
 
-  public String token() {
+  String token() {
     return token;
   }
 
-  public Instant expiry() {
+  Instant expiry() {
     return expiry;
   }
 

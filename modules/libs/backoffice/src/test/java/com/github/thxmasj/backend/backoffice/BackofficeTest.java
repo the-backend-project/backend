@@ -24,8 +24,9 @@ import com.github.thxmasj.backend.core.test.Init;
 import com.github.thxmasj.backend.http.inbox.Form;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.Secrets;
-import com.github.thxmasj.backend.http.inbox.HttpInboxListener;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
+import com.github.thxmasj.backend.http.inbox.HttpServer;
+import com.github.thxmasj.backend.http.inbox.NettyHttpServer;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -46,7 +47,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
-import reactor.netty.DisposableServer;
 
 /// Runs an application with the backoffice against the test database, with users signing in with a stub provider
 @Tag("database")
@@ -79,9 +79,9 @@ public class BackofficeTest {
   /// The time of the backoffice with short-lived sessions, which a test moves forward to expire a session rather than
   /// waiting for it to expire
   private static final AdjustableClock shortLivedClock = new AdjustableClock();
-  private static DisposableServer application;
-  private static DisposableServer server;
-  private static DisposableServer shortLived;
+  private static HttpServer.Listening application;
+  private static HttpServer.Listening server;
+  private static HttpServer.Listening shortLived;
   private static final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
   /// The tokens of the sessions, to check that they don't enter the event log
   private static final List<String> tokens = new ArrayList<>();
@@ -90,15 +90,15 @@ public class BackofficeTest {
   static void setUp() {
     inbox = HttpInbox.of(List.of(PlaceOrder));
     stateMachine = Init.stateMachine(schema, inbox.entityTypes());
-    BackofficeTest.application = new HttpInboxListener(stateMachine, inbox).listen(0);
+    BackofficeTest.application = new NettyHttpServer(stateMachine, inbox).listen(0);
     int port = freePort();
     var backoffice = backoffice(config(port, Duration.ofHours(1)));
     backofficeStateMachine = backofficeStateMachine(backofficeSchema, backoffice);
-    server = new HttpInboxListener(backofficeStateMachine, backoffice.inbox()).listen(port);
+    server = new NettyHttpServer(backofficeStateMachine, backoffice.inbox()).listen(port);
     int shortLivedPort = freePort();
     var shortLivedBackoffice = backoffice(config(shortLivedPort, Duration.ofSeconds(1)));
     shortLivedStateMachine = backofficeStateMachine(shortLivedSchema, shortLivedBackoffice, shortLivedClock);
-    shortLived = new HttpInboxListener(shortLivedStateMachine, shortLivedBackoffice.inbox()).listen(shortLivedPort);
+    shortLived = new NettyHttpServer(shortLivedStateMachine, shortLivedBackoffice.inbox()).listen(shortLivedPort);
   }
 
   private static Map<State, List<TransitionModel<?, ?>>> orderTransitions() {
@@ -176,9 +176,9 @@ public class BackofficeTest {
 
   @AfterAll
   static void tearDown() throws Exception {
-    server.disposeNow();
-    shortLived.disposeNow();
-    application.disposeNow();
+    server.close();
+    shortLived.close();
+    application.close();
     provider.close();
     shortLivedStateMachine.close();
     backofficeStateMachine.close();
@@ -420,7 +420,7 @@ public class BackofficeTest {
   }
 
   /// Signs in through the provider, starting at the path, and gives the response of the callback
-  private static HttpResponse<String> signIn(DisposableServer server, String path) throws Exception {
+  private static HttpResponse<String> signIn(HttpServer.Listening server, String path) throws Exception {
     var start = get(server, path, null);
     assertThat(start.statusCode()).isEqualTo(303);
     String signInCookie = start.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
@@ -476,15 +476,15 @@ public class BackofficeTest {
     return matcher.group(1);
   }
 
-  private static HttpResponse<String> get(DisposableServer server, String path, String cookie) throws Exception {
+  private static HttpResponse<String> get(HttpServer.Listening server, String path, String cookie) throws Exception {
     return get(server, path, cookie, Map.of());
   }
 
-  private static HttpResponse<String> get(DisposableServer server, String path, String cookie, Map<String, String> headers) throws Exception {
+  private static HttpResponse<String> get(HttpServer.Listening server, String path, String cookie, Map<String, String> headers) throws Exception {
     return http.send(request(server, path, cookie, headers).GET().build(), BodyHandlers.ofString());
   }
 
-  private static HttpRequest.Builder request(DisposableServer server, String path, String cookie, Map<String, String> headers) {
+  private static HttpRequest.Builder request(HttpServer.Listening server, String path, String cookie, Map<String, String> headers) {
     var request = HttpRequest.newBuilder(URI.create(url(server) + path));
     if (cookie != null)
       request.header("Cookie", cookie);
@@ -492,7 +492,7 @@ public class BackofficeTest {
     return request;
   }
 
-  private static String url(DisposableServer server) {
+  private static String url(HttpServer.Listening server) {
     return "http://localhost:" + server.port();
   }
 

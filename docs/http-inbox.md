@@ -36,20 +36,31 @@ HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest
 `HttpInbox.of(requests)` creates the inbox of the requests. Its `entityTypes()` are the inbox's own, the inbox
 requests, `RequestRouting`, `MessageIds` and `Index`, to create the state machine with. The state machine also runs the
 entity types their transitions trigger events on, i.e. the entity types of the application the requests are processed
-on, and in turn the entity types those trigger events on, e.g. outbox requests. The listener is given the inbox too:
+on, and in turn the entity types those trigger events on, e.g. outbox requests. The HTTP server is given the inbox too:
 
 ```java
 HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder));
 StateMachine stateMachine = new StateMachine(inbox.entityTypes(), dataSource, schemaName);
-DisposableServer server = new HttpInboxListener(stateMachine, inbox).listen(port);
+HttpServer.Listening server = new NettyHttpServer(stateMachine, inbox).listen(port);
 ```
 
-The listener answers 504 Gateway Timeout if the response isn't given within its response timeout, counted from when the
-request is received, filters included, 30 seconds unless another is given to the constructor, as in `new
-HttpInboxListener(stateMachine, inbox, Duration.ofSeconds(5))`. An event triggered by the processing of the request, or
-of the outcome of an action the request triggers, which is rejected but may be accepted shortly, is tried again only
-until a second before the response timeout passes, so that the transition handles the rejection, and the client gets its
-response rather than the timeout (see [processing an event](entities.md#processing-an-event)).
+`HttpServer` is the interface of the server, and `NettyHttpServer` its implementation with reactor-netty, whose
+`options(...)` configure the reactor-netty server, e.g. with a host, TLS or protocols. `listen` returns an
+`HttpServer.Listening`, which gives the port, e.g. the ephemeral one of port 0, and is closed to stop the server.
+`NettyHttpServer` shuts down gracefully: `close` stops accepting connections, closes the idle ones, and lets the
+requests being answered finish within a time, 10 seconds unless another is given. It then closes the connections left
+and returns, so that e.g. a shutdown hook goes on to close the state machine. `close` can't be called on a thread
+which mustn't block, such as one answering requests. `awaitClosed()` waits until `close` has returned, so the requests
+being answered have finished or been cut off, e.g. in the main thread of an application whose shutdown hook closes the
+server.
+
+The server answers 504 Gateway Timeout if the response isn't given within its response timeout, counted from when the
+request is received, the reading of its body and the filters included, 30 seconds unless another is given to the
+constructor, as in `new NettyHttpServer(stateMachine, inbox, Duration.ofSeconds(5))`. An event triggered by the
+processing of the request, or of the outcome of an action the request triggers, which is rejected but may be accepted
+shortly, is tried again only until a second before the response timeout passes, so that the transition handles the
+rejection, and the client gets its response rather than the timeout (see
+[processing an event](entities.md#processing-an-event)).
 
 An inbox request declares the custom responses its own processes give, and no others. The inbox checks this per request,
 when its `entityTypes()` are first asked for, e.g. by the state machine, rather than when it is created, so that the
@@ -71,7 +82,7 @@ Delayed triggers (`after(..)`), conditional triggers, reversals and actions such
 followed, as what they lead to is calculated later. A response given that way, e.g. by the callback of an outbox
 request, is not checked in advance. It is rejected when it is given, if the request doesn't take it.
 
-The `HttpInboxListener` receives HTTP requests with reactor-netty and passes them to the inbox. A `RequestRouting`
+The `HttpServer` receives HTTP requests and passes them to the inbox. A `RequestRouting`
 entity is created for every request, of the inbox's `requestRouting()`, and routes it to a new entity of the first inbox
 request matching it. Its transitions depend on the inbox requests, so each inbox has a routing entity type of its own,
 and starting a request on it takes the inbox's `trigger()`. The inbox requests give their responses to the routing
@@ -86,7 +97,7 @@ application's entity and waits for the application to respond.
 The inbox gives every request a correlation id, which the events and transactions of the request are logged with (see
 [monitoring](monitoring.md)). Its `trigger()` takes it from the request header `X-Correlation-Id`, or from the header
 given with `inbox.correlationIdHeader("CorrelationId")`, and generates one prefixed with `SYS-` for a request without
-the header. The inbox `correlationIdHeader` returns has the same entity types, so it can be given to a listener of a
+the header. The inbox `correlationIdHeader` returns has the same entity types, so it can be given to a server of a
 state machine created with the entity types of the first.
 
 The application responds by triggering an event of a `ResponseEventType` on the inbox request, e.g. `RequestCompleted`,
@@ -99,12 +110,13 @@ it triggers the response on `HttpInbox.Request`, the group of all inbox requests
 .trigger(RequestCompleted).with(d -> tuple("Order placed", d)).on(HttpInbox.Request).identifiedBy(entityIdFromSession())
 ```
 
-The response goes back to the `RequestRouting` entity, which the listener sends to the client, as the application gave
+The response goes back to the `RequestRouting` entity, which the server sends to the client, as the application gave
 it rather than as it is stored, which may be [masked](#masking).
 
-The request is stored as the listener received it, a header received several times as several, in the order received,
-and the listener sends every value of a header of the response, e.g. two `Set-Cookie` headers. A request with an
-invalid header or URI is answered with 400 Bad Request at once, and not stored. See [headers](http-outbox.md#headers).
+The request is stored as the server received it, a header received several times as several, in the order received,
+and the server sends every value of a header of the response, e.g. two `Set-Cookie` headers. A request with an
+invalid header or URI is answered with 400 Bad Request at once, and one with a method the server doesn't know, e.g.
+`PROPFIND`, with 501 Not Implemented, and neither is stored. See [headers](http-outbox.md#headers).
 
 Requests carrying a message id are deduplicated through the `MessageIds` id entity type: a retried request gets the
 response of the first one, also if the application rejected it, without triggering anything again. A message id is
@@ -113,13 +125,14 @@ the client's: the authorized subject and the id, or the id alone without an auth
 earlier request it differs from, of the same or another inbox request, is answered with 400 Bad Request and the detail
 `Conflict`, and so is a request with the message id of a request still being dispatched. The requests of an inbox
 request without `deduplicateOn` are not deduplicated: each one is dispatched to the application, also when it
-repeats an earlier one. Filters on the listener can authenticate, log or rewrite requests before they reach the inbox.
+repeats an earlier one. Filters on the server, added with `filter(...)`, can authenticate, log or rewrite requests before they reach the
+inbox, or respond by themselves.
 
 A response of 500 Internal Server Error, which the application triggers with `FailedRequestCompleted`, is an event of
 [severity](monitoring.md#severity) `Error`.
 
 If a function the inbox request is given throws an exception, e.g. its content parser, or its normalizer when a
-retried request is compared with the first one, the transition fails and nothing of it is stored. The listener answers
+retried request is compared with the first one, the transition fails and nothing of it is stored. The server answers
 the request with 500 Internal Server Error, and the state machine tells its `Listener` of the
 [failed transition](monitoring.md#the-lines), which `JsonLinesListener` writes as an error. The same goes for a
 transition of the application the request triggers. A request the client got wrong is better answered with an invalid

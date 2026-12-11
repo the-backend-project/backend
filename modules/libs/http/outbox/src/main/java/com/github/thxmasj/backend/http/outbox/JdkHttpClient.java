@@ -1,11 +1,16 @@
-package com.github.thxmasj.backend.http;
+package com.github.thxmasj.backend.http.outbox;
 
+import com.github.thxmasj.backend.http.Headers;
+import com.github.thxmasj.backend.http.HttpRequest;
+import com.github.thxmasj.backend.http.HttpResponse;
 import java.net.ConnectException;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicLong;
@@ -65,12 +70,12 @@ public final class JdkHttpClient implements HttpClient {
   /// headers by name, sorted, so unlike those of the [NettyHttpClient] they are not in the order received, but the
   /// values of a name are.
   static Headers headers(java.net.http.HttpHeaders received) {
-    var headers = Headers.builder();
+    var entries = new ArrayList<Map.Entry<String, String>>();
     received.map().forEach((name, values) -> {
       if (!name.startsWith(":"))
-        values.forEach(value -> headers.add(name, Headers.received(value)));
+        values.forEach(value -> entries.add(Map.entry(name, value)));
     });
-    return headers.build();
+    return Headers.ofResponseEntries(entries);
   }
 
 }

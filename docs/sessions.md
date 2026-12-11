@@ -65,7 +65,7 @@ A session guarantees three things about each of its transactions:
   which inbox request that is.
 * **It reaches the caller.** `StateMachine.onEvent` returns the new events with the entity id it was called on, of any
   entity type, so also those of an id or index entity with the same id, and also events which are not stored. The
-  events of later transactions of the session are returned as well, which is how the `HttpInboxListener` gets a
+  events of later transactions of the session are returned as well, which is how the `HttpServer` of an inbox gets a
   response given after a request to another system.
 
 A session doesn't guarantee that all its transactions are stored or none of them are. Each one is committed on its

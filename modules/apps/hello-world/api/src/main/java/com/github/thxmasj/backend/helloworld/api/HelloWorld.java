@@ -8,12 +8,12 @@ import com.github.thxmasj.backend.http.Headers;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.database.mssql.MssqlDatabase;
-import com.github.thxmasj.backend.http.inbox.HttpInboxListener;
+import com.github.thxmasj.backend.http.inbox.HttpServer;
+import com.github.thxmasj.backend.http.inbox.NettyHttpServer;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import reactor.core.publisher.Mono;
-import reactor.netty.DisposableServer;
 
 /// A hello world web application built with the HTTP inbox and the state machine, following the principles of
 /// [the twelve-factor app](https://12factor.net/).
@@ -35,12 +35,16 @@ public final class HelloWorld {
     switch (args.length == 0 ? "serve" : args[0]) {
       case "serve" -> {
         StateMachine stateMachine = stateMachine(config);
-        DisposableServer server = serve(stateMachine, config.port());
+        HttpServer.Listening server = serve(stateMachine, config.port());
         System.out.println("Listening on port " + server.port() + " after " + Duration.ofNanos(System.nanoTime() - t0).toMillis() + " ms");
         // A container runtime stops the process with SIGTERM, which runs the shutdown hooks
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-          server.disposeNow(Duration.ofSeconds(10));
-          System.out.println("Stopped listening");
+          try {
+            server.close();
+            System.out.println("Stopped listening");
+          } catch (RuntimeException e) {
+            System.err.println("Failed to stop listening: " + e);
+          }
           try {
             stateMachine.close();
             System.out.println("Stopped state machine");
@@ -48,7 +52,7 @@ public final class HelloWorld {
             System.err.println("Failed to stop state machine: " + e);
           }
         }));
-        server.onDispose().block();
+        server.awaitClosed();
       }
       case "migrate" -> {
         migrate(config);
@@ -85,8 +89,8 @@ public final class HelloWorld {
     );
   }
 
-  public static DisposableServer serve(StateMachine stateMachine, int port) {
-    return new HttpInboxListener(stateMachine, Api.Inbox)
+  public static HttpServer.Listening serve(StateMachine stateMachine, int port) {
+    return new NettyHttpServer(stateMachine, Api.Inbox)
         .filter((request, next) -> isHealthCheck(request.method(), request.uri().getPath())
             ? Mono.just(new HttpResponse<>(200, "OK", Headers.of("Content-Type", "text/plain"), "OK".getBytes(StandardCharsets.UTF_8)))
             : next.apply(request))

@@ -6,13 +6,13 @@ import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.database.DataSourceBuilder;
 import com.github.thxmasj.backend.core.database.Database;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
-import com.github.thxmasj.backend.http.inbox.HttpInboxListener;
+import com.github.thxmasj.backend.http.inbox.HttpServer;
+import com.github.thxmasj.backend.http.inbox.NettyHttpServer;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
-import reactor.netty.DisposableServer;
 
 /// Runs the backoffice of an application as an application of its own, following the conventions of the apps: it is
 /// configured by environment variables, serves HTTP on `$PORT` until terminated, and has a migrate admin process.
@@ -86,7 +86,7 @@ public final class BackofficeApp {
     String command = args.length == 0 ? "serve" : args[0];
     switch (command) {
       case "serve" -> {
-        DisposableServer server;
+        HttpServer.Listening server;
         StateMachine stateMachine;
         try {
           Config config = Config.fromEnvironment(env, defaultApplicationSchema, true);
@@ -103,8 +103,12 @@ public final class BackofficeApp {
         System.out.println("Listening on port " + server.port() + " after " + Duration.ofNanos(System.nanoTime() - t0).toMillis() + " ms");
         // A container runtime stops the process with SIGTERM, which runs the shutdown hooks
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-          server.disposeNow(Duration.ofSeconds(10));
-          System.out.println("Stopped listening");
+          try {
+            server.close();
+            System.out.println("Stopped listening");
+          } catch (RuntimeException e) {
+            System.err.println("Failed to stop listening: " + e);
+          }
           try {
             stateMachine.close();
             System.out.println("Stopped state machine");
@@ -112,7 +116,7 @@ public final class BackofficeApp {
             System.err.println("Failed to stop state machine: " + e);
           }
         }));
-        server.onDispose().block();
+        server.awaitClosed();
       }
       case "migrate" -> {
         Config config = Config.fromEnvironment(env, defaultApplicationSchema, false);
@@ -165,8 +169,8 @@ public final class BackofficeApp {
   }
 
   /// Serves the backoffice: every request goes to the inbox of its state machine
-  public static DisposableServer serve(Config config, StateMachine stateMachine, Backoffice backoffice) {
-    return new HttpInboxListener(stateMachine, backoffice.inbox()).listen(config.port());
+  public static HttpServer.Listening serve(Config config, StateMachine stateMachine, Backoffice backoffice) {
+    return new NettyHttpServer(stateMachine, backoffice.inbox()).listen(config.port());
   }
 
 }

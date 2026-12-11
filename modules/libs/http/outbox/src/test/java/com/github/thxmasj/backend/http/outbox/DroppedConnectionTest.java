@@ -1,10 +1,11 @@
-package com.github.thxmasj.backend.http;
+package com.github.thxmasj.backend.http.outbox;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.github.thxmasj.backend.http.HttpClient.ConnectionDroppedException;
+import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
+import com.github.thxmasj.backend.http.outbox.HttpClient.ConnectionDroppedException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;

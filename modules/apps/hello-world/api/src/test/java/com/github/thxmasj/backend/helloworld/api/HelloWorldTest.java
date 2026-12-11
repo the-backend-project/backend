@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.StateMachine;
+import com.github.thxmasj.backend.http.inbox.HttpServer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -21,7 +22,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import reactor.netty.DisposableServer;
 import tools.jackson.core.JacksonException;
 
 /// Runs the application against the test database, the way it is deployed: migrate as admin, then serve as an ordinary
@@ -30,7 +30,7 @@ public class HelloWorldTest {
 
   private static final String schema = UUID.randomUUID().toString();
   private static StateMachine stateMachine;
-  private static DisposableServer server;
+  private static HttpServer.Listening server;
 
   @BeforeAll
   public static void setUp() {
@@ -42,7 +42,7 @@ public class HelloWorldTest {
 
   @AfterAll
   public static void tearDown() throws Exception {
-    server.disposeNow();
+    server.close();
     stateMachine.close();
   }
 
