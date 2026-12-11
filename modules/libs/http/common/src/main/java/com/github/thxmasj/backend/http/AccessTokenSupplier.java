@@ -97,10 +97,13 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
       onError(e);
       return;
     }
+    // Before the token is set, as a request may use it at once, and as of when it was fetched, not of a later time read
+    // when the clock may have moved, which would make a token which is far from expiring be fetched again at once
+    Duration refreshIn = Duration.between(clock.instant(), token.expiry().minusSeconds(10));
     cachedToken.set(token);
     // After the token is set, so that a waiter which read the sink before finds either the token or its completion
     nextFetched.getAndSet(Sinks.empty()).tryEmitEmpty();
-    scheduleFetch(Duration.between(clock.instant(), token.expiry().minusSeconds(10)));
+    scheduleFetch(refreshIn);
   }
 
   /// The token fetched last, if it hasn't expired, or else the next one fetched, waited for without blocking for at
