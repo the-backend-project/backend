@@ -93,8 +93,8 @@ put the main checkouts of the repositories the agents work on, and their worktre
   only if the main checkout and its worktrees are all mounted. With one directory for both, they are.
 - A repository added later, cloned by you or by the agent, is in the sandbox as soon as it is in the directory, with
   no need to create the sandbox again.
-- Worktrees can be in another directory, if the sandbox mounts that as well, such as JetBrains Air's
-  `~/.air/worktrees`, where Air creates them (see [Creating the sandbox](#creating-the-sandbox)).
+- Worktrees can be in another directory, such as one where an editor creates them, if the sandbox mounts that as
+  well (see [Creating the sandbox](#creating-the-sandbox)).
 - Everything in the directory is visible to the agent, and can be changed by it, also in repositories you give it no
   issues of: every checkout and worktree, with its unpushed branches and its untracked and ignored files, such as an
   `.env` or the IDE's settings. Keep secrets, and repositories the agents shouldn't see, out of the directory.
@@ -170,8 +170,8 @@ that talks to agents over ACP.
 
     - The directory with the main checkouts of the repositories and their worktrees, e.g. `~/repos`, laid out as in
       [Working on a group of repositories](#working-on-a-group-of-repositories).
-    - With JetBrains Air, the directory where Air creates its worktrees, `~/.air/worktrees` by default, as Air starts
-      its sessions there.
+    - [With ACP](#with-acp), the directory where the editor creates its worktrees, if that is elsewhere, as the
+      editor starts its sessions there.
 
     Everything in these directories is visible to the agent, and can be changed by it. With the
     [web kit](#letting-the-sandbox-reach-the-web), the agent can send all of that to the web too.
@@ -181,13 +181,12 @@ that talks to agents over ACP.
     [web](#letting-the-sandbox-reach-the-web), and [set it up](#setting-up-the-sandboxes) again, with its secrets and
     git user. It starts with an empty Maven repository.
 
-Set the directories for the commands below, with your own paths. They are created if they don't exist:
+Set the directory for the commands below, with your own path. It is created if it doesn't exist:
 
 ```shell
 repos=~/repos              # the main checkouts and their worktrees
-air=~/.air/worktrees       # Air's worktrees
 kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
-mkdir -p "$repos" "$air"
+mkdir -p "$repos"
 ```
 
 The kits are taken from `main` on GitHub rather than from the checkout, which the agent can change. A local path such as
@@ -196,29 +195,33 @@ have changed it.
 
 ### Without ACP
 
-For the agents' terminal UIs, which you start with `sbx run`, each sandbox needs only the backend kit. Leave out
-`"$air"` if you don't use Air's worktrees:
+For the agents' terminal UIs, which you start with `sbx run`, each sandbox needs only the backend kit:
 
 === "Claude Code"
 
     ```shell
-    sbx create --name backend-claude --kit "$kit" claude "$repos" "$air"
+    sbx create --name backend-claude --kit "$kit" claude "$repos"
     ```
 
 === "Mistral Vibe"
 
     ```shell
-    sbx create --name backend-vibe --kit "$kit" sbx/vibe "$repos" "$air"
+    sbx create --name backend-vibe --kit "$kit" sbx/vibe "$repos"
     ```
 
 ### With ACP
 
 To use an agent in the sandbox from an editor that talks to agents over the
-[Agent Client Protocol](https://agentclientprotocol.com), such as JetBrains Air or Zed, the editor starts the agent's
-ACP server in the sandbox with `sbx exec -i`. Each agent has a kit that adds its server. Create the sandbox with the
-backend kit and the ACP kit. Here `air` must be the directory where the editor creates its worktrees, such as
-Air's `~/.air/worktrees`: the editor starts its sessions there, and the agent refuses to start in a directory the
+[Agent Client Protocol](https://agentclientprotocol.com), the editor starts the agent's ACP server in the sandbox
+with `sbx exec -i`. Each agent has a kit that adds its server. Create the sandbox with the backend kit and the ACP kit,
+and mount the directory where the editor creates its worktrees as well, if it isn't in `repos` (see
+[Worktrees](#worktrees)): the editor starts its sessions there, and the agent refuses to start in a directory the
 sandbox doesn't have, with the error `cwd does not exist on the machine running the agent`.
+
+```shell
+editor_worktrees=<the editor's worktree directory>
+mkdir -p "$editor_worktrees"
+```
 
 === "Claude Code"
 
@@ -228,7 +231,7 @@ sandbox doesn't have, with the error `cwd does not exist on the machine running 
     takes the latest, and Docker publishes a release for each release of the adapter.
 
     ```shell
-    sbx create --name backend-claude --kit "$kit" --kit sbx/claude-acp claude "$repos" "$air"
+    sbx create --name backend-claude --kit "$kit" --kit sbx/claude-acp claude "$repos" "$editor_worktrees"
     ```
 
 === "Mistral Vibe"
@@ -240,7 +243,7 @@ sandbox doesn't have, with the error `cwd does not exist on the machine running 
 
     ```shell
     vibe_acp='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/vibe-acp'
-    sbx create --name backend-vibe --kit "$kit" --kit "$vibe_acp" sbx/vibe "$repos" "$air"
+    sbx create --name backend-vibe --kit "$kit" --kit "$vibe_acp" sbx/vibe "$repos" "$editor_worktrees"
     ```
 
 The terminal UI works in these sandboxes too. A sandbox created without ACP gets its ACP kit later with
