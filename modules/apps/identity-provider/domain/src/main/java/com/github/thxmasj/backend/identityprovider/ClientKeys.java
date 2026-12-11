@@ -67,6 +67,15 @@ final class ClientKeys {
     return null;
   }
 
+  /// The length of the modulus of the key, of which [RSAKey#size()] counts the bytes it is encoded in, leading zeros too
+  private static int modulusBits(RSAKey key) {
+    try {
+      return key.toRSAPublicKey().getModulus().bitLength();
+    } catch (JOSEException e) {
+      return 0;
+    }
+  }
+
   /// The public keys of a JWK set a client registers: at most [#maxKeys] public RSA keys of at least 2048 bits or EC
   /// keys of P-256, for signing, with key ids which are unique if there are several keys
   ///
@@ -92,7 +101,7 @@ final class ClientKeys {
         return null;
       // A key of an algorithm of another type of key could verify no signature
       JWSAlgorithm algorithm = key.getAlgorithm() != null ? JWSAlgorithm.parse(key.getAlgorithm().getName()) : null;
-      boolean valid = key instanceof RSAKey rsa && rsa.size() >= 2048
+      boolean valid = key instanceof RSAKey rsa && modulusBits(rsa) >= 2048
           && (algorithm == null || algorithm.equals(JWSAlgorithm.RS256) || algorithm.equals(JWSAlgorithm.PS256))
           || key instanceof ECKey ec && Curve.P_256.equals(ec.getCurve())
           && (algorithm == null || algorithm.equals(JWSAlgorithm.ES256));

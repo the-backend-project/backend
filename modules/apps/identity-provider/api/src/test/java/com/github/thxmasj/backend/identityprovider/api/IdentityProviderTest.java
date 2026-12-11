@@ -32,6 +32,7 @@ import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.oauth2.sdk.auth.JWTAuthenticationClaimsSet;
 import com.nimbusds.oauth2.sdk.auth.PrivateKeyJWT;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jose.jwk.JWKSet;
@@ -563,7 +564,7 @@ public class IdentityProviderTest {
       assertThat(k.getKeyID()).isEqualTo(key.getKeyID());
     });
 
-    HttpResponse<String> token = assertedToken(assertion("signer", key, JWSAlgorithm.RS256, issuer + "/token", 60), "grant_type=client_credentials&scope=b");
+    HttpResponse<String> token = assertedToken(assertion("signer", key, JWSAlgorithm.RS256, issuer.toString(), 60), "grant_type=client_credentials&scope=b");
 
     assertThat(token.statusCode()).as(token.body()).isEqualTo(200);
     JWTClaimsSet claims = claims(json(token));
@@ -587,12 +588,25 @@ public class IdentityProviderTest {
   public void whenAssertionIsMadeByNimbusThenItAuthenticates() throws Exception {
     RSAKey key = rsaKey();
     registerPrivateKeyJwt("nimbus-signer", "a", key, Map.of());
-    var authentication = new PrivateKeyJWT(new ClientID("nimbus-signer"), uri("/token"), JWSAlgorithm.RS256, key.toRSAPrivateKey(), key.getKeyID(), null);
+    // With the issuer as the audience, as draft-ietf-oauth-rfc7523bis requires, rather than the token endpoint
+    var claims = new JWTAuthenticationClaimsSet(new ClientID("nimbus-signer"), new Audience(issuer.toString()));
+    var authentication = new PrivateKeyJWT(claims, JWSAlgorithm.RS256, key.toRSAPrivateKey(), key.getKeyID(), null);
     var request = new TokenRequest.Builder(uri("/token"), authentication, new com.nimbusds.oauth2.sdk.ClientCredentialsGrant()).build().toHTTPRequest();
 
     var response = request.send();
 
     assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(200);
+  }
+
+  /// Assertions of client libraries which make them valid for longer than a few minutes are accepted, e.g. those of MSAL
+  /// for 10 minutes and of Authlib for an hour
+  @Test
+  public void whenAssertionIsValidForAnHourThenItAuthenticates() throws Exception {
+    RSAKey key = rsaKey();
+    registerPrivateKeyJwt("long-lived", "a", key, Map.of());
+
+    assertThat(assertedToken(assertion("long-lived", key, JWSAlgorithm.RS256, issuer.toString(), 600), "grant_type=client_credentials").statusCode()).isEqualTo(200);
+    assertThat(assertedToken(assertion("long-lived", key, JWSAlgorithm.RS256, issuer.toString(), 3600), "grant_type=client_credentials").statusCode()).isEqualTo(200);
   }
 
   /// An assertion can be used once: one used again is refused as a failed client authentication, RFC 7523 section 3
@@ -616,12 +630,15 @@ public class IdentityProviderTest {
     Instant now = Instant.now();
     var valid = assertionClaims("strict-signer", issuer.toString(), now.plusSeconds(60));
 
-    // Signed with another key, for another audience, expired, valid too long, valid only later, without a jti, by
-    // another client than its subject
+    // Signed with another key, for another audience, for the token endpoint or for others too (the audience injection
+    // of draft-ietf-oauth-rfc7523bis), expired, valid too long, valid only later, without a jti, by another client
+    // than its subject
     assertAssertionRefused(assertedToken(signed(rsaKey(), JWSAlgorithm.RS256, valid.build()), "grant_type=client_credentials"));
     assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, valid.audience("https://elsewhere.example.com").build()), "grant_type=client_credentials"));
+    assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, valid.audience(issuer + "/token").build()), "grant_type=client_credentials"));
+    assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, valid.audience(List.of(issuer.toString(), "https://elsewhere.example.com")).build()), "grant_type=client_credentials"));
     assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, assertionClaims("strict-signer", issuer.toString(), now.minusSeconds(30)).build()), "grant_type=client_credentials"));
-    assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, assertionClaims("strict-signer", issuer.toString(), now.plusSeconds(600)).build()), "grant_type=client_credentials"));
+    assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, assertionClaims("strict-signer", issuer.toString(), now.plusSeconds(7200)).build()), "grant_type=client_credentials"));
     assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, assertionClaims("strict-signer", issuer.toString(), now.plusSeconds(60)).notBeforeTime(Date.from(now.plusSeconds(50))).build()), "grant_type=client_credentials"));
     assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, assertionClaims("strict-signer", issuer.toString(), now.plusSeconds(60)).jwtID(null).build()), "grant_type=client_credentials"));
     assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, assertionClaims("strict-signer", issuer.toString(), now.plusSeconds(60)).subject("signer").build()), "grant_type=client_credentials"));
@@ -770,6 +787,8 @@ public class IdentityProviderTest {
         "{\"client_id\":\"bad-claims\",\"claims\":{\"groups\":[\"admins\"]}}",
         "{\"client_id\":\"bad-claims\",\"claims\":{\"entitlements\":[\"all\"]}}",
         "{\"client_id\":\"bad-claims\",\"claims\":{\"scp\":\"admin\"}}",
+        "{\"client_id\":\"bad-claims\",\"claims\":{\"email\":\"admin@example.com\",\"email_verified\":true}}",
+        "{\"client_id\":\"bad-claims\",\"claims\":{\"preferred_username\":\"admin\"}}",
         "{\"client_id\":\"bad-claims\",\"claims\":{\"\":\"empty\"}}",
         "{\"client_id\":\"bad-claims\",\"claims\":[\"country\"]}",
         "{\"client_id\":\"bad-claims\",\"claims\":{\"long\":\"" + "x".repeat(Clients.maxClaimsLength) + "\"}}"
@@ -1243,10 +1262,11 @@ public class IdentityProviderTest {
     );
   }
 
-  /// A refused client assertion is a failed client authentication, without the challenge of HTTP Basic, as the client
-  /// didn't authenticate by the Authorization header, whether it is refused at once or by its token request
+  /// A refused client assertion is a failed client authentication, a 400 without the challenge of HTTP Basic, as the
+  /// client didn't authenticate by the Authorization header and a 401 must have a challenge, whether it is refused at
+  /// once or by its token request
   private static void assertAssertionRefused(HttpResponse<String> response) {
-    assertThat(response.statusCode()).as(response.body()).isEqualTo(401);
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(400);
     assertThat(response.headers().firstValue("WWW-Authenticate")).isEmpty();
     assertThat(json(response).get("error").asString()).isEqualTo("invalid_client");
     assertThat(json(response).get("error_description").asString()).isEqualTo("Client authentication failed");

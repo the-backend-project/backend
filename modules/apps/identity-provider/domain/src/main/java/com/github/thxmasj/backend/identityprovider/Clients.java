@@ -222,12 +222,16 @@ public interface Clients {
   /// something about how it was issued which isn't so: the registered claims of a JWT, RFC 7519 section 4.1, those of
   /// an access token, RFC 9068 section 2.2, with the authorization claims a service may grant access by, section
   /// 2.2.3.1, and `scp`, which some services read as `scope`, and the confirmation and actor claims, RFC 7800 and RFC
-  /// 8693. What a client may do is told by its scopes, which a registrar chooses for it.
+  /// 8693. What a client may do is told by its scopes, which a registrar chooses for it. And the standard claims of a
+  /// user, OpenID Connect Core section 5.1, as a token of a client is not one of a user.
   Set<String> reservedClaims = Set.of(
       "iss", "sub", "aud", "exp", "nbf", "iat", "jti",
       "client_id", "scope", "scp", "roles", "groups", "entitlements",
       "auth_time", "acr", "amr", "cnf", "act", "may_act",
-      "nonce", "azp", "at_hash", "c_hash", "sid"
+      "nonce", "azp", "at_hash", "c_hash", "sid",
+      "name", "given_name", "family_name", "middle_name", "nickname", "preferred_username", "profile", "picture",
+      "website", "email", "email_verified", "gender", "birthdate", "zoneinfo", "locale", "phone_number",
+      "phone_number_verified", "address", "updated_at"
   );
 
   /// The longest the claims of a client may be as JSON, so that its tokens stay a size HTTP headers can hold

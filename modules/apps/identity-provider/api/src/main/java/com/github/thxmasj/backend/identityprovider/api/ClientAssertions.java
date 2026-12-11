@@ -19,21 +19,22 @@ final class ClientAssertions {
 
   /// The `client_assertion_type` of a JWT, RFC 7523 section 2.2
   static final String Type = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
-  /// The longest an assertion may be valid for, from when it is used to when it expires. A short lifetime keeps few
-  /// assertions to be refused as used, and leaves a stolen one little time.
-  static final Duration maxLifetime = Duration.ofSeconds(120);
+  /// The longest an assertion may be valid for, from when it is used to when it expires. An assertion can be used once
+  /// whatever its lifetime, as its `jti` is claimed for good, so the limit only bounds how long one that is stolen
+  /// before it is used can be used by the thief. An hour lets the client libraries which make assertions of up to an
+  /// hour work as they are, e.g. MSAL with 10 minutes and Authlib with an hour.
+  static final Duration maxLifetime = Duration.ofHours(1);
   /// The difference between the clocks of the client and the identity provider that is accepted
   static final Duration clockSkew = Duration.ofSeconds(10);
   /// The longest `jti` accepted, which is stored in the event log
   static final int maxJtiLength = 200;
 
-  private final List<String> audiences;
+  private final String issuer;
   private final Clock clock;
 
-  /// @param issuer the issuer, which is the audience of the assertions, as is its token endpoint
+  /// @param issuer the issuer, which is the only audience of the assertions
   ClientAssertions(URI issuer, Clock clock) {
-    String base = issuer.toString().replaceAll("/+$", "");
-    this.audiences = List.of(issuer.toString(), base, base + "/token");
+    this.issuer = issuer.toString();
     this.clock = clock;
   }
 
@@ -60,7 +61,8 @@ final class ClientAssertions {
     }
   }
 
-  /// The `jti` of a client assertion, if its claims are valid: for the identity provider, expiring within
+  /// The `jti` of a client assertion, if its claims are valid: for the identity provider alone, as its `aud` is the
+  /// issuer and nothing else, as draft-ietf-oauth-rfc7523bis requires, expiring within
   /// [#maxLifetime] and not expired, not valid only later, and with a `jti` of at most [#maxJtiLength] characters.
   /// The signature is not verified here.
   ///
@@ -69,7 +71,10 @@ final class ClientAssertions {
     JWTClaimsSet claims = assertion.claims();
     Instant now = clock.instant();
     Date expiry = claims.getExpirationTime();
-    if (claims.getAudience() == null || claims.getAudience().stream().noneMatch(audiences::contains))
+    // An assertion for the token endpoint, or for others too, may have been made for another authorization server which
+    // gave this one's token endpoint as its own, and be used here by that server, which is the audience injection of
+    // draft-ietf-oauth-rfc7523bis
+    if (!List.of(issuer).equals(claims.getAudience()))
       return null;
     if (expiry == null
         || !expiry.toInstant().isAfter(now.minus(clockSkew))

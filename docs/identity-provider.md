@@ -93,8 +93,10 @@ Clients authenticate to the token endpoint with the method they are registered w
   Norway's HelseID requires of its clients. See [Client assertions](#client-assertions).
 
 A client authenticates with its own method only, and with one method at a time: a request with a client assertion and
-an Authorization header of any kind, or a secret in its form, is refused with `invalid_request`. Errors are the error responses of
-[RFC 6749 section 5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2), with `invalid_client` responded with 401.
+an Authorization header of any kind, or a secret in its form, is refused with `invalid_request`. Errors are the error
+responses of [RFC 6749 section 5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2), with `invalid_client`
+responded with 401 and the challenge of HTTP Basic, or with 400 to a request with a client assertion, as a 401 must
+have a challenge and client assertions have none.
 An unknown client, a wrong secret, a client assertion which isn't valid and a client using another method than its own
 get the same response, so the token endpoint does not tell which clients exist, nor how they authenticate.
 
@@ -182,21 +184,26 @@ only, which must fit its type: RS256 or PS256 for an RSA key, ES256 for an EC ke
 | Claim | Value |
 |---|---|
 | `iss`, `sub` | The client id. |
-| `aud` | The issuer, or the token endpoint, `<ISSUER>/token`. |
-| `exp` | At most 120 seconds after the assertion is used, and not before it. |
+| `aud` | The issuer, and nothing else. |
+| `exp` | At most an hour after the assertion is used, and not before it. |
 | `jti` | A unique id, of at most 200 characters. An assertion can be used once, also on another instance. |
 | `iat`, `nbf` | Optional, and not after the assertion is used. |
 
-The identity provider allows the clocks to differ by 10 seconds. The `jti` is claimed by the token request as an id
+The `aud` is the issuer alone, as [draft-ietf-oauth-rfc7523bis](https://datatracker.ietf.org/doc/draft-ietf-oauth-rfc7523bis/)
+requires: an assertion for the token endpoint, or for other audiences too, may have been made for another authorization
+server which gave this one's token endpoint as its own, and be used here by that server. Client libraries which set the
+token endpoint as the audience by default, e.g. Spring Security's and Nimbus' `PrivateKeyJWT` given the token endpoint,
+are configured with the issuer instead. An hour lets the libraries which make assertions valid for up to an hour work
+as they are, e.g. MSAL and Authlib. The identity provider allows the clocks to differ by 10 seconds. The `jti` is claimed by the token request as an id
 event, as codes are, once the signature is verified and the client is found to be allowed the grant, so an assertion
 used again is refused, also one whose token request was refused later for another reason than the assertion, e.g. an
-`invalid_scope` or `invalid_grant`. One refused as `unauthorized_client` is not used up, in either grant. A refused assertion is a failed
-client authentication, `invalid_client` of severity `Warning`, whatever is wrong with it, without the challenge of HTTP
-Basic, as the client didn't authenticate by the Authorization header. A request whose assertion is
-of no client, as it isn't a JWT or its `iss` and `sub` aren't the same client id, is answered at once and not stored,
+`invalid_scope` or `invalid_grant`. One refused as `unauthorized_client` is not used up, in either grant. The claims
+are kept for good, one for each token request with a client assertion, though one which has expired couldn't be used
+again anyway. A refused assertion is a failed client authentication, a 400 `invalid_client` of severity `Warning`,
+whatever is wrong with it. A request whose assertion is of no client, as it isn't a JWT or its `iss` and `sub` aren't the same client id, is answered at once and not stored,
 as one without credentials.
 
-Both grants take client assertions, e.g. those made by the `PrivateKeyJWT` of Nimbus OAuth 2.0 SDK. The metadata has
+Both grants take client assertions. The metadata has
 the methods in `token_endpoint_auth_methods_supported` and the algorithms in
 `token_endpoint_auth_signing_alg_values_supported`.
 
@@ -213,9 +220,11 @@ goes into the access tokens of its client credentials grant as it is:
 The claims the identity provider sets itself, or which would make a token say something about how it was issued which
 isn't so, can't be claims of a client, and a registration with them is refused with 400: `iss`, `sub`, `aud`, `exp`,
 `nbf`, `iat`, `jti`, `client_id`, `scope`, `auth_time`, `acr`, `amr`, `cnf`, `act`, `may_act`, `nonce`, `azp`,
-`at_hash`, `c_hash` and `sid`, and the claims a service may grant access by, `scp`, `roles`, `groups` and
+`at_hash`, `c_hash` and `sid`, the claims a service may grant access by, `scp`, `roles`, `groups` and
 `entitlements` ([RFC 9068 section 2.2.3.1](https://www.rfc-editor.org/rfc/rfc9068#section-2.2.3.1)), as what a client
-may do is told by its scopes. The claims are at most 2000 characters as JSON, so the tokens stay a size HTTP headers
+may do is told by its scopes, and the standard claims of a user, e.g. `name`, `email`, `email_verified` and
+`preferred_username` ([OpenID Connect Core section 5.1](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims)),
+as a token of a client is not one of a user. The claims are at most 2000 characters as JSON, so the tokens stay a size HTTP headers
 hold. The access tokens of users signed in to the client don't have them, as they are about the user, not the client.
 Unlike `subject`, which a service identifies the caller by, claims describe the caller, and a service reads them from
 the verified token as any other claim.
@@ -488,6 +497,8 @@ and a stub upstream provider.
 - Clients can't be changed or removed, and their secrets and keys can't be rotated, other than by registering the next
   keys ahead. This includes imported clients, whose changes
   in the configuration are ignored once they are registered.
+- The `jti`s of client assertions are kept for good, one id event for each token request with a client assertion,
+  although an assertion which has expired couldn't be used again. Nothing removes them yet.
 - Tokens can't be revoked, which keeps their lifetime short. A code redeemed twice does not revoke the tokens issued
   for it, as [RFC 6749 section 4.1.2](https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2) suggests.
 - Signing users in has no refresh tokens, no session (so `prompt=none` always fails with `login_required`), and no

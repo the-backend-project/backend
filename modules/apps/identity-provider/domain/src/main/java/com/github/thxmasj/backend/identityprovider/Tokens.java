@@ -155,7 +155,9 @@ public interface Tokens {
   );
 
   /// The client id and `jti` of a client assertion, which is claimed by the token request it authenticated, so that
-  /// the assertion can be used once, also on another instance, RFC 7523 section 3
+  /// the assertion can be used once, also on another instance, RFC 7523 section 3. The claims are kept for good, as id events
+  /// are, one for each token request authenticated by a client assertion, though an assertion which has expired could
+  /// not be used again anyway.
   EventType<String, String> ClientAssertionClaimed = EventType.of(
       "Client assertion claimed",
       UUID.fromString("7c3b1e9d-4a62-4f85-b0d7-9e2a6c4f1b38"),
@@ -388,9 +390,9 @@ public interface Tokens {
         .output(Tuple2::t1);
   }
 
-  /// The error response of RFC 6749 section 5.2. A failed client authentication with the Authorization header is
-  /// answered with 401, to which the response creator of the token endpoint of the API adds the WWW-Authenticate header
-  /// with its realm.
+  /// The error response of RFC 6749 section 5.2. A failed client authentication is answered with 401, to which the
+  /// response creator of the token endpoint of the API adds the WWW-Authenticate header with its realm, or which it
+  /// answers with 400 for a client assertion, which has no challenge.
   private static Reply reply(Refusal refusal) {
     return Reply.error(status(refusal), refusal.error(), refusal.description());
   }
