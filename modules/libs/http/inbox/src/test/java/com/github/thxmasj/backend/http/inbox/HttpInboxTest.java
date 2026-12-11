@@ -774,6 +774,64 @@ public class HttpInboxTest {
     }
   }
 
+  /// A request with a method the server doesn't know is answered with 501 Not Implemented (RFC 9110 section 15.6.2)
+  @Test
+  public void whenMethodUnknownOverHttpThenNotImplemented() throws IOException {
+    Listening listener = new NettyHttpServer(stateMachine, inbox).listen(0);
+    try (var socket = new Socket("localhost", listener.port())) {
+      socket.setSoTimeout(5000);
+      socket.getOutputStream().write("PROPFIND /internal/1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+      String statusLine = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.ISO_8859_1)).readLine();
+      assertThat(statusLine).startsWith("HTTP/1.1 501");
+    } finally {
+      listener.close();
+    }
+  }
+
+  /// A filter giving no response, neither by itself nor from the inbox, fails the request with 500 Internal Server
+  /// Error, rather than leaving the server to answer with a default
+  @Test
+  public void whenFilterGivesNoResponseOverHttpThenInternalServerError() {
+    Listening listener = new NettyHttpServer(stateMachine, inbox).filter((_, _) -> Mono.empty()).listen(0);
+    try {
+      HttpResponse<byte[]> response = new NettyHttpClient(new NettyHttpClientBuilder().build())
+          .exchange(new HttpRequest<>(
+              PUT,
+              URI.create("http://localhost:" + listener.port() + "/internal/" + UUID.randomUUID()),
+              Headers.of(),
+              "{}".getBytes()
+          ), Duration.ofSeconds(5))
+          .block(Duration.ofSeconds(5));
+      assertEquals(500, response.statusCode());
+    } finally {
+      listener.close();
+    }
+  }
+
+  @Test
+  public void nullFilterIsRejected() {
+    assertThatThrownBy(() -> new NettyHttpServer(stateMachine, inbox).filter(null))
+        .isInstanceOf(NullPointerException.class);
+  }
+
+  /// Closing a server which doesn't stop within the time given, as a request is still being answered, returns when the
+  /// time has passed rather than failing, so that e.g. a shutdown hook goes on to close the state machine
+  @Test
+  public void whenClosedWhileRequestIsAnsweredThenCloseReturns() throws Exception {
+    var received = new CompletableFuture<Void>();
+    Listening listener = new NettyHttpServer(stateMachine, inbox)
+        .filter((_, _) -> {
+          received.complete(null);
+          return Mono.never();
+        })
+        .listen(0);
+    try (var socket = new Socket("localhost", listener.port())) {
+      socket.getOutputStream().write("GET /internal/1 HTTP/1.1\r\nHost: localhost\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+      received.get(5, TimeUnit.SECONDS);
+      listener.close(Duration.ofMillis(200));
+    }
+  }
+
   /// A header received several times is kept as several, in order, rather than joined, and every value of a header of
   /// the response is sent, e.g. two cookies set, which can't be joined in one header
   @Test

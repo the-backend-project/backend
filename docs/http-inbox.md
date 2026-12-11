@@ -47,7 +47,9 @@ HttpServer.Listening server = new NettyHttpServer(stateMachine, inbox).listen(po
 `HttpServer` is the interface of the server, and `NettyHttpServer` its implementation with reactor-netty, whose
 `options(...)` configure the reactor-netty server, e.g. with a host, TLS or protocols. `listen` returns an
 `HttpServer.Listening`, which gives the port, e.g. the ephemeral one of port 0, and is closed to stop the server.
-`awaitClosed()` waits until it is, e.g. in the main thread of an application whose shutdown hook closes it.
+`close` waits for the server to stop up to a time, 10 seconds unless another is given, and returns then also if it
+hasn't, e.g. as a request is still being answered. `awaitClosed()` waits until the server is closed, e.g. in the main
+thread of an application whose shutdown hook closes it.
 
 The server answers 504 Gateway Timeout if the response isn't given within its response timeout, counted from when the
 request is received, the reading of its body and the filters included, 30 seconds unless another is given to the
@@ -110,7 +112,8 @@ it rather than as it is stored, which may be [masked](#masking).
 
 The request is stored as the server received it, a header received several times as several, in the order received,
 and the server sends every value of a header of the response, e.g. two `Set-Cookie` headers. A request with an
-invalid header or URI is answered with 400 Bad Request at once, and not stored. See [headers](http-outbox.md#headers).
+invalid header or URI is answered with 400 Bad Request at once, and one with a method the server doesn't know, e.g.
+`PROPFIND`, with 501 Not Implemented, and neither is stored. See [headers](http-outbox.md#headers).
 
 Requests carrying a message id are deduplicated through the `MessageIds` id entity type: a retried request gets the
 response of the first one, also if the application rejected it, without triggering anything again. A message id is

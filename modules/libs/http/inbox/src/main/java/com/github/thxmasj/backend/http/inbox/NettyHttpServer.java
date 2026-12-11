@@ -72,7 +72,12 @@ public final class NettyHttpServer implements HttpServer {
 
       @Override
       public void close(Duration timeout) {
-        server.disposeNow(timeout);
+        try {
+          server.disposeNow(timeout);
+        } catch (IllegalStateException e) {
+          // Not stopped within the timeout, e.g. as a request is still being answered. The server is disposed anyway,
+          // and its connections are dropped as they finish.
+        }
       }
 
       @Override
@@ -87,7 +92,8 @@ public final class NettyHttpServer implements HttpServer {
     try {
       method = Method.valueOf(request.method().name());
     } catch (IllegalArgumentException e) {
-      return response.status(HttpResponseStatus.METHOD_NOT_ALLOWED).send();
+      // A method the server doesn't know, rather than one a resource doesn't allow (RFC 9110 section 15.6.2)
+      return response.status(HttpResponseStatus.NOT_IMPLEMENTED).send();
     }
     // A request with an invalid header or URI is rejected rather than repaired (RFC 9110 section 5.5, RFC 9113 section
     // 8.2.1)

@@ -86,8 +86,12 @@ public final class IdentityProvider {
         System.out.println("Listening on port " + server.port() + " after " + Duration.ofNanos(System.nanoTime() - t0).toMillis() + " ms");
         // A container runtime stops the process with SIGTERM, which runs the shutdown hooks
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-          server.close();
-          System.out.println("Stopped listening");
+          try {
+            server.close();
+            System.out.println("Stopped listening");
+          } catch (RuntimeException e) {
+            System.err.println("Failed to stop listening: " + e);
+          }
           try {
             stateMachine.close();
             System.out.println("Stopped state machine");

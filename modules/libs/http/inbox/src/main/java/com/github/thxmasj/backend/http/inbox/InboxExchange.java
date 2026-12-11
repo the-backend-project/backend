@@ -27,6 +27,8 @@ final class InboxExchange {
   private final HttpInbox inbox;
   private final Duration responseTimeout;
   private final List<Filter> filters;
+  /// The filters in front of the inbox, built once, as the filters don't change
+  private final Function<HttpRequest<byte[]>, Mono<HttpResponse<byte[]>>> chain;
 
   /// @throws NullPointerException if the response timeout is null
   /// @throws IllegalArgumentException if the response timeout is negative, or the state machine doesn't run the
@@ -48,25 +50,29 @@ final class InboxExchange {
     this.inbox = inbox;
     this.responseTimeout = responseTimeout.compareTo(MAX_RESPONSE_TIMEOUT) < 0 ? responseTimeout : MAX_RESPONSE_TIMEOUT;
     this.filters = List.copyOf(filters);
+    Function<HttpRequest<byte[]>, Mono<HttpResponse<byte[]>>> chain = this::exchange;
+    for (Filter filter : this.filters.reversed()) {
+      Function<HttpRequest<byte[]>, Mono<HttpResponse<byte[]>>> next = chain;
+      chain = r -> filter.filter(r, next);
+    }
+    this.chain = chain;
   }
 
+  /// @throws NullPointerException if the filter is null
   InboxExchange filter(Filter filter) {
+    Objects.requireNonNull(filter, "filter");
     List<Filter> filters = new ArrayList<>(this.filters);
     filters.add(filter);
     return new InboxExchange(stateMachine, inbox, responseTimeout, filters);
   }
 
   /// The response to a request, of 504 Gateway Timeout if the response timeout passes first, counted from the
-  /// subscription, and of 500 Internal Server Error if the request fails
+  /// subscription, and of 500 Internal Server Error if the request fails or a filter gives no response
   ///
   /// @param request the request as it is received, which the response timeout covers, e.g. the reading of its body
   Mono<HttpResponse<byte[]>> respond(Mono<HttpRequest<byte[]>> request) {
-    Function<HttpRequest<byte[]>, Mono<HttpResponse<byte[]>>> chain = this::exchange;
-    for (Filter filter : filters.reversed()) {
-      Function<HttpRequest<byte[]>, Mono<HttpResponse<byte[]>>> next = chain;
-      chain = r -> filter.filter(r, next);
-    }
     return request.flatMap(chain)
+        .switchIfEmpty(Mono.error(() -> new IllegalStateException("No response from the filters")))
         .timeout(responseTimeout)
         // When the timeout passes, taken as the timeout starts, so that the state machine is given the time left after
         // the body is read and the filters have run

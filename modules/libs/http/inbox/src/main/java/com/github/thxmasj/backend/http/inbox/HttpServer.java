@@ -10,7 +10,8 @@ import reactor.core.publisher.Mono;
 /// event produced by the inbox' request routing.
 ///
 /// A request is answered with 504 Gateway Timeout if its response timeout passes first, counted from when it is
-/// received, the reading of its body and the filters included, and with 500 Internal Server Error if it fails.
+/// received, the reading of its body and the filters included, and with 500 Internal Server Error if it fails or a
+/// filter gives no response.
 ///
 /// Filters can be added to e.g. authenticate, log, rewrite or short-circuit requests before they reach the inbox.
 ///
@@ -32,7 +33,8 @@ public interface HttpServer {
     /// The port the server listens on, e.g. the ephemeral one it was given for port 0
     int port();
 
-    /// Stops listening, and waits up to the given time for the server to stop
+    /// Stops listening, and waits up to the given time for the server to stop. It returns when the time has passed,
+    /// also if the server hasn't stopped by then, e.g. as a request is still being answered.
     void close(Duration timeout);
 
     /// Waits until the server has stopped listening, e.g. as a shutdown hook closed it, so that the main thread of an
