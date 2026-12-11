@@ -231,9 +231,6 @@ sandbox doesn't have, with the error `cwd does not exist on the machine running 
     sbx create --name backend-claude --kit "$kit" --kit sbx/claude-acp claude "$repos" "$air"
     ```
 
-    A sandbox that has this repository's earlier `claude-acp` kit must be removed with `sbx rm` and created again: both
-    kits keep their metadata in `/usr/share/sandbox/kit/claude-acp`, so Docker's can't be added next to it.
-
 === "Mistral Vibe"
 
     [.agents/sandbox/vibe-acp](https://github.com/the-backend-project/backend/tree/main/.agents/sandbox/vibe-acp)
