@@ -131,7 +131,7 @@ ResponseEventType<String> GreetingResponseCreated = new ResponseEventType<>(
 );
 ```
 
-The requests the application receives are entities too, of the [HTTP inbox](http-inbox.md). An inbox request matches
+The requests the application receives are entities too, of the [HTTP inbox](inbox.md). An inbox request matches
 requests and says which event they trigger on which entity, here `GreetingRequested` on a new `Greeting` for every
 `GET /`, and turns the response event into an HTTP response. The inbox requests are the API of the application, kept
 apart from its model, which doesn't know which requests reach it:
@@ -243,6 +243,6 @@ var api = new TestApi(dataSource, schema, Api.Inbox.entityTypes(), Clock.systemU
 * [Architecture](architecture.md): how the state machine, the inboxes, the outboxes and the database work together.
 * [Transition models](transition-models.md): assembling data, triggering events on other entities and choosing
   between transitions.
-* [HTTP outboxes](http-outbox.md): sending requests to other systems at least once or at most once.
+* [Outboxes](outbox.md): sending requests to other systems at least once or at most once.
 * [Monitoring](monitoring.md): the severity of events and alerting on them.
 * [Card payments](cardpayments.md): a complete, realistic model to learn from.

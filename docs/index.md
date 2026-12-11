@@ -45,14 +45,14 @@ domain logic, and the state diagrams generated from it can be read by the domain
 
     ---
 
-    [Requests to other systems](http-outbox.md) are stored in the same transaction as the change that caused them, then
+    [Requests to other systems](outbox.md) are stored in the same transaction as the change that caused them, then
     sent at least once, or at most once with rollback.
 
 -   :material-inbox-arrow-down:{ .lg } **Safe retries from clients**
 
     ---
 
-    [Incoming requests](http-inbox.md) with a message id are deduplicated, so a client that retries a request gets the
+    [Incoming requests](inbox.md) with a message id are deduplicated, so a client that retries a request gets the
     first response instead of making a second payment.
 
 -   :material-lightning-bolt:{ .lg } **Reactive and stateless**

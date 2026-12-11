@@ -18,5 +18,5 @@ The template is created as a `CardPayments`, which creates the entity types of t
 settlements together, as they trigger events on each other. The outbox requests of a payment or a settlement send their
 outcomes back to it, so each dispatcher is given as a factory of the entity type it is dispatched from, which the outbox
 request is built with as its process entity type, e.g. `payment -> AtMostOnceDispatcher.of(authentication(payment),
-...)`. The state machine runs its entity types when an [inbox](http-inbox.md) given to it triggers events on them, and
+...)`. The state machine runs its entity types when an [inbox](inbox.md) given to it triggers events on them, and
 the outbox requests and ids they trigger events on.

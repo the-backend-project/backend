@@ -1,5 +1,6 @@
 package com.github.thxmasj.backend.http.inbox;
 
+import com.github.thxmasj.backend.http.outbox.HttpOutbox;
 import static com.github.thxmasj.backend.core.BuiltinEventTypes.EventsRolledBack;
 import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.EntitySelector.entityId;
@@ -61,7 +62,7 @@ import com.github.thxmasj.backend.http.Masking;
 import com.github.thxmasj.backend.http.inbox.HttpInbox.RoutedRequest;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Rollback;
 import com.github.thxmasj.backend.http.inbox.HttpServer.Listening;
-import com.github.thxmasj.backend.http.outbox.HttpOutboxRequest;
+import com.github.thxmasj.backend.messaging.outbox.OutboxRequest;
 import com.github.thxmasj.backend.http.outbox.NettyHttpClient;
 import com.github.thxmasj.backend.http.outbox.NettyHttpClientBuilder;
 import com.nimbusds.jose.JOSEException;
@@ -109,8 +110,8 @@ public class HttpInboxTest {
 
   static final EntityType Lamp = EntityType.of("Lamp", UUID.fromString("59d3158c-7b2a-4312-a293-325858c2673f"), HttpInboxTest::lampTransitions);
 
-  private static HttpOutboxRequest<Void> Process0Outbox;
-  private static HttpOutboxRequest<Void> Process3Outbox;
+  private static OutboxRequest<HttpRequest<Void>> Process0Outbox;
+  private static OutboxRequest<HttpRequest<Void>> Process3Outbox;
 
   private static Map<State, List<TransitionModel<?, ?>>> lampTransitions() {
     return Map.of(
@@ -449,7 +450,7 @@ public class HttpInboxTest {
       });
     });
     Init.addDelayContext(server, "/process", uri -> Duration.ofMillis(Long.parseLong(uri.getPath().substring("/process/".length()))));
-    Process0Outbox = HttpOutboxRequest.atMostOnce()
+    Process0Outbox = HttpOutbox.atMostOnce()
         .requestPayloadType(DataType.none())
         .responsePayloadType(DataType.none())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -465,7 +466,7 @@ public class HttpInboxTest {
         .isAccepted(r -> r.statusCode() >= 200 && r.statusCode() <= 299)
         .isRejected(r -> r.statusCode() >= 400 && r.statusCode() <= 499)
         .isRejectedByInvalidResponse(r -> r.t1().statusCode() >= 400 && r.t1().statusCode() <= 499)
-        .rollbackOnAcceptedOutbox(HttpOutboxRequest.atLeastOnce()
+        .rollbackOnAcceptedOutbox(HttpOutbox.atLeastOnce()
             .requestPayloadType(DataType.none())
             .responsePayloadType(DataType.none())
             .repeatMessageCreator((_, o) -> o)
@@ -481,7 +482,7 @@ public class HttpInboxTest {
             .build("Process0RollbackOutbox", UUID.fromString("513f7e3e-c03e-4016-b5f3-ddb981cb1ffe"))
         )
         .build("Process0Outbox", UUID.fromString("2c68ffa2-0935-46fd-a032-2647ca51b801"));
-    Process3Outbox = HttpOutboxRequest.atLeastOnce()
+    Process3Outbox = HttpOutbox.atLeastOnce()
         .requestPayloadType(DataType.none())
         .responsePayloadType(DataType.none())
         .repeatMessageCreator((_, requestMessage) -> requestMessage)

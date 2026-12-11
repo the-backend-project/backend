@@ -1,5 +1,6 @@
 package com.github.thxmasj.backend.templates.cardpayment;
 
+import com.github.thxmasj.backend.http.outbox.HttpOutbox;
 import static com.github.thxmasj.backend.core.EntitySelector.idEvent;
 import static com.github.thxmasj.backend.core.Tuples.tuple;
 import static com.github.thxmasj.backend.core.Validated.valid;
@@ -44,14 +45,13 @@ import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.Validated.Valid;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
-import com.github.thxmasj.backend.http.outbox.AtLeastOnce;
-import com.github.thxmasj.backend.http.outbox.AtLeastOnceDispatcher;
-import com.github.thxmasj.backend.http.outbox.AtMostOnce;
-import com.github.thxmasj.backend.http.outbox.AtMostOnceDispatcher;
-import com.github.thxmasj.backend.http.outbox.BatchedAtMostOnceWithRollbackDispatcher;
-import com.github.thxmasj.backend.http.outbox.Dispatcher;
-import com.github.thxmasj.backend.http.outbox.HttpOutboxRequest.BatchedRequest;
-import com.github.thxmasj.backend.http.outbox.HttpOutboxRequest;
+import com.github.thxmasj.backend.messaging.outbox.AtLeastOnce;
+import com.github.thxmasj.backend.messaging.outbox.AtLeastOnceDispatcher;
+import com.github.thxmasj.backend.messaging.outbox.AtMostOnce;
+import com.github.thxmasj.backend.messaging.outbox.AtMostOnceDispatcher;
+import com.github.thxmasj.backend.messaging.outbox.BatchedAtMostOnceWithRollbackDispatcher;
+import com.github.thxmasj.backend.messaging.outbox.Dispatcher;
+import com.github.thxmasj.backend.messaging.outbox.OutboxRequest.BatchedRequest;
 import com.github.thxmasj.backend.http.Headers;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
@@ -267,7 +267,7 @@ public class CutOffReconciliationTest {
 
   /// The authentication of payments, made with the payment entity type
   private static Dispatcher<AuthenticationData, HttpRequest<Request>> authenticationDispatcher(EntityType payment) {
-    var authentication = HttpOutboxRequest.atMostOnce()
+    var authentication = HttpOutbox.atMostOnce()
         .requestPayloadType(DataType.json(Request.class))
         .responsePayloadType(DataType.json(AuthenticationResult.class))
         .forwarder(forwarder())
@@ -282,11 +282,11 @@ public class CutOffReconciliationTest {
   }
 
   /// The authorisation of payments by the acquirer, made with the payment entity type
-  private static BatchedAtMostOnceWithRollbackDispatcher<Tuple6<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, UUID>, AcquirerAuthorisationRequest, Tuple4<ReversalData, Merchant, AcquirerBatchNumber, UUID>> acquirerAuthorisationDispatcher(
+  private static BatchedAtMostOnceWithRollbackDispatcher<Tuple6<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, UUID>, HttpRequest<AcquirerAuthorisationRequest>, Tuple4<ReversalData, Merchant, AcquirerBatchNumber, UUID>> acquirerAuthorisationDispatcher(
       EntityType payment
   ) {
-    AtMostOnce<AcquirerAuthorisationRequest, Request> acquirerAuthorisation =
-        HttpOutboxRequest.atMostOnce()
+    AtMostOnce<HttpRequest<AcquirerAuthorisationRequest>, HttpRequest<Request>> acquirerAuthorisation =
+        HttpOutbox.atMostOnce()
             .requestPayloadType(DataType.json(AcquirerAuthorisationRequest.class))
             .responsePayloadType(DataType.json(AcquirerResponse.class))
             .forwarder(forwarder())
@@ -352,8 +352,8 @@ public class CutOffReconciliationTest {
     });
   }
 
-  private static AtLeastOnce<Request> atLeastOnce(Identifiable id) {
-    return HttpOutboxRequest.atLeastOnce()
+  private static AtLeastOnce<HttpRequest<Request>> atLeastOnce(Identifiable id) {
+    return HttpOutbox.atLeastOnce()
         .requestPayloadType(DataType.json(Request.class))
         .responsePayloadType(DataType.json(Response.class))
         .forwarder(forwarder())

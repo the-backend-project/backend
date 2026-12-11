@@ -13,14 +13,13 @@ import static com.github.thxmasj.backend.core.Tuples.tuple;
 import static com.github.thxmasj.backend.core.Validated.invalid;
 import static com.github.thxmasj.backend.core.Validated.valid;
 import static com.github.thxmasj.backend.http.HttpRequest.Method.POST;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.InvalidResponseReceived;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.ResponseReceived;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.ExchangeFailed;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.NoAccessToken;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionFailed;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.NotSentInTime;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.SendNotScheduled;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
+import static com.github.thxmasj.backend.messaging.outbox.EventTypes.InvalidReplyReceived;
+import static com.github.thxmasj.backend.messaging.outbox.EventTypes.SendFailed;
+import static com.github.thxmasj.backend.http.outbox.HttpEventTypes.NoAccessToken;
+import static com.github.thxmasj.backend.http.outbox.HttpEventTypes.ConnectionFailed;
+import static com.github.thxmasj.backend.messaging.outbox.EventTypes.NotSentInTime;
+import static com.github.thxmasj.backend.messaging.outbox.EventTypes.SendNotScheduled;
+import static com.github.thxmasj.backend.messaging.outbox.EventTypes.TimeoutExpired;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -54,7 +53,15 @@ import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.Masking;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.core.test.Init;
-import com.github.thxmasj.backend.http.outbox.HttpOutboxRequest.BatchedRequest;
+import com.github.thxmasj.backend.messaging.outbox.AtLeastOnce;
+import com.github.thxmasj.backend.messaging.outbox.AtLeastOnceDispatcher;
+import com.github.thxmasj.backend.messaging.outbox.AtMostOnce;
+import com.github.thxmasj.backend.messaging.outbox.AtMostOnceWithRollbackDispatcher;
+import com.github.thxmasj.backend.messaging.outbox.BatchedAtMostOnceDispatcher;
+import com.github.thxmasj.backend.messaging.outbox.DispatchContext;
+import com.github.thxmasj.backend.messaging.outbox.OutboxRequest;
+import com.github.thxmasj.backend.messaging.outbox.OutboxRequest.BatchedRequest;
+import com.github.thxmasj.backend.http.HttpDataType;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -198,7 +205,7 @@ public class HttpOutboxTest {
 
   @Test
   public void requestDispatchedOutputDataType() {
-    var exchange = HttpOutboxRequest.atMostOnce()
+    var exchange = HttpOutbox.atMostOnce()
         .requestPayloadType(DataType.string())
         .responsePayloadType(DataType.string())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -214,7 +221,7 @@ public class HttpOutboxTest {
 
   @Test
   public void atLeastOnceRequestDispatchedOutputDataType() {
-    var exchange = HttpOutboxRequest.atLeastOnce()
+    var exchange = HttpOutbox.atLeastOnce()
         .requestPayloadType(DataType.string())
         .responsePayloadType(DataType.string())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -233,14 +240,14 @@ public class HttpOutboxTest {
 
   @Test
   public void batchedRequestDataTypeRoundTrip() {
-    var dataType = BatchedRequest.dataType(DataType.string());
+    var dataType = BatchedRequest.dataType(HttpDataType.forRequest(DataType.string()));
     var request = new BatchedRequest<>(HttpRequest.create(POST, URI.create("http://localhost/test"), "payload"), UUID.randomUUID());
     assertEquals(request, dataType.unmarshal(dataType.marshal(request)));
   }
 
   @Test
   public void dispatcherCreatesInputOfBatchedOutbox() {
-    var outbox = HttpOutboxRequest.atMostOnce()
+    var outbox = HttpOutbox.atMostOnce()
         .requestPayloadType(DataType.string())
         .responsePayloadType(DataType.string())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -250,7 +257,7 @@ public class HttpOutboxTest {
         .isRejectedByInvalidResponse(_ -> false)
         .build("BatchedExchange", UUID.randomUUID());
     UUID batchId = UUID.randomUUID();
-    BatchedAtMostOnceDispatcher<String, String> dispatcher = BatchedAtMostOnceDispatcher.of(
+    BatchedAtMostOnceDispatcher<String, HttpRequest<String>> dispatcher = BatchedAtMostOnceDispatcher.of(
         outbox,
         (String path) -> new BatchedRequest<>(requestMessage(path, "payload"), batchId)
     );
@@ -263,7 +270,7 @@ public class HttpOutboxTest {
 
   @Test
   public void atMostOnceWithRequestAwareContentParser() {
-    var exchange = HttpOutboxRequest.atMostOnce()
+    var exchange = HttpOutbox.atMostOnce()
         .requestPayloadType(DataType.string())
         .responsePayloadType(DataType.string())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -279,7 +286,7 @@ public class HttpOutboxTest {
 
   @Test
   public void atLeastOnceWithRequestAwareContentParser() {
-    var exchange = HttpOutboxRequest.atLeastOnce()
+    var exchange = HttpOutbox.atLeastOnce()
         .requestPayloadType(DataType.string())
         .responsePayloadType(DataType.string())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -326,7 +333,7 @@ public class HttpOutboxTest {
       exchange.getResponseBody().write(body);
       exchange.close();
     });
-    HttpOutboxRequest<String> exchange = HttpOutboxRequest.atMostOnce()
+    OutboxRequest<HttpRequest<String>> exchange = HttpOutbox.atMostOnce()
         .requestPayloadType(DataType.string())
         .responsePayloadType(DataType.string())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -380,7 +387,7 @@ public class HttpOutboxTest {
     // but stored masked, with its response
     assertThat(stored(schema, exchange.requestDispatched())).singleElement().satisfies(data -> assertThat(data)
         .contains("Authorization:***", "grant_type=authorization_code&code=***").doesNotContain("s3cret", "c2VjcmV0"));
-    var accepted = EventType.of("Request accepted", HttpOutboxRequest.RequestAcceptedId, DataType.string());
+    var accepted = EventType.of("Request accepted", OutboxRequest.RequestAcceptedId, DataType.string());
     assertThat(stored(schema, accepted)).singleElement().satisfies(data -> assertThat(data).doesNotContain("t0ken").endsWith("***"));
   }
 
@@ -393,7 +400,7 @@ public class HttpOutboxTest {
     EventType<String, String> processSucceeded = EventType.of("Process succeeded", UUID.randomUUID(), DataType.string(), DataType.string());
     EventType<Void, Void> processFailed = EventType.of("Process failed", UUID.randomUUID());
     String path = "/" + UUID.randomUUID();
-    HttpOutboxRequest<String> exchange = HttpOutboxRequest.atMostOnce()
+    OutboxRequest<HttpRequest<String>> exchange = HttpOutbox.atMostOnce()
         .requestPayloadType(DataType.string())
         .responsePayloadType(DataType.string())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -465,7 +472,7 @@ public class HttpOutboxTest {
     StepVerifier.create(fixture.machine().onEvent(trigger(fixture.processStarted(), fixture.process())))
         .assertNext(event -> assertEquals(fixture.processStarted(), event.type()))
         .assertNext(event -> {
-          assertEquals(InvalidResponseReceived, event.type());
+          assertEquals(InvalidReplyReceived, event.type());
           assertArrayEquals("Invalid response".getBytes(), event.data());
         })
         .thenCancel().verify();
@@ -478,7 +485,7 @@ public class HttpOutboxTest {
     StepVerifier.create(fixture.machine().onEvent(trigger(fixture.processStarted(), fixture.process())))
         .assertNext(event -> assertEquals(fixture.processStarted(), event.type()))
         .assertNext(event -> {
-          assertEquals(InvalidResponseReceived, event.type());
+          assertEquals(InvalidReplyReceived, event.type());
           assertArrayEquals("Invalid response".getBytes(), event.data());
         })
         .thenCancel().verify();
@@ -529,13 +536,13 @@ public class HttpOutboxTest {
   /// been handled, also when the outcome is processed without the session of the dispatch
   @Test
   public void exchangeFailedTransitionIsAMissingResponseIdentifyingTheProcessEntity() {
-    missingResponseTransitionIdentifiesProcessEntity(ExchangeFailed);
+    missingResponseTransitionIdentifiesProcessEntity(SendFailed);
   }
 
-  /// An AtLeastOnce request whose exchange failed is retried, as one whose timeout expired
+  /// An AtLeastOnce request whose send failed is retried, as one whose timeout expired
   @Test
-  public void atLeastOnceExchangeFailedIsRetriedAsATimeout() {
-    assertHandledAlike(atLeastOnceInFlight(), ExchangeFailed, TimeoutExpired);
+  public void atLeastOnceSendFailedIsRetriedAsATimeout() {
+    assertHandledAlike(atLeastOnceInFlight(), SendFailed, TimeoutExpired);
   }
 
   /// An AtLeastOnce request which wasn't sent in time, whose action couldn't be started, or for which no access token
@@ -563,7 +570,7 @@ public class HttpOutboxTest {
   }
 
   private static List<TransitionModel<?, ?>> atLeastOnceInFlight() {
-    AtLeastOnce<Void> alo = HttpOutboxRequest.atLeastOnce()
+    AtLeastOnce<HttpRequest<Void>> alo = HttpOutbox.atLeastOnce()
         .requestPayloadType(DataType.none())
         .responsePayloadType(DataType.none())
         .repeatMessageCreator((_, o) -> o)
@@ -658,7 +665,7 @@ public class HttpOutboxTest {
     var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
     EntityType process = EntityType.of("Process", UUID.fromString("dda0cc10-3356-4522-8527-ca4f7006c566"), processTransitions::get);
     EventType<Void, Void> processSucceeded = EventType.of("Process succeeded", UUID.fromString("433d18b2-8429-4615-aeb0-5de2240413ea"));
-    AtLeastOnce<Void> alo = HttpOutboxRequest.atLeastOnce()
+    AtLeastOnce<HttpRequest<Void>> alo = HttpOutbox.atLeastOnce()
         .requestPayloadType(DataType.none())
         .responsePayloadType(DataType.none())
         .repeatMessageCreator((_, o) -> o)
@@ -680,7 +687,7 @@ public class HttpOutboxTest {
     var inFlightTransitions = alo.transitions().get(AtLeastOnce.States.InFlight);
     @SuppressWarnings("unchecked")
     TransitionModel<HttpResponse<byte[]>, ?> responseReceivedTransition = (TransitionModel<HttpResponse<byte[]>, ?>) inFlightTransitions.stream()
-        .filter(t -> t.eventType().equals(ResponseReceived))
+        .filter(t -> t.eventType().id().equals(UUID.fromString("cd730efa-286d-4e29-b8bf-55df708fe889"))) // Reply received
         .findFirst()
         .orElseThrow();
 
@@ -717,7 +724,7 @@ public class HttpOutboxTest {
     // The transitions of the process are set after the outbox requests built with it, which they trigger on
     var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
     EntityType process = EntityType.of("Process", UUID.fromString("dda0cc10-3356-4522-8527-ca4f7006c566"), processTransitions::get);
-    AtLeastOnce<Void> alo = HttpOutboxRequest.atLeastOnce()
+    AtLeastOnce<HttpRequest<Void>> alo = HttpOutbox.atLeastOnce()
         .requestPayloadType(DataType.none())
         .responsePayloadType(DataType.none())
         .repeatMessageCreator((_, o) -> o)
@@ -763,7 +770,7 @@ public class HttpOutboxTest {
     var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
     EntityType process = EntityType.of("Process", UUID.fromString("dda0cc10-3356-4522-8527-ca4f7006c566"), processTransitions::get);
     Duration inflightTimeout = Duration.ofSeconds(7);
-    AtLeastOnce<Void> alo = HttpOutboxRequest.atLeastOnce()
+    AtLeastOnce<HttpRequest<Void>> alo = HttpOutbox.atLeastOnce()
         .requestPayloadType(DataType.none())
         .responsePayloadType(DataType.none())
         .repeatMessageCreator((_, o) -> o)
@@ -892,7 +899,7 @@ public class HttpOutboxTest {
       exchange.sendResponseHeaders(status.get(), -1);
       exchange.close();
     });
-    AtLeastOnce<String> notification = HttpOutboxRequest.atLeastOnce()
+    AtLeastOnce<HttpRequest<String>> notification = HttpOutbox.atLeastOnce()
         .requestPayloadType(DataType.string())
         .responsePayloadType(DataType.none())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -933,7 +940,7 @@ public class HttpOutboxTest {
 
     UUID processId = machine.onEvent(trigger(processStarted, process)).blockFirst(Duration.ofSeconds(10)).entityId();
     if (acceptedBefore) {
-      awaitOutboxLog(storage, processId, l -> l.exists(HttpOutboxRequest.requestAccepted()));
+      awaitOutboxLog(storage, processId, l -> l.exists(OutboxRequest.requestAccepted()));
       assertEquals(States.Done, awaitProcessState(machine, process, processId, States.Done));
       status.set(400);
       machine.onEvent(trigger(redispatchRequested, process, processId)).blockFirst();
@@ -1008,14 +1015,14 @@ public class HttpOutboxTest {
       ));
       String path = "/" + UUID.randomUUID();
       Init.addDelayContext(server, path, RESPONSE_DELAY);
-      var builder = HttpOutboxRequest.atLeastOnce()
+      var builder = HttpOutbox.atLeastOnce()
           .requestPayloadType(DataType.string())
           .responsePayloadType(DataType.none())
           .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
           .inflightTimeout(Duration.ofSeconds(10))
           .processType(process)
           .contentParser(_ -> valid(null));
-      AtLeastOnce<String> notification = (withCallback ? builder.onSuccess(processSucceeded) : builder)
+      AtLeastOnce<HttpRequest<String>> notification = (withCallback ? builder.onSuccess(processSucceeded) : builder)
           .isAccepted(r -> r.statusCode() == 200)
           .isFailureTransient(_ -> false)
           .isRejectedByInvalidResponse(_ -> false)
@@ -1050,7 +1057,7 @@ public class HttpOutboxTest {
   private static TransitionModel<?, ?> redispatchTransition(EventType<Void, Void> redispatchRequested, State state, AtLeastOnceDispatcher<?, ?> dispatcher) {
     return onEvent(redispatchRequested).to(state)
         .assemble(c -> c.entityId())
-        .trigger(dispatcher.requestRedispatched()).on(dispatcher.outbox()).identifiedBy(HttpOutboxRequest::dispatchedBy)
+        .trigger(dispatcher.requestRedispatched()).on(dispatcher.outbox()).identifiedBy(OutboxRequest::dispatchedBy)
         .output();
   }
 
@@ -1086,7 +1093,7 @@ public class HttpOutboxTest {
       exchange.sendResponseHeaders(200, -1);
       exchange.close();
     });
-    AtLeastOnce<String> notification = HttpOutboxRequest.atLeastOnce()
+    AtLeastOnce<HttpRequest<String>> notification = HttpOutbox.atLeastOnce()
         .requestPayloadType(DataType.string())
         .responsePayloadType(DataType.none())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build(), () -> "token"))
@@ -1149,10 +1156,10 @@ public class HttpOutboxTest {
       exchange.close();
     });
     var netty = new NettyHttpClient(new NettyHttpClientBuilder().build());
-    var payloadTypes = HttpOutboxRequest.atLeastOnce()
+    var payloadTypes = HttpOutbox.atLeastOnce()
         .requestPayloadType(DataType.string())
         .responsePayloadType(DataType.none());
-    AtLeastOnce<String> notification = (repeatMessageCreator != null ? payloadTypes.repeatMessageCreator(repeatMessageCreator) : payloadTypes)
+    AtLeastOnce<HttpRequest<String>> notification = (repeatMessageCreator != null ? payloadTypes.repeatMessageCreator(repeatMessageCreator) : payloadTypes)
         .forwarder((r, maxWait) -> netty.exchange(
             new HttpRequest<>(r.method(), r.uri(), r.headers().with("Forwarder", "fixed"), r.body()),
             maxWait
@@ -1187,7 +1194,7 @@ public class HttpOutboxTest {
         States.Done, List.of(
             onEvent(redispatchRequested).to(States.Done)
                 .assemble(c -> c.entityId())
-                .trigger(dispatcher.requestRedispatched()).on(dispatcher.outbox()).identifiedBy(HttpOutboxRequest::dispatchedBy)
+                .trigger(dispatcher.requestRedispatched()).on(dispatcher.outbox()).identifiedBy(OutboxRequest::dispatchedBy)
                 .output()
         )
     ));
@@ -1200,7 +1207,7 @@ public class HttpOutboxTest {
         .takeUntil(e -> e.type().equals(processSucceeded))
         .blockLast(Duration.ofSeconds(10))
         .entityId();
-    EventLog log = awaitOutboxLog(storage, processId, l -> l.exists(HttpOutboxRequest.requestAccepted()));
+    EventLog log = awaitOutboxLog(storage, processId, l -> l.exists(OutboxRequest.requestAccepted()));
     for (int redispatch = 1; redispatch <= 2; redispatch++) {
       machine.onEvent(trigger(redispatchRequested, process, processId)).blockFirst();
       long accepted = redispatch + 1;
@@ -1213,7 +1220,7 @@ public class HttpOutboxTest {
   private static EventLog awaitOutboxLog(Storage storage, UUID processId, Predicate<EventLog> condition) {
     long deadline = System.currentTimeMillis() + 10_000;
     while (true) {
-      EventLog log = storage.entitiesByIndex().execute(processId, HttpOutboxRequest.ProcessReferenced).blockFirst();
+      EventLog log = storage.entitiesByIndex().execute(processId, OutboxRequest.ProcessReferenced).blockFirst();
       if (log != null && condition.test(log))
         return log;
       if (System.currentTimeMillis() > deadline)
@@ -1229,7 +1236,7 @@ public class HttpOutboxTest {
   /// A request which is given up is an error for monitoring, and nothing else of an AtLeastOnce request is
   @Test
   public void atLeastOnceEventsLeadingToDeadAreErrors() {
-    AtLeastOnce<Void> alo = HttpOutboxRequest.atLeastOnce()
+    AtLeastOnce<HttpRequest<Void>> alo = HttpOutbox.atLeastOnce()
         .requestPayloadType(DataType.none())
         .responsePayloadType(DataType.none())
         .repeatMessageCreator((_, o) -> o)
@@ -1253,7 +1260,7 @@ public class HttpOutboxTest {
     assertEquals(
         List.of(
             "Attempts exhausted",
-            "Invalid response received, request rejected permanently",
+            "Invalid reply received, request rejected permanently",
             "Request rejected permanently"
         ),
         accepting.stream()
@@ -1285,7 +1292,7 @@ public class HttpOutboxTest {
       EventType<Void, Void> processFailed,
       EventType<Void, Void> responseMissed,
       EventType<Void, Void> outcomeUndetermined,
-      AtMostOnce<Void, ?> exchange,
+      AtMostOnce<HttpRequest<Void>, ?> exchange,
       StateMachine machine,
       String path
   ) {
@@ -1306,7 +1313,7 @@ public class HttpOutboxTest {
       EventType<Void, Void> responseMissed = EventType.of("Response missed", UUID.fromString("7cd9c1f1-1ce0-4249-a709-5e11ea2f6404"));
       EventType<Void, Void> outcomeUndetermined = EventType.of("Outcome undetermined", UUID.fromString("46cf31dd-56ed-41cb-b2ca-501930a23e44"));
       String path = "/" + UUID.randomUUID();
-      AtMostOnce<Void, Void> Exchange = HttpOutboxRequest.atMostOnce()
+      AtMostOnce<HttpRequest<Void>, HttpRequest<Void>> Exchange = HttpOutbox.atMostOnce()
           .requestPayloadType(DataType.none())
           .responsePayloadType(DataType.none())
           .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -1322,7 +1329,7 @@ public class HttpOutboxTest {
           .isAccepted(r -> r.statusCode() >= 200 && r.statusCode() <= 299)
           .isRejected(r -> r.statusCode() >= 400 && r.statusCode() <= 499)
           .isRejectedByInvalidResponse(r -> r.t1().statusCode() >= 400 && r.t1().statusCode() <= 499)
-          .rollbackOnAcceptedOutbox(HttpOutboxRequest.atLeastOnce()
+          .rollbackOnAcceptedOutbox(HttpOutbox.atLeastOnce()
               .requestPayloadType(DataType.none())
               .responsePayloadType(DataType.none())
               .repeatMessageCreator((_, o) -> o)
@@ -1336,7 +1343,7 @@ public class HttpOutboxTest {
               .backoffAlgorithm(c -> new DelaySpecification(Duration.ofSeconds(10), Duration.ofMinutes(10), Duration.ofHours(5), 1.5).calculateDelay(c.attemptNumber()))
               .build("ExchangeRollbackOnAccepted", UUID.fromString("fd4959b4-5c14-4b7a-8ea5-b559b94f803c"))
           )
-          .rollbackOnUnknownOutbox(HttpOutboxRequest.atLeastOnce()
+          .rollbackOnUnknownOutbox(HttpOutbox.atLeastOnce()
               .requestPayloadType(DataType.none())
               .responsePayloadType(DataType.none())
               .repeatMessageCreator((_, o) -> o)
@@ -1351,7 +1358,7 @@ public class HttpOutboxTest {
               .build("ExchangeRollbackOnUnknown", UUID.fromString("ec3848a3-4b03-3a69-7d94-a448a83e792b"))
           )
           .build("Exchange", UUID.fromString("a3778c63-144f-4748-9e8b-cc10ee20db3f"));
-      AtMostOnceWithRollbackDispatcher<Void, Void, Void> dispatcher = AtMostOnceWithRollbackDispatcher.of(
+      AtMostOnceWithRollbackDispatcher<Void, HttpRequest<Void>, Void> dispatcher = AtMostOnceWithRollbackDispatcher.of(
           Exchange,
           (Void _) -> requestMessage(path),
           (_, d) -> Mono.just(requestMessage(d.t2().uri().getPath() + "/rollback"))
@@ -1399,7 +1406,7 @@ public class HttpOutboxTest {
       EventType<Void, Void> processSucceeded = EventType.of("Process succeeded", UUID.randomUUID());
       EventType<Void, Void> processFailed = EventType.of("Process failed", UUID.randomUUID());
       String path = "/" + UUID.randomUUID();
-      HttpOutboxRequest<Void> Exchange = HttpOutboxRequest.atMostOnce()
+      OutboxRequest<HttpRequest<Void>> Exchange = HttpOutbox.atMostOnce()
           .requestPayloadType(DataType.none())
           .responsePayloadType(DataType.none())
           .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -1448,7 +1455,7 @@ public class HttpOutboxTest {
       EntityType process = EntityType.of("Process", UUID.randomUUID(), processTransitions::get);
       EventType<Void, Void> processStarted = EventType.of("Process started", UUID.randomUUID());
       String path = "/" + UUID.randomUUID();
-      HttpOutboxRequest<Void> Exchange = HttpOutboxRequest.atMostOnce()
+      OutboxRequest<HttpRequest<Void>> Exchange = HttpOutbox.atMostOnce()
           .requestPayloadType(DataType.none())
           .responsePayloadType(DataType.none())
           .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -1466,7 +1473,7 @@ public class HttpOutboxTest {
                   .output()
           ),
           States.WaitingForResponse, List.of(
-              onEvent(InvalidResponseReceived).to(States.Done)
+              onEvent(InvalidReplyReceived).to(States.Done)
                   .assembleInput()
                   .output(d -> d)
           ),
@@ -1491,7 +1498,7 @@ public class HttpOutboxTest {
       EntityType process = EntityType.of("Process", UUID.randomUUID(), processTransitions::get);
       EventType<Void, Void> processStarted = EventType.of("Process started", UUID.randomUUID());
       String path = "/" + UUID.randomUUID();
-      HttpOutboxRequest<Void> Exchange = HttpOutboxRequest.atMostOnce()
+      OutboxRequest<HttpRequest<Void>> Exchange = HttpOutbox.atMostOnce()
           .requestPayloadType(DataType.<Void>unknown())
           .responsePayloadType(DataType.unknown())
           .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -1509,7 +1516,7 @@ public class HttpOutboxTest {
                   .output()
           ),
           States.WaitingForResponse, List.of(
-              onEvent(InvalidResponseReceived).to(States.Done)
+              onEvent(InvalidReplyReceived).to(States.Done)
                   .assembleInput()
                   .output(d -> d)
           ),
@@ -1524,12 +1531,12 @@ public class HttpOutboxTest {
 
   record ProcessTypeWithDefaultMissingResponse(
       EntityType process,
-      HttpOutboxRequest<Void> exchange
+      OutboxRequest<HttpRequest<Void>> exchange
   ) {
     static ProcessTypeWithDefaultMissingResponse create() {
       EntityType process = EntityType.of("Process", UUID.randomUUID(), Map::of);
       String path = "/" + UUID.randomUUID();
-      HttpOutboxRequest<Void> exchange = HttpOutboxRequest.atMostOnce()
+      OutboxRequest<HttpRequest<Void>> exchange = HttpOutbox.atMostOnce()
           .requestPayloadType(DataType.<Void>unknown())
           .responsePayloadType(DataType.unknown())
           .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -1549,7 +1556,7 @@ public class HttpOutboxTest {
   /// which the state machine runs, while another creator makes another copy, with the same id
   @Test
   public void copyWithRollbackMessageCreatorIsMadeOncePerCreator() {
-    AtLeastOnce<Void> rollback = HttpOutboxRequest.atLeastOnce()
+    AtLeastOnce<HttpRequest<Void>> rollback = HttpOutbox.atLeastOnce()
         .requestPayloadType(DataType.none())
         .responsePayloadType(DataType.none())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -1561,7 +1568,7 @@ public class HttpOutboxTest {
         .isAttemptAvailable(_ -> true)
         .backoffAlgorithm(_ -> Duration.ofSeconds(1))
         .build("Rollback", UUID.randomUUID());
-    AtMostOnce<Void, Void> request = HttpOutboxRequest.atMostOnce()
+    AtMostOnce<HttpRequest<Void>, HttpRequest<Void>> request = HttpOutbox.atMostOnce()
         .requestPayloadType(DataType.none())
         .responsePayloadType(DataType.none())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -1573,9 +1580,9 @@ public class HttpOutboxTest {
         .rollbackOnAcceptedOutbox(rollback)
         .build("Request", UUID.randomUUID());
     BiFunction<DispatchContext, Tuple2<Void, HttpRequest<Void>>, Mono<HttpRequest<Void>>> creator = (_, _) -> Mono.empty();
-    var first = AtMostOnceWithRollbackDispatcher.<Void, Void, Void, Void>of(request, _ -> null, creator);
-    var second = AtMostOnceWithRollbackDispatcher.<Void, Void, Void, Void>of(request, _ -> null, creator);
-    var other = AtMostOnceWithRollbackDispatcher.<Void, Void, Void, Void>of(request, _ -> null, (_, _) -> Mono.empty());
+    var first = AtMostOnceWithRollbackDispatcher.<Void, HttpRequest<Void>, Void, HttpRequest<Void>>of(request, _ -> null, creator);
+    var second = AtMostOnceWithRollbackDispatcher.<Void, HttpRequest<Void>, Void, HttpRequest<Void>>of(request, _ -> null, creator);
+    var other = AtMostOnceWithRollbackDispatcher.<Void, HttpRequest<Void>, Void, HttpRequest<Void>>of(request, _ -> null, (_, _) -> Mono.empty());
 
     assertSame(first.outbox(), second.outbox());
     assertNotSame(first.outbox(), other.outbox());

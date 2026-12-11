@@ -17,6 +17,7 @@
 
     <modules>
         <module>core</module>
+        <module>messaging</module>
         <module>http</module>
         <module>database</module>
         <module>backoffice</module>
