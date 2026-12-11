@@ -53,8 +53,8 @@ public final class GraphvizFormatter {
   private record Nested(String root, double width, double height) {}
 
   /// The SVGs one under the other, left-aligned, each nested in an SVG of the size of all of them. The last one is
-  /// right-aligned if it is the signature.
-  private static String stack(List<String> svgs, boolean signature) {
+  /// right-aligned if it is the signature. Package-private for tests, which can't count on `dot` being installed.
+  static String stack(List<String> svgs, boolean signature) {
     var parts = new ArrayList<Nested>();
     double width = 0, height = 0;
     for (int i = 0; i < svgs.size(); i++) {

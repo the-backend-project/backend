@@ -2,40 +2,41 @@ package com.github.thxmasj.backend.diagram;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.File;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.regex.Pattern;
+import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
+/// Tests the stacking of the SVGs written by `dot` on SVGs of the same shape, as `dot` isn't installed where the tests
+/// are run. The documentation's build renders the diagrams with it.
 class GraphvizFormatterTest {
 
-  private static final String WIDE = "digraph { rankdir=LR a -> b -> c -> d -> e -> f -> g -> h -> i -> j }";
-
-  @Test
-  void signatureIsDrawnUnderTheDiagramOnTheRight(@TempDir Path directory) throws IOException {
-    var file = new GraphvizFormatter(WIDE).generatedFrom("com/example/wide.dot", "1a2b3c4")
-        .formatToImage(new File(directory.toFile(), "wide.svg"));
-    String svg = Files.readString(file.toPath());
-    assertThat(svg).containsPattern("<text [^>]*fill=\"#888888\"[^>]*>generated from com/example/wide.dot@1a2b3c4</text>");
-    var outer = Pattern.compile("<svg width=\"([0-9.]+)pt\"").matcher(svg);
-    assertThat(outer.find()).isTrue();
-    double width = Double.parseDouble(outer.group(1));
-    var nested = Pattern.compile("<svg x=\"([0-9.]+)\" y=\"([0-9.]+)\" width=\"([0-9.]+)\"").matcher(svg);
-    assertThat(nested.find()).isTrue();
-    assertThat(Double.parseDouble(nested.group(1))).as("the diagram is on the left").isZero();
-    assertThat(nested.find()).isTrue();
-    double x = Double.parseDouble(nested.group(1)), y = Double.parseDouble(nested.group(2));
-    assertThat(x).as("the signature is on the right").isPositive();
-    assertThat(x + Double.parseDouble(nested.group(3))).isEqualTo(width);
-    assertThat(y).as("the signature is under the diagram").isPositive();
+  private static String svg(String id, int width, int height) {
+    return """
+        <?xml version="1.0" encoding="UTF-8" standalone="no"?>
+        <svg width="%dpt" height="%dpt" viewBox="0.00 0.00 %d.00 %d.00" xmlns="http://www.w3.org/2000/svg">
+        <g id="%s" class="graph"></g>
+        </svg>
+        """.formatted(width, height, width, height, id);
   }
 
   @Test
-  void unsignedDiagramIsDotsOwnSvg(@TempDir Path directory) throws IOException {
-    var file = new GraphvizFormatter(WIDE).formatToImage(new File(directory.toFile(), "wide.svg"));
-    assertThat(Files.readString(file.toPath())).doesNotContain("generated from", "<svg x=");
+  void signatureIsStackedUnderTheDiagramOnTheRight() {
+    String stacked = GraphvizFormatter.stack(List.of(svg("diagram", 400, 300), svg("signature", 150, 12)), true);
+    assertThat(stacked)
+        .contains("<svg width=\"400.0pt\" height=\"312.0pt\" viewBox=\"0 0 400.0 312.0\"")
+        .contains("<svg x=\"0.0\" y=\"0.0\" width=\"400.0\" height=\"300.0\"")
+        .contains("<svg x=\"250.0\" y=\"300.0\" width=\"150.0\" height=\"12.0\"")
+        .contains("id=\"s0_diagram\"", "id=\"s1_signature\"");
+  }
+
+  @Test
+  void diagramsWithoutSignatureAreLeftAligned() {
+    String stacked = GraphvizFormatter.stack(List.of(svg("diagram", 400, 300), svg("legend", 150, 40)), false);
+    assertThat(stacked).contains("<svg x=\"0.0\" y=\"300.0\" width=\"150.0\" height=\"40.0\"");
+  }
+
+  @Test
+  void signatureIsAGreyGraphWithATransparentBackground() {
+    assertThat(new Signature("com/example/wide.dot", "1a2b3c4").dot())
+        .contains("bgcolor=transparent", "fontcolor=\"#888888\"", "label=\"generated from com/example/wide.dot@1a2b3c4\"");
   }
 }
