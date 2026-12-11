@@ -61,7 +61,7 @@ terminal UIs:
 
 ```shell
 repos=~/repos              # the main checkouts and their worktrees
-base='git+https://github.com/the-backend-project/agents.git#ref=main&dir=kits/base'
+base='git+https://github.com/the-backend-project/agents.git#ref=main&dir=docker-sbx/base'
 java='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/java'
 mkdir -p "$repos"
 ```
