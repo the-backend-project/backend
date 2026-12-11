@@ -1,5 +1,6 @@
 package com.github.thxmasj.backend.docdiagrams;
 
+import com.github.thxmasj.backend.http.outbox.HttpOutbox;
 import static com.github.thxmasj.backend.core.Tuples.tuple;
 import static com.github.thxmasj.backend.core.Validated.valid;
 import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.entityId;
@@ -22,12 +23,11 @@ import com.github.thxmasj.backend.http.inbox.HttpInbox.RoutedRequest;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Rollback;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
-import com.github.thxmasj.backend.http.outbox.AtLeastOnce;
-import com.github.thxmasj.backend.http.outbox.AtMostOnce;
-import com.github.thxmasj.backend.http.outbox.AtMostOnceDispatcher;
-import com.github.thxmasj.backend.http.outbox.AtMostOnceWithRollbackDispatcher;
+import com.github.thxmasj.backend.messaging.outbox.AtLeastOnce;
+import com.github.thxmasj.backend.messaging.outbox.AtMostOnce;
+import com.github.thxmasj.backend.messaging.outbox.AtMostOnceDispatcher;
+import com.github.thxmasj.backend.messaging.outbox.AtMostOnceWithRollbackDispatcher;
 import com.github.thxmasj.backend.http.outbox.HttpClient;
-import com.github.thxmasj.backend.http.outbox.HttpOutboxRequest;
 import com.github.thxmasj.backend.http.outbox.JsonResponseValidator;
 import com.github.thxmasj.backend.templates.cardpayment.CardPayments;
 import com.github.thxmasj.backend.templates.cardpayment.DummyTransitions;
@@ -57,7 +57,7 @@ final class DocExamples {
 
   private static final HttpClient httpClient = null;
 
-  // docs/http-inbox.md
+  // docs/inbox.md
 
   record Order(String item) {}
 
@@ -153,8 +153,8 @@ final class DocExamples {
   );
 
   /// An outbox request of the template which triggers the event on the payment with its response when it is accepted
-  private static <R> AtMostOnce<DummyTransitions.Request, Void> callingBack(Identifiable id, EntityType payment, Class<R> response, EventType<R, ?> onSuccess) {
-    return HttpOutboxRequest.atMostOnce()
+  private static <R> AtMostOnce<HttpRequest<DummyTransitions.Request>, Void> callingBack(Identifiable id, EntityType payment, Class<R> response, EventType<R, ?> onSuccess) {
+    return HttpOutbox.atMostOnce()
         .requestPayloadType(DataType.json(DummyTransitions.Request.class))
         .responsePayloadType(DataType.json(response))
         .forwarder(httpClient)
@@ -168,13 +168,13 @@ final class DocExamples {
   }
 
   /// The acquirer authorisation of the template, which triggers `Acquirer responded` on the payment with the response
-  private static AtMostOnce<DummyTransitions.Request, DummyTransitions.Request> callingBack(
+  private static AtMostOnce<HttpRequest<DummyTransitions.Request>, HttpRequest<DummyTransitions.Request>> callingBack(
       Identifiable id,
       Identifiable rollbackOnAcceptedId,
       Identifiable rollbackOnUnknownId,
       EntityType payment
   ) {
-    return HttpOutboxRequest.atMostOnce()
+    return HttpOutbox.atMostOnce()
         .requestPayloadType(DataType.json(DummyTransitions.Request.class))
         .responsePayloadType(DataType.json(com.github.thxmasj.backend.templates.cardpayment.AcquirerResponse.class))
         .forwarder(httpClient)
@@ -199,13 +199,13 @@ final class DocExamples {
   /// The inbox of the payment request, with the entity types of the card payment template
   static final HttpInbox PaymentInbox = HttpInbox.of(List.of(PaymentRequest));
 
-  // docs/http-outbox.md
+  // docs/outbox.md
 
   record Notification(String text) {}
 
   record Receipt(String id) {}
 
-  static final AtLeastOnce<Notification> MerchantNotification = HttpOutboxRequest.atLeastOnce()
+  static final AtLeastOnce<HttpRequest<Notification>> MerchantNotification = HttpOutbox.atLeastOnce()
       .requestPayloadType(DataType.json(Notification.class))
       .responsePayloadType(DataType.json(Receipt.class))
       .forwarder(httpClient)
@@ -246,7 +246,7 @@ final class DocExamples {
       DataType.none()
   );
 
-  static final AtLeastOnce<ReversalRequest> Reversal = HttpOutboxRequest.atLeastOnce()
+  static final AtLeastOnce<HttpRequest<ReversalRequest>> Reversal = HttpOutbox.atLeastOnce()
       .requestPayloadType(DataType.json(ReversalRequest.class))
       .responsePayloadType(DataType.json(AcquirerResponse.class))
       .forwarder(httpClient)
@@ -260,7 +260,7 @@ final class DocExamples {
       .backoffAlgorithm(_ -> Duration.ofSeconds(30))
       .build("Reversal", UUID.fromString("f9c4a2e7-6b1d-4f53-8e9a-5c2d7b3f1a84"));
 
-  static final AtMostOnce<AuthorisationRequest, ReversalRequest> Authorisation = HttpOutboxRequest.atMostOnce()
+  static final AtMostOnce<HttpRequest<AuthorisationRequest>, HttpRequest<ReversalRequest>> Authorisation = HttpOutbox.atMostOnce()
       .requestPayloadType(DataType.json(AuthorisationRequest.class))
       .responsePayloadType(DataType.json(AcquirerResponse.class))
       .forwarder(httpClient)

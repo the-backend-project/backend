@@ -1,7 +1,7 @@
 package com.github.thxmasj.backend.templates.cardpayment;
 
 import com.github.thxmasj.backend.core.EventReference;
-import com.github.thxmasj.backend.http.outbox.DispatchContext;
+import com.github.thxmasj.backend.messaging.outbox.DispatchContext;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.AuthenticationResult;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.Authorisation;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.PaymentToken;

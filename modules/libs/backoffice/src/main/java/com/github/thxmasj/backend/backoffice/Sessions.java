@@ -1,5 +1,6 @@
 package com.github.thxmasj.backend.backoffice;
 
+import com.github.thxmasj.backend.http.outbox.HttpOutbox;
 import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.EntitySelector.entityIdFromSession;
 import static com.github.thxmasj.backend.core.EntitySelector.idEvent;
@@ -33,11 +34,10 @@ import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
 import com.github.thxmasj.backend.http.inbox.OpenIdConnectClient;
 import com.github.thxmasj.backend.http.inbox.ResponseEventType;
 import com.github.thxmasj.backend.http.inbox.Secrets;
-import com.github.thxmasj.backend.http.outbox.AtMostOnce;
-import com.github.thxmasj.backend.http.outbox.AtMostOnceDispatcher;
-import com.github.thxmasj.backend.http.outbox.DispatchContext;
+import com.github.thxmasj.backend.messaging.outbox.AtMostOnce;
+import com.github.thxmasj.backend.messaging.outbox.AtMostOnceDispatcher;
+import com.github.thxmasj.backend.messaging.outbox.DispatchContext;
 import com.github.thxmasj.backend.http.outbox.HttpClient;
-import com.github.thxmasj.backend.http.outbox.HttpOutboxRequest;
 import com.nimbusds.jwt.JWTClaimsSet;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -318,7 +318,7 @@ final class Sessions {
   private final OpenIdConnectClient provider;
   private final Pages pages;
   private final Map<String, String> files;
-  private final AtMostOnceDispatcher<Redemption, String> tokenRequests;
+  private final AtMostOnceDispatcher<Redemption, HttpRequest<String>> tokenRequests;
   /// The sessions of the users
   private final EntityType session;
   /// A request not of a session, e.g. for a static file or the health check
@@ -335,7 +335,7 @@ final class Sessions {
     this.resource = EntityType.of("BackofficeResource", UUID.fromString("8e3c1a6f-4b2d-4d97-a5e0-2f7b9c4d1e83"), this::resourceTransitions);
     // The token request is masked in the event log, its code, PKCE verifier and client secret, and the tokens of its
     // response
-    AtMostOnce<String, Void> tokenRequest = HttpOutboxRequest.atMostOnce()
+    AtMostOnce<HttpRequest<String>, Void> tokenRequest = HttpOutbox.atMostOnce()
         .requestPayloadType(DataType.string())
         .responsePayloadType(DataType.string())
         .forwarder(forwarder)

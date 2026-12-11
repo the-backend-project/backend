@@ -1,0 +1,350 @@
+package com.github.thxmasj.backend.http.outbox;
+
+import com.github.thxmasj.backend.core.DataType;
+import com.github.thxmasj.backend.core.EntityType;
+import com.github.thxmasj.backend.core.EventType;
+import com.github.thxmasj.backend.core.TransitionModelBuilder.TransitionContext;
+import com.github.thxmasj.backend.core.Tuples.Tuple2;
+import com.github.thxmasj.backend.core.Validated;
+import com.github.thxmasj.backend.messaging.outbox.AtLeastOnce;
+import com.github.thxmasj.backend.messaging.outbox.AtLeastOnce.RetryContext;
+import com.github.thxmasj.backend.messaging.outbox.AtLeastOnceBuilder;
+import com.github.thxmasj.backend.messaging.outbox.Callback;
+import com.github.thxmasj.backend.http.HttpDataType;
+import com.github.thxmasj.backend.http.HttpRequest;
+import com.github.thxmasj.backend.http.HttpResponse;
+import java.time.Duration;
+import java.util.UUID;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+/// Builder of [AtLeastOnce] outboxes sending HTTP requests with an [HttpClient]. The settings are given in the fixed
+/// order of the steps below, each step returning the next one, so that the order is enforced by the compiler. A step
+/// which has a default is optional and can be skipped, as it also offers the settings of the steps following it.
+///
+/// The type of the request payload is introduced by [RequestPayloadTypeStep] and the type of the response payload by
+/// [ResponsePayloadTypeStep]. The request messages are not created by the outbox, but given as the input when the
+/// request is dispatched.
+public final class HttpAtLeastOnceBuilder {
+
+  private HttpAtLeastOnceBuilder() {}
+
+  static RequestPayloadTypeStep create() {
+    return new WithNothing();
+  }
+
+  public interface RequestPayloadTypeStep {
+
+    <RQ> ResponsePayloadTypeStep<RQ> requestPayloadType(DataType<RQ> requestPayloadType);
+  }
+
+  public interface ResponsePayloadTypeStep<RQ> {
+
+    <RS> RepeatMessageCreatorStep<RQ, RS> responsePayloadType(DataType<RS> responsePayloadType);
+  }
+
+  /// Optional: makes the message of a redispatch, a retry or an accepted or dead request sent again, of the message of
+  /// the original attempt, which it defaults to. It is given the context of the redispatch, whose log has the events of
+  /// all attempts, including an acceptance if the request has been accepted.
+  public interface RepeatMessageCreatorStep<RQ, RS> extends ForwarderStep<RQ, RS> {
+
+    ForwarderStep<RQ, RS> repeatMessageCreator(
+        BiFunction<TransitionContext<Void>, HttpRequest<RQ>, HttpRequest<RQ>> repeatMessageCreator
+    );
+  }
+
+  public interface ForwarderStep<RQ, RS> {
+
+    InflightTimeoutStep<RQ, RS> forwarder(HttpClient forwarder);
+  }
+
+  /// Optional: the inflight timeout defaults to ten seconds.
+  public interface InflightTimeoutStep<RQ, RS> extends ProcessTypeStep<RQ, RS> {
+
+    ProcessTypeStep<RQ, RS> inflightTimeout(Duration inflightTimeout);
+  }
+
+  /// Optional: the process entity type defaults to none, which is sufficient as long as no callback is given.
+  public interface ProcessTypeStep<RQ, RS> extends ContentParserStep<RQ, RS> {
+
+    ContentParserStep<RQ, RS> processType(EntityType processType);
+  }
+
+  public interface ContentParserStep<RQ, RS> {
+
+    OnSuccessStep<RQ, RS> contentParser(Function<HttpResponse<byte[]>, Validated<RS>> contentParser);
+
+    OnSuccessStep<RQ, RS> contentParser(
+        BiFunction<HttpRequest<RQ>, HttpResponse<byte[]>, Validated<RS>> contentParser
+    );
+  }
+
+  /// Optional: the success callback defaults to none.
+  public interface OnSuccessStep<RQ, RS> extends IsAcceptedStep<RQ, RS> {
+
+    <S> IsAcceptedStep<RQ, RS> onSuccess(
+        EventType<S, ?> eventType,
+        Function<HttpResponse<RS>, S> dataAdapter
+    );
+
+    IsAcceptedStep<RQ, RS> onSuccess(EventType<Void, ?> eventType);
+  }
+
+  public interface IsAcceptedStep<RQ, RS> {
+
+    IsFailureTransientStep<RQ, RS> isAccepted(Predicate<HttpResponse<RS>> isAccepted);
+
+  }
+
+  public interface IsFailureTransientStep<RQ, RS> {
+
+    IsRejectedByInvalidResponseStep<RQ> isFailureTransient(Predicate<HttpResponse<RS>> isFailureTransient);
+  }
+
+  public interface IsRejectedByInvalidResponseStep<RQ> {
+
+    IsFailureByInvalidResponseTransientStep<RQ> isRejectedByInvalidResponse(
+        Predicate<Tuple2<HttpResponse<byte[]>, String>> isRejectedByInvalidResponse
+    );
+  }
+
+  public interface IsFailureByInvalidResponseTransientStep<RQ> {
+
+    IsAttemptAvailableStep<RQ> isFailureByInvalidResponseTransient(
+        Predicate<Tuple2<HttpResponse<byte[]>, String>> isFailureByInvalidResponseTransient
+    );
+  }
+
+  public interface IsAttemptAvailableStep<RQ> {
+
+    BackoffAlgorithmStep<RQ> isAttemptAvailable(Predicate<RetryContext> isAttemptAvailable);
+  }
+
+  public interface BackoffAlgorithmStep<RQ> {
+
+    BuildStep<RQ> backoffAlgorithm(Function<RetryContext, Duration> backoffAlgorithm);
+  }
+
+  public interface BuildStep<RQ> {
+
+    AtLeastOnce<HttpRequest<RQ>> build(String name, UUID id);
+  }
+
+  private static final class WithNothing implements RequestPayloadTypeStep {
+
+    @Override
+    public <RQ> ResponsePayloadTypeStep<RQ> requestPayloadType(DataType<RQ> requestPayloadType) {
+      return new WithRequestPayloadType<>(requestPayloadType);
+    }
+  }
+
+  private static final class WithRequestPayloadType<RQ> implements ResponsePayloadTypeStep<RQ> {
+
+    private final DataType<RQ> requestPayloadType;
+
+    private WithRequestPayloadType(DataType<RQ> requestPayloadType) {
+      this.requestPayloadType = requestPayloadType;
+    }
+
+    @Override
+    public <RS> RepeatMessageCreatorStep<RQ, RS> responsePayloadType(DataType<RS> responsePayloadType) {
+      return new WithPayloadTypes<>(requestPayloadType, responsePayloadType);
+    }
+  }
+
+  private static final class WithPayloadTypes<RQ, RS> implements RepeatMessageCreatorStep<RQ, RS>,
+      InflightTimeoutStep<RQ, RS> {
+
+    private final DataType<RQ> requestPayloadType;
+    private final DataType<RS> responsePayloadType;
+    private BiFunction<TransitionContext<Void>, HttpRequest<RQ>, HttpRequest<RQ>> repeatMessageCreator =
+        (_, message) -> message;
+    private HttpClient forwarder;
+    private Duration inflightTimeout = Duration.ofSeconds(10);
+    private EntityType processType;
+
+    private WithPayloadTypes(
+        DataType<RQ> requestPayloadType,
+        DataType<RS> responsePayloadType
+    ) {
+      this.requestPayloadType = requestPayloadType;
+      this.responsePayloadType = responsePayloadType;
+    }
+
+    @Override
+    public ForwarderStep<RQ, RS> repeatMessageCreator(
+        BiFunction<TransitionContext<Void>, HttpRequest<RQ>, HttpRequest<RQ>> repeatMessageCreator
+    ) {
+      this.repeatMessageCreator = repeatMessageCreator;
+      return this;
+    }
+
+    @Override
+    public InflightTimeoutStep<RQ, RS> forwarder(HttpClient forwarder) {
+      this.forwarder = forwarder;
+      return this;
+    }
+
+    @Override
+    public ProcessTypeStep<RQ, RS> inflightTimeout(Duration inflightTimeout) {
+      this.inflightTimeout = inflightTimeout;
+      return this;
+    }
+
+    @Override
+    public ContentParserStep<RQ, RS> processType(EntityType processType) {
+      this.processType = processType;
+      return this;
+    }
+
+    @Override
+    public OnSuccessStep<RQ, RS> contentParser(Function<HttpResponse<byte[]>, Validated<RS>> contentParser) {
+      return new WithContentParser<>(
+          requestPayloadType,
+          responsePayloadType,
+          repeatMessageCreator,
+          forwarder,
+          inflightTimeout,
+          processType,
+          contentParser,
+          null
+      );
+    }
+
+    @Override
+    public OnSuccessStep<RQ, RS> contentParser(
+        BiFunction<HttpRequest<RQ>, HttpResponse<byte[]>, Validated<RS>> contentParser
+    ) {
+      return new WithContentParser<>(
+          requestPayloadType,
+          responsePayloadType,
+          repeatMessageCreator,
+          forwarder,
+          inflightTimeout,
+          processType,
+          null,
+          contentParser
+      );
+    }
+  }
+
+  private static final class WithContentParser<RQ, RS> implements OnSuccessStep<RQ, RS>, IsFailureTransientStep<RQ, RS>,
+      IsRejectedByInvalidResponseStep<RQ>, IsFailureByInvalidResponseTransientStep<RQ>, IsAttemptAvailableStep<RQ>,
+      BackoffAlgorithmStep<RQ>, BuildStep<RQ> {
+
+    private final DataType<RQ> requestPayloadType;
+    private final DataType<RS> responsePayloadType;
+    private final BiFunction<TransitionContext<Void>, HttpRequest<RQ>, HttpRequest<RQ>> repeatMessageCreator;
+    private final HttpClient forwarder;
+    private final Duration inflightTimeout;
+    private final EntityType processType;
+    private final Function<HttpResponse<byte[]>, Validated<RS>> contentParser;
+    private final BiFunction<HttpRequest<RQ>, HttpResponse<byte[]>, Validated<RS>> requestAwareContentParser;
+    private Callback<HttpResponse<RS>, ?> onSuccess;
+    private Predicate<HttpResponse<RS>> isAccepted;
+    private Predicate<HttpResponse<RS>> isFailureTransient;
+    private Predicate<Tuple2<HttpResponse<byte[]>, String>> isRejectedByInvalidResponse;
+    private Predicate<Tuple2<HttpResponse<byte[]>, String>> isFailureByInvalidResponseTransient;
+    private Predicate<RetryContext> isAttemptAvailable;
+    private Function<RetryContext, Duration> backoffAlgorithm;
+
+    private WithContentParser(
+        DataType<RQ> requestPayloadType,
+        DataType<RS> responsePayloadType,
+        BiFunction<TransitionContext<Void>, HttpRequest<RQ>, HttpRequest<RQ>> repeatMessageCreator,
+        HttpClient forwarder,
+        Duration inflightTimeout,
+        EntityType processType,
+        Function<HttpResponse<byte[]>, Validated<RS>> contentParser,
+        BiFunction<HttpRequest<RQ>, HttpResponse<byte[]>, Validated<RS>> requestAwareContentParser
+    ) {
+      this.requestPayloadType = requestPayloadType;
+      this.responsePayloadType = responsePayloadType;
+      this.repeatMessageCreator = repeatMessageCreator;
+      this.forwarder = forwarder;
+      this.inflightTimeout = inflightTimeout;
+      this.processType = processType;
+      this.contentParser = contentParser;
+      this.requestAwareContentParser = requestAwareContentParser;
+    }
+
+    @Override
+    public <S> IsAcceptedStep<RQ, RS> onSuccess(
+        EventType<S, ?> eventType,
+        Function<HttpResponse<RS>, S> dataAdapter
+    ) {
+      this.onSuccess = new Callback<>(eventType, dataAdapter);
+      return this;
+    }
+
+    @Override
+    public IsAcceptedStep<RQ, RS> onSuccess(EventType<Void, ?> eventType) {
+      return onSuccess(eventType, _ -> null);
+    }
+
+    @Override
+    public IsFailureTransientStep<RQ, RS> isAccepted(Predicate<HttpResponse<RS>> isAccepted) {
+      this.isAccepted = isAccepted;
+      return this;
+    }
+
+    @Override
+    public IsRejectedByInvalidResponseStep<RQ> isFailureTransient(
+        Predicate<HttpResponse<RS>> isFailureTransient
+    ) {
+      this.isFailureTransient = isFailureTransient;
+      return this;
+    }
+
+    @Override
+    public IsFailureByInvalidResponseTransientStep<RQ> isRejectedByInvalidResponse(
+        Predicate<Tuple2<HttpResponse<byte[]>, String>> isRejectedByInvalidResponse
+    ) {
+      this.isRejectedByInvalidResponse = isRejectedByInvalidResponse;
+      return this;
+    }
+
+    @Override
+    public IsAttemptAvailableStep<RQ> isFailureByInvalidResponseTransient(
+        Predicate<Tuple2<HttpResponse<byte[]>, String>> isFailureByInvalidResponseTransient
+    ) {
+      this.isFailureByInvalidResponseTransient = isFailureByInvalidResponseTransient;
+      return this;
+    }
+
+    @Override
+    public BackoffAlgorithmStep<RQ> isAttemptAvailable(Predicate<RetryContext> isAttemptAvailable) {
+      this.isAttemptAvailable = isAttemptAvailable;
+      return this;
+    }
+
+    @Override
+    public BuildStep<RQ> backoffAlgorithm(Function<RetryContext, Duration> backoffAlgorithm) {
+      this.backoffAlgorithm = backoffAlgorithm;
+      return this;
+    }
+
+    @Override
+    public AtLeastOnce<HttpRequest<RQ>> build(String name, UUID id) {
+      return AtLeastOnceBuilder.of(
+              new HttpTransport<>(forwarder, requestPayloadType),
+              HttpDataType.forRequest(requestPayloadType),
+              HttpDataType.forResponse(),
+              HttpDataType.forResponse(responsePayloadType)
+          )
+          .repeatMessageCreator(repeatMessageCreator)
+          .inflightTimeout(inflightTimeout)
+          .processType(processType)
+          .onSuccess(onSuccess)
+          .replyParser(HttpReplies.replyParser(contentParser, requestAwareContentParser))
+          .isAccepted(isAccepted)
+          .isFailureTransient(isFailureTransient)
+          .isRejectedByInvalidReply(isRejectedByInvalidResponse)
+          .isFailureByInvalidReplyTransient(isFailureByInvalidResponseTransient)
+          .isAttemptAvailable(isAttemptAvailable)
+          .backoffAlgorithm(backoffAlgorithm)
+          .build(name, id);
+    }
+  }
+}

@@ -17,8 +17,8 @@ database, such as sending an HTTP request, are run after the transaction is comm
 as a new event, again in a transaction of its own. The transactions an event leads to this way are a session, see
 [Transitions, transactions and sessions](sessions.md).
 
-The transaction server receives requests through [HTTP inboxes](http-inbox.md) and sends requests to other systems
-through [HTTP outboxes](http-outbox.md). They are entity types too, and every request received or sent is an entity
+The transaction server receives requests through [HTTP inboxes](inbox.md) and sends requests to other systems
+through [HTTP outboxes](outbox.md). They are entity types too, and every request received or sent is an entity
 with a state and an event log of its own. It is stored in the same database and the same transactions as the entities
 it is received for or sent by, and the transaction server doesn't treat a request any differently from a payment or an
 order.

@@ -266,7 +266,7 @@ transitions they can choose. That has these consequences:
 
 A rollback undoes the latest events of an entity. It is an event of a rollback type (`EventType.Rollback`) on the
 entity, whose data is a `Rollback.Data` of the number of the event to roll back to and the reason, and it is triggered
-like any other event, e.g. by the [HTTP inbox](http-inbox.md#rollback) when a request is rolled back:
+like any other event, e.g. by the [HTTP inbox](inbox.md#rollback) when a request is rolled back:
 
 ```java
 .trigger(EventsRolledBack).with(d -> new Rollback.Data(d.t3().eventNumber() - 1, "HTTP request"))

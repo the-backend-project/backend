@@ -30,6 +30,7 @@ stay as they were: `modules/libs/http/inbox` is `http-inbox`, for example.
 |-----------------------------------------------------------------------------|----------------------------------------------------------------------------------|
 | [modules/libs/core](modules/libs/core)                                      | The state machine, `TransitionModelBuilder` and the interface of the databases   |
 | [modules/libs/database](modules/libs/database)                              | The SQL and driver of each database: `database-mssql`, `database-pgsql-*`        |
+| [modules/libs/messaging](modules/libs/messaging)                            | The outbox, independent of the transport its messages are sent with (`messaging-outbox`) |
 | [modules/libs/http](modules/libs/http)                                      | HTTP messages shared by the inbox and the outbox (`http`, in `common`), and receiving and sending HTTP requests as entities, with the HTTP server and the clients (`http-inbox`, `http-outbox`) |
 | [modules/libs/backoffice](modules/libs/backoffice)                          | The web application for looking into the entities of an application              |
 | [modules/libs/test-api](modules/libs/test-api)                              | The API for tests to look into and manipulate the database of a state machine    |
@@ -141,7 +142,7 @@ look at one where neither can be shown, e.g. in a coding agent's sandbox, render
 
 ```shell
 bin/render-diagram.sh docs/architecture.md        # every Mermaid diagram of a Markdown file, in Mermaid's own style
-bin/render-diagram.sh docs/http-outbox.md 2       # only the second one
+bin/render-diagram.sh docs/outbox.md 2       # only the second one
 bin/render-diagram.sh --page architecture/        # as the site shows them, from the docs served by bin/serve-docs.sh
 bin/render-diagram.sh docs/images/com.github.thxmasj.backend.diagram.state.Payment.svg  # a generated diagram
 ```
