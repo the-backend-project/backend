@@ -34,6 +34,13 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 # In a sandbox with the Java kit, whose metadata is in /usr/share/sandbox/kit/java, the kit's install is used. The
 # kit writes the marker once Playwright and Chromium are both installed, so a partial install isn't taken for one. The
 # sandbox can't download Chromium itself, so it has to be installed by the kit.
+# A sandbox created with the kit under its earlier name, backend, has Playwright too, but not a kit this script knows:
+# without this check, it would try to install Playwright itself, which the sandbox can't download.
+if [ -d /usr/share/sandbox/kit/backend ] && [ ! -d /usr/share/sandbox/kit/java ]; then
+  echo "The sandbox has the kit backend, which is now the Java kit. Create the sandbox anew with the base kit of" \
+    "the-backend-project/agents and the Java kit, as docs/coding-agents.md describes." >&2
+  exit 1
+fi
 if [ -d /usr/share/sandbox/kit/java ]; then
   if [ ! -f "/opt/playwright/installed-$PLAYWRIGHT_VERSION" ]; then
     installed=$(ls /opt/playwright 2>/dev/null | sed -n 's/^installed-//p' | head -n 1)

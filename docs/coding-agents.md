@@ -38,7 +38,7 @@ diagrams of the docs, Mermaid and Graphviz, to PNG files for the agent to look a
 proxy into Java's trust store, and allows the hosts that building and testing `backend` needs: Maven Central, PyPI (for
 the docs), unpkg.com (for Mermaid, which the docs load from there) and the test databases on the host. While the sandbox
 is installed, it allows PyPI and Playwright's CDN as well. It goes with the base kit of `agents`, which allows GitHub
-and the package sources that its install hooks use. Other Java repositories of the organization can use it too.
+and the package sources that its install hooks use.
 
 Where the steps differ between the agents, they are in a tab for each. Choosing a tab chooses that agent in every
 tab on the page.
