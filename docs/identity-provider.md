@@ -92,8 +92,8 @@ Clients authenticate to the token endpoint with the method they are registered w
   [OpenID Connect Core section 9](https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication), as
   Norway's HelseID requires of its clients. See [Client assertions](#client-assertions).
 
-A client authenticates with its own method only, and with one method at a time: a request with both Basic credentials
-and a client assertion is refused with `invalid_request`. Errors are the error responses of
+A client authenticates with its own method only, and with one method at a time: a request with a client assertion and
+an Authorization header of any kind, or a secret in its form, is refused with `invalid_request`. Errors are the error responses of
 [RFC 6749 section 5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2), with `invalid_client` responded with 401.
 An unknown client, a wrong secret, a client assertion which isn't valid and a client using another method than its own
 get the same response, so the token endpoint does not tell which clients exist, nor how they authenticate.
@@ -173,7 +173,10 @@ URLs that clients choose. To rotate its keys, a client is registered anew.
 
 The client sends `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and the JWT as
 `client_assertion` in the form, in place of the Authorization header, with `client_id` if it likes. The JWT is signed
-with RS256, PS256 or ES256, by the key of its `kid`, or by any key of the client if it has no `kid`, and has the claims:
+with RS256, PS256 or ES256, by the key of its `kid`, and has the claims below. An assertion without a `kid` is verified
+with each key of the client, and one with a `kid` no key of the client has with each key without a `kid`, as many
+client libraries set a `kid` whatever the key was registered with. A key with an `alg` is used for that algorithm
+only, which must fit its type: RS256 or PS256 for an RSA key, ES256 for an EC key.
 
 | Claim | Value |
 |---|---|
@@ -186,7 +189,8 @@ with RS256, PS256 or ES256, by the key of its `kid`, or by any key of the client
 The identity provider allows the clocks to differ by 10 seconds. The `jti` is claimed by the token request as an id
 event, as codes are, once the signature is verified, so an assertion used again is refused, also one whose token
 request was refused for another reason than the assertion, e.g. an `invalid_scope`. A refused assertion is a failed
-client authentication, `invalid_client` of severity `Warning`, whatever is wrong with it. A request whose assertion is
+client authentication, `invalid_client` of severity `Warning`, whatever is wrong with it, without the challenge of HTTP
+Basic, as the client didn't authenticate by the Authorization header. A request whose assertion is
 of no client, as it isn't a JWT or its `iss` and `sub` aren't the same client id, is answered at once and not stored,
 as one without credentials.
 
@@ -295,7 +299,7 @@ the requests and responses in the event log, and keeps credentials out of it: th
 masks what else of its requests and responses has a credential (see [HTTP inboxes](http-inbox.md)). The credentials are
 only in the session of a request, where its content parser, the transitions and its response creator handle them:
 
-- The content parser of the token endpoint parses its form and Basic credentials once. It takes the client id and the
+- The content parser of the token endpoint parses its form, and its Basic credentials or client assertion, once. It takes the client id and the
   hash of the secret from the credentials, which the state machine compares with that of the client, and chooses the
   process by the request: a token request, a code redemption, or a refusal of a request which is invalid, which is a
   token request refused with `Token refused`. A request not authenticated by HTTP Basic or a client assertion is

@@ -138,46 +138,83 @@ final class Endpoints {
 
   }
 
-  /// The refusal of a request to the token endpoint which isn't authenticated, as it isn't a form, has neither Basic
-  /// credentials nor a client assertion of a client, or has several Authorization headers, or null if it is. Such a
-  /// request is answered at once and not stored, as anyone can send it. Its form is only parsed here if it has no Basic
-  /// credentials, as RFC 6749 refuses a secret in the form as an invalid request rather than as a failed client
-  /// authentication.
-  private Tokens.Refusal unauthenticated(HttpRequest<byte[]> request) {
+  /// The credentials of a request to the token endpoint, parsed once: its Basic credentials or its client assertion of
+  /// a client, of which one is not null, with its form, or the refusal of a request which isn't authenticated
+  ///
+  /// @param unauthenticated why the request isn't authenticated, or null if it is. It is answered at once and not
+  ///                        stored, as anyone can send it.
+  /// @param asserted        whether the request has a client assertion, rather than an Authorization header or no
+  ///                        credentials, so that its refusal has no challenge of HTTP Basic
+  /// @param form            the form, or null if it isn't one
+  /// @param formError       why the form isn't one, if it isn't
+  private record Credentials(
+      Tokens.Refusal unauthenticated,
+      boolean asserted,
+      String[] basic,
+      ClientAssertions.Assertion assertion,
+      Map<String, String> form,
+      String formError
+  ) {
+
+    static Credentials refused(boolean asserted, String error, String description) {
+      return new Credentials(new Tokens.Refusal(null, error, description), asserted, null, null, null, null);
+    }
+
+  }
+
+  /// The credentials of a request to the token endpoint. A request which isn't a form, has several Authorization
+  /// headers, or has neither Basic credentials nor a client assertion of a client isn't authenticated. A secret in the
+  /// form of a request without credentials is an invalid request, as RFC 6749 refuses it rather than as a failed client
+  /// authentication, and so is a client assertion with an Authorization header of any kind, as a client authenticates
+  /// with one method, RFC 6749 section 2.3.
+  private static Credentials credentials(HttpRequest<byte[]> request) {
     // Credentials sent more than once are an invalid request, RFC 6749 section 5.2
     if (request.headerValues("Authorization").size() > 1)
-      return new Tokens.Refusal(null, "invalid_request", "Several Authorization headers");
+      return Credentials.refused(false, "invalid_request", "Several Authorization headers");
     if (!Masking.isForm(request))
-      return new Tokens.Refusal(null, "invalid_request", "Content-Type must be application/x-www-form-urlencoded");
-    if (basicCredentials(request.singleHeaderValue("Authorization")).isPresent())
-      return null;
-    Map<String, String> form;
+      return Credentials.refused(false, "invalid_request", "Content-Type must be application/x-www-form-urlencoded");
+    String authorization = request.singleHeaderValue("Authorization");
+    Map<String, String> form = null;
+    String formError = null;
     try {
       form = Form.parse(request.body());
     } catch (IllegalArgumentException e) {
-      return new Tokens.Refusal(null, "invalid_request", e.getMessage());
+      formError = e.getMessage();
     }
-    if (form.containsKey("client_secret"))
-      return new Tokens.Refusal(null, "invalid_request", "Clients must authenticate with HTTP Basic or a client assertion");
-    if (form.containsKey("client_assertion") || form.containsKey("client_assertion_type")) {
-      if (!ClientAssertions.Type.equals(form.get("client_assertion_type")))
-        return new Tokens.Refusal(null, "invalid_request", "client_assertion_type must be " + ClientAssertions.Type);
-      // An assertion which isn't of a client can't be told apart from noise, and is refused as one without
-      // credentials
-      return ClientAssertions.clientId(form.get("client_assertion")) != null ? null : new Tokens.Refusal(null, "invalid_client", "Client authentication failed");
+    Optional<String[]> basic = basicCredentials(authorization);
+    // A refusal of an authenticated client, e.g. of an invalid form, is stored as its token request
+    if (basic.isPresent())
+      return new Credentials(null, false, basic.get(), null, form, formError);
+    if (form == null)
+      return Credentials.refused(false, "invalid_request", formError);
+    if (!form.containsKey("client_assertion") && !form.containsKey("client_assertion_type")) {
+      if (form.containsKey("client_secret"))
+        return Credentials.refused(false, "invalid_request", "Clients must authenticate with HTTP Basic or a client assertion");
+      return Credentials.refused(false, "invalid_client", "Clients must authenticate with HTTP Basic or a client assertion");
     }
-    return new Tokens.Refusal(null, "invalid_client", "Clients must authenticate with HTTP Basic or a client assertion");
+    if (authorization != null)
+      return Credentials.refused(true, "invalid_request", "Clients must authenticate with one method only");
+    if (!ClientAssertions.Type.equals(form.get("client_assertion_type")))
+      return Credentials.refused(true, "invalid_request", "client_assertion_type must be " + ClientAssertions.Type);
+    // An assertion which isn't of a client can't be told apart from noise, and is refused as a request without
+    // credentials
+    ClientAssertions.Assertion assertion = ClientAssertions.parse(form.get("client_assertion"));
+    if (assertion == null)
+      return Credentials.refused(true, "invalid_client", "Client authentication failed");
+    return new Credentials(null, true, null, assertion, form, null);
   }
 
   /// The error response of RFC 6749 section 5.2 to a request to the token endpoint which isn't authenticated, or null
-  /// if it is
+  /// if it is. A failed client authentication has the challenge of HTTP Basic, unless the request has a client
+  /// assertion.
   private HttpResponse<byte[]> unauthenticatedRefusal(HttpRequest<byte[]> request) {
-    Tokens.Refusal refusal = unauthenticated(request);
+    Credentials credentials = credentials(request);
+    Tokens.Refusal refusal = credentials.unauthenticated();
     if (refusal == null)
       return null;
     int status = Tokens.status(refusal);
     var headers = noStore(Headers.none());
-    if (status == 401)
+    if (status == 401 && !credentials.asserted())
       headers = headers.with("WWW-Authenticate", basicChallenge());
     byte[] body = Reply.error(status, refusal.error(), refusal.description()).body().getBytes(UTF_8);
     return new HttpResponse<>(status, status == 401 ? "Unauthorized" : "Bad Request", headers, body);
@@ -186,36 +223,33 @@ final class Endpoints {
   /// The request to the token endpoint, which is always valid, as a refusal is answered by the token requests. One
   /// which isn't authenticated is answered at once, and doesn't get here.
   Validated<TokenEndpointRequest> tokenEndpointRequest(HttpRequest<byte[]> request) {
-    Tokens.Refusal unauthenticated = unauthenticated(request);
-    if (unauthenticated != null)
-      return valid(new TokenEndpointRequest(unauthenticated, null, null));
-    Optional<String[]> basic = basicCredentials(request.singleHeaderValue("Authorization"));
-    if (basic.isEmpty())
-      return valid(assertedTokenEndpointRequest(Form.parse(request.body())));
-    String[] credentials = basic.get();
-    String clientId = credentials[0];
-    Map<String, String> form;
-    try {
-      form = Form.parse(request.body());
-    } catch (IllegalArgumentException e) {
-      return valid(TokenEndpointRequest.refused(clientId, "invalid_request", e.getMessage()));
-    }
+    Credentials credentials = credentials(request);
+    if (credentials.unauthenticated() != null)
+      return valid(new TokenEndpointRequest(credentials.unauthenticated(), null, null));
+    if (credentials.assertion() != null)
+      return valid(assertedTokenEndpointRequest(credentials.form(), credentials.assertion()));
+    String clientId = credentials.basic()[0];
+    Map<String, String> form = credentials.form();
+    if (form == null)
+      return valid(TokenEndpointRequest.refused(clientId, "invalid_request", credentials.formError()));
     // A client authenticates with one method, RFC 6749 section 2.3
     if (form.containsKey("client_secret") || form.containsKey("client_assertion") || form.containsKey("client_assertion_type"))
       return valid(TokenEndpointRequest.refused(clientId, "invalid_request", "Clients must authenticate with one method only"));
-    return valid(tokenEndpointRequest(form, clientId, credentials[1], null));
+    return valid(tokenEndpointRequest(form, clientId, credentials.basic()[1], null));
   }
 
   /// The request of a client authenticating with a client assertion, of `private_key_jwt`. The claims of the assertion
   /// are checked here, and its signature by the token request, with the keys of the client. An assertion which isn't
   /// valid is refused as a failed client authentication, whatever is wrong with it.
-  private TokenEndpointRequest assertedTokenEndpointRequest(Map<String, String> form) {
-    String jwt = form.get("client_assertion");
-    String clientId = ClientAssertions.clientId(jwt);
-    String jti = assertions.jti(jwt, clientId);
+  private TokenEndpointRequest assertedTokenEndpointRequest(Map<String, String> form, ClientAssertions.Assertion assertion) {
+    String clientId = assertion.clientId();
+    // A client authenticates with one method, RFC 6749 section 2.3
+    if (form.containsKey("client_secret"))
+      return TokenEndpointRequest.refused(clientId, "invalid_request", "Clients must authenticate with one method only");
+    String jti = assertions.jti(assertion);
     if (jti == null)
       return TokenEndpointRequest.refused(clientId, "invalid_client", "Client authentication failed");
-    return tokenEndpointRequest(form, clientId, null, new Tokens.ClientAssertion(jwt, jti));
+    return tokenEndpointRequest(form, clientId, null, new Tokens.ClientAssertion(assertion.jwt(), jti));
   }
 
   /// @param secret    the secret of the client, or null if it authenticates with the assertion

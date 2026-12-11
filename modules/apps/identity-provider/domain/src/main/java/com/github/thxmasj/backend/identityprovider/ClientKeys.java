@@ -28,7 +28,8 @@ final class ClientKeys {
   private ClientKeys() {}
 
   /// Whether the JWT is signed by one of the keys, with an algorithm of [#algorithms]. The key is the one of the key id
-  /// of the JWT, or each key which fits the algorithm if the JWT has none.
+  /// of the JWT. Each key without a key id is tried if the JWT has a key id no key has, as many clients set a key id
+  /// whether or not their key was registered with one, and each key if the JWT has none.
   static boolean verifies(String jwt, String jwks) {
     if (jwt == null || jwks == null)
       return false;
@@ -38,9 +39,11 @@ final class ClientKeys {
       if (!algorithms.contains(algorithm))
         return false;
       String keyId = signed.getHeader().getKeyID();
-      for (JWK key : JWKSet.parse(jwks).getKeys()) {
-        if (keyId != null && !keyId.equals(key.getKeyID()))
-          continue;
+      List<JWK> keys = JWKSet.parse(jwks).getKeys();
+      List<JWK> candidates = keyId == null ? keys : keys.stream().filter(key -> keyId.equals(key.getKeyID())).toList();
+      if (candidates.isEmpty())
+        candidates = keys.stream().filter(key -> key.getKeyID() == null).toList();
+      for (JWK key : candidates) {
         JWSVerifier verifier = verifier(key, algorithm);
         if (verifier != null && signed.verify(verifier))
           return true;
@@ -87,10 +90,12 @@ final class ClientKeys {
         return null;
       if (key.getKeyUse() != null && !KeyUse.SIGNATURE.equals(key.getKeyUse()))
         return null;
-      if (key.getAlgorithm() != null && !algorithms.contains(JWSAlgorithm.parse(key.getAlgorithm().getName())))
-        return null;
+      // A key of an algorithm of another type of key could verify no signature
+      JWSAlgorithm algorithm = key.getAlgorithm() != null ? JWSAlgorithm.parse(key.getAlgorithm().getName()) : null;
       boolean valid = key instanceof RSAKey rsa && rsa.size() >= 2048
-          || key instanceof ECKey ec && Curve.P_256.equals(ec.getCurve());
+          && (algorithm == null || algorithm.equals(JWSAlgorithm.RS256) || algorithm.equals(JWSAlgorithm.PS256))
+          || key instanceof ECKey ec && Curve.P_256.equals(ec.getCurve())
+          && (algorithm == null || algorithm.equals(JWSAlgorithm.ES256));
       if (!valid)
         return null;
     }

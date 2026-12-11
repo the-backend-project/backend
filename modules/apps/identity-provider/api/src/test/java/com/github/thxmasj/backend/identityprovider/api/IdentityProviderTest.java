@@ -646,7 +646,6 @@ public class IdentityProviderTest {
     String secret = register("secretive", "a");
 
     assertInvalidClient(token("keyed", "any-secret", "grant_type=client_credentials"));
-    assertInvalidClient(token("keyed", "", "grant_type=client_credentials"));
     assertAssertionRefused(assertedToken(assertion("secretive", key, JWSAlgorithm.RS256, issuer.toString(), 60), "grant_type=client_credentials"));
     // Both at once are an invalid request, RFC 6749 section 2.3
     var both = post(
@@ -656,6 +655,33 @@ public class IdentityProviderTest {
     );
     assertThat(both.statusCode()).isEqualTo(400);
     assertThat(json(both).get("error").asString()).isEqualTo("invalid_request");
+    // Also with an Authorization header which isn't Basic credentials of a client, e.g. an empty secret or a bearer
+    // token, which isn't taken as no header
+    for (String authorization : List.of(basic("keyed", ""), "Basic not-base64!", "Bearer " + adminToken)) {
+      var withHeader = post(
+          "/token",
+          Map.of("Content-Type", "application/x-www-form-urlencoded", "Authorization", authorization),
+          "grant_type=client_credentials&client_assertion_type=" + URLEncoder.encode(ClientAssertions.Type, UTF_8) + "&client_assertion=" + assertion("keyed", key, JWSAlgorithm.RS256, issuer.toString(), 60)
+      );
+      assertThat(withHeader.statusCode()).as(authorization).isEqualTo(400);
+      assertThat(json(withHeader).get("error_description").asString()).isEqualTo("Clients must authenticate with one method only");
+    }
+    // And with a secret in the form, which is a token request of the client of the assertion, refused without its secret
+    var withSecret = assertedToken(assertion("keyed", key, JWSAlgorithm.RS256, issuer.toString(), 60), "grant_type=client_credentials&client_secret=s3cr3t-with-assertion");
+    assertThat(withSecret.statusCode()).isEqualTo(400);
+    assertThat(json(withSecret).get("error_description").asString()).isEqualTo("Clients must authenticate with one method only");
+    assertThat(eventLog()).doesNotContain("s3cr3t-with-assertion");
+  }
+
+  /// Many clients set a key id in their assertions, also when their key was registered without one
+  @Test
+  public void whenKeyHasNoKeyIdThenAssertionWithAnyKeyIdIsVerifiedWithIt() throws Exception {
+    RSAKey key = new RSAKeyGenerator(2048).generate();
+    registerPrivateKeyJwt("kid-less", "a", key, Map.of());
+    RSAKey withKeyId = new RSAKey.Builder(key).keyID("set-by-the-library").build();
+
+    assertThat(assertedToken(assertion("kid-less", withKeyId, JWSAlgorithm.RS256, issuer.toString(), 60), "grant_type=client_credentials").statusCode()).isEqualTo(200);
+    assertThat(assertedToken(assertion("kid-less", key, JWSAlgorithm.RS256, issuer.toString(), 60), "grant_type=client_credentials").statusCode()).isEqualTo(200);
   }
 
   @Test
@@ -688,12 +714,16 @@ public class IdentityProviderTest {
     String publicKeys = new JWKSet(rsaKey().toPublicJWK()).toString();
     String privateKeys = new JWKSet(rsaKey()).toString(false);
     String smallKey = new JWKSet(new RSAKeyGenerator(1024, true).generate().toPublicJWK()).toString();
+    String ecKeyOfRsaAlgorithm = new JWKSet(new ECKeyGenerator(Curve.P_256).algorithm(JWSAlgorithm.RS256).generate().toPublicJWK()).toString();
+    String rsaKeyOfEcAlgorithm = new JWKSet(new RSAKeyGenerator(2048).algorithm(JWSAlgorithm.ES256).generate().toPublicJWK()).toString();
     String twoKeysWithoutIds = new JWKSet(List.of(new RSAKeyGenerator(2048).generate().toPublicJWK(), new RSAKeyGenerator(2048).generate().toPublicJWK())).toString();
     for (String invalid : List.of(
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\"}",
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + privateKeys + "}",
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + smallKey + "}",
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + twoKeysWithoutIds + "}",
+        "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + ecKeyOfRsaAlgorithm + "}",
+        "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + rsaKeyOfEcAlgorithm + "}",
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":{\"keys\":[]}}",
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks_uri\":\"https://client.example.com/jwks\"}",
         "{\"client_id\":\"bad-keys\",\"jwks\":" + publicKeys + "}",
@@ -1205,10 +1235,11 @@ public class IdentityProviderTest {
     );
   }
 
-  /// A refused client assertion is a failed client authentication, without the challenge of HTTP Basic if it is of a
-  /// client, as the client didn't authenticate by the Authorization header
+  /// A refused client assertion is a failed client authentication, without the challenge of HTTP Basic, as the client
+  /// didn't authenticate by the Authorization header, whether it is refused at once or by its token request
   private static void assertAssertionRefused(HttpResponse<String> response) {
     assertThat(response.statusCode()).as(response.body()).isEqualTo(401);
+    assertThat(response.headers().firstValue("WWW-Authenticate")).isEmpty();
     assertThat(json(response).get("error").asString()).isEqualTo("invalid_client");
     assertThat(json(response).get("error_description").asString()).isEqualTo("Client authentication failed");
   }

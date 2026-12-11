@@ -37,34 +37,36 @@ final class ClientAssertions {
     this.clock = clock;
   }
 
-  /// The client id of a client assertion: its `iss`, which must be its `sub` too, and a valid client id, or null if
-  /// it isn't the assertion of a client
-  static String clientId(String jwt) {
+  /// A client assertion of a client, parsed once
+  ///
+  /// @param jwt      the assertion as sent
+  /// @param clientId its `iss`, which is its `sub` too
+  /// @param claims   its claims, not yet checked
+  record Assertion(String jwt, String clientId, JWTClaimsSet claims) {}
+
+  /// The client assertion, if it is a JWT of a client: its `iss` is its `sub` too, and a valid client id. Its
+  /// signature and other claims are not checked here.
+  ///
+  /// @return the assertion, or null if it isn't one of a client
+  static Assertion parse(String jwt) {
     if (jwt == null)
       return null;
     try {
       JWTClaimsSet claims = SignedJWT.parse(jwt).getJWTClaimsSet();
       String issuer = claims.getIssuer();
-      return Clients.isValidClientId(issuer) && issuer.equals(claims.getSubject()) ? issuer : null;
+      return Clients.isValidClientId(issuer) && issuer.equals(claims.getSubject()) ? new Assertion(jwt, issuer, claims) : null;
     } catch (ParseException e) {
       return null;
     }
   }
 
-  /// The `jti` of a client assertion of the client, if its claims are valid: issued by the client for the identity
-  /// provider, expiring within [#maxLifetime] and not expired, not valid only later, and with a `jti` of at most
-  /// [#maxJtiLength] characters. The signature is not verified here.
+  /// The `jti` of a client assertion, if its claims are valid: for the identity provider, expiring within
+  /// [#maxLifetime] and not expired, not valid only later, and with a `jti` of at most [#maxJtiLength] characters.
+  /// The signature is not verified here.
   ///
   /// @return the `jti`, or null if the claims are invalid
-  String jti(String jwt, String clientId) {
-    if (clientId == null || !clientId.equals(clientId(jwt)))
-      return null;
-    JWTClaimsSet claims;
-    try {
-      claims = SignedJWT.parse(jwt).getJWTClaimsSet();
-    } catch (ParseException e) {
-      return null;
-    }
+  String jti(Assertion assertion) {
+    JWTClaimsSet claims = assertion.claims();
     Instant now = clock.instant();
     Date expiry = claims.getExpirationTime();
     if (claims.getAudience() == null || claims.getAudience().stream().noneMatch(audiences::contains))
