@@ -162,6 +162,30 @@ class StateDiagramFormatterTest {
   }
 
   @Test
+  void signedDiagramTellsWhatItIsGeneratedFrom(@TempDir Path directory) throws IOException {
+    Map<State, List<TransitionModel<?, ?>>> transitions = Map.of(
+        Begin, List.of(onEvent(Requested).to(States.Accepted).output()),
+        States.Accepted, List.of(onEvent(Withdrawn).to(States.Refused).output()),
+        States.Refused, List.of()
+    );
+    var formatter = formatter(transitions).generatedFrom("com.example.Requests", "1a2b3c4").only(States.Accepted);
+    assertThat(formatter.format())
+        .contains("right footer generated from com.example.Requests@1a2b3c4\n@enduml")
+        .doesNotContain("Withdrawn");
+    String svg = Files.readString(formatter.formatToImage(new File(directory.toFile(), "Request.svg")).toPath());
+    assertThat(svg).containsPattern("<g class=\"footer\"[^>]*><text [^>]*fill=\"#888\"[^>]*>generated from com.example.Requests@1a2b3c4</text>");
+  }
+
+  @Test
+  void unsignedDiagramHasNoFooter() {
+    Map<State, List<TransitionModel<?, ?>>> transitions = Map.of(
+        Begin, List.of(onEvent(Requested).to(States.Accepted).output()),
+        States.Accepted, List.of()
+    );
+    assertThat(formatter(transitions).format()).doesNotContain("footer");
+  }
+
+  @Test
   void eventNotStoredIsNamedInItalics(@TempDir Path directory) throws IOException {
     EventType.NotStored<Void, Void> viewed = EventType.notStored("Viewed", UUID.fromString("0e6c4a2f-8b1d-4e37-9f5a-2c7d9b1e3a64"));
     Map<State, List<TransitionModel<?, ?>>> transitions = Map.of(

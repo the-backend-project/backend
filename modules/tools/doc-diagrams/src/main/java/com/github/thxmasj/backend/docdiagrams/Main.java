@@ -20,6 +20,7 @@ import com.github.thxmasj.backend.identityprovider.Clients;
 import com.github.thxmasj.backend.identityprovider.Tokens;
 import com.github.thxmasj.backend.identityprovider.api.Inbox;
 import com.github.thxmasj.backend.templates.cardpayment.DummyTransitions;
+import com.github.thxmasj.backend.templates.cardpayment.Identifiers;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentState;
 import java.io.File;
 import java.io.IOException;
@@ -27,15 +28,21 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/// Generates the diagrams of the documentation site into `docs/images`. Run from the repository root.
+/// Generates the diagrams of the documentation site into `docs/images`. Run from the repository root, in a clone of
+/// the repository: each diagram is signed `generated from <class>@<revision>`, with the class its model is in and the
+/// commit checked out, which is followed by `-dirty` if the working tree has changes.
 public class Main {
 
   private static final String directory = "docs/images/";
 
+  private static String revision;
+
   static void main() throws IOException {
+    revision = revision();
     httpOutbox();
     httpInbox();
     sequenceDiagrams();
@@ -51,9 +58,9 @@ public class Main {
   private static void httpOutbox() throws IOException {
     var name = "com.github.thxmasj.backend.http.outbox";
     var notification = DocExamples.MerchantNotification;
-    stateDiagram(name + ".MerchantNotification", notification);
+    stateDiagram(name + ".MerchantNotification", notification, DocExamples.class);
     var authorisation = DocExamples.Authorisation;
-    stateDiagram(name + ".Authorisation", authorisation);
+    stateDiagram(name + ".Authorisation", authorisation, DocExamples.class);
   }
 
   /// The examples of the HTTP inbox page, each drawn under its code, and how a rollback finds the request and the
@@ -61,13 +68,13 @@ public class Main {
   private static void httpInbox() throws IOException {
     var name = "com.github.thxmasj.backend.http.inbox";
     var placeOrder = DocExamples.PlaceOrder;
-    stateDiagram(name + ".PlaceOrder", placeOrder);
+    stateDiagram(name + ".PlaceOrder", placeOrder, DocExamples.class);
     var enrolmentResult = DocExamples.EnrolmentResultReceived;
-    stateDiagram(name + ".EnrolmentResultReceived", enrolmentResult);
+    stateDiagram(name + ".EnrolmentResultReceived", enrolmentResult, DocExamples.class);
     var withRollback = DocExamples.PlaceOrderWithRollback;
-    stateDiagram(name + ".PlaceOrderWithRollback", withRollback);
-    stateDiagram(name + ".RequestRouting", HttpInbox.of(List.of(withRollback)).requestRouting());
-    stateDiagram(MessageIds);
+    stateDiagram(name + ".PlaceOrderWithRollback", withRollback, DocExamples.class);
+    stateDiagram(name + ".RequestRouting", HttpInbox.of(List.of(withRollback)).requestRouting(), HttpInbox.class);
+    stateDiagram(MessageIds, HttpInbox.class);
     graphviz("http-inbox-rollback.dot", name + ".Rollback");
   }
 
@@ -98,10 +105,12 @@ public class Main {
     var cardPayments = DocExamples.CardPayments;
     System.out.println(new StateDiagramFormatter(cardPayments.payment())
         .only(PaymentState.ProcessingAuthentication, PaymentState.ProcessingAuthorisation, PaymentState.Authorised)
+        .generatedFrom(DocExamples.class.getName(), revision)
         .formatToImage(new File(directory, name + "state.Payment.svg")));
     System.out.println(new EntityRelationshipDiagramFormatter(name + "cardpayment", cardPayments.entityTypes())
         .only(cardPayments.merchant(), cardPayments.payment(), cardPayments.settlement())
         .compact()
+        .generatedFrom(DocExamples.class.getName(), revision)
         .formatToImage(directory));
   }
 
@@ -109,61 +118,66 @@ public class Main {
     return entityTypes.stream().filter(m -> m.name().equals(name)).findFirst().orElseThrow();
   }
 
+  /// The logs are written out in [#sequenceDiagrams()], so the diagram is signed with this class
   private static void sequenceDiagram(String fileName, List<? extends EntityType> entityTypes, EventLog log, EventLog... related)
       throws IOException {
-    var formatter = new SequenceDiagramFormatter(log, List.of(related), entityTypes);
+    var formatter = new SequenceDiagramFormatter(log, List.of(related), entityTypes)
+        .generatedFrom(Main.class.getName(), revision);
     System.out.println(formatter.formatToImage(new File(directory, fileName + ".svg")));
   }
 
   private static void cardPayments() throws IOException {
     var name = "com.github.thxmasj.backend.templates.cardpayment";
     var cardPayments = DummyTransitions.cardPayments();
-    stateDiagram(name + ".Payment", cardPayments.payment());
-    stateDiagram(name + ".Settlement", cardPayments.settlement());
-    erDiagram(name, cardPayments.entityTypes());
-    stateDiagram(Ids);
+    stateDiagram(name + ".Payment", cardPayments.payment(), DummyTransitions.class);
+    stateDiagram(name + ".Settlement", cardPayments.settlement(), DummyTransitions.class);
+    erDiagram(name, cardPayments.entityTypes(), DummyTransitions.class);
+    stateDiagram(Ids, Identifiers.class);
   }
 
   private static void identityProvider() throws IOException {
     // The token lifetime is configuration, and doesn't change the entity type
     var tokenLifetime = Duration.ofMinutes(5);
     var name = "com.github.thxmasj.backend.identityprovider";
-    stateDiagram(name + ".Client", Clients.Client);
-    stateDiagram(name + ".ClientRegistration", Clients.ClientRegistration);
-    stateDiagram(name + ".TokenRequest", Tokens.tokenRequest(tokenLifetime));
-    stateDiagram(name + ".Authorization", Authorizations.Authorization);
-    erDiagram(name, Inbox.inbox(tokenLifetime).entityTypes());
+    stateDiagram(name + ".Client", Clients.Client, Clients.class);
+    stateDiagram(name + ".ClientRegistration", Clients.ClientRegistration, Clients.class);
+    stateDiagram(name + ".TokenRequest", Tokens.tokenRequest(tokenLifetime), Tokens.class);
+    stateDiagram(name + ".Authorization", Authorizations.Authorization, Authorizations.class);
+    erDiagram(name, Inbox.inbox(tokenLifetime).entityTypes(), Inbox.class);
   }
 
   private static void helloWorld() throws IOException {
     var name = "com.github.thxmasj.backend.helloworld";
-    stateDiagram(name + ".Greeting", Greetings.Greeting);
-    stateDiagram(name + ".api.GreetingRequest", Api.GreetingRequest);
-    erDiagram(name, Api.Inbox.entityTypes());
+    stateDiagram(name + ".Greeting", Greetings.Greeting, Greetings.class);
+    stateDiagram(name + ".api.GreetingRequest", Api.GreetingRequest, Api.class);
+    erDiagram(name, Api.Inbox.entityTypes(), Api.class);
   }
 
   private static void backoffice() throws IOException {
     // The entity type doesn't depend on the configuration, which is only used when a request is handled
     var config = new Backoffice.Config(URI.create("https://backoffice.example.com"), URI.create("https://login.example.com"), "backoffice", null, "openid", "roles", Set.of("backoffice"), Duration.ofHours(8));
     var backoffice = new Backoffice("Example", config, null, "example", List.of());
-    stateDiagram("com.github.thxmasj.backend.backoffice.BackofficeSession", backoffice.sessionEntityType());
+    stateDiagram("com.github.thxmasj.backend.backoffice.BackofficeSession", backoffice.sessionEntityType(), Backoffice.class);
   }
 
   /// The graph of the modules of the library, from the modules on the class path
   private static void modules() throws IOException {
     var dot = ModuleGraph.of(Path.of(".")).dot();
     System.out.println(new GraphvizFormatter(dot, ModuleGraph.LEGEND)
+        .generatedFrom(ModuleGraph.class.getName(), revision)
         .formatToImage(new File(directory, "com.github.thxmasj.backend.modules.svg")));
   }
 
-  private static void stateDiagram(EntityType entityType) throws IOException {
-    System.out.println(new StateDiagramFormatter(entityType).formatToImage(directory));
+  /// The diagram of the entity type, signed with the class it is created in
+  private static void stateDiagram(EntityType entityType, Class<?> source) throws IOException {
+    System.out.println(new StateDiagramFormatter(entityType).generatedFrom(source.getName(), revision).formatToImage(directory));
   }
 
   /// For the entity types of the apps, which are created with `EntityType.of` and so would be named after the
   /// package of the core library
-  private static void stateDiagram(String fileName, EntityType entityType) throws IOException {
-    System.out.println(new StateDiagramFormatter(entityType).formatToImage(new File(directory, fileName + ".svg")));
+  private static void stateDiagram(String fileName, EntityType entityType, Class<?> source) throws IOException {
+    var formatter = new StateDiagramFormatter(entityType).generatedFrom(source.getName(), revision);
+    System.out.println(formatter.formatToImage(new File(directory, fileName + ".svg")));
   }
 
   /// A diagram drawn by hand in Graphviz, from a resource next to this class
@@ -171,13 +185,46 @@ public class Main {
     try (var source = Main.class.getResourceAsStream(resource)) {
       if (source == null)
         throw new IOException("No resource " + resource);
-      var formatter = new GraphvizFormatter(new String(source.readAllBytes(), StandardCharsets.UTF_8));
+      // Signed with the path of the resource, as the diagram isn't drawn from a class
+      var path = Main.class.getPackageName().replace('.', '/') + "/" + resource;
+      var formatter = new GraphvizFormatter(new String(source.readAllBytes(), StandardCharsets.UTF_8))
+          .generatedFrom(path, revision);
       System.out.println(formatter.formatToImage(new File(directory, fileName + ".svg")));
     }
   }
 
-  private static void erDiagram(String name, List<EntityType> entityTypes) throws IOException {
-    System.out.println(new EntityRelationshipDiagramFormatter(name, entityTypes).compact().formatToImage(directory));
+  /// The diagram of the bounded context, signed with the class its entity types are given to the state machine in
+  private static void erDiagram(String name, List<EntityType> entityTypes, Class<?> source) throws IOException {
+    System.out.println(new EntityRelationshipDiagramFormatter(name, entityTypes)
+        .compact()
+        .generatedFrom(source.getName(), revision)
+        .formatToImage(directory));
+  }
+
+  /// The commit checked out, abbreviated, followed by `-dirty` if the working tree has changes
+  private static String revision() throws IOException {
+    var commit = git("rev-parse", "--short", "HEAD");
+    return git("status", "--porcelain").isEmpty() ? commit : commit + "-dirty";
+  }
+
+  private static String git(String... arguments) throws IOException {
+    var command = new ArrayList<String>();
+    command.add("git");
+    command.addAll(List.of(arguments));
+    var git = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+    String output;
+    try (var input = git.getInputStream()) {
+      output = new String(input.readAllBytes(), StandardCharsets.UTF_8).strip();
+    }
+    try {
+      if (git.waitFor() != 0)
+        throw new IOException(String.join(" ", command) + " failed with exit code " + git.exitValue()
+            + ": the diagrams are generated in a clone of the repository, to be signed with its revision");
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IOException("Interrupted while waiting for git", e);
+    }
+    return output;
   }
 
 }

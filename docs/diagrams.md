@@ -21,6 +21,10 @@ colours. Events whose transitions have a [severity](monitoring.md#severity) abov
 symbol and in a colour for their severity: ⚠ in amber for `Warning`, ✖ in orange for `Error` and ‼ in red for
 `Critical`. `formatToImage(..)` writes a diagram as SVG, and `format()` gives its source text.
 
+`generatedFrom(source, revision)` signs a diagram with a small grey line under it, on the right,
+`generated from <source>@<revision>`, which tells a reader where to look when the diagram looks wrong: e.g. the class
+the model is in and the commit of the code.
+
 The diagrams in this documentation are generated when it is built, by the `doc-diagrams` module. It is the only module
 depending on the diagram module, so the diagram module and its dependencies are never dependencies of the libraries or
 the apps. A code example in this documentation which creates an entity type has the state diagram of that entity type
@@ -33,6 +37,11 @@ several entities, is drawn by hand in the DOT language of Graphviz, in the resou
 `GraphvizFormatter` with `dot`. The [graph of the modules](modules.md) is drawn by `ModuleGraph` in `doc-diagrams`, from
 the `module-info.class` of the modules on its class path. A new module of the library is therefore also added as a
 dependency of `doc-diagrams`, or the build of the documentation fails and says which module is missing.
+
+Each diagram in this documentation is signed with the class its model is in, such as `DummyTransitions` for the card
+payment template, or the DOT file it is drawn in, and the commit checked out when the documentation was built, followed
+by `-dirty` if the working tree had changes. `doc-diagrams` asks git for the commit, so the documentation is built in a
+clone of the repository.
 
 ## State diagrams of entity types
 

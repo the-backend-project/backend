@@ -39,12 +39,14 @@ public class EntityRelationshipDiagramFormatter {
   private final boolean compact;
   /// The entity types shown, or null for all but id and index entities
   private final Set<EntityType> only;
+  /// The line under the diagram, or null for none
+  private final Signature signature;
 
   /// @param name the name of the model, used for the names of the files the diagram is written to
   /// @param entityTypes the entity types given to the state machine, which with those their transitions trigger events
   ///                     on are the entities of the diagram
   public EntityRelationshipDiagramFormatter(String name, List<? extends EntityType> entityTypes) {
-    this(name, EntityType.reachable(entityTypes), false, null);
+    this(name, EntityType.reachable(entityTypes), false, null, null);
   }
 
 
@@ -52,24 +54,32 @@ public class EntityRelationshipDiagramFormatter {
       String name,
       List<EntityType> entityTypes,
       boolean compact,
-      Set<EntityType> only
+      Set<EntityType> only,
+      Signature signature
   ) {
     this.name = name;
     this.entityTypes = entityTypes;
     this.compact = compact;
     this.only = only;
+    this.signature = signature;
   }
 
   /// This formatter without the event types of the entities, for models with many entities or event types. The event
   /// types involved in the triggers are still shown on the relations.
   public EntityRelationshipDiagramFormatter compact() {
-    return new EntityRelationshipDiagramFormatter(name, entityTypes, true, only);
+    return new EntityRelationshipDiagramFormatter(name, entityTypes, true, only, signature);
   }
 
   /// This formatter with only the entity types, and the relations between them, e.g. those of the domain, without the
   /// inbox and outbox requests, which relate to most of them
   public EntityRelationshipDiagramFormatter only(EntityType... entityTypes) {
-    return new EntityRelationshipDiagramFormatter(name, this.entityTypes, compact, Set.of(entityTypes));
+    return new EntityRelationshipDiagramFormatter(name, this.entityTypes, compact, Set.of(entityTypes), signature);
+  }
+
+  /// This formatter with `generated from <source>@<revision>` under the diagram, on the right, e.g. the class the
+  /// entity types are given to the state machine in and the commit of the code
+  public EntityRelationshipDiagramFormatter generatedFrom(String source, String revision) {
+    return new EntityRelationshipDiagramFormatter(name, entityTypes, compact, only, new Signature(source, revision));
   }
 
   public File formatToFile(String directory) throws IOException {
@@ -113,7 +123,7 @@ public class EntityRelationshipDiagramFormatter {
     entities.sort(comparing(EntityType::name));
     Map<EntityType, String> aliases = new LinkedHashMap<>();
     entities.forEach(entity -> aliases.put(entity, "E" + (aliases.size() + 1)));
-    return String.format(
+    return Signature.addTo(String.format(
         """
         @startuml
         skinparam backgroundColor transparent
@@ -135,7 +145,7 @@ public class EntityRelationshipDiagramFormatter {
         mergeParallelRelations(relations).stream()
             .map(r -> String.format("%s --> %s : %s\n", aliases.get(r.from()), aliases.get(r.to()), r.label()))
             .collect(joining())
-    );
+    ), signature);
   }
 
   private void collect(

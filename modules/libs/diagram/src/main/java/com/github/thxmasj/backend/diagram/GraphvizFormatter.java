@@ -17,10 +17,23 @@ import java.util.stream.Stream;
 public final class GraphvizFormatter {
 
   private final List<String> sources;
+  /// The line under the diagrams, or null for none
+  private final Signature signature;
 
   /// The diagram of the source, with the diagrams of the others, such as a legend, under it in the same image
   public GraphvizFormatter(String source, String... below) {
-    this.sources = Stream.concat(Stream.of(source), Stream.of(below)).toList();
+    this(Stream.concat(Stream.of(source), Stream.of(below)).toList(), null);
+  }
+
+  private GraphvizFormatter(List<String> sources, Signature signature) {
+    this.sources = sources;
+    this.signature = signature;
+  }
+
+  /// This formatter with `generated from <source>@<revision>` under the diagrams, on the right, e.g. the file the
+  /// diagram is drawn in and the commit of the code
+  public GraphvizFormatter generatedFrom(String source, String revision) {
+    return new GraphvizFormatter(sources, new Signature(source, revision));
   }
 
   /// Renders the diagram into the SVG file, and returns it
@@ -28,16 +41,21 @@ public final class GraphvizFormatter {
     var svgs = new ArrayList<String>();
     for (var source : sources)
       svgs.add(render(source));
-    var svg = svgs.size() == 1 ? svgs.getFirst() : stack(svgs);
+    if (signature != null)
+      svgs.add(render(signature.dot()));
+    var svg = svgs.size() == 1 ? svgs.getFirst() : stack(svgs, signature != null);
     Files.writeString(file.toPath(), DiagramColours.addGraphvizStyle(svg));
     return file;
   }
 
   private static final Pattern SIZE = Pattern.compile("<svg width=\"([0-9.]+)pt\" height=\"([0-9.]+)pt\"");
 
-  /// The SVGs one under the other, left-aligned, each nested in an SVG of the size of all of them
-  private static String stack(List<String> svgs) {
-    var nested = new StringBuilder();
+  private record Nested(String root, double width, double height) {}
+
+  /// The SVGs one under the other, left-aligned, each nested in an SVG of the size of all of them. The last one is
+  /// right-aligned if it is the signature.
+  private static String stack(List<String> svgs, boolean signature) {
+    var parts = new ArrayList<Nested>();
     double width = 0, height = 0;
     for (int i = 0; i < svgs.size(); i++) {
       // Each SVG written by dot numbers its ids from the start, so they are prefixed to stay unique in the stack
@@ -46,11 +64,17 @@ public final class GraphvizFormatter {
       if (!size.lookingAt())
         throw new IllegalStateException("No size in the SVG written by dot");
       double w = Double.parseDouble(size.group(1)), h = Double.parseDouble(size.group(2));
-      // The nested SVG is sized in the points of the outer one, not in absolute units
-      nested.append("<svg x=\"0\" y=\"").append(height).append("\" width=\"").append(w).append("\" height=\"").append(h)
-          .append('"').append(root.substring(size.end())).append('\n');
+      parts.add(new Nested(root.substring(size.end()), w, h));
       width = Math.max(width, w);
-      height += h;
+    }
+    var nested = new StringBuilder();
+    for (int i = 0; i < parts.size(); i++) {
+      var part = parts.get(i);
+      double x = signature && i == parts.size() - 1 ? width - part.width() : 0;
+      // The nested SVG is sized in the points of the outer one, not in absolute units
+      nested.append("<svg x=\"").append(x).append("\" y=\"").append(height).append("\" width=\"").append(part.width())
+          .append("\" height=\"").append(part.height()).append('"').append(part.root()).append('\n');
+      height += part.height();
     }
     return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n"
         + "<svg width=\"" + width + "pt\" height=\"" + height + "pt\" viewBox=\"0 0 " + width + " " + height + "\" "

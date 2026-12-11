@@ -158,6 +158,14 @@ class SequenceDiagramFormatterTest {
   }
 
   @Test
+  void signedDiagramTellsWhatItIsGeneratedFrom() {
+    event(Placed);
+    assertThat(new SequenceDiagramFormatter(log()).generatedFrom("com.example.Orders", "1a2b3c4").format())
+        .contains("right footer generated from com.example.Orders@1a2b3c4\n@enduml");
+    assertThat(diagram()).doesNotContain("footer");
+  }
+
+  @Test
   void eventsArriveFromOutsideAndTheirTriggersAreMessagesToTheirEntityTypes() {
     event(Placed);
     assertThat(diagram()).contains(
