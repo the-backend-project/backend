@@ -21,7 +21,18 @@ import com.github.thxmasj.backend.identityprovider.Clients;
 import com.github.thxmasj.backend.identityprovider.Tokens;
 import com.github.thxmasj.backend.identityprovider.api.Config.BootstrapClient;
 import com.github.thxmasj.backend.identityprovider.api.ImportedClients.ImportedClient;
+import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JOSEObjectType;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.ECDSASigner;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.jwk.ECKey;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.oauth2.sdk.auth.PrivateKeyJWT;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
@@ -64,6 +75,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -378,7 +390,7 @@ public class IdentityProviderTest {
     assertThat(json(secretInBody).get("error").asString()).isEqualTo("invalid_request");
 
     assertThat(eventLog())
-        .contains("Clients must authenticate with HTTP Basic")
+        .contains("Clients must authenticate with one method only")
         .doesNotContain("s3cr3t-in-body")
         .doesNotContain(basic("refused-client", "s3cr3t-in-header").substring("Basic ".length()));
   }
@@ -492,7 +504,7 @@ public class IdentityProviderTest {
   @Test
   public void whenRegisteringWithInvalidTokenThenUnauthorized() throws Exception {
     String forged = new Keys(Keys.generate(), issuer, null, Clock.systemUTC()).sign(new Tokens.IssuedToken(
-        UUID.randomUUID().toString(), adminId, adminId, Clients.RegistrationScope, Instant.now().getEpochSecond(), Instant.now().getEpochSecond() + 300
+        UUID.randomUUID().toString(), adminId, adminId, Clients.RegistrationScope, Instant.now().getEpochSecond(), Instant.now().getEpochSecond() + 300, null
     ));
     var response = post("/clients", Map.of("Content-Type", "application/json", "Authorization", "Bearer " + forged), "{\"client_id\":\"x\",\"scope\":\"a\"}");
     assertThat(response.statusCode()).isEqualTo(401);
@@ -532,6 +544,199 @@ public class IdentityProviderTest {
     assertThat(metadata.get("issuer").asString()).isEqualTo(issuer.toString());
     assertThat(metadata.get("token_endpoint").asString()).isEqualTo(issuer + "/token");
     assertThat(metadata.get("jwks_uri").asString()).isEqualTo(issuer + "/.well-known/jwks.json");
+    assertThat(metadata.get("token_endpoint_auth_methods_supported").toString()).isEqualTo("[\"client_secret_basic\",\"private_key_jwt\"]");
+    assertThat(metadata.get("token_endpoint_auth_signing_alg_values_supported").toString()).isEqualTo("[\"RS256\",\"PS256\",\"ES256\"]");
+  }
+
+  // Clients authenticating with private_key_jwt
+
+  @Test
+  public void whenClientRegisteredWithPrivateKeyJwtThenItGetsTokensWithAssertionsAndHasNoSecret() throws Exception {
+    RSAKey key = rsaKey();
+    HttpResponse<String> response = registerPrivateKeyJwt("signer", "a b", key, Map.of());
+    JsonNode body = json(response);
+    assertThat(body.get("token_endpoint_auth_method").asString()).isEqualTo("private_key_jwt");
+    assertThat(body.has("client_secret")).isFalse();
+    assertThat(body.has("client_secret_expires_at")).isFalse();
+    assertThat(JWKSet.parse(body.get("jwks").toString()).getKeys()).singleElement().satisfies(k -> {
+      assertThat(k.isPrivate()).isFalse();
+      assertThat(k.getKeyID()).isEqualTo(key.getKeyID());
+    });
+
+    HttpResponse<String> token = assertedToken(assertion("signer", key, JWSAlgorithm.RS256, issuer + "/token", 60), "grant_type=client_credentials&scope=b");
+
+    assertThat(token.statusCode()).as(token.body()).isEqualTo(200);
+    JWTClaimsSet claims = claims(json(token));
+    assertThat(claims.getSubject()).isEqualTo("signer");
+    assertThat(claims.getStringClaim("client_id")).isEqualTo("signer");
+    assertThat(claims.getStringClaim("scope")).isEqualTo("b");
+  }
+
+  @Test
+  public void whenAssertionIsSignedWithPs256OrEs256ThenItAuthenticates() throws Exception {
+    RSAKey rsa = rsaKey();
+    registerPrivateKeyJwt("pss-signer", "a", rsa, Map.of());
+    assertThat(assertedToken(assertion("pss-signer", rsa, JWSAlgorithm.PS256, issuer.toString(), 60), "grant_type=client_credentials").statusCode()).isEqualTo(200);
+
+    ECKey ec = new ECKeyGenerator(Curve.P_256).keyIDFromThumbprint(true).generate();
+    registerPrivateKeyJwt("ec-signer", "a", ec, Map.of());
+    assertThat(assertedToken(assertion("ec-signer", ec, JWSAlgorithm.ES256, issuer.toString(), 60), "grant_type=client_credentials").statusCode()).isEqualTo(200);
+  }
+
+  @Test
+  public void whenAssertionIsMadeByNimbusThenItAuthenticates() throws Exception {
+    RSAKey key = rsaKey();
+    registerPrivateKeyJwt("nimbus-signer", "a", key, Map.of());
+    var authentication = new PrivateKeyJWT(new ClientID("nimbus-signer"), uri("/token"), JWSAlgorithm.RS256, key.toRSAPrivateKey(), key.getKeyID(), null);
+    var request = new TokenRequest.Builder(uri("/token"), authentication, new com.nimbusds.oauth2.sdk.ClientCredentialsGrant()).build().toHTTPRequest();
+
+    var response = request.send();
+
+    assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(200);
+  }
+
+  /// An assertion can be used once: one used again is refused as a failed client authentication, RFC 7523 section 3
+  @Test
+  public void whenAssertionIsUsedAgainThenInvalidClient() throws Exception {
+    RSAKey key = rsaKey();
+    registerPrivateKeyJwt("once", "a", key, Map.of());
+    String assertion = assertion("once", key, JWSAlgorithm.RS256, issuer.toString(), 60);
+
+    assertThat(assertedToken(assertion, "grant_type=client_credentials").statusCode()).isEqualTo(200);
+    assertAssertionRefused(assertedToken(assertion, "grant_type=client_credentials"));
+
+    // The assertion is masked in the request stored
+    assertThat(eventLog()).doesNotContain(assertion);
+  }
+
+  @Test
+  public void whenAssertionIsInvalidThenInvalidClientWhateverIsWrong() throws Exception {
+    RSAKey key = rsaKey();
+    registerPrivateKeyJwt("strict-signer", "a", key, Map.of());
+    Instant now = Instant.now();
+    var valid = assertionClaims("strict-signer", issuer.toString(), now.plusSeconds(60));
+
+    // Signed with another key, for another audience, expired, valid too long, valid only later, without a jti, by
+    // another client than its subject
+    assertAssertionRefused(assertedToken(signed(rsaKey(), JWSAlgorithm.RS256, valid.build()), "grant_type=client_credentials"));
+    assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, valid.audience("https://elsewhere.example.com").build()), "grant_type=client_credentials"));
+    assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, assertionClaims("strict-signer", issuer.toString(), now.minusSeconds(30)).build()), "grant_type=client_credentials"));
+    assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, assertionClaims("strict-signer", issuer.toString(), now.plusSeconds(600)).build()), "grant_type=client_credentials"));
+    assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, assertionClaims("strict-signer", issuer.toString(), now.plusSeconds(60)).notBeforeTime(Date.from(now.plusSeconds(50))).build()), "grant_type=client_credentials"));
+    assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, assertionClaims("strict-signer", issuer.toString(), now.plusSeconds(60)).jwtID(null).build()), "grant_type=client_credentials"));
+    assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, assertionClaims("strict-signer", issuer.toString(), now.plusSeconds(60)).subject("signer").build()), "grant_type=client_credentials"));
+    // An HMAC signed with the public key as its secret, which only a verifier of the algorithm of the JWT accepts
+    var hmac = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), valid.audience(issuer.toString()).build());
+    hmac.sign(new MACSigner(Secrets.hash(key.toPublicJWK().toJSONString()) + Secrets.hash("padding")));
+    assertAssertionRefused(assertedToken(hmac.serialize(), "grant_type=client_credentials"));
+    // Not a JWT at all
+    assertAssertionRefused(assertedToken("not-a-jwt", "grant_type=client_credentials"));
+    // Of another type
+    var wrongType = post("/token", Map.of("Content-Type", "application/x-www-form-urlencoded"),
+        "grant_type=client_credentials&client_assertion_type=urn%3Aexample&client_assertion=" + assertion("strict-signer", key, JWSAlgorithm.RS256, issuer.toString(), 60));
+    assertThat(wrongType.statusCode()).isEqualTo(400);
+    assertThat(json(wrongType).get("error").asString()).isEqualTo("invalid_request");
+  }
+
+  /// A client authenticates with the method it is registered with only
+  @Test
+  public void whenClientAuthenticatesWithAnotherMethodThanItsOwnThenInvalidClient() throws Exception {
+    RSAKey key = rsaKey();
+    registerPrivateKeyJwt("keyed", "a", key, Map.of());
+    String secret = register("secretive", "a");
+
+    assertInvalidClient(token("keyed", "any-secret", "grant_type=client_credentials"));
+    assertInvalidClient(token("keyed", "", "grant_type=client_credentials"));
+    assertAssertionRefused(assertedToken(assertion("secretive", key, JWSAlgorithm.RS256, issuer.toString(), 60), "grant_type=client_credentials"));
+    // Both at once are an invalid request, RFC 6749 section 2.3
+    var both = post(
+        "/token",
+        Map.of("Content-Type", "application/x-www-form-urlencoded", "Authorization", basic("secretive", secret)),
+        "grant_type=client_credentials&client_assertion_type=" + URLEncoder.encode(ClientAssertions.Type, UTF_8) + "&client_assertion=" + assertion("keyed", key, JWSAlgorithm.RS256, issuer.toString(), 60)
+    );
+    assertThat(both.statusCode()).isEqualTo(400);
+    assertThat(json(both).get("error").asString()).isEqualTo("invalid_request");
+  }
+
+  @Test
+  public void whenWebAppRedeemsCodeWithAssertionThenItGetsTokens() throws Exception {
+    RSAKey key = rsaKey();
+    var body = new LinkedHashMap<String, Object>();
+    body.put("client_id", "keyed-app");
+    body.put("grant_types", List.of("authorization_code"));
+    body.put("redirect_uris", List.of(appRedirectUri.toString()));
+    body.put("token_endpoint_auth_method", "private_key_jwt");
+    body.put("jwks", DataType.objectMapper.readTree(new JWKSet(key.toPublicJWK()).toString()));
+    HttpResponse<String> registered = post("/clients", Map.of("Content-Type", "application/json", "Authorization", "Bearer " + adminToken), DataType.objectMapper.writeValueAsString(body));
+    assertThat(registered.statusCode()).as(registered.body()).isEqualTo(201);
+    String code = signIn("keyed-app", "openid", null);
+    String form = "grant_type=authorization_code&code=" + code + "&redirect_uri=" + URLEncoder.encode(appRedirectUri.toString(), UTF_8);
+
+    // A wrong assertion doesn't use up the code
+    assertAssertionRefused(assertedToken(assertion("keyed-app", rsaKey(), JWSAlgorithm.RS256, issuer.toString(), 60), form));
+    String assertion = assertion("keyed-app", key, JWSAlgorithm.RS256, issuer.toString(), 60);
+    HttpResponse<String> response = assertedToken(assertion, form);
+
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+    assertThat(json(response).has("id_token")).isTrue();
+    // Nor can the assertion redeem another code
+    assertAssertionRefused(assertedToken(assertion, "grant_type=authorization_code&code=" + signIn("keyed-app", "openid", null) + "&redirect_uri=" + URLEncoder.encode(appRedirectUri.toString(), UTF_8)));
+  }
+
+  @Test
+  public void whenPrivateKeyJwtRegistrationIsInvalidThenBadRequest() throws Exception {
+    String publicKeys = new JWKSet(rsaKey().toPublicJWK()).toString();
+    String privateKeys = new JWKSet(rsaKey()).toString(false);
+    String smallKey = new JWKSet(new RSAKeyGenerator(1024, true).generate().toPublicJWK()).toString();
+    String twoKeysWithoutIds = new JWKSet(List.of(new RSAKeyGenerator(2048).generate().toPublicJWK(), new RSAKeyGenerator(2048).generate().toPublicJWK())).toString();
+    for (String invalid : List.of(
+        "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\"}",
+        "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + privateKeys + "}",
+        "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + smallKey + "}",
+        "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + twoKeysWithoutIds + "}",
+        "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":{\"keys\":[]}}",
+        "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks_uri\":\"https://client.example.com/jwks\"}",
+        "{\"client_id\":\"bad-keys\",\"jwks\":" + publicKeys + "}",
+        "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"client_secret_post\"}",
+        "{\"client_id\":\"bad-keys\",\"client_secret\":\"chosen\"}"
+    ))
+      assertThat(post("/clients", Map.of("Content-Type", "application/json", "Authorization", "Bearer " + adminToken), invalid).statusCode()).as(invalid).isEqualTo(400);
+  }
+
+  // Claims of clients
+
+  @Test
+  public void whenClientRegisteredWithClaimsThenTheyAreInItsAccessTokens() throws Exception {
+    var claims = new LinkedHashMap<String, Object>();
+    claims.put("country", "SE");
+    var organisation = new LinkedHashMap<String, Object>();
+    organisation.put("id", "123456789");
+    organisation.put("name", "Example AB");
+    claims.put("organisation", organisation);
+    claims.put("roles", List.of("reader"));
+    HttpResponse<String> response = registerPrivateKeyJwt("swedish", "a", rsaKey(), claims);
+    assertThat(json(response).get("claims").toString()).isEqualTo("{\"country\":\"SE\",\"organisation\":{\"id\":\"123456789\",\"name\":\"Example AB\"},\"roles\":[\"reader\"]}");
+    var body = Map.of("client_id", "norwegian", "scope", "a", "claims", Map.of("country", "NO"));
+    HttpResponse<String> registered = post("/clients", Map.of("Content-Type", "application/json", "Authorization", "Bearer " + adminToken), DataType.objectMapper.writeValueAsString(body));
+    assertThat(registered.statusCode()).as(registered.body()).isEqualTo(201);
+
+    JWTClaimsSet token = claims(json(token("norwegian", json(registered).get("client_secret").asString(), "grant_type=client_credentials")));
+
+    assertThat(token.getStringClaim("country")).isEqualTo("NO");
+    assertThat(token.getSubject()).isEqualTo("norwegian");
+  }
+
+  @Test
+  public void whenClaimsAreReservedOrNotAnObjectThenBadRequest() throws Exception {
+    for (String invalid : List.of(
+        "{\"client_id\":\"bad-claims\",\"claims\":{\"sub\":\"someone-else\"}}",
+        "{\"client_id\":\"bad-claims\",\"claims\":{\"scope\":\"admin\"}}",
+        "{\"client_id\":\"bad-claims\",\"claims\":{\"cnf\":{}}}",
+        "{\"client_id\":\"bad-claims\",\"claims\":{\"\":\"empty\"}}",
+        "{\"client_id\":\"bad-claims\",\"claims\":[\"country\"]}",
+        "{\"client_id\":\"bad-claims\",\"claims\":{\"long\":\"" + "x".repeat(Clients.maxClaimsLength) + "\"}}"
+    ))
+      assertThat(post("/clients", Map.of("Content-Type", "application/json", "Authorization", "Bearer " + adminToken), invalid).statusCode()).as(invalid).isEqualTo(400);
   }
 
   @Test
@@ -951,6 +1156,61 @@ public class IdentityProviderTest {
 
   private static JWTClaimsSet claims(JsonNode tokenResponse) throws ParseException {
     return SignedJWT.parse(tokenResponse.get("access_token").asString()).getJWTClaimsSet();
+  }
+
+  private static RSAKey rsaKey() throws JOSEException {
+    return new RSAKeyGenerator(2048).keyIDFromThumbprint(true).generate();
+  }
+
+  /// Registers a client of private_key_jwt with the public key of the key
+  private static HttpResponse<String> registerPrivateKeyJwt(String clientId, String scope, JWK key, Map<String, Object> claims) throws IOException, InterruptedException {
+    var body = new LinkedHashMap<String, Object>();
+    body.put("client_id", clientId);
+    body.put("scope", scope);
+    body.put("token_endpoint_auth_method", "private_key_jwt");
+    body.put("jwks", DataType.objectMapper.readTree(new JWKSet(key.toPublicJWK()).toString()));
+    if (!claims.isEmpty())
+      body.put("claims", claims);
+    HttpResponse<String> response = post("/clients", Map.of("Content-Type", "application/json", "Authorization", "Bearer " + adminToken), DataType.objectMapper.writeValueAsString(body));
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
+    return response;
+  }
+
+  private static JWTClaimsSet.Builder assertionClaims(String clientId, String audience, Instant expiry) {
+    return new JWTClaimsSet.Builder()
+        .issuer(clientId)
+        .subject(clientId)
+        .audience(audience)
+        .jwtID(UUID.randomUUID().toString())
+        .issueTime(new Date())
+        .expirationTime(Date.from(expiry));
+  }
+
+  /// A client assertion of the client, signed with the key, valid for the seconds
+  private static String assertion(String clientId, JWK key, JWSAlgorithm algorithm, String audience, int seconds) throws JOSEException {
+    return signed(key, algorithm, assertionClaims(clientId, audience, Instant.now().plusSeconds(seconds)).build());
+  }
+
+  private static String signed(JWK key, JWSAlgorithm algorithm, JWTClaimsSet claims) throws JOSEException {
+    var jwt = new SignedJWT(new JWSHeader.Builder(algorithm).keyID(key.getKeyID()).build(), claims);
+    jwt.sign(key instanceof ECKey ec ? new ECDSASigner(ec) : new RSASSASigner((RSAKey) key));
+    return jwt.serialize();
+  }
+
+  private static HttpResponse<String> assertedToken(String assertion, String form) throws IOException, InterruptedException {
+    return post(
+        "/token",
+        Map.of("Content-Type", "application/x-www-form-urlencoded"),
+        form + "&client_assertion_type=" + URLEncoder.encode(ClientAssertions.Type, UTF_8) + "&client_assertion=" + URLEncoder.encode(assertion, UTF_8)
+    );
+  }
+
+  /// A refused client assertion is a failed client authentication, without the challenge of HTTP Basic if it is of a
+  /// client, as the client didn't authenticate by the Authorization header
+  private static void assertAssertionRefused(HttpResponse<String> response) {
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(401);
+    assertThat(json(response).get("error").asString()).isEqualTo("invalid_client");
+    assertThat(json(response).get("error_description").asString()).isEqualTo("Client authentication failed");
   }
 
   private static HttpResponse<String> token(String clientId, String secret, String form) throws IOException, InterruptedException {

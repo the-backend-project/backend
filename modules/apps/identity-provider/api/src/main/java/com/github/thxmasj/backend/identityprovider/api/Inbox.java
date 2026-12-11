@@ -38,6 +38,7 @@ import com.github.thxmasj.backend.identityprovider.Tokens;
 import com.github.thxmasj.backend.identityprovider.UpstreamSignIn;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -303,7 +304,8 @@ public interface Inbox {
   }
 
   /// A registration request, e.g. `{"client_id": "orders", "scope": "orders:read orders:write"}`, with an optional
-  /// `subject` for the `sub` of the client's tokens. A client without `scope` has no scopes.
+  /// `subject` for the `sub` of the client's tokens. A client without `scope` has no scopes. A client of
+  /// `private_key_jwt` registers its public keys, `jwks`, and gets no secret.
   ///
   /// @param registeredBy the client id of the client registering the client
   /// @param secretHash   the hash of the secret of the client
@@ -314,8 +316,8 @@ public interface Inbox {
     return registration.isInvalid() ? registration : valid(registration.validValue().registeredBy(registeredBy));
   }
 
-  /// A registration of the request's body, with the hash of the secret generated for the client, on behalf of no client
-  /// yet
+  /// A registration of the request's body, with the hash of the secret generated for the client unless it
+  /// authenticates with `private_key_jwt`, on behalf of no client yet
   static Validated<Registration> registration(HttpRequest<byte[]> request, String secretHash) {
     if (secretHash == null)
       return invalid("Unauthenticated");
@@ -348,14 +350,48 @@ public interface Inbox {
     String invalidGrant = Clients.invalidGrant(grantTypes, redirectUris);
     if (invalidGrant != null)
       return invalid(invalidGrant);
+    JsonNode method = body.get("token_endpoint_auth_method");
+    if (method != null && (!method.isString() || !Clients.tokenEndpointAuthMethods.contains(method.asString())))
+      return invalid("token_endpoint_auth_method must be one of " + String.join(", ", Clients.tokenEndpointAuthMethods));
+    boolean privateKeyJwt = method != null && method.asString().equals(Clients.PrivateKeyJwt);
+    // The identity provider doesn't fetch the keys of clients, so that it makes no requests to URLs clients choose
+    if (body.has("jwks_uri"))
+      return invalid("jwks_uri is not supported: register the public keys with jwks");
+    JsonNode jwks = body.get("jwks");
+    String publicKeys = null;
+    if (privateKeyJwt) {
+      if (jwks == null || !jwks.isObject() || (publicKeys = Clients.publicKeys(jwks.toString())) == null)
+        return invalid("jwks must be a JWK set of at most 10 public RSA keys of at least 2048 bits or EC keys of the curve P-256, with unique key ids, for private_key_jwt");
+    } else if (jwks != null) {
+      return invalid("jwks are only for the token_endpoint_auth_method private_key_jwt");
+    }
+    // A client of private_key_jwt has no secret, and one with a secret no keys
+    if (body.has("client_secret"))
+      return invalid("client_secret can't be registered: a secret is generated for a client of client_secret_basic");
+    JsonNode claims = body.get("claims");
+    Map<String, Object> claimValues = Map.of();
+    if (claims != null) {
+      if (!claims.isObject())
+        return invalid("claims must be a JSON object");
+      var values = new LinkedHashMap<String, Object>();
+      for (Map.Entry<String, JsonNode> claim : claims.properties())
+        values.put(claim.getKey(), DataType.objectMapper.treeToValue(claim.getValue(), Object.class));
+      claimValues = values;
+      String invalidClaims = Clients.invalidClaims(claimValues, claims.toString().length());
+      if (invalidClaims != null)
+        return invalid(invalidClaims);
+    }
     return valid(new Registration(
         clientId.asString(),
         subject != null ? subject.asString() : null,
-        secretHash,
+        privateKeyJwt ? null : secretHash,
         scope != null ? Scopes.parse(scope.asString()) : List.of(),
         null,
         grantTypes,
-        redirectUris
+        redirectUris,
+        privateKeyJwt ? Clients.PrivateKeyJwt : Clients.ClientSecretBasic,
+        publicKeys,
+        claimValues
     ));
   }
 
