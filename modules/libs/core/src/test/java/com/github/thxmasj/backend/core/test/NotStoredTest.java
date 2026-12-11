@@ -94,9 +94,10 @@ public class NotStoredTest {
   static Action<String> courier = new Action<>() {
     @Override public String name() {return "Courier";}
     @Override public Duration timeout() {return Duration.ofSeconds(1);}
-    @Override public Mono<InputEvent<?>> execute(String data) {
+    @Override public Mono<InputEvent<?>> execute(String data, Duration timeLeft) {
       return Mono.delay(Duration.ofMillis(100)).<InputEvent<?>>map(_ -> new InputEvent<>(DeliveryArrived, null));
     }
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(DeliveryArrived, null);}
   };
 
   /// A visit, which is not stored, waits for a delivery, which is
@@ -131,9 +132,10 @@ public class NotStoredTest {
   static Action<String> lockerCheck = new Action<>() {
     @Override public String name() {return "Locker check";}
     @Override public Duration timeout() {return Duration.ofSeconds(1);}
-    @Override public Mono<InputEvent<?>> execute(String data) {
+    @Override public Mono<InputEvent<?>> execute(String data, Duration timeLeft) {
       return Mono.<InputEvent<?>>just(new InputEvent<>(LockerChecked, null));
     }
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(LockerChecked, null);}
   };
   /// A locker opened with a code, which arms itself in the same transaction, with an action whose result is taken in a
   /// later transaction, which reads the code

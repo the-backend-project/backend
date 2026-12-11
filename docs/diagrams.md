@@ -118,9 +118,12 @@ That is all the logs tell. What they can't tell is deduced from the entity types
   response goes back to the routing. Entity types which are stored are not deduced from, as their logs can be given.
 - The state machine gives the outcome of an action, such as the response to an outbox request, back to the entity which
   ran it, in a transaction of its own, but which event that is isn't declared. An event no transition of the entity
-  types triggers, neither at once, conditionally nor delayed, can only be the outcome of an action or be given from
-  outside. It is taken to be the outcome of the action of the latest earlier transaction of its entity whose outcome
-  isn't found yet.
+  types triggers, neither at once nor conditionally, can only be the outcome of an action, be given from outside, or be
+  fired by a delayed trigger. It is taken to be the outcome of the action of the latest earlier transaction of its
+  entity whose outcome isn't found yet, if there is one. An action may give the event a delayed trigger gives, as an
+  outbox request gives `TimeoutExpired` when its timeout passes, and the two can't be told apart, so such an event is
+  drawn as the outcome of the action also when the delayed trigger fired it, e.g. as the instance running the action
+  stopped.
 
 The logs don't hold the data the choices of a transition depend on, so where several choices lead to the same event, the
 replay can't tell which was taken. The state machine refuses entity types whose choices leading to the same event

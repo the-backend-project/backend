@@ -63,17 +63,19 @@ public class RetryTest {
   static Action<UUID> reporting = new Action<>() {
     @Override public String name() {return "Reporting";}
     @Override public Duration timeout() {return Duration.ofSeconds(1);}
-    @Override public Mono<InputEvent<?>> execute(UUID tallyId) {
+    @Override public Mono<InputEvent<?>> execute(UUID tallyId, Duration timeLeft) {
       return Mono.just(new InputEvent<>(CountReported, tallyId));
     }
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(CountReported, null);}
   };
 
   static Action<UUID> indexing = new Action<>() {
     @Override public String name() {return "Indexing";}
     @Override public Duration timeout() {return Duration.ofSeconds(1);}
-    @Override public Mono<InputEvent<?>> execute(UUID counterId) {
+    @Override public Mono<InputEvent<?>> execute(UUID counterId, Duration timeLeft) {
       return Mono.just(new InputEvent<>(CountIndexed, counterId));
     }
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(CountIndexed, null);}
   };
 
   static EntityType Counter = EntityType.of("Counter", UUID.fromString("3f7b9d1e-5a2c-4c8e-b0f4-6e8a0c2d4f26"), RetryTest::counterTransitions);

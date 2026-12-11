@@ -33,6 +33,8 @@ public class CallerGoneTest {
   static EventType<Void, Void> Switched = EventType.of("Switched", UUID.fromString("3e5a7c9e-1b3d-4f5a-8c7e-9f1b3d5f7a61"));
   /// Its data is the id of the lamp
   static EventType<UUID, UUID> Lit = EventType.of("Lit", UUID.fromString("4f6b8d0f-2c4e-4a6b-9d8f-0a2c4e6a8b72"), DataType.uuid());
+  /// The outcome of the action of the outcome's transition
+  static EventType<Void, Void> Reported = EventType.of("Reported", UUID.fromString("6b8d0f2b-4e6a-4c8d-9f0b-2c4e6a8c0d94"));
 
   /// The lamps whose outcome's action was run
   static final Map<UUID, CompletableFuture<Void>> reported = new ConcurrentHashMap<>();
@@ -41,19 +43,21 @@ public class CallerGoneTest {
   static Action<UUID> switching = new Action<>() {
     @Override public String name() {return "Switching";}
     @Override public Duration timeout() {return Duration.ofSeconds(10);}
-    @Override public Mono<InputEvent<?>> execute(UUID lampId) {
+    @Override public Mono<InputEvent<?>> execute(UUID lampId, Duration timeLeft) {
       return Mono.delay(Duration.ofMillis(300)).thenReturn(new InputEvent<>(Lit, lampId));
     }
+    @Override public InputEvent<?> failed(Throwable failure) {throw new IllegalStateException("Not switched", failure);}
   };
 
   /// The action of the outcome's transition
   static Action<UUID> reporting = new Action<>() {
     @Override public String name() {return "Reporting";}
-    @Override public Duration timeout() {return Duration.ZERO;}
-    @Override public Mono<InputEvent<?>> execute(UUID lampId) {
+    @Override public Duration timeout() {return Duration.ofSeconds(10);}
+    @Override public Mono<InputEvent<?>> execute(UUID lampId, Duration timeLeft) {
       reported.computeIfAbsent(lampId, _ -> new CompletableFuture<>()).complete(null);
-      return Mono.empty();
+      return Mono.just(new InputEvent<>(Reported, null));
     }
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(Reported, null);}
   };
 
   static EntityType Lamp = EntityType.of("Lamp", UUID.fromString("5a7c9e1a-3d5f-4b7c-8e9a-1b3d5f7b9c83"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
@@ -69,7 +73,7 @@ public class CallerGoneTest {
               .trigger(reporting).with(lampId -> lampId)
               .output(d -> d)
       ),
-      States.Lit, List.of()
+      States.Lit, List.of(onEvent(Reported).toSelf().output())
   ));
 
   @Test

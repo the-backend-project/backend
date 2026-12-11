@@ -15,7 +15,7 @@ public class AccessTokenSupplierTest {
   @Test
   public void schedulerThreadDoesNotKeepJvmAliveAndStopsOnClose() throws Exception {
     var fetchThread = new CompletableFuture<Thread>();
-    HttpClient unreachable = _ -> {
+    HttpClient unreachable = (_, _) -> {
       fetchThread.complete(Thread.currentThread());
       return Mono.error(new ConnectException("Connection refused"));
     };

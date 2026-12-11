@@ -12,7 +12,11 @@ import static com.github.thxmasj.backend.http.outbox.AtMostOnce.States.Intermedi
 import static com.github.thxmasj.backend.http.outbox.AtMostOnce.States.RolledBack;
 import static com.github.thxmasj.backend.http.outbox.AtMostOnce.States.Unknown;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionDropped;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.NoAccessToken;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionFailed;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.ExchangeFailed;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.NotSentInTime;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.SendNotScheduled;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ResponseReceived;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
 import static com.github.thxmasj.backend.http.outbox.HttpOutboxRequest.toHttpRequest;
@@ -21,6 +25,7 @@ import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
+import com.github.thxmasj.backend.core.Severity;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.TransitionModel;
 import com.github.thxmasj.backend.core.TransitionModelBuilder.TransitionContext;
@@ -74,7 +79,7 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
 
   /// The callbacks of the outcomes of a request, events triggered on the entity of the process which dispatched it
   record Callbacks<T1, T2, T3, T4, T5, T6, T7, RS>(
-      Callback<EntityType, T1> onPeerUnavailable,
+      Callback<EntityType, T1> onNotSent,
       Callback<EntityType, T2> onMissingResponse,
       Callback<HttpResponse<RS>, T3> onSuccess,
       Callback<HttpResponse<RS>, T4> onFailure,
@@ -362,15 +367,42 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                     .on(rollbackOnUnknownOutbox)
                     .identifiedBy(newEntityId())
                     .output() : null,
-            shape.callbacks().onPeerUnavailable() != null ?
-                onEvent(ConnectionFailed).to(Failed)
+            shape.callbacks().onNotSent() != null ?
+                onEvent(ConnectionFailed).to(Failed).severity(Severity.Warning)
                     .assemble(c -> c.log().entityType())
-                    .trigger(shape.callbacks().onPeerUnavailable().eventType())
-                    .with(shape.callbacks().onPeerUnavailable().dataAdapter())
+                    .trigger(shape.callbacks().onNotSent().eventType())
+                    .with(shape.callbacks().onNotSent().dataAdapter())
                     .on(shape.processType())
                     .identifiedBy(entityIdFromSession())
                     .output() :
-                onEvent(ConnectionFailed).to(Failed).output(),
+                onEvent(ConnectionFailed).to(Failed).severity(Severity.Warning).output(),
+            shape.callbacks().onNotSent() != null ?
+                onEvent(NotSentInTime).to(Failed).severity(Severity.Warning)
+                    .assemble(c -> tuple(c.log().entityType(), shape.dispatched(c.log()).t2()))
+                    .trigger(shape.callbacks().onNotSent().eventType())
+                    .with(d -> shape.callbacks().onNotSent().dataAdapter().apply(d.t1()))
+                    .on(shape.processType())
+                    .identifiedBy(d -> entityId(d.t2()))
+                    .output() :
+                onEvent(NotSentInTime).to(Failed).severity(Severity.Warning).output(),
+            shape.callbacks().onNotSent() != null ?
+                onEvent(SendNotScheduled).to(Failed).severity(Severity.Warning)
+                    .assemble(c -> tuple(c.log().entityType(), shape.dispatched(c.log()).t2()))
+                    .trigger(shape.callbacks().onNotSent().eventType())
+                    .with(d -> shape.callbacks().onNotSent().dataAdapter().apply(d.t1()))
+                    .on(shape.processType())
+                    .identifiedBy(d -> entityId(d.t2()))
+                    .output() :
+                onEvent(SendNotScheduled).to(Failed).severity(Severity.Warning).output(),
+            shape.callbacks().onNotSent() != null ?
+                onEvent(NoAccessToken).to(Failed).severity(Severity.Warning)
+                    .assemble(c -> tuple(c.log().entityType(), shape.dispatched(c.log()).t2()))
+                    .trigger(shape.callbacks().onNotSent().eventType())
+                    .with(d -> shape.callbacks().onNotSent().dataAdapter().apply(d.t1()))
+                    .on(shape.processType())
+                    .identifiedBy(d -> entityId(d.t2()))
+                    .output() :
+                onEvent(NoAccessToken).to(Failed).severity(Severity.Warning).output(),
             shape.callbacks().onMissingResponse() != null ?
                 onEvent(ConnectionDropped).to(Unknown)
                     .assemble(c -> c.log().entityType())
@@ -380,6 +412,15 @@ public final class AtMostOnce<RQ, RRQ> implements HttpOutboxRequest<RQ> {
                     .identifiedBy(entityIdFromSession())
                     .output() :
                 onEvent(ConnectionDropped).to(Unknown).output(),
+            shape.callbacks().onMissingResponse() != null ?
+                onEvent(ExchangeFailed).to(Unknown)
+                    .assemble(c -> tuple(c.log().entityType(), shape.dispatched(c.log()).t2()))
+                    .trigger(shape.callbacks().onMissingResponse().eventType())
+                    .with(d -> shape.callbacks().onMissingResponse().dataAdapter().apply(d.t1()))
+                    .on(shape.processType())
+                    .identifiedBy(d -> entityId(d.t2()))
+                    .output() :
+                onEvent(ExchangeFailed).to(Unknown).output(),
             shape.callbacks().onMissingResponse() != null ?
                 onEvent(TimeoutExpired).to(Unknown)
                     .assemble(c -> tuple(c.log().entityType(), shape.dispatched(c.log()).t2()))

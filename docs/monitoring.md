@@ -71,6 +71,7 @@ These transitions have a severity of their own:
 | Model                                      | Events                                                    | Severity  |
 |--------------------------------------------|-----------------------------------------------------------|-----------|
 | `AtLeastOnce` [outbox requests](http-outbox.md#atleastonce) | The events leading to `Dead`: the attempts are exhausted, or the request is rejected permanently | `Error` |
+| `AtMostOnce` [outbox requests](http-outbox.md#atmostonce) | The events of a request not sent: `Connection failed`, `Not sent in time`, as the transaction dispatching the request took longer than the inflight timeout, `Send not scheduled`, as the instance is overloaded or shutting down, and `No access token` | `Warning` |
 | Inbox requests of the [HTTP inbox](http-inbox.md) | `Failed request completed`, which responds 500 Internal Server Error | `Error` |
 | `Token request` of the [identity provider](identity-provider.md) | `Token refused`, as many of them may be an attempt to guess a secret | `Warning` |
 | `Authorization` of the [identity provider](identity-provider.md) | `Authorization refused`, for an unknown client or redirect URI, and `User authentication failed` | `Warning` |
@@ -102,6 +103,7 @@ Every accepted event is a line of JSON, here an outbox request which is given up
 | `eventNumber`   | The number of the event in the event log of the entity, left out for an event not stored |
 | `stored`        | `false` for an event which is [not stored](entities.md#events-and-entities-not-stored), and left out otherwise |
 | `eventType`     | The name of the event type                                                      |
+| `action`        | The name of the action, on the line of an action which gave no outcome which was stored |
 | `correlationId` | The correlation id of what led to the event, e.g. of the request to the [HTTP inbox](http-inbox.md) |
 
 * **The data of the events is not written**, as it may be sensitive. The event log has it, and the entity type,
@@ -118,6 +120,13 @@ Every accepted event is a line of JSON, here an outbox request which is given up
   one who triggered the event. The line has the entity type, entity id, event type and correlation id of the
   transition the exception was thrown in, also when that one was triggered by another, but no `eventNumber`, as no
   event was stored. The message ends with the exception, which may have data.
+* **An action which gave no outcome which was stored** is written as a line of severity `ERROR`: its `Action.failed`
+  threw or returned null, or the processing of its outcome failed, e.g. as the state of its entity rejected the outcome,
+  so its entity waits for an event which doesn't come, unless a delayed trigger moves it on (see
+  [actions](entities.md#processing-an-event)). The line has the entity type, entity id and correlation id, and the name
+  of the action in `action`, but no `eventType` or `eventNumber`, as no event was stored. The message ends with the
+  failure, which may have data, except for a rejected outcome, which is described as a rejected trigger is, without the
+  message of the rejection.
 * **A failure to process a delayed trigger** is written as a line of severity `ERROR` with only `time`, `severity`
   and `message`, as there is no event to tell about. The message is the failure as it is, which may have data, e.g.
   the parameters of a query which failed. The worker tries again. If the transition of the delayed event failed, it
@@ -176,7 +185,7 @@ Azure Monitor, with the corresponding severity there. A rule counts the lines of
 * **An alert is fired some minutes after its event:** the minutes Application Insights takes to collect the line,
   and then up to the period of the rule.
 * **A failure to process a delayed trigger fires the alert of `Error`** too, with `-` for its entity type and event
-  type.
+  type. So does an action which gave no outcome which was stored, with its entity type and `-` for its event type.
 
 The fired alerts are listed under **Monitor** > **Alerts** in the Azure portal, and on the Application Insights
 resource of the application. To have them sent by email as well, give the addresses, and deploy:
@@ -224,14 +233,13 @@ collected, so keep an eye on the size of the logs of an application with more th
 
 * **The alerts are only as good as the severities.** An event of a transition with no severity is `Info`, and raises
   nothing.
-* **Only events are monitored**, and failed transitions, failures to process a delayed trigger and rejected
-  triggers, the last as `INFO` lines, which raise nothing. Other failures
-  raise no alert ([#216](https://github.com/the-backend-project/backend/issues/216)). A request failing outside a
-  transition, e.g. as the database is unavailable, is answered with 500 by the HTTP inbox listener and is among the
-  `requests` of Application Insights. A failure of the work in the background, other than a failed transition, is in
-  the debug output at best: a conditional trigger failing to fire for another reason than a rejection, or an action
-  failing. The same goes for a delayed trigger
-  which can't be read from the database, e.g. as its event type is no longer in the code.
+* **Only events are monitored**, and failed transitions, actions which gave no outcome which was stored, failures to
+  process a delayed trigger and rejected triggers, the last as `INFO` lines, which raise nothing. Other failures raise
+  no alert ([#216](https://github.com/the-backend-project/backend/issues/216)). A request failing outside a transition,
+  e.g. as the database is unavailable, is answered with 500 by the HTTP inbox listener and is among the `requests` of
+  Application Insights. A failure of the work in the background, other than a failed transition or action, is in the
+  debug output at best, e.g. a conditional trigger failing to fire for another reason than a rejection. The same goes
+  for a delayed trigger which can't be read from the database, e.g. as its event type is no longer in the code.
 * **Background work stops when the app scales to zero**, see the [limitations](azure-functions.md#limitations) of
   the deployment. Its events, and their alerts, wait with it.
 * **Azure Monitor disables a rule which keeps failing.** The query of a rule

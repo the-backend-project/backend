@@ -37,10 +37,13 @@ import java.util.stream.Stream;
 ///
 /// The outcome of an action, such as the response to an outbox request forwarded, is given back to the entity which ran
 /// it, in a later transaction. Which event it is isn't declared, but an event which no transition of the entity types
-/// triggers, neither at once, conditionally nor delayed, can only be the outcome of an action or be given from outside.
-/// Such an event is taken to be the outcome of the first action of the latest earlier transaction of its entity whose
-/// outcome isn't found yet. The entity types are those of the logs, those given, and those their transitions trigger
-/// events on.
+/// triggers, neither at once nor conditionally, can only be the outcome of an action, be given from outside, or be
+/// fired by a delayed trigger. Such an event is taken to be the outcome of the first action of the latest earlier
+/// transaction of its entity whose outcome isn't found yet, if there is one. An action may give an event of the type of
+/// a delayed trigger, e.g. an outbox request's `TimeoutExpired` when its timeout passes, as the delayed trigger does if
+/// the instance running the action stopped. The two can't be told apart, so such an event is taken to be the outcome
+/// while an action of its entity has none yet, also when the delayed trigger fired it. The entity types are those of
+/// the logs, those given, and those their transitions trigger events on.
 ///
 /// A rollback takes the reverse transitions of the events it rolls back, latest first, whose triggers are those of the
 /// rollback. A rollback rolls back the effective events after the one it rolls back to, as
@@ -322,13 +325,13 @@ public final class Replay {
   }
 
   /// The types of the events the transitions of the entity types, and of those they trigger events on, trigger at once,
-  /// conditionally, delayed or when reversed
+  /// conditionally or when reversed, in the same transaction or by a condition, so never as the outcome of an action.
+  /// Not those they trigger delayed only, which an action may give as its outcome too.
   static Set<EventType<?, ?>> triggeredTypes(List<EntityType> entityTypes) {
     Set<EventType<?, ?>> types = new HashSet<>();
     for (EntityType entityType : EntityType.reachable(entityTypes)) {
       entityType.transitions().values().stream().flatMap(List::stream).flatMap(TransitionModel::paths).flatMap(List::stream).forEach(t -> {
         t.triggers().forEach(trigger -> types.add(trigger.eventType()));
-        types.addAll(t.delayedEventTypes());
         if (t.reverseModel() != null)
           t.reverseModel().triggers().forEach(trigger -> types.add(trigger.eventType()));
       });

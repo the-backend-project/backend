@@ -15,6 +15,11 @@ import static com.github.thxmasj.backend.core.Validated.valid;
 import static com.github.thxmasj.backend.http.HttpRequest.Method.POST;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.InvalidResponseReceived;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ResponseReceived;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.ExchangeFailed;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.NoAccessToken;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionFailed;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.NotSentInTime;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.SendNotScheduled;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -328,7 +333,7 @@ public class HttpOutboxTest {
         .responsePayloadType(DataType.string())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
         .processType(process)
-        .onPeerUnavailable(processFailed)
+        .onNotSent(processFailed)
         .onMissingResponse(processFailed)
         .onInvalidResponseRejection(processFailed)
         .onInvalidResponseUnknown(processFailed)
@@ -395,7 +400,7 @@ public class HttpOutboxTest {
         .responsePayloadType(DataType.string())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
         .processType(process)
-        .onPeerUnavailable(processFailed)
+        .onNotSent(processFailed)
         .onMissingResponse(processFailed)
         .onInvalidResponseRejection(processFailed)
         .onInvalidResponseUnknown(processFailed)
@@ -483,16 +488,124 @@ public class HttpOutboxTest {
 
   @Test
   public void missingResponseTransitionIdentifiesProcessEntity() {
+    missingResponseTransitionIdentifiesProcessEntity(TimeoutExpired);
+  }
+
+  /// A request which wasn't sent in time certainly wasn't sent, so it is Failed with the callback onNotSent, also when
+  /// the outcome is processed without the session of the dispatch
+  @Test
+  public void notSentInTimeTransitionIdentifiesProcessEntity() {
     var fixture = ProcessType.create();
+    transitionIdentifiesProcessEntity(NotSentInTime, AtMostOnce.States.Failed, fixture.processFailed(), fixture);
+  }
+
+  /// A request whose action couldn't be started certainly wasn't sent, so it is Failed with the callback onNotSent
+  @Test
+  public void sendNotScheduledTransitionIdentifiesProcessEntity() {
+    var fixture = ProcessType.create();
+    transitionIdentifiesProcessEntity(SendNotScheduled, AtMostOnce.States.Failed, fixture.processFailed(), fixture);
+  }
+
+  /// A request which wasn't sent as its connection failed, as the transaction dispatching it took too long, as its
+  /// action couldn't be started, or as no access token could be had for it, is a warning, unlike one which the receiver
+  /// rejected
+  @Test
+  public void notSentIsAWarning() {
+    var inFlight = ProcessType.create().exchange().transitions().get(AtMostOnce.States.InFlight);
+    for (var eventType : List.of(ConnectionFailed, NotSentInTime, SendNotScheduled, NoAccessToken))
+      assertEquals(
+          Severity.Warning,
+          inFlight.stream().filter(t -> t.eventType().equals(eventType)).findFirst().orElseThrow().severity(),
+          eventType::name
+      );
+  }
+
+  /// A request for which no access token could be had is as one which wasn't sent in time
+  @Test
+  public void noAccessTokenTransitionIdentifiesProcessEntity() {
+    var fixture = ProcessType.create();
+    transitionIdentifiesProcessEntity(NoAccessToken, AtMostOnce.States.Failed, fixture.processFailed(), fixture);
+  }
+
+  /// A failure of the exchange other than a timeout or a connection is handled as a timeout, as the request may have
+  /// been handled, also when the outcome is processed without the session of the dispatch
+  @Test
+  public void exchangeFailedTransitionIsAMissingResponseIdentifyingTheProcessEntity() {
+    missingResponseTransitionIdentifiesProcessEntity(ExchangeFailed);
+  }
+
+  /// An AtLeastOnce request whose exchange failed is retried, as one whose timeout expired
+  @Test
+  public void atLeastOnceExchangeFailedIsRetriedAsATimeout() {
+    assertHandledAlike(atLeastOnceInFlight(), ExchangeFailed, TimeoutExpired);
+  }
+
+  /// An AtLeastOnce request which wasn't sent in time, whose action couldn't be started, or for which no access token
+  /// could be had, is retried, as one whose connection failed
+  @Test
+  public void atLeastOnceRequestNotSentIsRetriedAsAFailedConnection() {
+    var inFlight = atLeastOnceInFlight();
+    assertHandledAlike(inFlight, NotSentInTime, ConnectionFailed);
+    assertHandledAlike(inFlight, SendNotScheduled, ConnectionFailed);
+    assertHandledAlike(inFlight, NoAccessToken, ConnectionFailed);
+  }
+
+  private static void assertHandledAlike(
+      List<TransitionModel<?, ?>> inFlight,
+      EventType<?, ?> eventType,
+      EventType<?, ?> asEventType
+  ) {
+    var transition = inFlight.stream().filter(t -> t.eventType().equals(eventType)).findFirst().orElseThrow();
+    var as = inFlight.stream().filter(t -> t.eventType().equals(asEventType)).findFirst().orElseThrow();
+    assertEquals(as.toState(), transition.toState());
+    assertEquals(
+        accepting(as).map(t -> t.toState()).toList(),
+        accepting(transition).map(t -> t.toState()).toList()
+    );
+  }
+
+  private static List<TransitionModel<?, ?>> atLeastOnceInFlight() {
+    AtLeastOnce<Void> alo = HttpOutboxRequest.atLeastOnce()
+        .requestPayloadType(DataType.none())
+        .responsePayloadType(DataType.none())
+        .repeatMessageCreator((_, o) -> o)
+        .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
+        .inflightTimeout(Duration.ofSeconds(7))
+        .processType(EntityType.of("Process", UUID.randomUUID(), Map::of))
+        .contentParser(_ -> valid(null))
+        .isAccepted(r -> r.statusCode() == 200)
+        .isFailureTransient(_ -> true)
+        .isRejectedByInvalidResponse(_ -> false)
+        .isFailureByInvalidResponseTransient(_ -> false)
+        .isAttemptAvailable(_ -> true)
+        .backoffAlgorithm(_ -> Duration.ofSeconds(1))
+        .build("ALOInFlight", UUID.randomUUID());
+    return alo.transitions().get(AtLeastOnce.States.InFlight);
+  }
+
+  private void missingResponseTransitionIdentifiesProcessEntity(EventType<Void, Void> eventType) {
+    var fixture = ProcessType.create();
+    transitionIdentifiesProcessEntity(eventType, AtMostOnce.States.Unknown, fixture.responseMissed(), fixture);
+  }
+
+  /// The transition of the outcome from InFlight goes to the state and triggers the callback on the process which
+  /// dispatched the request, found from the dispatch event
+  private void transitionIdentifiesProcessEntity(
+      EventType<Void, Void> eventType,
+      State toState,
+      EventType<Void, Void> callback,
+      ProcessType fixture
+  ) {
     var inFlightTransitions = fixture.exchange().transitions().get(AtMostOnce.States.InFlight);
     @SuppressWarnings("unchecked")
     TransitionModel<Void, Void> timeoutTransition = (TransitionModel<Void, Void>) inFlightTransitions.stream()
-        .filter(t -> t.eventType().equals(TimeoutExpired))
+        .filter(t -> t.eventType().equals(eventType))
         .findFirst()
         .orElseThrow();
+    assertEquals(toState, timeoutTransition.toState());
     assertEquals(1, timeoutTransition.triggers().size());
     var trigger = timeoutTransition.triggers().getFirst();
-    assertEquals(fixture.responseMissed(), trigger.eventType());
+    assertEquals(callback, trigger.eventType());
     assertEquals(fixture.process(), trigger.entityType());
 
     UUID processEntityId = UUID.randomUUID();
@@ -512,7 +625,7 @@ public class HttpOutboxTest {
 
     var triggerContext = (TriggerStep<?, ?>) occ.previous();
     assertNotNull(triggerContext);
-    assertEquals(fixture.responseMissed(), triggerContext.eventTrigger().eventType());
+    assertEquals(callback, triggerContext.eventTrigger().eventType());
     assertEquals(fixture.process(), triggerContext.eventTrigger().entityType());
   }
 
@@ -1042,9 +1155,10 @@ public class HttpOutboxTest {
         .requestPayloadType(DataType.string())
         .responsePayloadType(DataType.none());
     AtLeastOnce<String> notification = (repeatMessageCreator != null ? payloadTypes.repeatMessageCreator(repeatMessageCreator) : payloadTypes)
-        .forwarder(r -> {
-          return netty.exchange(new HttpRequest<>(r.method(), r.uri(), r.headers().with("Forwarder", "fixed"), r.body()));
-        })
+        .forwarder((r, maxWait) -> netty.exchange(
+            new HttpRequest<>(r.method(), r.uri(), r.headers().with("Forwarder", "fixed"), r.body()),
+            maxWait
+        ))
         .inflightTimeout(Duration.ofSeconds(10))
         .processType(process)
         .contentParser(_ -> valid(null))
@@ -1200,7 +1314,7 @@ public class HttpOutboxTest {
           .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
           .inflightTimeout(inflightTimeout)
           .processType(process)
-          .onPeerUnavailable(processFailed)
+          .onNotSent(processFailed)
           .onMissingResponse(responseMissed)
           .onInvalidResponseRejection(processFailed)
           .onInvalidResponseUnknown(outcomeUndetermined)
@@ -1292,7 +1406,7 @@ public class HttpOutboxTest {
           .responsePayloadType(DataType.none())
           .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
           .processType(process)
-          .onPeerUnavailable(processFailed)
+          .onNotSent(processFailed)
           .onMissingResponse(processFailed)
           .onInvalidResponseRejection(processFailed)
           .onInvalidResponseUnknown(processFailed)

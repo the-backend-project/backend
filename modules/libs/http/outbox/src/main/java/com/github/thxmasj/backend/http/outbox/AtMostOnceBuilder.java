@@ -1,7 +1,7 @@
 package com.github.thxmasj.backend.http.outbox;
 
 import static com.github.thxmasj.backend.http.outbox.EventTypes.InvalidResponseReceived;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.ServiceFoundUnavailable;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.RequestNotSent;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
 
 import com.github.thxmasj.backend.core.DataType;
@@ -58,17 +58,18 @@ public final class AtMostOnceBuilder {
   }
 
   /// Optional: the process entity type defaults to none, which is sufficient as long as no callback is given.
-  public interface ProcessTypeStep<RQ, RS> extends OnPeerUnavailableStep<RQ, RS> {
+  public interface ProcessTypeStep<RQ, RS> extends OnNotSentStep<RQ, RS> {
 
-    OnPeerUnavailableStep<RQ, RS> processType(EntityType processType);
+    OnNotSentStep<RQ, RS> processType(EntityType processType);
   }
 
-  /// Optional: the peer unavailable callback defaults to ServiceFoundUnavailable.
-  public interface OnPeerUnavailableStep<RQ, RS> extends OnMissingResponseStep<RQ, RS> {
+  /// Optional: the callback for a request which certainly wasn't sent, as its connection failed, it wasn't sent in time
+  /// or no access token could be had for it, defaults to RequestNotSent.
+  public interface OnNotSentStep<RQ, RS> extends OnMissingResponseStep<RQ, RS> {
 
-    <S> OnMissingResponseStep<RQ, RS> onPeerUnavailable(EventType<S, ?> eventType, Function<EntityType, S> dataAdapter);
+    <S> OnMissingResponseStep<RQ, RS> onNotSent(EventType<S, ?> eventType, Function<EntityType, S> dataAdapter);
 
-    OnMissingResponseStep<RQ, RS> onPeerUnavailable(EventType<Void, ?> eventType);
+    OnMissingResponseStep<RQ, RS> onNotSent(EventType<Void, ?> eventType);
 
   }
 
@@ -223,7 +224,7 @@ public final class AtMostOnceBuilder {
     private HttpClient forwarder;
     private Duration inflightTimeout = Duration.ofSeconds(10);
     private EntityType processType;
-    private Callback<EntityType, ?> onPeerUnavailable = new Callback<>(ServiceFoundUnavailable, _ -> null);
+    private Callback<EntityType, ?> onNotSent = new Callback<>(RequestNotSent, _ -> null);
     private Callback<EntityType, ?> onMissingResponse = new Callback<>(TimeoutExpired, _ -> null);
     private Callback<Tuple2<HttpResponse<byte[]>, String>, ?> onInvalidResponseRejection = new Callback<>(InvalidResponseReceived, Tuple2::t2);
     private Callback<Tuple2<HttpResponse<byte[]>, String>, ?> onInvalidResponseUnknown = new Callback<>(InvalidResponseReceived, Tuple2::t2);
@@ -249,23 +250,23 @@ public final class AtMostOnceBuilder {
     }
 
     @Override
-    public OnPeerUnavailableStep<RQ, RS> processType(EntityType processType) {
+    public OnNotSentStep<RQ, RS> processType(EntityType processType) {
       this.processType = processType;
       return this;
     }
 
     @Override
-    public <S> OnMissingResponseStep<RQ, RS> onPeerUnavailable(
+    public <S> OnMissingResponseStep<RQ, RS> onNotSent(
         EventType<S, ?> eventType,
         Function<EntityType, S> dataAdapter
     ) {
-      this.onPeerUnavailable = new Callback<>(eventType, dataAdapter);
+      this.onNotSent = new Callback<>(eventType, dataAdapter);
       return this;
     }
 
     @Override
-    public OnMissingResponseStep<RQ, RS> onPeerUnavailable(EventType<Void, ?> eventType) {
-      this.onPeerUnavailable = new Callback<>(eventType, _ -> null);
+    public OnMissingResponseStep<RQ, RS> onNotSent(EventType<Void, ?> eventType) {
+      this.onNotSent = new Callback<>(eventType, _ -> null);
       return this;
     }
 
@@ -320,7 +321,7 @@ public final class AtMostOnceBuilder {
           forwarder,
           inflightTimeout,
           processType,
-          onPeerUnavailable,
+          onNotSent,
           onMissingResponse,
           onInvalidResponseRejection,
           onInvalidResponseUnknown,
@@ -339,7 +340,7 @@ public final class AtMostOnceBuilder {
           forwarder,
           inflightTimeout,
           processType,
-          onPeerUnavailable,
+          onNotSent,
           onMissingResponse,
           onInvalidResponseRejection,
           onInvalidResponseUnknown,
@@ -358,7 +359,7 @@ public final class AtMostOnceBuilder {
     private final HttpClient forwarder;
     private final Duration inflightTimeout;
     private final EntityType processType;
-    private final Callback<EntityType, ?> onPeerUnavailable;
+    private final Callback<EntityType, ?> onNotSent;
     private final Callback<EntityType, ?> onMissingResponse;
     private final Callback<Tuple2<HttpResponse<byte[]>, String>, ?> onInvalidResponseRejection;
     private final Callback<Tuple2<HttpResponse<byte[]>, String>, ?> onInvalidResponseUnknown;
@@ -378,7 +379,7 @@ public final class AtMostOnceBuilder {
         HttpClient forwarder,
         Duration inflightTimeout,
         EntityType processType,
-        Callback<EntityType, ?> onPeerUnavailable,
+        Callback<EntityType, ?> onNotSent,
         Callback<EntityType, ?> onMissingResponse,
         Callback<Tuple2<HttpResponse<byte[]>, String>, ?> onInvalidResponseRejection,
         Callback<Tuple2<HttpResponse<byte[]>, String>, ?> onInvalidResponseUnknown,
@@ -390,7 +391,7 @@ public final class AtMostOnceBuilder {
       this.forwarder = forwarder;
       this.inflightTimeout = inflightTimeout;
       this.processType = processType;
-      this.onPeerUnavailable = onPeerUnavailable;
+      this.onNotSent = onNotSent;
       this.onMissingResponse = onMissingResponse;
       this.onInvalidResponseRejection = onInvalidResponseRejection;
       this.onInvalidResponseUnknown = onInvalidResponseUnknown;
@@ -465,7 +466,7 @@ public final class AtMostOnceBuilder {
         AtLeastOnce<RRQ> rollbackOnUnknownOutbox
     ) {
       var callbacks = new AtMostOnce.Callbacks<>(
-          onPeerUnavailable,
+          onNotSent,
           onMissingResponse,
           onSuccess,
           onFailure,

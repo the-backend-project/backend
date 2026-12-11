@@ -161,13 +161,32 @@ A transition has four kinds of triggers:
   processing is only done again if the transaction failed on the event number of another entity it triggers an event
   on, which may be the id or index entity of its own entity, with the same entity id, or if an event it triggers was
   rejected but may be accepted shortly (see event triggers above). The action itself is run at most once: only the
-  processing of its outcome is done again. An action which gives no outcome has a timeout (`Action.timeout()`) of
-  zero. An action may not call `StateMachine.onEvent`: what it leads to is its outcome, whose transition triggers the
-  events on other entities, in the same transaction.
+  processing of its outcome is done again. An action may not call `StateMachine.onEvent`: what it leads to is its
+  outcome, whose transition triggers the events on other entities, in the same transaction.
+
+  Every action gives exactly one outcome within its timeout (`Action.timeout()`, positive and at most 100 years),
+  counted from the event which triggered it, the same time the retries of a rejected event wait for (see event triggers
+  above). If the action fails, completes empty, or hasn't given its outcome when the timeout has passed, its outcome is
+  what `Action.failed(failure)` makes of why it gave none: the action's failure, `Action.NoOutcome`, or a
+  `TimeoutException`. An action is cancelled when its timeout passes, so a result it would have given later is
+  discarded, and an action whose timeout has passed before it is run, e.g. as the transaction of its event took that
+  long, or as it waited that long for a thread to run on, isn't run at all: `failed` is then given `Action.NotRun`, a
+  `TimeoutException` too, as the side effect certainly didn't happen, which an outbox request tells as `NotSentInTime`.
+  One which couldn't be started at all, as the scheduler refused it, e.g. under load, is given `Action.NotStarted`,
+  which an outbox request tells as `SendNotScheduled`.
+  What the action waits for before its side effect, e.g. an access token, can give up in time, for the action to give an
+  outcome which tells why: `execute(data, timeLeft)` is given the time left until its timeout passes, counted by the
+  timer which cancels it. An outbox request passes it on to its `HttpClient`, as the time it may wait before sending.
+  The state the action's transition leads to needs a transition accepting that outcome too, so an action which has
+  nothing to report, such as a notification, names an outcome all the same. If `failed` throws or returns null, no
+  outcome is stored, and the entity waits for an event which doesn't come. The failure is logged, and the listener is
+  told with `Listener.actionFailed` (see [monitoring](monitoring.md#the-lines)), as it is when the processing of an
+  outcome fails, e.g. as the state of the entity rejects it. The outcome of the action or of `failed` is dropped if
+  another event was stored on the entity first, such as a delayed trigger at the same timeout.
 
 Since side effects only happen after the events causing them are stored, an entity always knows what it has started.
-If the instance stops before an action completes, a delayed trigger stored with the action, such as the timeout of an
-outbox request, moves the entity on.
+If the instance stops before an action completes, so that neither its outcome nor that of `failed` is stored, a delayed
+trigger stored with the action, such as the timeout of an outbox request, moves the entity on.
 
 [Transitions, transactions and sessions](sessions.md) describes how an event is processed in transitions, stored in a
 transaction, and followed by the transactions of the outcomes of its actions, in one session.

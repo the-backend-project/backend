@@ -23,8 +23,9 @@ import java.util.function.Consumer;
 /// number, as the event log does not have it. Delayed events and conditional triggers are not written before their
 /// events happen. A transition which failed, as
 /// a function of it threw an exception, is written as a line of severity `ERROR` with the entity, the event type and
-/// the exception, but no event number, as no event was stored. A failure to process a delayed trigger is written as a
-/// line of severity `ERROR` with no event, and with the failure as it is for its message.
+/// the exception, but no event number, as no event was stored. So is an action which gave no outcome which was stored,
+/// with the name of the action instead of an event type. A failure to process a delayed trigger is written as a line of
+/// severity `ERROR` with no event, and with the failure as it is for its message.
 public class JsonLinesListener implements Listener {
 
   private final Consumer<String> lines;
@@ -88,6 +89,29 @@ public class JsonLinesListener implements Listener {
     line.put("entityType", entityType.name());
     line.put("entityId", entityId.toString());
     line.put("eventType", eventType.name());
+    line.put("correlationId", correlationId);
+    write(line);
+  }
+
+  /// Written as a line of severity `ERROR` with the entity and the name of the action, but no event type or number, as
+  /// no event was stored. The message ends with the failure, which may have data.
+  @Override
+  public void actionFailed(
+      String correlationId,
+      EntityType entityType,
+      UUID entityId,
+      String action,
+      Throwable failure
+  ) {
+    Map<String, Object> line = line(
+        clock.instant(),
+        Severity.Error,
+        "The action " + action + " on " + entityType.name() + " " + entityId + " gave no outcome which was stored: "
+            + (failure instanceof StateMachine.RejectedEvent rejection ? rejected(rejection) : failure)
+    );
+    line.put("entityType", entityType.name());
+    line.put("entityId", entityId.toString());
+    line.put("action", action);
     line.put("correlationId", correlationId);
     write(line);
   }

@@ -522,10 +522,12 @@ public class StateMachine implements AutoCloseable {
                   }
               )
               // The event of the trigger's number was stored by another transaction first: by another instance which
-              // fired the trigger too, or by an event which replaced it. Either way the trigger is done with, as when
-              // its event isn't stored (TriggerFiredElsewhere), so it is not a failure.
+              // fired the trigger too, or by an event which replaced it, such as the outcome of an action racing its
+              // timeout. Either way the trigger is done with, as when its event isn't stored (TriggerFiredElsewhere),
+              // so it is not a failure. The conflict may be reported for a later event the trigger's transition stores
+              // on the entity, which exists only if the trigger's own does.
               .onErrorResume(
-                  e -> e instanceof EventAlreadyExists exists && exists.isOf(delayedTrigger.entityType(), delayedTrigger.entityId(), delayedTrigger.eventNumber()),
+                  e -> e instanceof EventAlreadyExists exists && exists.isOfOrAfter(delayedTrigger.entityType(), delayedTrigger.entityId(), delayedTrigger.eventNumber()),
                   e -> {
                     Debug.log("The event of delayed trigger " + delayedTrigger + " was stored by another transaction first");
                     return Mono.just(WorkerStatus.Ok);
@@ -877,7 +879,7 @@ public class StateMachine implements AutoCloseable {
   private static <T> ActionTrigger<T> withEventAsRead(ActionTrigger<T> actionTrigger, Event<?> event) {
     if (actionTrigger.eventLog().isSessionOnlyWith(event))
       return actionTrigger.withEvent(event);
-    var asRead = new ActionTrigger<>(actionTrigger.action(), actionTrigger.data(), actionTrigger.eventLog().asStored());
+    var asRead = new ActionTrigger<>(actionTrigger.action(), actionTrigger.data(), actionTrigger.eventLog().asStored(), actionTrigger.triggeredAt());
     return EventTypes.stored(event.type()) ? asRead.withEvent(event.asStored()) : asRead;
   }
 
@@ -1581,10 +1583,10 @@ public class StateMachine implements AutoCloseable {
   /// Not if the entity's log is taken from the transaction or the session, as an action of it runs only after the
   /// transaction is stored. The path of transitions of the last event is found from the log alone (see
   /// [Traverser#path]). A last event which is a rollback, whose rolled back events have no transitions, e.g. of an
-  /// earlier version of the application, has no action pending.
-  /// Whether the outcome is still on its way, or already processed, isn't known, so an outcome which won't come is
-  /// waited for too ([#429](https://github.com/the-backend-project/backend/issues/429)). Not the action whose outcome
-  /// is processed, or which is run, in the context (see [OutcomeOf]), which would wait for itself.
+  /// earlier version of the application, has no action pending. Whether the outcome is still on its way, or already
+  /// processed, isn't known, so an outcome which was processed already is waited for too
+  /// ([#429](https://github.com/the-backend-project/backend/issues/429)). Not the action whose outcome is processed, or
+  /// which is run, in the context (see [OutcomeOf]), which would wait for itself.
   private boolean actionPending(EventLog log, TransitionStep<?> tail, ContextView ctx) {
     OutcomeOf outcomeOf = ctx.getOrDefault(OUTCOME_OF, null);
     if (log.events().isEmpty() || logFromNestedChanges(log.entityId(), log.entityType(), tail) != null)
@@ -1598,11 +1600,8 @@ public class StateMachine implements AutoCloseable {
                   transition.actions().stream(),
                   transition.triggers().stream().flatMap(trigger -> actionsTriggered(trigger, log.entityType()))
               ))
-              // Not an action without an outcome, whose timeout is zero, even if the event's timestamp is ahead of
-              // this instance's clock, as another instance stored it
               .filter(action -> outcomeOf == null || !outcomeOf.isOf(action, log))
-              .anyMatch(action -> action.timeout().isPositive()
-                  && since.compareTo(action.timeout().plus(ACTION_TIMEOUT_MARGIN)) < 0))
+              .anyMatch(action -> since.compareTo(action.timeout().plus(ACTION_TIMEOUT_MARGIN)) < 0))
           .orElse(false);
     } catch (RuntimeException e) {
       Debug.log("Can't tell whether an action of the last event of " + log.entityType().name() + " " + log.entityId() + " is pending", e);
@@ -1972,14 +1971,25 @@ public class StateMachine implements AutoCloseable {
                           // sinks, so that the events of the outcome reach the callers, but without the deadline of the
                           // processing which triggered the action, as the outcome's processing gets one of its own,
                           // bounded by the deadline of a caller still waiting (see CALLER_DEADLINE), and with the
-                          // action, which isn't pending for its own run and outcome
+                          // action, which isn't pending for its own run and outcome. A failure, e.g. of the processing
+                          // of the outcome once its retries are spent, is logged and told the listener, as no one waits for it.
                           triggerAction(actionTrigger, correlationId, transitionStep)
                               .contextWrite(Context.of(ctx).delete(RETRY_DEADLINE).put(OUTCOME_OF, new OutcomeOf(actionTrigger.action(), stored)))
-                              .subscribe());
+                              .subscribe(_ -> {}, e -> actionFailed(correlationId, actionTrigger, e)));
                     })
                 )
                 .then()
         );
+  }
+
+  /// Logs that the action gave no outcome which was stored, and tells the listener, as no one waits for the failure
+  private void actionFailed(String correlationId, ActionTrigger<?> actionTrigger, Throwable failure) {
+    EntityType entityType = actionTrigger.eventLog().entityType();
+    UUID entityId = actionTrigger.eventLog().entityId();
+    String action = actionTrigger.action().name();
+    Debug.log("ERROR: The action " + action + " on " + entityType.name() + " " + entityId + " gave no outcome which was stored", failure);
+    if (listener != null)
+      listener.actionFailed(correlationId, entityType, entityId, action, failure);
   }
 
   /// Emits the stored event to the caller of [#onEvent(Immediate, Object)] whose sink it is. An event which can't be
@@ -2006,7 +2016,9 @@ public class StateMachine implements AutoCloseable {
   }
 
   /// Runs the action and passes its outcome to its entity as the next event after the one which triggered the action,
-  /// as the outcome is one of the action of that state. Another event stored on the entity first, e.g. the timeout of
+  /// as the outcome is one of the action of that state. The outcome is that of [Action#failed] if the action gives
+  /// none within its timeout (see [ActionTrigger#trigger]). Only the processing of the outcome is retried, never the
+  /// action, which is run at most once. Another event stored on the entity first, e.g. the timeout of
   /// an outbox request, which is numbered as the next event too, wins the race, and the outcome is dropped: calculated
   /// from a newer event log it could be taken as the outcome of a later action, e.g. the response of a redispatched
   /// request. A transaction which failed as another one stored an event first on one of the other entities it
@@ -2015,7 +2027,7 @@ public class StateMachine implements AutoCloseable {
   private <T> Mono<ProcessResult<?>> triggerAction(ActionTrigger<T> actionTrigger, String correlationId, TransitionStep<?> stage1) {
     EntityType entityType = actionTrigger.eventLog().entityType();
     UUID entityId = actionTrigger.eventLog().entityId();
-    return actionTrigger.trigger()
+    return actionTrigger.trigger(clock)
         .flatMap(triggerResult -> onEvent(
                 correlationId,
                 triggerResult,
@@ -2031,6 +2043,9 @@ public class StateMachine implements AutoCloseable {
                 }
             )
             .retryWhen(retry())
+            // An outcome the entity's state rejects is no outcome stored, which is told the listener as a failure, as
+            // the entity waits for an event which doesn't come
+            .flatMap(result -> result instanceof Rejected<?> rejected ? Mono.error(rejected.exception()) : Mono.just(result))
             // A deadline of its own, from when the outcome is processed, not that of the event which triggered the
             // action, whose context the outcome is processed in, but before the caller of that event gives up
             .contextWrite(ctx -> ctx.put(
