@@ -41,7 +41,7 @@ stay as they were: `modules/libs/http/inbox` is `http-inbox`, for example.
 | [modules/tools/deploy](modules/tools/deploy)                                | Deployment of the apps to Azure Functions with Pulumi                            |
 | [docs](docs)                                                                | The documentation site, see [Documentation](#documentation)                      |
 | [bin](bin), [test](test)                                                    | Scripts to start the test databases and serve the docs, and the databases' setup |
-| [.agents](.agents)                                                          | The skills of the coding agents, and the kits for [running them in a sandbox](#running-the-agents-in-a-sandbox) |
+| [.agents](.agents)                                                          | The skills of the coding agents, `/fix` copied from [agents](https://github.com/the-backend-project/agents), and the Java kit for [running them in a sandbox](#running-the-agents-in-a-sandbox) |
 | [.mvn/checksums](.mvn/checksums)                                            | The pinned checksums of all dependencies, see [below](#dependency-checksums)     |
 
 The [Modules](docs/modules.md) page describes what an application depends on.
@@ -149,7 +149,7 @@ bin/render-diagram.sh docs/images/com.github.thxmasj.backend.diagram.state.Payme
 Add `--dark` to render a page or an SVG file in the dark colour scheme. The script reports the line and the error of a
 Mermaid diagram that Mermaid can't parse. The script drives a headless Chromium with
 [Playwright](https://playwright.dev/python/), which it installs into `.venv-playwright` on first run, except in the
-agents' sandboxes, where the backend kit has installed it. On Linux, Chromium needs libraries that a minimal system may
+agents' sandboxes, where the Java kit has installed it. On Linux, Chromium needs libraries that a minimal system may
 not have: `sudo .venv-playwright/bin/playwright install-deps chromium` installs them. On arm64, Playwright itself needs
 `libatomic1` first. Mermaid is loaded from unpkg.com,
 as on the site.
@@ -193,39 +193,15 @@ in their dependencies on each other too.
 The [fix](.agents/skills/fix/SKILL.md) skill takes a GitHub issue from the board to a pull request. It works with
 [Claude Code](https://claude.com/claude-code) and [Mistral Vibe](https://github.com/mistralai/mistral-vibe), and needs
 the [GitHub CLI](https://cli.github.com) (`gh`), logged in with your account. Run it with `/fix N` (or say "Fix #N"),
-where N is the number of the issue, in a worktree of its own (see [Worktrees](#worktrees) below). It works on any
-repository of the organization: it takes the repository from the remote of the checkout that points to
-`the-backend-project`, or from the repository a fork was made from, and uses the organization's board. Steps that
-need what only some repositories have, such as `backend`'s architecture rules, its docs site or its dependency updates
-issue, it skips where the repository doesn't have them. The agent then:
-
-1. Assigns the issue to you (the user `gh` is logged in as) and moves it to In Progress on the board. If someone else,
-   such as another agent's account, is already assigned, it asks you first. Without write access to the repository it
-   skips this step, and you work from a fork instead. Where the editor has a tool for it, it also names its
-   session `N - <issue title>`, so you can tell the sessions apart in the editor's list of agent sessions, or tells you
-   why it couldn't.
-2. Names the worktree's branch `issue-N-<slug>` and bases it on `main`, if the branch has no commits or changes yet. If
-   the issue was worked on before, in another worktree, on a branch or in a pull request, it shows you what it found and
-   asks once whether to continue that work, start over or stop, since it may belong to another agent still working on
-   the issue. To continue, it moves the earlier branch and its uncommitted changes into the worktree it runs in,
-   removing the earlier worktree, and picks up what is left, review comments included. To start over, it begins again
-   from `main` on a new branch and closes the earlier pull request once the new one is open.
-3. Presents its plan. If the task is large or the plan is not obvious, it waits for you to confirm or correct the plan
-   before starting the work; a trivial fix goes ahead right away.
-4. Makes the change and runs the tests of the affected modules, checks it against the
-   [architecture rules](docs/modules.md), asking you first if it can't keep to them, and
-   updates `docs`, the README and this guide to match.
-5. Merges or rebases what has landed on main, pushes the branch and opens a pull request that closes the issue.
-
-The agent tells you the worktree's path when it presents its plan and again with the pull request, so you can open
-it in your editor; `git worktree list` lists them all. The worktree stays in place for review changes. Remove it once
-the pull request is merged.
-
-### Worktrees
-
-`/fix` works in a worktree that you create and start the agent in, in a directory outside the main checkout.
-[Worktrees](docs/coding-agents.md#worktrees) on the documentation site describes how to create one, with an editor or
-with `git worktree`, and why the worktrees don't belong inside the main checkout.
+where N is the number of the issue, in a worktree of its own outside the main checkout. The skill, and what the agents
+need in every repository of the organization, are in
+[the-backend-project/agents](https://github.com/the-backend-project/agents), whose README describes
+[the steps of `/fix`](https://github.com/the-backend-project/agents#the-fix-skill),
+[the worktrees](https://github.com/the-backend-project/agents#worktrees) and
+[running the agents in a sandbox](https://github.com/the-backend-project/agents#sandboxing). This repository has a
+copy of the skill and of the shared conventions at the end of [AGENTS.md](AGENTS.md), which the workflow
+`check-shared-files` compares with `agents`: change them there, then copy them here with
+`bin/sync-shared-files.sh` of `agents`.
 
 ### The agents' settings
 
@@ -254,16 +230,8 @@ the network, such as `perl`, `python` or `curl`, still ask, so agents look up de
 ### Running the agents in a sandbox
 
 The lists of allowed commands are a convenience, not a boundary: an allowed `mvn` runs whatever the build runs, and Vibe
-matches commands by their beginning only. To limit what an agent can do, run it in a Docker Sandbox, with the kits in
-[.agents/sandbox](.agents/sandbox). [Working with coding agents](docs/coding-agents.md) on the documentation site
-describes how to create the sandboxes, with or without ACP for an editor, set them up and run the
-agents in them, with IntelliJ's tools or access to the web, and what that lets an agent do. To work on a group of
-repositories, keep their main checkouts and worktrees in one directory that the sandbox mounts, as
-[Working on a group of repositories](docs/coding-agents.md#working-on-a-group-of-repositories) describes.
-
-An agent's GitHub account is a member of the organization with Write on every repository, and its token is for all
-of them, so that it can create repositories too: a classic token with `repo`, or a fine-grained one with the
-organization as resource owner, "All repositories" and Administration write. The role, not the token, is what keeps the
-agent from changing the rules of `main`. An agent that creates a repository is its admin until an owner takes it over,
-so it tells you when it does; [Repositories the agents create](docs/coding-agents.md#repositories-the-agents-create)
-describes the takeover.
+matches commands by their beginning only. To limit what an agent can do, run it in a Docker Sandbox, as the
+[README of agents](https://github.com/the-backend-project/agents#sandboxing) describes, with the base kit of `agents`
+and this repository's Java kit in [.agents/sandbox/java](.agents/sandbox/java), which adds the JDK, Maven and what
+building and testing this repository needs. [Working with coding agents](docs/coding-agents.md) on the documentation
+site describes the Java kit, the test databases it reaches on the host, and what that lets an agent do.
