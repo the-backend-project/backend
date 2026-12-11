@@ -201,9 +201,9 @@ issue, it skips where the repository doesn't have them. The agent then:
 
 1. Assigns the issue to you (the user `gh` is logged in as) and moves it to In Progress on the board. If someone else,
    such as another agent's account, is already assigned, it asks you first. Without write access to the repository it
-   skips this step, and you work from a fork instead. In JetBrains Air, it also names its session
-   `N - <issue title>`, so you can tell the sessions apart in Air's list of agent sessions, or tells you why it
-   couldn't.
+   skips this step, and you work from a fork instead. Where the editor has a tool for it, it also names its
+   session `N - <issue title>`, so you can tell the sessions apart in the editor's list of agent sessions, or tells you
+   why it couldn't.
 2. Names the worktree's branch `issue-N-<slug>` and bases it on `main`, if the branch has no commits or changes yet. If
    the issue was worked on before, in another worktree, on a branch or in a pull request, it shows you what it found and
    asks once whether to continue that work, start over or stop, since it may belong to another agent still working on
@@ -223,9 +223,9 @@ the pull request is merged.
 
 ### Worktrees
 
-`/fix` works in a worktree that you create and start the agent in, in a directory outside the main checkout, such as
-Air's `~/.air/worktrees`. [Worktrees](docs/coding-agents.md#worktrees) on the documentation site describes how to
-create one, with JetBrains Air or with `git worktree`, and why the worktrees don't belong inside the main checkout.
+`/fix` works in a worktree that you create and start the agent in, in a directory outside the main checkout.
+[Worktrees](docs/coding-agents.md#worktrees) on the documentation site describes how to create one, with an editor or
+with `git worktree`, and why the worktrees don't belong inside the main checkout.
 
 ### The agents' settings
 
@@ -256,7 +256,7 @@ the network, such as `perl`, `python` or `curl`, still ask, so agents look up de
 The lists of allowed commands are a convenience, not a boundary: an allowed `mvn` runs whatever the build runs, and Vibe
 matches commands by their beginning only. To limit what an agent can do, run it in a Docker Sandbox, with the kits in
 [.agents/sandbox](.agents/sandbox). [Working with coding agents](docs/coding-agents.md) on the documentation site
-describes how to create the sandboxes, with or without ACP for an editor such as JetBrains Air, set them up and run the
+describes how to create the sandboxes, with or without ACP for an editor, set them up and run the
 agents in them, with IntelliJ's tools or access to the web, and what that lets an agent do. To work on a group of
 repositories, keep their main checkouts and worktrees in one directory that the sandbox mounts, as
 [Working on a group of repositories](docs/coding-agents.md#working-on-a-group-of-repositories) describes.

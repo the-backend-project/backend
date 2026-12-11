@@ -59,8 +59,8 @@ The worktrees don't belong inside the main checkout, not even in an ignored dire
   projects open in the IDE, and send a call to the open project that contains the path. A worktree under the main
   checkout gets answers from the main checkout, without a word, such as searches that miss classes only the branch has.
   Outside it, the tools fail with "Unable to determine the target project", which is better than a wrong answer. They
-  work in a worktree only once it is open as a project of its own, which Air doesn't do, so the agent doesn't rely on
-  them for the worktree's code.
+  work in a worktree only once it is open as a project of its own, which isn't done for the worktrees the agents work
+  in, so the agent doesn't rely on them for the worktree's code.
 - Everything that walks the main checkout also sees a copy of the code for every worktree in it: `grep -r` and `find`,
   the IDE's index and searches, and `git status`, unless each is told to leave the directory out, with `.gitignore`,
   by excluding it in the IDE, and so on.
@@ -237,8 +237,8 @@ mkdir -p "$editor_worktrees"
 === "Mistral Vibe"
 
     [.agents/sandbox/vibe-acp](https://github.com/the-backend-project/backend/tree/main/.agents/sandbox/vibe-acp)
-    adds Vibe's server, `/opt/vibe-acp/vibe-acp`, in the release JetBrains Air uses. Vibe's image has an older
-    `vibe-acp` of its own, which comes first on the PATH. The kit also makes `auto-approve` Vibe's default agent in the
+    adds Vibe's server, `/opt/vibe-acp/vibe-acp`, in a newer release than the `vibe-acp` of Vibe's image, which comes
+    first on the PATH. The kit also makes `auto-approve` Vibe's default agent in the
     sandbox, as `vibe-acp` has no option for it.
 
     ```shell
@@ -358,6 +358,8 @@ In Air, add the agent to `agent_servers` in `~/.jetbrains/acp.json`. With both a
     ```
 
 === "Mistral Vibe"
+
+    The [vibe-acp](#with-acp) kit has the release of Vibe's server that Air uses.
 
     ```json
     {
