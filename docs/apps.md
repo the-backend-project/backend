@@ -11,6 +11,12 @@ native executables, packaged in container images built from `scratch`, and run o
 Each has a [backoffice](backoffice.md), an application of its own in which users signed in with OpenID Connect look
 into its entities: `modules/apps/identity-provider/backoffice` and `modules/apps/hello-world/backoffice`.
 
+An app can also live in a repository of its own, built on the released libraries from
+[GitHub Packages](getting-started.md#getting-the-libraries-from-github-packages) with `backend-parent` as its parent
+pom. [Kibitzer](https://github.com/the-backend-project/kibitzer) is one: it analyses chess games with Stockfish and has a
+language model summarise them. It is laid out as described below, with an engine service as a second process besides
+the API, which the API sends the games to through the [HTTP outbox](http-outbox.md).
+
 ## Modules of an app
 
 An app is a directory with an aggregator pom, which holds a module for its domain and a module for each of its
