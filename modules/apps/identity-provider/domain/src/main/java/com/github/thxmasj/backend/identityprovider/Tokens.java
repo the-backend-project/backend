@@ -200,6 +200,11 @@ public interface Tokens {
                     refuse(),
                     d -> invalidClient(d.t1().t1().clientId())
                 )
+                // Before the assertion is claimed, as for a code redemption
+                .when(d -> !registration(d.t2()).grantTypes().contains(Clients.ClientCredentials)).then(
+                    refuse(),
+                    d -> new Refusal(d.t1().t1().clientId(), "unauthorized_client", "The client may not use the client_credentials grant")
+                )
                 .when(d -> d.t1().t1().assertion() != null).then(
                     claimAssertion(TokenRequestAsserted, States.Issued, d -> d.t1().t1().clientId(), d -> d.t1().t1().assertion(), clientCredentials(lifetime)),
                     d -> tuple(d.t1(), registration(d.t2()))
@@ -240,14 +245,10 @@ public interface Tokens {
     );
   }
 
-  /// Issues the token of an authenticated client, of the client credentials grant
+  /// Issues the token of an authenticated client of the client credentials grant
   private static TransitionModel<Tuple2<Tuple3<Request, UUID, ZonedDateTime>, Registration>, Void> clientCredentials(Duration lifetime) {
     return onEvent(TokenRequestAuthenticated).to(States.Issued)
         .assembleInput()
-        .when(d -> !d.t2().grantTypes().contains(Clients.ClientCredentials)).then(
-            refuse(),
-            d -> new Refusal(d.t1().t1().clientId(), "unauthorized_client", "The client may not use the client_credentials grant")
-        )
         .when(d -> d.t1().t1().scope() != null && !d.t2().scopes().containsAll(Scopes.parse(d.t1().t1().scope()))).then(
             refuse(),
             d -> new Refusal(d.t1().t1().clientId(), "invalid_scope", "The requested scope exceeds the scope of the client")

@@ -138,8 +138,10 @@ final class Endpoints {
 
   }
 
-  /// The credentials of a request to the token endpoint, parsed once: its Basic credentials or its client assertion of
-  /// a client, of which one is not null, with its form, or the refusal of a request which isn't authenticated
+  /// The credentials of a request to the token endpoint, parsed together with its form: its Basic credentials or its
+  /// client assertion of a client, of which one is not null, or the refusal of a request which isn't authenticated.
+  /// They are parsed both by the requests answered at once, to find those which aren't authenticated, and by the
+  /// content parser of the token endpoint, which the inbox asks separately.
   ///
   /// @param unauthenticated why the request isn't authenticated, or null if it is. It is answered at once and not
   ///                        stored, as anyone can send it.

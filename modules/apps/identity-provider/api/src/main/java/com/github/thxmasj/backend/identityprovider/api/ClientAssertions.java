@@ -37,7 +37,7 @@ final class ClientAssertions {
     this.clock = clock;
   }
 
-  /// A client assertion of a client, parsed once
+  /// A client assertion of a client, parsed, whose claims are checked without parsing it again
   ///
   /// @param jwt      the assertion as sent
   /// @param clientId its `iss`, which is its `sub` too

@@ -701,6 +701,10 @@ public class IdentityProviderTest {
     // A wrong assertion doesn't use up the code
     assertAssertionRefused(assertedToken(assertion("keyed-app", rsaKey(), JWSAlgorithm.RS256, issuer.toString(), 60), form));
     String assertion = assertion("keyed-app", key, JWSAlgorithm.RS256, issuer.toString(), 60);
+    // Nor does a grant the client may not use, which is refused before the assertion is claimed
+    HttpResponse<String> unauthorized = assertedToken(assertion, "grant_type=client_credentials");
+    assertThat(unauthorized.statusCode()).isEqualTo(400);
+    assertThat(json(unauthorized).get("error").asString()).isEqualTo("unauthorized_client");
     HttpResponse<String> response = assertedToken(assertion, form);
 
     assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
@@ -743,9 +747,9 @@ public class IdentityProviderTest {
     organisation.put("id", "123456789");
     organisation.put("name", "Example AB");
     claims.put("organisation", organisation);
-    claims.put("roles", List.of("reader"));
+    claims.put("tags", List.of("reader"));
     HttpResponse<String> response = registerPrivateKeyJwt("swedish", "a", rsaKey(), claims);
-    assertThat(json(response).get("claims").toString()).isEqualTo("{\"country\":\"SE\",\"organisation\":{\"id\":\"123456789\",\"name\":\"Example AB\"},\"roles\":[\"reader\"]}");
+    assertThat(json(response).get("claims").toString()).isEqualTo("{\"country\":\"SE\",\"organisation\":{\"id\":\"123456789\",\"name\":\"Example AB\"},\"tags\":[\"reader\"]}");
     var body = Map.of("client_id", "norwegian", "scope", "a", "claims", Map.of("country", "NO"));
     HttpResponse<String> registered = post("/clients", Map.of("Content-Type", "application/json", "Authorization", "Bearer " + adminToken), DataType.objectMapper.writeValueAsString(body));
     assertThat(registered.statusCode()).as(registered.body()).isEqualTo(201);
@@ -762,6 +766,10 @@ public class IdentityProviderTest {
         "{\"client_id\":\"bad-claims\",\"claims\":{\"sub\":\"someone-else\"}}",
         "{\"client_id\":\"bad-claims\",\"claims\":{\"scope\":\"admin\"}}",
         "{\"client_id\":\"bad-claims\",\"claims\":{\"cnf\":{}}}",
+        "{\"client_id\":\"bad-claims\",\"claims\":{\"roles\":[\"admin\"]}}",
+        "{\"client_id\":\"bad-claims\",\"claims\":{\"groups\":[\"admins\"]}}",
+        "{\"client_id\":\"bad-claims\",\"claims\":{\"entitlements\":[\"all\"]}}",
+        "{\"client_id\":\"bad-claims\",\"claims\":{\"scp\":\"admin\"}}",
         "{\"client_id\":\"bad-claims\",\"claims\":{\"\":\"empty\"}}",
         "{\"client_id\":\"bad-claims\",\"claims\":[\"country\"]}",
         "{\"client_id\":\"bad-claims\",\"claims\":{\"long\":\"" + "x".repeat(Clients.maxClaimsLength) + "\"}}"

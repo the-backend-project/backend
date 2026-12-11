@@ -160,7 +160,8 @@ A client of `private_key_jwt` registers its public keys, `jwks`, a [JWK set](htt
 of at most 10 public RSA keys of at least 2048 bits or EC keys of the curve P-256, with unique key ids `kid` if there
 are several. The client gets no secret, and a registration with `jwks` and another method, or with a secret, is refused
 with 400. The identity provider doesn't fetch keys from a `jwks_uri`, which is refused too, so it makes no requests to
-URLs that clients choose. To rotate its keys, a client is registered anew.
+URLs that clients choose. A registered client can't be changed, so a client rotates its keys by registering the next
+ones with the current ones, up to 10, and moving to them when it likes, or else by registering under a new client id.
 
 ```json
 {
@@ -187,8 +188,9 @@ only, which must fit its type: RS256 or PS256 for an RSA key, ES256 for an EC ke
 | `iat`, `nbf` | Optional, and not after the assertion is used. |
 
 The identity provider allows the clocks to differ by 10 seconds. The `jti` is claimed by the token request as an id
-event, as codes are, once the signature is verified, so an assertion used again is refused, also one whose token
-request was refused for another reason than the assertion, e.g. an `invalid_scope`. A refused assertion is a failed
+event, as codes are, once the signature is verified and the client is found to be allowed the grant, so an assertion
+used again is refused, also one whose token request was refused later for another reason than the assertion, e.g. an
+`invalid_scope` or `invalid_grant`. One refused as `unauthorized_client` is not used up, in either grant. A refused assertion is a failed
 client authentication, `invalid_client` of severity `Warning`, whatever is wrong with it, without the challenge of HTTP
 Basic, as the client didn't authenticate by the Authorization header. A request whose assertion is
 of no client, as it isn't a JWT or its `iss` and `sub` aren't the same client id, is answered at once and not stored,
@@ -211,7 +213,9 @@ goes into the access tokens of its client credentials grant as it is:
 The claims the identity provider sets itself, or which would make a token say something about how it was issued which
 isn't so, can't be claims of a client, and a registration with them is refused with 400: `iss`, `sub`, `aud`, `exp`,
 `nbf`, `iat`, `jti`, `client_id`, `scope`, `auth_time`, `acr`, `amr`, `cnf`, `act`, `may_act`, `nonce`, `azp`,
-`at_hash`, `c_hash` and `sid`. The claims are at most 2000 characters as JSON, so the tokens stay a size HTTP headers
+`at_hash`, `c_hash` and `sid`, and the claims a service may grant access by, `scp`, `roles`, `groups` and
+`entitlements` ([RFC 9068 section 2.2.3.1](https://www.rfc-editor.org/rfc/rfc9068#section-2.2.3.1)), as what a client
+may do is told by its scopes. The claims are at most 2000 characters as JSON, so the tokens stay a size HTTP headers
 hold. The access tokens of users signed in to the client don't have them, as they are about the user, not the client.
 Unlike `subject`, which a service identifies the caller by, claims describe the caller, and a service reads them from
 the verified token as any other claim.
@@ -299,9 +303,10 @@ the requests and responses in the event log, and keeps credentials out of it: th
 masks what else of its requests and responses has a credential (see [HTTP inboxes](http-inbox.md)). The credentials are
 only in the session of a request, where its content parser, the transitions and its response creator handle them:
 
-- The content parser of the token endpoint parses its form, and its Basic credentials or client assertion, once. It takes the client id and the
-  hash of the secret from the credentials, which the state machine compares with that of the client, and chooses the
-  process by the request: a token request, a code redemption, or a refusal of a request which is invalid, which is a
+- The content parser of the token endpoint parses its form with its Basic credentials or client assertion, as the
+  requests answered at once do to find those which aren't authenticated. It takes the client id and the hash of the
+  secret from the credentials, which the state machine compares with that of the client, and chooses the process by
+  the request: a token request, a code redemption, or a refusal of a request which is invalid, which is a
   token request refused with `Token refused`. A request not authenticated by HTTP Basic or a client assertion is
   answered at once, and not stored (see below). A secret the client wrongly put in the form is masked in the request
   stored.
@@ -480,7 +485,8 @@ and a stub upstream provider.
 
 ## Gaps
 
-- Clients can't be changed or removed, and their secrets can't be rotated. This includes imported clients, whose changes
+- Clients can't be changed or removed, and their secrets and keys can't be rotated, other than by registering the next
+  keys ahead. This includes imported clients, whose changes
   in the configuration are ignored once they are registered.
 - Tokens can't be revoked, which keeps their lifetime short. A code redeemed twice does not revoke the tokens issued
   for it, as [RFC 6749 section 4.1.2](https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2) suggests.

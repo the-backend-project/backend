@@ -220,10 +220,13 @@ public interface Clients {
 
   /// Claims a client may not have, as the identity provider sets them in its tokens, or they would make a token say
   /// something about how it was issued which isn't so: the registered claims of a JWT, RFC 7519 section 4.1, those of
-  /// an access token, RFC 9068 section 2.2, and the confirmation and actor claims, RFC 7800 and RFC 8693
+  /// an access token, RFC 9068 section 2.2, with the authorization claims a service may grant access by, section
+  /// 2.2.3.1, and `scp`, which some services read as `scope`, and the confirmation and actor claims, RFC 7800 and RFC
+  /// 8693. What a client may do is told by its scopes, which a registrar chooses for it.
   Set<String> reservedClaims = Set.of(
       "iss", "sub", "aud", "exp", "nbf", "iat", "jti",
-      "client_id", "scope", "auth_time", "acr", "amr", "cnf", "act", "may_act",
+      "client_id", "scope", "scp", "roles", "groups", "entitlements",
+      "auth_time", "acr", "amr", "cnf", "act", "may_act",
       "nonce", "azp", "at_hash", "c_hash", "sid"
   );
 
