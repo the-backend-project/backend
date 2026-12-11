@@ -61,33 +61,60 @@ final class ClientAssertions {
     }
   }
 
-  /// The `jti` of a client assertion, if its claims are valid: for the identity provider alone, as its `aud` is the
-  /// issuer and nothing else, as draft-ietf-oauth-rfc7523bis requires, expiring within
-  /// [#maxLifetime] and not expired, not valid only later, and with a `jti` of at most [#maxJtiLength] characters.
-  /// The signature is not verified here.
+  /// The `jti` of a client assertion whose claims are valid, or why they aren't
   ///
-  /// @return the `jti`, or null if the claims are invalid
-  String jti(Assertion assertion) {
+  /// @param jti     the `jti`, or null if the claims are invalid
+  /// @param invalid why the claims are invalid, for the event log only, or null if they are valid
+  record Checked(String jti, String invalid) {
+
+    static Checked invalid(String reason) {
+      return new Checked(null, reason);
+    }
+
+  }
+
+  /// The claims of a client assertion checked: for the identity provider alone, as its `aud` is the issuer and
+  /// nothing else, as draft-ietf-oauth-rfc7523bis requires, expiring within [#maxLifetime] and not expired, not valid
+  /// only later, nor issued later, and with a `jti` of at most [#maxJtiLength] characters. A time claim which isn't a
+  /// time is invalid, rather than taken as missing. The signature is not verified here.
+  Checked check(Assertion assertion) {
     JWTClaimsSet claims = assertion.claims();
     Instant now = clock.instant();
-    Date expiry = claims.getExpirationTime();
     // An assertion for the token endpoint, or for others too, may have been made for another authorization server which
     // gave this one's token endpoint as its own, and be used here by that server, which is the audience injection of
     // draft-ietf-oauth-rfc7523bis
     if (!List.of(issuer).equals(claims.getAudience()))
-      return null;
-    if (expiry == null
-        || !expiry.toInstant().isAfter(now.minus(clockSkew))
-        || expiry.toInstant().isAfter(now.plus(maxLifetime).plus(clockSkew)))
-      return null;
+      return Checked.invalid("The audience of the client assertion is not the issuer alone");
+    // The getters of the times give null for a claim which isn't a time, as for one which is missing. Nimbus refuses to
+    // parse a JWT with such registered claims, but the claims are checked here too, so that a time which isn't one is
+    // never taken as missing whatever the parser does.
+    for (String claim : List.of("exp", "nbf", "iat")) {
+      if (claims.getClaim(claim) != null && date(claims, claim) == null)
+        return Checked.invalid("The " + claim + " of the client assertion is not a time");
+    }
+    Date expiry = claims.getExpirationTime();
+    if (expiry == null)
+      return Checked.invalid("The client assertion has no exp");
+    if (!expiry.toInstant().isAfter(now.minus(clockSkew)))
+      return Checked.invalid("The client assertion has expired");
+    if (expiry.toInstant().isAfter(now.plus(maxLifetime).plus(clockSkew)))
+      return Checked.invalid("The client assertion is valid for longer than " + maxLifetime.toMinutes() + " minutes");
     if (claims.getNotBeforeTime() != null && claims.getNotBeforeTime().toInstant().isAfter(now.plus(clockSkew)))
-      return null;
+      return Checked.invalid("The client assertion is not valid yet");
     if (claims.getIssueTime() != null && claims.getIssueTime().toInstant().isAfter(now.plus(clockSkew)))
-      return null;
+      return Checked.invalid("The client assertion is issued in the future");
     String jti = claims.getJWTID();
     if (jti == null || jti.isEmpty() || jti.length() > maxJtiLength)
+      return Checked.invalid("The jti of the client assertion is missing or longer than " + maxJtiLength + " characters");
+    return new Checked(jti, null);
+  }
+
+  private static Date date(JWTClaimsSet claims, String claim) {
+    try {
+      return claims.getDateClaim(claim);
+    } catch (ParseException e) {
       return null;
-    return jti;
+    }
   }
 
 }

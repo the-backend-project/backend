@@ -33,11 +33,14 @@ who registered which clients, which users signed in to which clients, and which 
 event log of a client growing with its tokens. A token request reads its client with `Client looked up`, an event
 which is [not stored](entities.md#events-and-entities-not-stored).
 
-A refused token request is an event of [severity](monitoring.md#severity) `Warning`, so attempts to guess a secret
-show up in the monitoring. So are an authorization request with an unknown client or redirect URI, and a failed
-sign-in with the upstream provider.
+A refused token request is an event of [severity](monitoring.md#severity) `Warning`, so attempts to guess a secret show
+up in the monitoring. A failed client authentication is a `Token refused` with the reason in its data, e.g. an unknown
+client, a wrong secret or a client assertion signed with another key, which the client isn't told. A client assertion
+used again is a `Client assertion reused` of its own, as it may have been stolen. So are an authorization request with
+an unknown client or redirect URI, and a failed sign-in with the upstream provider.
 
-The [state diagrams](diagrams.md#state-diagrams-of-entity-types) are generated from the model. Hover over the name of an event for its details.
+The [state diagrams](diagrams.md#state-diagrams-of-entity-types) are generated from the model. Hover over the name of an
+event for its details.
 
 `Client`:
 
@@ -101,9 +104,9 @@ An unknown client, a wrong secret, a client assertion which isn't valid and a cl
 get the same response, so the token endpoint does not tell which clients exist, nor how they authenticate.
 
 Access tokens are JWTs as profiled by [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068): of type `at+jwt`, signed with
-RS256, and with the claims `iss`, `sub`, `client_id`, `scope`, `jti`, `iat`, `exp`, `aud` if configured, and the
-claims of the client (see [Claims of a client](#claims-of-a-client)). The `AccessTokenSupplier` of the http-outbox module
-gets tokens from the identity provider as from any other.
+RS256, and with the claims `iss`, `sub`, `client_id`, `scope`, `jti`, `iat`, `exp`, `aud` if configured, and the claims
+of the client (see [Claims of a client](#claims-of-a-client)). The `AccessTokenSupplier` of the http-outbox module gets
+tokens from the identity provider as from any other.
 
 The `sub` of a token is the subject of its client, or the client id if the client has no subject. The `client_id` is
 always the client id. A subject lets a client be known to a service by a value a client id can't hold, e.g.
@@ -158,12 +161,13 @@ request must give one of them exactly. A client may only use its grant types, an
 
 ### Client assertions
 
-A client of `private_key_jwt` registers its public keys, `jwks`, a [JWK set](https://www.rfc-editor.org/rfc/rfc7517#section-5)
-of at most 10 public RSA keys of at least 2048 bits or EC keys of the curve P-256, with unique key ids `kid` if there
-are several. The client gets no secret, and a registration with `jwks` and another method, or with a secret, is refused
-with 400. The identity provider doesn't fetch keys from a `jwks_uri`, which is refused too, so it makes no requests to
-URLs that clients choose. A registered client can't be changed, so a client rotates its keys by registering the next
-ones with the current ones, up to 10, and moving to them when it likes, or else by registering under a new client id.
+A client of `private_key_jwt` registers its public keys, `jwks`, a [JWK
+set](https://www.rfc-editor.org/rfc/rfc7517#section-5) of at most 10 public RSA keys of at least 2048 bits or EC keys of
+the curve P-256, with unique key ids `kid` if there are several. The client gets no secret, and a registration with
+`jwks` and another method, or with a secret, is refused with 400. The identity provider doesn't fetch keys from a
+`jwks_uri`, which is refused too, so it makes no requests to URLs that clients choose. A registered client can't be
+changed, so a client rotates its keys by registering the next ones with the current ones, up to 10, and moving to them
+when it likes, or else by registering under a new client id.
 
 ```json
 {
@@ -189,19 +193,22 @@ only, which must fit its type: RS256 or PS256 for an RSA key, ES256 for an EC ke
 | `jti` | A unique id, of at most 200 characters. An assertion can be used once, also on another instance. |
 | `iat`, `nbf` | Optional, and not after the assertion is used. |
 
-The `aud` is the issuer alone, as [draft-ietf-oauth-rfc7523bis](https://datatracker.ietf.org/doc/draft-ietf-oauth-rfc7523bis/)
-requires: an assertion for the token endpoint, or for other audiences too, may have been made for another authorization
-server which gave this one's token endpoint as its own, and be used here by that server. Client libraries which set the
-token endpoint as the audience by default, e.g. Spring Security's and Nimbus' `PrivateKeyJWT` given the token endpoint,
-are configured with the issuer instead. An hour lets the libraries which make assertions valid for up to an hour work
-as they are, e.g. MSAL and Authlib. The identity provider allows the clocks to differ by 10 seconds. The `jti` is claimed by the token request as an id
-event, as codes are, once the signature is verified and the client is found to be allowed the grant, so an assertion
-used again is refused, also one whose token request was refused later for another reason than the assertion, e.g. an
-`invalid_scope` or `invalid_grant`. One refused as `unauthorized_client` is not used up, in either grant. The claims
-are kept for good, one for each token request with a client assertion, though one which has expired couldn't be used
-again anyway. A refused assertion is a failed client authentication, a 400 `invalid_client` of severity `Warning`,
-whatever is wrong with it. A request whose assertion is of no client, as it isn't a JWT or its `iss` and `sub` aren't the same client id, is answered at once and not stored,
-as one without credentials.
+The `aud` is the issuer alone, as
+[draft-ietf-oauth-rfc7523bis](https://datatracker.ietf.org/doc/draft-ietf-oauth-rfc7523bis/) requires: an assertion for
+the token endpoint, or for other audiences too, may have been made for another authorization server which gave this
+one's token endpoint as its own, and be used here by that server. Client libraries which set the token endpoint as the
+audience by default, e.g. Spring Security's and Nimbus' `PrivateKeyJWT` given the token endpoint, are configured with
+the issuer instead. An hour lets the libraries which make assertions valid for up to an hour work as they are, e.g. MSAL
+and Authlib. The identity provider allows the clocks to differ by 10 seconds. The `jti` is claimed by the token request
+as an id event, as codes are, once the signature is verified and the client is found to be allowed the grant, so an
+assertion used again is refused, also one whose token request was refused later for another reason than the assertion,
+e.g. an `invalid_scope` or `invalid_grant`. One refused as `unauthorized_client` is not used up, in either grant. The
+claims are kept for good, one for each token request with a client assertion, though one which has expired couldn't be
+used again anyway. A refused assertion is a failed client authentication, a 400 `invalid_client` of severity `Warning`,
+which tells the client nothing but that it failed, whatever is wrong with it. The event log has the reason, e.g. that
+the assertion has expired, and an assertion used again is a `Client assertion reused` rather than a `Token refused`. A
+request whose assertion is of no client, as it isn't a JWT or its `iss` and `sub` aren't the same client id, is answered
+at once and not stored, as one without credentials.
 
 Both grants take client assertions. The metadata has
 the methods in `token_endpoint_auth_methods_supported` and the algorithms in
@@ -220,14 +227,14 @@ goes into the access tokens of its client credentials grant as it is:
 The claims the identity provider sets itself, or which would make a token say something about how it was issued which
 isn't so, can't be claims of a client, and a registration with them is refused with 400: `iss`, `sub`, `aud`, `exp`,
 `nbf`, `iat`, `jti`, `client_id`, `scope`, `auth_time`, `acr`, `amr`, `cnf`, `act`, `may_act`, `nonce`, `azp`,
-`at_hash`, `c_hash` and `sid`, the claims a service may grant access by, `scp`, `roles`, `groups` and
-`entitlements` ([RFC 9068 section 2.2.3.1](https://www.rfc-editor.org/rfc/rfc9068#section-2.2.3.1)), as what a client
-may do is told by its scopes, and the standard claims of a user, e.g. `name`, `email`, `email_verified` and
-`preferred_username` ([OpenID Connect Core section 5.1](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims)),
-as a token of a client is not one of a user. The claims are at most 2000 characters as JSON, so the tokens stay a size HTTP headers
-hold. The access tokens of users signed in to the client don't have them, as they are about the user, not the client.
-Unlike `subject`, which a service identifies the caller by, claims describe the caller, and a service reads them from
-the verified token as any other claim.
+`at_hash`, `c_hash` and `sid`, the claims a service may grant access by, `scp`, `roles`, `groups` and `entitlements`
+([RFC 9068 section 2.2.3.1](https://www.rfc-editor.org/rfc/rfc9068#section-2.2.3.1)), as what a client may do is told by
+its scopes, and the standard claims of a user, e.g. `name`, `email`, `email_verified` and `preferred_username` ([OpenID
+Connect Core section 5.1](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims)), as a token of a client
+is not one of a user. The claims are at most 2000 characters as JSON, so the tokens stay a size HTTP headers hold. The
+access tokens of users signed in to the client don't have them, as they are about the user, not the client. Unlike
+`subject`, which a service identifies the caller by, claims describe the caller, and a service reads them from the
+verified token as any other claim.
 
 ## Signing users in
 
@@ -259,10 +266,11 @@ the web app as a confidential client:
    provider's code by an at-most-once outbox request, so it is never redeemed twice, also if the transition is
    calculated again, and verifies its ID token against the nonce of the sign-in. The user is redirected to the web app with a `code` and the `state`, or
    with `access_denied` if the user cancelled.
-4. The web app redeems the code at `POST /token` with `grant_type=authorization_code`, authenticated with HTTP Basic or a
-   client assertion as for the client credentials grant. A code is valid for 60 seconds, for the client and redirect URI it was issued for,
-   and can be redeemed once: any attempt to redeem it uses it up, also one refused for a wrong code verifier. A client
-   with a wrong secret or client assertion is refused before the code is redeemed. Refused codes are `invalid_grant`.
+4. The web app redeems the code at `POST /token` with `grant_type=authorization_code`, authenticated with HTTP Basic or
+   a client assertion as for the client credentials grant. A code is valid for 60 seconds, for the client and redirect
+   URI it was issued for, and can be redeemed once: any attempt to redeem it uses it up, also one refused for a wrong
+   code verifier. A client with a wrong secret or client assertion is refused before the code is redeemed. Refused codes
+   are `invalid_grant`.
 5. The token response has an access token and an ID token. The web app verifies the ID token with the keys of
    `jwks_uri`, and can call `GET /userinfo` with the access token.
 
@@ -342,20 +350,21 @@ only in the session of a request, where its content parser, the transitions and 
 The registrations of the identity provider itself, of the bootstrap client and the imported clients, are requests with
 an `X-Idp-Internal` header with a key generated by the process, which the event log masks, and which no other request
 can know. The event log therefore holds the hashes of secrets and codes, the claims of tokens and of the users who
-signed in, but never a secret, a code, a token or a client assertion. Secrets and codes are 256 random bits, so a fast hash (SHA-256) is
-enough: slow hashes only protect secrets that can be guessed.
+signed in, but never a secret, a code, a token or a client assertion. Secrets and codes are 256 random bits, so a fast
+hash (SHA-256) is enough: slow hashes only protect secrets that can be guessed.
 
 The requests answered at once are not stored: the health check, the public keys and the metadata, which don't change
 with the requests, a registration or a UserInfo request without an access token, or with several `Authorization`
 headers, which is answered with 400 `invalid_request` (RFC 6750 section 3.1), an authorization request which can't be
-redirected to its client, and the requests of unknown paths or methods, which are answered with 404 and 405.
-Following the [strategy of not storing requests which aren't authenticated](http-inbox.md#requests-which-arent-authenticated),
-a request to the token endpoint without client authentication by HTTP Basic or a client assertion of a client, with
+redirected to its client, and the requests of unknown paths or methods, which are answered with 404 and 405. Following
+the [strategy of not storing requests which aren't authenticated](http-inbox.md#requests-which-arent-authenticated), a
+request to the token endpoint without client authentication by HTTP Basic or a client assertion of a client, with
 several `Authorization` headers, or whose body isn't a form, is answered at once with the error response of RFC 6749,
-401 `invalid_client` or 400 `invalid_request`, and not stored. A request with Basic credentials or a client assertion
-which is refused, e.g. for a wrong secret, an assertion signed with another key or used before, a grant type it may not
-use or a secret in its form too, is stored as a token request refused with `Token refused`, without its credentials, as
-is one with an access token which its authorizer refuses.
+401 `invalid_client`, 400 `invalid_client` for a client assertion of no client, or 400 `invalid_request`, and not
+stored. A request with Basic credentials or a client assertion which is refused, e.g. for a wrong secret, an assertion
+signed with another key or used before, a grant type it may not use or a secret in its form too, is stored as a token
+request refused with `Token refused`, without its credentials, as is one with an access token which its authorizer
+refuses.
 
 ### Imported clients
 

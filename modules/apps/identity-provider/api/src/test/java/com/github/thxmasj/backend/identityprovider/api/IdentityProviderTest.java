@@ -441,6 +441,10 @@ public class IdentityProviderTest {
   @Test
   public void whenClientIsUnknownThenInvalidClient() throws Exception {
     assertInvalidClient(token("unknown", adminSecret, "grant_type=client_credentials"));
+    assertInvalidClient(token(adminId, "wrong-secret", "grant_type=client_credentials"));
+
+    // Answered alike, but the event log tells which
+    assertThat(eventLog()).contains("The client is unknown", "The secret is wrong");
   }
 
   /// Many refused token requests may be an attempt to guess a secret, so each one is a warning for monitoring
@@ -619,8 +623,9 @@ public class IdentityProviderTest {
     assertThat(assertedToken(assertion, "grant_type=client_credentials").statusCode()).isEqualTo(200);
     assertAssertionRefused(assertedToken(assertion, "grant_type=client_credentials"));
 
-    // The assertion is masked in the request stored
-    assertThat(eventLog()).doesNotContain(assertion);
+    // The assertion is masked in the request stored, and the reuse is told the event log, by an event of its own
+    assertThat(eventLog()).doesNotContain(assertion).contains("The client assertion was used before");
+    assertThat(Tokens.ClientAssertionReused.name()).isEqualTo("Client assertion reused");
   }
 
   @Test
@@ -646,8 +651,21 @@ public class IdentityProviderTest {
     var hmac = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), valid.audience(issuer.toString()).build());
     hmac.sign(new MACSigner(Secrets.hash(key.toPublicJWK().toJSONString()) + Secrets.hash("padding")));
     assertAssertionRefused(assertedToken(hmac.serialize(), "grant_type=client_credentials"));
+    // With a time which isn't one, which isn't taken as missing, and is refused at once as Nimbus doesn't parse it
+    for (String claim : List.of("nbf", "iat"))
+      assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, assertionClaims("strict-signer", issuer.toString(), now.plusSeconds(60)).claim(claim, "tomorrow").build()), "grant_type=client_credentials"));
     // Not a JWT at all
     assertAssertionRefused(assertedToken("not-a-jwt", "grant_type=client_credentials"));
+
+    // The client is told nothing but that the authentication failed, and the event log what was wrong
+    assertThat(eventLog()).contains(
+        "The client assertion is not signed by a key of the client",
+        "The audience of the client assertion is not the issuer alone",
+        "The client assertion has expired",
+        "The client assertion is valid for longer than 60 minutes",
+        "The client assertion is not valid yet",
+        "The jti of the client assertion is missing"
+    );
     // Of another type
     var wrongType = post("/token", Map.of("Content-Type", "application/x-www-form-urlencoded"),
         "grant_type=client_credentials&client_assertion_type=urn%3Aexample&client_assertion=" + assertion("strict-signer", key, JWSAlgorithm.RS256, issuer.toString(), 60));
@@ -688,6 +706,19 @@ public class IdentityProviderTest {
     assertThat(withSecret.statusCode()).isEqualTo(400);
     assertThat(json(withSecret).get("error_description").asString()).isEqualTo("Clients must authenticate with one method only");
     assertThat(eventLog()).doesNotContain("s3cr3t-with-assertion");
+    // Also when the assertion is missing, so that the request is answered at once
+    var secretWithoutAssertion = post(
+        "/token",
+        Map.of("Content-Type", "application/x-www-form-urlencoded"),
+        "grant_type=client_credentials&client_assertion_type=" + URLEncoder.encode(ClientAssertions.Type, UTF_8) + "&client_secret=s3cr3t"
+    );
+    assertThat(secretWithoutAssertion.statusCode()).isEqualTo(400);
+    assertThat(json(secretWithoutAssertion).get("error").asString()).isEqualTo("invalid_request");
+    // A client authenticating with another method than its own is told the event log
+    assertThat(eventLog()).contains(
+        "The client authenticates with private_key_jwt, not with a secret",
+        "The client authenticates with a secret, not with a client assertion"
+    );
   }
 
   /// Many clients set a key id in their assertions, also when their key was registered without one

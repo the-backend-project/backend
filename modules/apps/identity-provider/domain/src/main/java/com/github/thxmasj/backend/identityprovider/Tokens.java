@@ -76,8 +76,19 @@ public interface Tokens {
 
   }
 
-  /// @param error an error code of RFC 6749 section 5.2
-  record Refusal(String clientId, String error, String description) {}
+  /// @param error       an error code of RFC 6749 section 5.2
+  /// @param description the description of the error response, which tells a failed client authentication by nothing
+  ///                    but that it failed, so that it doesn't tell which client ids exist, nor how they authenticate
+  /// @param reason      what was wrong, for the event log only, or null if the description tells it
+  /// @param assertion   whether the client authenticated with a client assertion, rather than by the Authorization
+  ///                    header, which decides the status of a failed client authentication
+  record Refusal(String clientId, String error, String description, String reason, boolean assertion) {
+
+    public Refusal(String clientId, String error, String description) {
+      this(clientId, error, description, null, false);
+    }
+
+  }
 
   /// A token request with an authorization code of a client which is yet to be authenticated, with the hash of its
   /// secret or with a client assertion, of which one is null
@@ -121,6 +132,13 @@ public interface Tokens {
   EventType<Refusal, Refusal> TokenRefused = EventType.of(
       "Token refused",
       UUID.fromString("6a3f0c8e-1b47-4d92-b5e6-4c7d2a9e8f13"),
+      DataType.json(Refusal.class)
+  );
+  /// A client assertion is used again, which its client doesn't do, so it may have been stolen. The client is answered
+  /// as for any failed client authentication.
+  EventType<Refusal, Refusal> ClientAssertionReused = EventType.of(
+      "Client assertion reused",
+      UUID.fromString("c6e2a9f4-1d73-4b58-8a0e-5f3b7d9c2e16"),
       DataType.json(Refusal.class)
   );
 
@@ -198,9 +216,9 @@ public interface Tokens {
                 .trigger(Clients.ClientLookedUp).on(Client).identifiedBy(d -> idEvent(ClientIdClaimed, d.t1().clientId()))
                 // An unknown client, a wrong secret and a client assertion which isn't the client's are refused alike,
                 // so the response does not tell which client ids exist. isRejected() marks a rejected read as handled.
-                .when(d -> d.t2().isRejected() || !d.t2().isAccepted() || !authenticates(registration(d.t2()), d.t1().t1().secretHash(), d.t1().t1().assertion())).then(
+                .when(d -> authenticationFailure(d.t2(), d.t1().t1().secretHash(), d.t1().t1().assertion()) != null).then(
                     refuse(),
-                    d -> invalidClient(d.t1().t1().clientId())
+                    d -> invalidClient(d.t1().t1().clientId(), d.t1().t1().assertion(), authenticationFailure(d.t2(), d.t1().t1().secretHash(), d.t1().t1().assertion()))
                 )
                 // Before the assertion is claimed, as for a code redemption
                 .when(d -> !registration(d.t2()).grantTypes().contains(Clients.ClientCredentials)).then(
@@ -215,9 +233,9 @@ public interface Tokens {
             onEvent(CodeRedemptionRequested).to(States.UserTokensIssued)
                 .assemble(c -> tuple(c.input(), c.log().entityId(), c.timestamp()))
                 .trigger(Clients.ClientLookedUp).on(Client).identifiedBy(d -> idEvent(ClientIdClaimed, d.t1().clientId()))
-                .when(d -> d.t2().isRejected() || !d.t2().isAccepted() || !authenticates(registration(d.t2()), d.t1().t1().secretHash(), d.t1().t1().assertion())).then(
+                .when(d -> authenticationFailure(d.t2(), d.t1().t1().secretHash(), d.t1().t1().assertion()) != null).then(
                     refuse(),
-                    d -> invalidClient(d.t1().t1().clientId())
+                    d -> invalidClient(d.t1().t1().clientId(), d.t1().t1().assertion(), authenticationFailure(d.t2(), d.t1().t1().secretHash(), d.t1().t1().assertion()))
                 )
                 .when(d -> !registration(d.t2()).grantTypes().contains(Clients.AuthorizationCode)).then(
                     refuse(),
@@ -265,8 +283,8 @@ public interface Tokens {
   }
 
   /// Claims the client assertion a client authenticated with, and goes on with the authenticated request if it wasn't
-  /// used before. An assertion used before is refused as a failed client authentication, as any other assertion which
-  /// isn't valid.
+  /// used before. An assertion used before is a [#ClientAssertionReused], answered as any other failed client
+  /// authentication.
   ///
   /// @param eventType     the event of the request whose client signed its assertion, which is never stored
   /// @param authenticated the transition of the authenticated request
@@ -281,25 +299,42 @@ public interface Tokens {
         .assemble(c -> tuple(c.input(), c.entityId()))
         .trigger(ClientAssertionClaimed).with(d -> clientId.apply(d.t1()) + " " + assertion.apply(d.t1()).jti()).on(ClientAssertions).identifiedBy(d -> newEntityId(d.t2()))
         .when(d -> d.t2().isIdExists()).then(
-            refuse(),
-            d -> invalidClient(clientId.apply(d.t1().t1()))
+            refuse(ClientAssertionReused),
+            d -> invalidClient(clientId.apply(d.t1().t1()), assertion.apply(d.t1().t1()), "The client assertion was used before")
         )
         .otherwise(authenticated, d -> d.t1().t1());
   }
 
-  /// Whether the client is authenticated by the credentials of its method: the secret of its secret hash, or the
-  /// client assertion signed with one of its keys
-  private static boolean authenticates(Registration client, String secretHash, ClientAssertion assertion) {
-    return switch (client.tokenEndpointAuthMethod()) {
-      case Clients.PrivateKeyJwt -> assertion != null && secretHash == null && ClientKeys.verifies(assertion.jwt(), client.jwks());
-      default -> assertion == null && client.secretHash() != null && Secrets.matches(secretHash, client.secretHash());
-    };
+  /// Why the client isn't authenticated by the credentials of its method, the secret of its secret hash or the client
+  /// assertion signed with one of its keys, or null if it is
+  ///
+  /// @param client the client looked up, which is rejected if it is unknown
+  private static String authenticationFailure(ProcessResult<Registration> client, String secretHash, ClientAssertion assertion) {
+    // isRejected() marks a rejected read as handled
+    if (client.isRejected() || !client.isAccepted())
+      return "The client is unknown";
+    Registration registration = registration(client);
+    if (registration.tokenEndpointAuthMethod().equals(Clients.PrivateKeyJwt)) {
+      if (assertion == null)
+        return "The client authenticates with private_key_jwt, not with a secret";
+      if (!ClientKeys.verifies(assertion.jwt(), registration.jwks()))
+        return "The client assertion is not signed by a key of the client";
+      return null;
+    }
+    if (assertion != null)
+      return "The client authenticates with a secret, not with a client assertion";
+    if (registration.secretHash() == null || !Secrets.matches(secretHash, registration.secretHash()))
+      return "The secret is wrong";
+    return null;
   }
 
-  /// A failed client authentication, which says the same whatever failed, so that it does not tell which client ids
-  /// exist, nor how they authenticate
-  private static Refusal invalidClient(String clientId) {
-    return new Refusal(clientId, "invalid_client", "Client authentication failed");
+  /// A failed client authentication, which the client is told nothing about but that it failed, so that it does not
+  /// tell which client ids exist, nor how they authenticate. What failed is told the event log.
+  ///
+  /// @param assertion the client assertion the client authenticated with, or null if it used the Authorization header
+  /// @param reason    what failed
+  private static Refusal invalidClient(String clientId, ClientAssertion assertion, String reason) {
+    return new Refusal(clientId, "invalid_client", "Client authentication failed", reason, assertion != null);
   }
 
   /// Redeems the code of an authenticated client. The code is used up by the attempt, so a code which is refused, e.g.
@@ -384,22 +419,29 @@ public interface Tokens {
 
   /// A refused token request is a warning for monitoring, as many of them may be an attempt to guess a secret
   private static TransitionModel<Refusal, Refusal> refuse() {
-    return onEvent(TokenRefused).to(States.Refused).severity(Severity.Warning)
+    return refuse(TokenRefused);
+  }
+
+  /// A refused token request, of the event type naming why
+  private static TransitionModel<Refusal, Refusal> refuse(EventType<Refusal, Refusal> eventType) {
+    return onEvent(eventType).to(States.Refused).severity(Severity.Warning)
         .assembleInput()
         .trigger(Replies.ReplyCreated).with(Tokens::reply).on(Request).identifiedBy(entityIdFromSession())
         .output(Tuple2::t1);
   }
 
-  /// The error response of RFC 6749 section 5.2. A failed client authentication is answered with 401, to which the
-  /// response creator of the token endpoint of the API adds the WWW-Authenticate header with its realm, or which it
-  /// answers with 400 for a client assertion, which has no challenge.
+  /// The error response of RFC 6749 section 5.2, without the reason, which is for the event log only. A failed client
+  /// authentication by the Authorization header is answered with 401, to which the response creator of the token
+  /// endpoint of the API adds the WWW-Authenticate header with its realm.
   private static Reply reply(Refusal refusal) {
     return Reply.error(status(refusal), refusal.error(), refusal.description());
   }
 
-  /// The status code of the error response of a refusal: 401 for a failed client authentication, 400 otherwise
+  /// The status code of the error response of a refusal: 401 for a failed client authentication by the Authorization
+  /// header, and 400 otherwise, also for one by a client assertion, as a 401 must have a challenge, RFC 9110 section
+  /// 15.5.2, and there is none of client assertions
   static int status(Refusal refusal) {
-    return refusal.error().equals("invalid_client") ? 401 : 400;
+    return refusal.error().equals("invalid_client") && !refusal.assertion() ? 401 : 400;
   }
 
   private static Registration registration(ProcessResult<Registration> result) {

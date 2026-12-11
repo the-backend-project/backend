@@ -146,19 +146,18 @@ final class Endpoints {
   ///
   /// @param unauthenticated why the request isn't authenticated, or null if it is. It is answered at once and not
   ///                        stored, as anyone can send it.
-  /// @param asserted        whether the request has a client assertion, rather than an Authorization header or no
-  ///                        credentials, so that its refusal has no challenge of HTTP Basic
   /// @param form            the form of a request with a client assertion, or null
   private record Credentials(
       Tokens.Refusal unauthenticated,
-      boolean asserted,
       String[] basic,
       ClientAssertions.Assertion assertion,
       Map<String, String> form
   ) {
 
+    /// @param asserted whether the request has a client assertion, rather than an Authorization header or no
+    ///                 credentials, so that its refusal has no challenge of HTTP Basic
     static Credentials refused(boolean asserted, String error, String description) {
-      return new Credentials(new Tokens.Refusal(null, error, description), asserted, null, null, null);
+      return new Credentials(new Tokens.Refusal(null, error, description, null, asserted), null, null, null);
     }
 
   }
@@ -178,7 +177,7 @@ final class Endpoints {
     Optional<String[]> basic = basicCredentials(authorization);
     // A refusal of an authenticated client, e.g. of an invalid form, is stored as its token request
     if (basic.isPresent())
-      return new Credentials(null, false, basic.get(), null, null);
+      return new Credentials(null, basic.get(), null, null);
     Map<String, String> form;
     try {
       form = Form.parse(request.body());
@@ -195,23 +194,23 @@ final class Endpoints {
     if (!ClientAssertions.Type.equals(form.get("client_assertion_type")))
       return Credentials.refused(true, "invalid_request", "client_assertion_type must be " + ClientAssertions.Type);
     // An assertion which isn't of a client can't be told apart from noise, and is refused as a request without
-    // credentials
+    // credentials. One of a client with a secret too is stored as a refusal of the client, as with Basic credentials.
     ClientAssertions.Assertion assertion = ClientAssertions.parse(form.get("client_assertion"));
+    if (assertion == null && form.containsKey("client_secret"))
+      return Credentials.refused(true, "invalid_request", "Clients must authenticate with one method only");
     if (assertion == null)
       return Credentials.refused(true, "invalid_client", "Client authentication failed");
-    return new Credentials(null, true, null, assertion, form);
+    return new Credentials(null, null, assertion, form);
   }
 
   /// The error response of RFC 6749 section 5.2 to a request to the token endpoint which isn't authenticated, or null
   /// if it is. A failed client authentication is a 401 with the challenge of HTTP Basic, or a 400 if the request has a
-  /// client assertion, as a 401 must have a challenge, RFC 9110 section 15.5.2, and there is none of client
-  /// assertions.
+  /// client assertion (see [Tokens#status(Tokens.Refusal)]).
   private HttpResponse<byte[]> unauthenticatedRefusal(HttpRequest<byte[]> request) {
-    Credentials credentials = credentials(request);
-    Tokens.Refusal refusal = credentials.unauthenticated();
+    Tokens.Refusal refusal = credentials(request).unauthenticated();
     if (refusal == null)
       return null;
-    int status = credentials.asserted() ? 400 : Tokens.status(refusal);
+    int status = Tokens.status(refusal);
     var headers = noStore(Headers.none());
     if (status == 401)
       headers = headers.with("WWW-Authenticate", basicChallenge());
@@ -242,16 +241,16 @@ final class Endpoints {
 
   /// The request of a client authenticating with a client assertion, of `private_key_jwt`. The claims of the assertion
   /// are checked here, and its signature by the token request, with the keys of the client. An assertion which isn't
-  /// valid is refused as a failed client authentication, whatever is wrong with it.
+  /// valid is refused as a failed client authentication, whatever is wrong with it, which only the event log is told.
   private TokenEndpointRequest assertedTokenEndpointRequest(Map<String, String> form, ClientAssertions.Assertion assertion) {
     String clientId = assertion.clientId();
     // A client authenticates with one method, RFC 6749 section 2.3
     if (form.containsKey("client_secret"))
       return TokenEndpointRequest.refused(clientId, "invalid_request", "Clients must authenticate with one method only");
-    String jti = assertions.jti(assertion);
-    if (jti == null)
-      return TokenEndpointRequest.refused(clientId, "invalid_client", "Client authentication failed");
-    return tokenEndpointRequest(form, clientId, null, new Tokens.ClientAssertion(assertion.jwt(), jti));
+    ClientAssertions.Checked checked = assertions.check(assertion);
+    if (checked.jti() == null)
+      return new TokenEndpointRequest(new Tokens.Refusal(clientId, "invalid_client", "Client authentication failed", checked.invalid(), true), null, null);
+    return tokenEndpointRequest(form, clientId, null, new Tokens.ClientAssertion(assertion.jwt(), checked.jti()));
   }
 
   /// @param secret    the secret of the client, or null if it authenticates with the assertion
@@ -300,25 +299,15 @@ final class Endpoints {
 
   /// The response of the token endpoint: the access token response of RFC 6749 section 5.1, with the tokens signed from
   /// the claims the state machine issued, and with the ID token of OpenID Connect Core section 3.1.3.3 for a code
-  /// redemption, or the error response of section 5.2: a failed client authentication is a 401 with the challenge of
-  /// HTTP Basic by the Authorization header, and a 400 by a client assertion, which has no challenge
+  /// redemption, or the error response of section 5.2, with the challenge of HTTP Basic for a failed client
+  /// authentication, which is a 401 only by the Authorization header (see [Tokens#status(Tokens.Refusal)])
   HttpResponse<byte[]> tokenEndpointResponse(TransitionContext<Reply> c) {
     HttpResponse<byte[]> issued = Inbox.reply(c);
     return switch (issued.statusCode()) {
       case 200 -> new HttpResponse<>(200, "OK", noStore(issued.headers()), DataType.objectMapper.writeValueAsBytes(signed(issued.body())));
-      case 401 -> withBasicAuthentication(c) ?
-          withHeader(issued, "WWW-Authenticate", basicChallenge()) :
-          new HttpResponse<>(400, "Bad Request", issued.headers(), issued.body());
+      case 401 -> withHeader(issued, "WWW-Authenticate", basicChallenge());
       default -> issued;
     };
-  }
-
-  /// Whether the client of the request authenticated by the Authorization header, RFC 6749 section 5.2, rather than by
-  /// a client assertion
-  private static boolean withBasicAuthentication(TransitionContext<Reply> c) {
-    return c.log().oneIfExists(HttpInbox.RequestAccepted)
-        .map(accepted -> accepted.t1().headerValue("Authorization") != null)
-        .orElse(true);
   }
 
   /// The body of the access token response of the tokens issued, of a code redemption if they have an ID token
