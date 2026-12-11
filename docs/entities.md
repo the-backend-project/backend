@@ -172,8 +172,8 @@ A transition has four kinds of triggers:
   discarded, and an action whose timeout has passed before it is run, e.g. as the transaction of its event took that
   long, or as it waited that long for a thread to run on, isn't run at all: `failed` is then given `Action.NotRun`, a
   `TimeoutException` too, as the side effect certainly didn't happen, which an outbox request tells as `NotSentInTime`.
-  One which couldn't be started at all, e.g. as the scheduler refused it under load, is given `Action.NotStarted`, which
-  an outbox request tells as `NotStarted`.
+  One which couldn't be started at all, as the scheduler refused it, e.g. under load, is given `Action.NotStarted`,
+  which an outbox request tells as `SendNotScheduled`.
   What the action waits for before its side effect, e.g. an access token, can give up in time, for the action to give an
   outcome which tells why: `execute(data, timeLeft)` is given the time left until its timeout passes, counted by the
   timer which cancels it. An outbox request passes it on to its `HttpClient`, as the time it may wait before sending.

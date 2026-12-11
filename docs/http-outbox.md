@@ -28,9 +28,9 @@ change causing it, and sending it afterwards. The state machine does this for ev
 3. After the transaction is committed, the action sends the request. Its outcome is fed back to the outbox request as an
    event, in a transaction of its own: `ResponseReceived` with the response, `ConnectionFailed` if the connection
    couldn't be made, `NotSentInTime` if the inflight timeout had passed already before the request was to be sent,
-   `NotStarted` if sending it couldn't be started, e.g. as the scheduler refused it under load,
-   `AccessTokenUnavailable` if no access token could be had for it, `ConnectionDropped` if the connection broke after it
-   was made, e.g. as the other system closed it before the whole response came, `TimeoutExpired` if no response came in
+   `SendNotScheduled` if sending it couldn't be scheduled, as the instance is overloaded or shutting down,
+   `NoAccessToken` if no access token could be had for it, `ConnectionDropped` if the connection broke after it was
+   made, e.g. as the other system closed it before the whole response came, `TimeoutExpired` if no response came in
    time, as the HTTP client timed out or the inflight timeout passed, which cancels the request, or `ExchangeFailed` if
    the exchange failed otherwise, e.g. as the HTTP client threw an exception. The outbox request moves on by its
    inflight timeout at the latest. The delayed `TimeoutExpired` is for an instance which stops before the action gives
@@ -65,10 +65,10 @@ trigger, fired by any instance. A request which certainly wasn't sent moves on w
 `ConnectionFailed` if the connection couldn't be made, as the host is unknown or unreachable, the connection was
 refused, another I/O failure came before the request was started, e.g. of the TLS handshake (which only the
 `NettyHttpClient` can tell, so with the `JdkHttpClient` such a failure is taken to have come after it), or no connection
-was free in the pool of the `NettyHttpClient`, `AccessTokenUnavailable` if the `NettyHttpClient` has no access token for
-it which hasn't expired by shortly before the inflight timeout, as its `AccessTokenSupplier` hasn't fetched one yet or
-the one it fetched last has expired before it fetched the next one, `NotStarted` if sending it couldn't be started, e.g.
-as the scheduler refused it under load, or `NotSentInTime` if the inflight timeout had passed before the request was to
+was free in the pool of the `NettyHttpClient`, `NoAccessToken` if the `NettyHttpClient` has no access token for it which
+hasn't expired by shortly before the inflight timeout, as its `AccessTokenSupplier` hasn't fetched one yet or the one it
+fetched last has expired before it fetched the next one, `SendNotScheduled` if sending it couldn't be scheduled, as the
+instance is overloaded or shutting down, or `NotSentInTime` if the inflight timeout had passed before the request was to
 be sent, e.g. as the transaction dispatching it took that long. In the last case the delayed `TimeoutExpired` is due
 too, and moves the request on instead if it is fired first. What happens next is the delivery semantics of the outbox.
 
@@ -124,7 +124,7 @@ The response is parsed by the content parser of the outbox, and the predicates o
 | An invalid response, rejected transiently   | `isRejectedByInvalidResponse`, `isFailureByInvalidResponseTransient` | Retry     |
 | An invalid response, rejected permanently   | `isRejectedByInvalidResponse`, `isFailureByInvalidResponseTransient` is false | `Dead` |
 | An invalid response, not a rejection        | `isRejectedByInvalidResponse` is false | Retry                                   |
-| Not sent (connection failed, not sent in time, access token unavailable), connection dropped, no response before the inflight timeout, or the exchange failed otherwise | | Retry |
+| Not sent (connection failed, not sent in time, send not scheduled, no access token), connection dropped, no response before the inflight timeout, or the exchange failed otherwise | | Retry |
 
 A retry asks `isAttemptAvailable` with a `RetryContext` of when the request was dispatched, the time now and the number
 of the attempt. If an attempt is available, `backoffAlgorithm` gives the delay until the request is sent again, by a
@@ -224,16 +224,17 @@ stateDiagram-v2
 | `RolledBack` | A rollback request is dispatched, to undo the request if it was handled                                   |
 
 A request that wasn't sent is safe to treat as a failure, since it never reached the receiver: `ConnectionFailed`,
-`NotSentInTime`, `NotStarted` or `AccessTokenUnavailable` (see
+`NotSentInTime`, `SendNotScheduled` or `NoAccessToken` (see
 [The transactional outbox pattern](#the-transactional-outbox-pattern)). A connection that drops, a timeout of the HTTP
 client, which moves the request on at once, or a response that doesn't come before the inflight timeout, is not: the
 receiver may have handled it. Neither is any other failure of the exchange, `ExchangeFailed`, which is handled as a
 timeout, also an exception the HTTP client throws rather than giving a `Mono`, as a client may have sent the request
 before it throws.
 
-`ConnectionFailed`, `NotSentInTime`, `NotStarted` and `AccessTokenUnavailable` have the
+`ConnectionFailed`, `NotSentInTime`, `SendNotScheduled` and `NoAccessToken` have the
 [severity](monitoring.md#severity) `Warning`, as the other system can't be reached, the transaction dispatching the
-request took longer than its inflight timeout, the instance is overloaded, or the access token can't be had.
+request took longer than its inflight timeout, the instance is overloaded or shutting down, or no access token can be
+had.
 
 The process is told of all four by the callback `onNotSent`, as it can't do anything else about one than about another:
 the request wasn't handled. Why it wasn't sent is the event of the outbox request, which monitoring shows by its type.
@@ -249,7 +250,7 @@ Every outcome has a callback, an event triggered on the entity of the process wh
 
 | Outcome                                    | Decided by                            | State      | Callback                   | Default             |
 |--------------------------------------------|---------------------------------------|------------|----------------------------|---------------------|
-| Not sent: connection failed, not sent in time, or access token unavailable | | `Failed`   | `onNotSent`                | `RequestNotSent`    |
+| Not sent: connection failed, not sent in time, send not scheduled, or no access token | | `Failed`   | `onNotSent`                | `RequestNotSent`    |
 | Connection dropped, the timeout expired, or the exchange failed otherwise | | `Unknown`  | `onMissingResponse`        | `TimeoutExpired`    |
 | A valid response, accepted                 | `isAccepted`                          | `Accepted` | `onSuccess`                | None                |
 | A valid response, rejected                 | `isRejected`                          | `Failed`   | `onFailure`                | None                |

@@ -16,10 +16,10 @@ import static com.github.thxmasj.backend.http.HttpRequest.Method.POST;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.InvalidResponseReceived;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ResponseReceived;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ExchangeFailed;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.AccessTokenUnavailable;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.NoAccessToken;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.NotSentInTime;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.NotStarted;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.SendNotScheduled;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -501,9 +501,9 @@ public class HttpOutboxTest {
 
   /// A request whose action couldn't be started certainly wasn't sent, so it is Failed with the callback onNotSent
   @Test
-  public void notStartedTransitionIdentifiesProcessEntity() {
+  public void sendNotScheduledTransitionIdentifiesProcessEntity() {
     var fixture = ProcessType.create();
-    transitionIdentifiesProcessEntity(NotStarted, AtMostOnce.States.Failed, fixture.processFailed(), fixture);
+    transitionIdentifiesProcessEntity(SendNotScheduled, AtMostOnce.States.Failed, fixture.processFailed(), fixture);
   }
 
   /// A request which wasn't sent as its connection failed, as the transaction dispatching it took too long, as its
@@ -512,7 +512,7 @@ public class HttpOutboxTest {
   @Test
   public void notSentIsAWarning() {
     var inFlight = ProcessType.create().exchange().transitions().get(AtMostOnce.States.InFlight);
-    for (var eventType : List.of(ConnectionFailed, NotSentInTime, NotStarted, AccessTokenUnavailable))
+    for (var eventType : List.of(ConnectionFailed, NotSentInTime, SendNotScheduled, NoAccessToken))
       assertEquals(
           Severity.Warning,
           inFlight.stream().filter(t -> t.eventType().equals(eventType)).findFirst().orElseThrow().severity(),
@@ -522,9 +522,9 @@ public class HttpOutboxTest {
 
   /// A request for which no access token could be had is as one which wasn't sent in time
   @Test
-  public void accessTokenUnavailableTransitionIdentifiesProcessEntity() {
+  public void noAccessTokenTransitionIdentifiesProcessEntity() {
     var fixture = ProcessType.create();
-    transitionIdentifiesProcessEntity(AccessTokenUnavailable, AtMostOnce.States.Failed, fixture.processFailed(), fixture);
+    transitionIdentifiesProcessEntity(NoAccessToken, AtMostOnce.States.Failed, fixture.processFailed(), fixture);
   }
 
   /// A failure of the exchange other than a timeout or a connection is handled as a timeout, as the request may have
@@ -546,8 +546,8 @@ public class HttpOutboxTest {
   public void atLeastOnceRequestNotSentIsRetriedAsAFailedConnection() {
     var inFlight = atLeastOnceInFlight();
     assertHandledAlike(inFlight, NotSentInTime, ConnectionFailed);
-    assertHandledAlike(inFlight, NotStarted, ConnectionFailed);
-    assertHandledAlike(inFlight, AccessTokenUnavailable, ConnectionFailed);
+    assertHandledAlike(inFlight, SendNotScheduled, ConnectionFailed);
+    assertHandledAlike(inFlight, NoAccessToken, ConnectionFailed);
   }
 
   private static void assertHandledAlike(

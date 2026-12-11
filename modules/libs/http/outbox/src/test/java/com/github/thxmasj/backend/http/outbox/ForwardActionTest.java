@@ -1,10 +1,10 @@
 package com.github.thxmasj.backend.http.outbox;
 
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionDropped;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.AccessTokenUnavailable;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.NoAccessToken;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ConnectionFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.NotSentInTime;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.NotStarted;
+import static com.github.thxmasj.backend.http.outbox.EventTypes.SendNotScheduled;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.ExchangeFailed;
 import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,10 +57,10 @@ public class ForwardActionTest {
 
   /// A request for which no access token could be had isn't sent
   @Test
-  public void missingAccessTokenGivesAccessTokenUnavailable() {
+  public void missingAccessTokenGivesNoAccessToken() {
     var failure = new HttpClient.AccessTokenUnavailableException(new IllegalStateException("No token"));
     var outcome = outcome((_, _) -> Mono.error(failure));
-    assertEquals(AccessTokenUnavailable, outcome.eventType());
+    assertEquals(NoAccessToken, outcome.eventType());
   }
 
   /// The request may have been sent and handled, unlike one whose connection failed
@@ -123,7 +123,7 @@ public class ForwardActionTest {
   public void requestWhoseActionCouldNotBeStartedGivesNotStarted() {
     var action = new ForwardAction((_, _) -> Mono.empty(), inflightTimeout);
     var outcome = action.failed(new Action.NotStarted(action, new RejectedExecutionException("Full")));
-    assertEquals(NotStarted, outcome.eventType());
+    assertEquals(SendNotScheduled, outcome.eventType());
   }
 
   private static final Duration inflightTimeout = Duration.ofMinutes(1);

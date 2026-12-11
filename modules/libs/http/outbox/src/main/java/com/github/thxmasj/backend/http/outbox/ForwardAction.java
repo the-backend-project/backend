@@ -60,7 +60,7 @@ class ForwardAction implements Action<HttpRequest<byte[]>> {
         .onErrorResume(ConnectException.class, _ -> Mono.just(new InputEvent<>(ConnectionFailed, null)))
         .onErrorResume(
             HttpClient.AccessTokenUnavailableException.class,
-            _ -> Mono.just(new InputEvent<>(AccessTokenUnavailable, null))
+            _ -> Mono.just(new InputEvent<>(NoAccessToken, null))
         )
         .onErrorResume(HttpClient.ConnectionDroppedException.class, _ -> Mono.just(new InputEvent<>(ConnectionDropped, null)));
   }
@@ -70,22 +70,22 @@ class ForwardAction implements Action<HttpRequest<byte[]>> {
   /// - `NotSentInTime` if the action wasn't run ([Action.NotRun]), as the inflight timeout had passed before the
   ///   request could be sent, so it certainly wasn't. It races the delayed `TimeoutExpired` at the same timeout, which
   ///   is due already, so the request may end up as one which timed out.
-  /// - `NotStarted` if the action couldn't be started ([Action.NotStarted]), e.g. as the scheduler refused it under
-  ///   load, so the request certainly wasn't sent.
+  /// - `SendNotScheduled` if the action couldn't be started ([Action.NotStarted]), as the scheduler refused it, e.g.
+  ///   under load or while the instance shuts down, so the request certainly wasn't sent.
   /// - `TimeoutExpired` for a timeout, of the HTTP client ([HttpClient.TimeoutException]) or of the action, as the
   ///   request may have been sent but no response came in time.
   /// - `ExchangeFailed` for any other failure, also an exception the client throws rather than giving a [Mono], as a
   ///   client may have sent the request before it throws, so the request may have been handled: the safe side for an
   ///   outbox which sends it at most once.
   ///
-  /// Both outboxes handle all four from `InFlight`, `NotSentInTime` and `NotStarted` as `ConnectionFailed` and
+  /// Both outboxes handle all four from `InFlight`, `NotSentInTime` and `SendNotScheduled` as `ConnectionFailed` and
   /// `ExchangeFailed` as `TimeoutExpired`.
   @Override
   public InputEvent<?> failed(Throwable failure) {
     if (failure instanceof Action.NotRun)
       return new InputEvent<>(NotSentInTime, null);
     if (failure instanceof Action.NotStarted)
-      return new InputEvent<>(NotStarted, null);
+      return new InputEvent<>(SendNotScheduled, null);
     if (failure instanceof java.util.concurrent.TimeoutException || failure instanceof HttpClient.TimeoutException)
       return new InputEvent<>(TimeoutExpired, null);
     return new InputEvent<>(ExchangeFailed, null);
