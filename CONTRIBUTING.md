@@ -232,6 +232,6 @@ the network, such as `perl`, `python` or `curl`, still ask, so agents look up de
 The lists of allowed commands are a convenience, not a boundary: an allowed `mvn` runs whatever the build runs, and Vibe
 matches commands by their beginning only. To limit what an agent can do, run it in a Docker Sandbox, as the
 [README of agents](https://github.com/the-backend-project/agents#sandboxing) describes, with the base kit of `agents`
-and this repository's Java kit in [.agents/sandbox/java](.agents/sandbox/java), which adds the JDK, Maven and what
+and this repository's Java kit in [.agents/docker-sbx/java](.agents/docker-sbx/java), which adds the JDK, Maven and what
 building and testing this repository needs. [Working with coding agents](docs/coding-agents.md) on the documentation
 site describes the Java kit, the test databases it reaches on the host, and what that lets an agent do.

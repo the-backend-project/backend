@@ -31,8 +31,8 @@ them in `agents`, then copy them here. The skill `/serve-docs` is `backend`'s ow
 
 ## The Java kit
 
-The kit in [.agents/sandbox/java](https://github.com/the-backend-project/backend/tree/main/.agents/sandbox/java) adds
-the JDK and Maven to the agent's image, Graphviz, and the headless Chromium of
+The kit in [.agents/docker-sbx/java](https://github.com/the-backend-project/backend/tree/main/.agents/docker-sbx/java)
+adds the JDK and Maven to the agent's image, Graphviz, and the headless Chromium of
 [Playwright](https://playwright.dev/python/) in `/opt/playwright`, with which `bin/render-diagram.sh` renders the
 diagrams of the docs, Mermaid and Graphviz, to PNG files for the agent to look at. It imports the CA of the sandbox's
 proxy into Java's trust store, and allows the hosts that building and testing `backend` needs: Maven Central, PyPI (for
@@ -62,7 +62,7 @@ terminal UIs:
 ```shell
 repos=~/repos              # the main checkouts and their worktrees
 base='git+https://github.com/the-backend-project/agents.git#ref=main&dir=docker-sbx/base'
-java='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/java'
+java='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/docker-sbx/java'
 mkdir -p "$repos"
 ```
 
