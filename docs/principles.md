@@ -18,12 +18,12 @@ The model is written in the language of the domain, and nothing else goes into i
   with each entity still guarded by its event number. The library's own machinery, such as inbox and outbox requests
   and id and index entities, is modelled as entities too, which are not aggregates of the domain.
 * A state machine, with its entity types and its schema, is a bounded context: one model, in one language. It meets
-  other bounded contexts only through its [inboxes](http-inbox.md) and [outboxes](http-outbox.md). The
+  other bounded contexts only through its [inboxes](inbox.md) and [outboxes](outbox.md). The
   [backoffice](backoffice.md) of an application is a bounded context of its own, in a schema of its own.
 * An event records something that has happened in the domain, and is named the way the domain experts would say it,
   in the past tense, such as `Merchant suspended` (see [Naming event types](entities.md#naming-event-types)).
 * Persistence, messaging and HTTP are not part of the model. The library stores the events, and sends and receives
-  requests through [outboxes](http-outbox.md) and [inboxes](http-inbox.md) that are entity types of their own.
+  requests through [outboxes](outbox.md) and [inboxes](inbox.md) that are entity types of their own.
 * The [state diagrams](diagrams.md#state-diagrams-of-entity-types) and the
   [entity relationship diagrams](diagrams.md#entity-relationship-diagrams-of-bounded-contexts) are generated from the
   model, so developers and domain experts look at the same picture, and it is never out of date.
@@ -43,8 +43,8 @@ state. No change is ever silently overwritten.
 Anything that can't be part of the transaction, such as an HTTP request to another system, is stored in the
 transaction and done after it commits. Its outcome comes back as a new event, in a transaction of its own but in
 the same [session](sessions.md). That is why
-[outboxes](http-outbox.md) can promise at-least-once or at-most-once delivery, and why
-[inboxes](http-inbox.md) can deduplicate retried requests.
+[outboxes](outbox.md) can promise at-least-once or at-most-once delivery, and why
+[inboxes](inbox.md) can deduplicate retried requests.
 
 ## No state in memory
 
@@ -61,7 +61,7 @@ run:
 * A transition may be calculated again, e.g. after another instance changed one of its entities (see
   [All or nothing](#all-or-nothing)), so it gives the same outcome whenever it is calculated. An effect which must
   happen only once, such as redeeming an authorization code, is not done in the transition, but by an at-most-once
-  [outbox](http-outbox.md) request, which is sent once the transaction has committed.
+  [outbox](outbox.md) request, which is sent once the transaction has committed.
 * No cache decides an outcome. A cache may save work, but the outcome is the same without it, and a request answered
   from a cache is answered as it would be without it.
 * What must be ready before it is used, such as the endpoints of an OpenID Connect provider, is made ready before,

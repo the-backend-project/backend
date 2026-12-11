@@ -38,7 +38,7 @@ fixed in one go. An entity type whose transitions can't be created, e.g. as such
 them, and doesn't hide the refusals of the other entity types.
 
 The state machine takes the transitions of each entity type from the entity type itself. It is given the entity types
-nothing triggers events on, e.g. those of an [inbox](http-inbox.md), and runs them with the entity types their
+nothing triggers events on, e.g. those of an [inbox](inbox.md), and runs them with the entity types their
 transitions trigger events on, and so on, each once. A group triggered on adds no entity types, as its entity types are
 those of the group which are run. When the state machine is created, it checks that every entity type it runs has an id
 of its own, and that no two event types of an entity type have the same id. An event type is made once, e.g. as a
@@ -48,7 +48,7 @@ types of different entity types may have the same id, e.g. every outbox request 
 its own data types, except those of id and index entity types: their events are found by their types alone, e.g. an id
 by its type and data, so no two id or index entity types have event types with the same id.
 
-An entity type whose transitions depend on configuration, e.g. a lifetime, or the [outbox requests](http-outbox.md) it
+An entity type whose transitions depend on configuration, e.g. a lifetime, or the [outbox requests](outbox.md) it
 sends, is created from the configuration rather than declared as a constant. That instance is the one triggered on, and
 thereby run, so it is passed to the code triggering events on it, e.g. the inbox requests processing on it. Created
 again, it is another instance with the same id, which may differ, e.g. be created from other configuration. The state
@@ -107,13 +107,13 @@ A transition has four kinds of triggers:
   tried again (`RejectedEvent.canRetry()`). The 2 s give a delayed trigger at the same timeout, such as the timeout of
   an outbox request, time to be fired by a worker, which polls every second, and move the entity on. The action is one of the entity itself, whose outcome is the entity's next event, or
   one of an entity that the last event triggered an event on, whose outcome may trigger the entity's next event, e.g.
-  the send action of an [outbox](http-outbox.md) request, whose reply triggers the success or failure callback
+  the send action of an [outbox](outbox.md) request, whose reply triggers the success or failure callback
   on the process which dispatched it:
     * The processing of an event given to `StateMachine.onEvent`, or of the outcome of an action, is done again as a
       whole, from a new timestamp and the event logs as they are then, after at most half a second and then with a
       growing delay of at most 2 s, for at most 10 s in all. The caller waits as long. A caller which waits no longer
       than a timeout of its own gives it to `StateMachine.onEvent(trigger, input, timeout)`, as the [HTTP
-      server](http-inbox.md) of an inbox does with its response timeout: the processing is then done again only until a second
+      server](http.md#the-http-server) of an inbox does with its response timeout: the processing is then done again only until a second
       before the timeout passes, if that is sooner, and not at all for a timeout of a second or less, so that the
       rejection is handled before the caller gives up. So is the processing of the outcome of an action the event
       triggers, whose events reach the caller too, if the caller is still waiting when the outcome comes: its timeout
@@ -156,7 +156,7 @@ A transition has four kinds of triggers:
 * **Actions** are side effects outside the database, such as sending an HTTP request. They are run after the
   transaction is committed, and their outcome is fed back to the entity as a new event. The outcome is the next event
   after the one which triggered the action, like a delayed trigger: if another event is stored on the entity first,
-  such as the timeout of an [outbox request](http-outbox.md), the outcome is dropped. It is not retried on the new event
+  such as the timeout of an [outbox request](outbox.md), the outcome is dropped. It is not retried on the new event
   log, where it could be taken for the outcome of a later action, e.g. the response of a retried request. Its
   processing is only done again if the transaction failed on the event number of another entity it triggers an event
   on, which may be the id or index entity of its own entity, with the same entity id, or if an event it triggers was
@@ -217,13 +217,13 @@ tested, drawn in the state diagrams and told the [monitoring](monitoring.md), wi
   so it can't have delayed or conditional triggers, which fire in a session of their own: the change fails if it has
   one. Nor can its transitions trigger events on an id or index entity type (`IdEntityType`, `IndexEntityType`), which
   would point to an entity which doesn't exist, and claim an id for good. The state machine refuses both when it is
-  created. An inbox request which is [not stored](http-inbox.md#requests-not-stored) is one, and isn't indexed by the
+  created. An inbox request which is [not stored](inbox.md#requests-not-stored) is one, and isn't indexed by the
   entity of the application.
 * **A masked event** is stored with its output masked: `.masked(mask)` after `.output(dataAdapter)` gives the output
   as it is stored, which must not be null. A transition without an output has nothing to mask, so `.output()` without
   a data adapter, and a transition which chooses another one, can't be masked. The event in the transaction has the whole output, which its triggers, the one who triggered
   it and the transitions of the same transaction see, while the event log has the masked one. A later transaction, also
-  one of the same [session](sessions.md#sessions), reads a stored entity from the event log, masked. The [inbox](http-inbox.md#masking) masks the credentials of the requests it stores this way.
+  one of the same [session](sessions.md#sessions), reads a stored entity from the event log, masked. The [inbox](inbox.md#masking) masks the credentials of the requests it stores this way.
   The data of a delayed or conditional trigger is not masked: it is the input of the event the trigger fires later, in
   a session of its own, so it is stored whole until then. Keep secrets out of it, and pass what the later transition
   needs by a reference, e.g. an id or a hash, rather than the secret itself, which no later session can have.

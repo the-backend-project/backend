@@ -13,7 +13,7 @@ page it is answered with and the main class, and `backoffice` the backoffice.
 |---|---|
 | `Greeting` | A greeting, created for every `GET /`. Its transition to `Greeted` responds with a page saying hello, showing the greeting's entity id. |
 
-The request itself is an entity of the [HTTP inbox](http-inbox.md), of the inbox request `GreetingRequest` of the API:
+The request itself is an entity of the [HTTP inbox](inbox.md), of the inbox request `GreetingRequest` of the API:
 the transition of the greeting triggers the response event `GreetingResponseCreated` with the greeting's id on the
 request, whichever it is, and the request makes the page of it, which the HTTP server sends to the client.
 

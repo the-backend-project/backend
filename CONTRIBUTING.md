@@ -142,7 +142,7 @@ look at one where neither can be shown, e.g. in a coding agent's sandbox, render
 
 ```shell
 bin/render-diagram.sh docs/architecture.md        # every Mermaid diagram of a Markdown file, in Mermaid's own style
-bin/render-diagram.sh docs/http-outbox.md 2       # only the second one
+bin/render-diagram.sh docs/outbox.md 2       # only the second one
 bin/render-diagram.sh --page architecture/        # as the site shows them, from the docs served by bin/serve-docs.sh
 bin/render-diagram.sh docs/images/com.github.thxmasj.backend.diagram.state.Payment.svg  # a generated diagram
 ```

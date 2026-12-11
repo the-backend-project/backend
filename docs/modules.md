@@ -22,11 +22,11 @@ What the modules contain, with the pages that describe them:
 | Module                                                                | Contains                                                                                       |
 |-----------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
 | core                                                                  | The state machine, the builder of transition models, and the interface of the databases        |
-| [http](http-outbox.md#dispatching-a-request)                          | HTTP messages and their data types, shared by http-inbox and http-outbox                       |
+| [http](http.md#messages)                                              | HTTP messages and their data types, shared by http-inbox and http-outbox                       |
 | [database-mssql, database-pgsql-*](databases.md)                      | The SQL of a database and the driver it is reached through, one module per database and driver |
-| [http-inbox](http-inbox.md)                                           | Inboxes: entity types receiving HTTP requests and routing them to the entities of an application, and the HTTP server receiving them |
-| [messaging-outbox](http-outbox.md#other-transports)                   | Outboxes: entity types sending messages at least once or at most once with any transport, and their dispatchers |
-| [http-outbox](http-outbox.md)                                         | The HTTP outbox: the outboxes of messaging-outbox sending HTTP requests, and the HTTP clients sending them |
+| [http-inbox](inbox.md)                                                | Inboxes: entity types receiving HTTP requests and routing them to the entities of an application, and the HTTP server receiving them |
+| [messaging-outbox](outbox.md#transports)                              | Outboxes: entity types sending messages at least once or at most once with any transport, and their dispatchers |
+| [http-outbox](http.md#outboxes)                                       | The HTTP outbox: the outboxes of messaging-outbox sending HTTP requests, and the HTTP clients sending them |
 | [backoffice](backoffice.md)                                           | A web application for users signed in with OpenID Connect to look into the entities of an application |
 | [test-api](testing.md)                                                | An API for tests to look into and manipulate the database of a state machine                   |
 | [diagram](diagrams.md)                                                | State diagrams of entity types, ER diagrams of bounded contexts, sequence diagrams of logs     |

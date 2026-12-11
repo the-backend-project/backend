@@ -1,0 +1,307 @@
+# HTTP
+
+HTTP is a transport of the [inbox](inbox.md) and the [outbox](outbox.md). Its inbox requests are HTTP requests an
+`HttpServer` receives, and its outbox requests HTTP requests an `HttpClient` sends, whose replies are HTTP responses.
+This page describes what is particular to HTTP; the inbox and outbox pages describe the rest.
+
+| Module      | What it has                                                                                    |
+|-------------|------------------------------------------------------------------------------------------------|
+| http-inbox  | `HttpInbox`, `HttpInboxRequest`, `HttpServer`, `NettyHttpServer`, access tokens, OpenID Connect |
+| http-outbox | `HttpOutbox`, `HttpClient`, `NettyHttpClient`, `JdkHttpClient`, `HttpEventTypes`                |
+
+## Messages
+
+The messages of HTTP are `HttpRequest<RQ>` and `HttpResponse<RS>`, whose body is the payload, e.g.
+`HttpRequest.create(POST, uri, payload)`. A message as sent or received is an `HttpRequest<byte[]>` or
+`HttpResponse<byte[]>`, which `HttpRequest.raw(..)` and `HttpResponse.raw(..)` read from the data of an event, as that
+is typed as `Object`.
+
+### Headers
+
+The headers of a message are `Headers`: fields of a name and a value, in the order they were sent or received, where a
+name may have several values, e.g. a `Set-Cookie` for each cookie, which can't be joined in one header. Names are looked
+up without case. `headerValue(name)` of a message is the first value of a header, or null, and `headerValues(name)` all
+of them. `Headers.of(name, value, ...)` makes headers of names and values, where a name may repeat, e.g.
+`Headers.of("Content-Type", "text/plain")`, and `Headers.builder()` makes them a field at a time. Headers are
+immutable, so a header is added to or replaced in a copy, e.g. by a forwarder:
+
+```java
+request.headers().with("Authorization", "Bearer " + token)  // replaces any value of the header
+response.headers().plus("Set-Cookie", "b=2")                // adds a value after any the header has
+request.headers().without("Cookie")                         // removes every value of the header
+```
+
+A message is stored in the event log as its start line, a line per value of a header, and its body. Messages are equal
+if their headers have the same values for each name, compared without case, with the values of a name joined in order
+with `, `, as a recipient may join them (RFC 9110 section 5.3). A header sent once as `a, b` thereby equals one sent
+twice, as `a` and `b`, e.g. a request retried through a proxy which joins them. The values of `Set-Cookie`, which can't
+be joined, are compared apart.
+
+Each header is stored as a line `name:value`, so a name may not be empty, have a colon or a line break, or start or end
+with whitespace, and a value may not have a line break. The pseudo-headers of HTTP/2, such as `:status`, are thereby
+not headers. The server answers a request with a header that is invalid, e.g. whose name isn't a token or whose value
+has a CR, LF or NUL, with 400 Bad Request, as RFC 9110 section 5.5 and RFC 9113 section 8.2.1 allow, rather than
+repairing it. In a response, which the request may already have taken effect by, a CR, LF or NUL in a value is replaced
+by a space, as RFC 9110 section 5.5 allows. `JdkHttpClient` gets the headers of a response sorted by name from the HTTP
+client of the JDK, so it keeps the order of the values of a name, but not the order of the names.
+
+`singleHeaderValue(name)` is the value of a header a message may have only once, such as `Authorization`, or null if it
+has several, which the bearer token authorizer of an inbox refuses with 400 Bad Request and `invalid_request` (RFC 6750
+section 3.1), as a proxy in front may have checked another one than the first. A request message must therefore not
+have a header the HTTP client of its outbox adds itself, its `fixedHeaders()`, e.g. `Authorization` of a
+`NettyHttpClient` with an access token or HTTP Basic credentials: the transition dispatching such a message fails, like
+one whose functions throw, so it is neither stored nor sent. `JdkHttpClient` has no fixed headers, and leaves out of a
+message the headers the JDK sets itself from the URI and the body, such as `Host` and `Content-Length`.
+
+A header masked in the event log, e.g. `Cookie`, is stored with one `***` for all its values, so a retry with the same
+cookies in another number of headers compares equal.
+
+## Inboxes
+
+### The HTTP server
+
+The `HttpServer` receives HTTP requests and passes them to the [inbox](inbox.md), which is created of the inbox
+requests and given to the state machine and the server:
+
+```java
+HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder));
+StateMachine stateMachine = new StateMachine(inbox.entityTypes(), dataSource, schemaName);
+HttpServer.Listening server = new NettyHttpServer(stateMachine, inbox).listen(port);
+```
+
+`HttpServer` is the interface of the server, and `NettyHttpServer` its implementation with reactor-netty, whose
+`options(...)` configure the reactor-netty server, e.g. with a host, TLS or protocols. `listen` returns an
+`HttpServer.Listening`, which gives the port, e.g. the ephemeral one of port 0, and is closed to stop the server.
+`NettyHttpServer` shuts down gracefully: `close` stops accepting connections, closes the idle ones, and lets the
+requests being answered finish within a time, 10 seconds unless another is given. It then closes the connections left
+and returns, so that e.g. a shutdown hook goes on to close the state machine. `close` can't be called on a thread
+which mustn't block, such as one answering requests. `awaitClosed()` waits until `close` has returned, so the requests
+being answered have finished or been cut off, e.g. in the main thread of an application whose shutdown hook closes the
+server.
+
+The server answers 504 Gateway Timeout if the response isn't given within its response timeout, counted from when the
+request is received, the reading of its body and the filters included, 30 seconds unless another is given to the
+constructor, as in `new NettyHttpServer(stateMachine, inbox, Duration.ofSeconds(5))`. An event triggered by the
+processing of the request, or of the outcome of an action the request triggers, which is rejected but may be accepted
+shortly, is tried again only until a second before the response timeout passes, so that the transition handles the
+rejection, and the client gets its response rather than the timeout (see
+[processing an event](entities.md#processing-an-event)).
+
+Filters on the server, added with `filter(...)`, can authenticate, log or rewrite requests before they reach the
+inbox, or respond by themselves.
+
+The request is stored as the server received it, a header received several times as several, in the order received,
+and the server sends every value of a header of the response, e.g. two `Set-Cookie` headers. A request with an
+invalid header or URI is answered with 400 Bad Request at once, and one with a method the server doesn't know, e.g.
+`PROPFIND`, with 501 Not Implemented, and neither is stored. See [headers](#headers).
+
+### Correlation ids
+
+The inbox's `trigger()` takes the correlation id of a request from the header `X-Correlation-Id`, or from the header
+given with `inbox.correlationIdHeader("CorrelationId")`, and generates one prefixed with `SYS-` for a request without
+the header. The inbox `correlationIdHeader` returns has the same entity types, so it can be given to a server of a
+state machine created with the entity types of the first.
+
+### Responses
+
+The responses of the inbox are HTTP responses:
+
+| Response                                                         | Status code                      |
+|------------------------------------------------------------------|----------------------------------|
+| `RequestCompleted`, a rollback which rolled back                 | 201 Created                      |
+| `InvalidRequestCompleted`, invalid content, message id or header, no inbox request matching, no process for the content | 400 Bad Request |
+| A message id used by a different request, or a second rollback   | 400 Bad Request, `Conflict`      |
+| A request whose message id a rollback has taken                  | 422 Unprocessable Entity         |
+| A retry whose first response has a masked header                 | 409 Conflict                     |
+| A refused `Authorization`                                        | Its status code, e.g. 401 or 403 |
+| `FailedRequestCompleted`, or a transition which throws           | 500 Internal Server Error        |
+| A method the server doesn't know                                 | 501 Not Implemented              |
+| No response within the response timeout                          | 504 Gateway Timeout              |
+| A `response` of the inbox request                                | The one it makes                 |
+
+### Masking in an inbox
+
+Every inbox request masks the values of the headers which carry credentials (`Masking.CREDENTIALS`): `Authorization`,
+`Proxy-Authorization` and `Cookie` of the requests it stores, and `Set-Cookie` of the responses. `masking` adds what
+else is [masked](inbox.md#masking), of requests and of responses apart: of a request, other headers
+(`requestHeaders`), query parameters, and the fields of an `application/x-www-form-urlencoded` body, and of a
+response, other headers (`responseHeaders`) or the whole body:
+
+```java
+HttpInboxRequest<Callback> SignInCallback = HttpInboxRequest
+    .matching(m -> m.uri().getPath().equals("/callback"))
+    .contentParser(Callback::parse)
+    .masking(Masking.queryParameters("code").andResponseBody())
+    .process(CallbackReceived, Sessions, RoutedRequest::body, (_, callback) -> entityId(callback.state()))
+    .build("SignInCallback", UUID.fromString("..."));
+```
+
+What is masked is replaced by `***` in the event log, e.g. `GET /callback?state=…&code=***` with `Cookie: ***`, while
+the transitions read the code and the cookie, and the client gets the response's `Set-Cookie`.
+
+Form fields are masked in the body of a request declared `application/x-www-form-urlencoded`. The body of a request
+which isn't declared a form is masked as a whole, as the client may have sent the fields with another content type by
+mistake.
+
+### Access tokens
+
+Inbox requests requiring an access token, e.g. one issued by the [identity provider](identity-provider.md#signing-users-in), take
+`HttpInbox.bearerToken(verifier, scopes...)` as their authorizer, which authorizes the `sub` of the bearer token if the
+verifier finds it valid and it has the scopes. The `AccessTokenVerifier` is given the keys of the issuer, its issuer
+URI and optionally the audience the tokens must have:
+
+```java
+var verifier = AccessTokenVerifier.fetchingKeys(
+    URI.create("https://idp.example.com/.well-known/jwks.json"),
+    URI.create("https://idp.example.com"),
+    "payments-api",
+    Clock.systemUTC()
+);
+var authorizer = HttpInbox.bearerToken(verifier, "payments");
+```
+
+The verifier accepts JWT access tokens as profiled by [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068): of type
+`at+jwt`, signed with RS256 by a key of the issuer, of the issuer, not expired, for the audience if one is given, and
+with the claims `sub` and `client_id`. A refused request is answered as
+[RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#section-3) says, with a `WWW-Authenticate` header: 401 and the
+challenge `Bearer` without a bearer token, 401 and the error `invalid_token` with a token that is invalid or expired,
+403 and the error `insufficient_scope` with a token lacking a scope, and 400 and the error `invalid_request` with
+several `Authorization` headers, as a proxy in front may have checked another one than the first. An authorizer
+returns an `Authorization`, either `Authorized` with the subject or `Refused` with the status code, challenge and reason
+of the response; `Authorization.refused(reason)` refuses with 400.
+
+`HttpInbox.bearerToken(verify, realm, subject, scopes...)` does the same with a function verifying the token, e.g. with
+the keys of an issuer the application is itself, a realm for the challenge, and the subject the request is authorized
+for, of the token and its claims, which refuses the token as invalid if it is empty. The
+[identity provider](identity-provider.md) authorizes its registrations and UserInfo requests so, for the client id and
+for the `jti` of the token. `HttpInbox.bearerChallenge(realm, error, description, scope)` gives the challenge of a
+refusal made otherwise.
+
+`AccessTokenVerifier.fetchingKeys` fetches the keys from the `jwks_uri` with the HTTP client of the JDK when it is
+created, and fails if it can't. It follows the key rotation of the issuer: a token signed with a key it doesn't know is
+refused, and makes it fetch the keys again in the background, but at most every 30 seconds after the last attempt, so
+tokens of random key ids can't make it fetch more often. Verifying a token never waits for the issuer. Keys fetched
+again which are not valid, e.g. none, are not used, and the keys fetched before are kept. As the first token signed
+with a new key may be refused, an issuer should publish a new key before signing with it, as the
+[identity provider](identity-provider.md#running) is rotated. A verifier created with a JWK set,
+`new AccessTokenVerifier(jwkSet, issuer, audience, clock)`, only knows those keys.
+
+### Signing users in with OpenID Connect
+
+`OpenIdConnectClient` signs users of a web app in with an OpenID Connect provider, e.g. Microsoft Entra ID or the
+[identity provider](identity-provider.md#signing-users-in), with the
+[authorization code flow](https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth). The
+[identity provider](identity-provider.md#signing-users-in) signs its users in with its upstream provider by it, and the
+[backoffice](backoffice.md#signing-in) its users. It builds the requests and verifies the responses, while the app
+keeps the state of the sign-in, in a cookie or an entity:
+
+```java
+var client = new OpenIdConnectClient(new OpenIdConnectClient.Config(
+    URI.create("https://login.microsoftonline.com/<tenant>/v2.0"),
+    "my-app",
+    clientSecret,  // or null for a public client
+    "openid email profile",
+    URI.create("https://app.example.com/callback")
+));
+// A sign-in: redirect the user, and keep the secret in a cookie, and its nonce in the entity of the sign-in
+Mono<URI> url = client.authorizationUrl(state, secret);
+String nonce = OpenIdConnectClient.nonce(secret);
+// The callback: the token request redeeming the code, which an at-most-once outbox request sends
+Mono<HttpRequest<String>> tokenRequest = client.tokenRequest(code, secret);
+// The response the outbox tells: the verified claims of the ID token
+Mono<JWTClaimsSet> claims = client.verifyWithNonce(tokenResponse, nonce);
+```
+
+- The endpoints are found by [OpenID Connect Discovery](https://openid.net/specs/openid-connect-discovery-1_0.html)
+  when first needed, so an app can be a client of itself, and discovery is tried again if it failed. `discover()`
+  discovers them at once, e.g. to fail at startup.
+- The secret of a sign-in, e.g. of `Secrets.generate()`, is kept in the browser the sign-in was started in. The PKCE
+  verifier (S256) and the nonce are derived from it, which binds the sign-in to that browser. A secret which is not a
+  valid PKCE verifier, 43 to 128 characters of letters, digits and `-._~`, fails the sign-in at once.
+- A code can be redeemed only once, so send the token request of `tokenRequest(code, secret)` by an at-most-once
+  outbox request, [masking](#masking-in-an-outbox) the code and the verifier of its form and the body of its response.
+  The outbox sends it once the transition dispatching it is stored, so a transition calculated again, e.g. after a
+  concurrent change of its entity, doesn't redeem the code twice. Verify the response with
+  `verifyWithNonce(tokenResponse, nonce)` in the transaction the outbox tells it in, where the secret isn't known, as
+  the nonce, `OpenIdConnectClient.nonce(secret)`, can be stored, unlike the secret, or with
+  `verify(tokenResponse, secret)` where it is. `JdkHttpClient` sends the requests of an outbox with the HTTP client of
+  the JDK, e.g. in a native image.
+- A confidential client authenticates with its secret by HTTP Basic, a public client without a secret sends its
+  `client_id` instead.
+- The ID token must be signed with RS256, ES256 or PS256 by a key of the provider, issued by the provider for the client,
+  not expired, and have the nonce of the secret. The keys of the provider are fetched again for a key not among them,
+  at most every 30 seconds, while the ID token is verified on a worker thread.
+
+`Secrets` generates and hashes secrets of 256 bits, such as the secret of a sign-in, a code or a session token, and
+`Form` parses and encodes forms and queries, as the identity provider and the backoffice do.
+
+The sign-in is not an authorizer of inbox requests, like `bearerToken`: an authorizer checks one request, while a
+sign-in takes several, redirecting the user, keeping a secret in a cookie, and redeeming the code. It is done in the
+transitions of an entity, such as the backoffice's sessions, which keep the secret, the code and the tokens out of the
+event log by [masking](#masking-in-an-inbox), and redeem the code by an at-most-once outbox request.
+
+## Outboxes
+
+`HttpOutbox.atLeastOnce()` and `HttpOutbox.atMostOnce()` build the [outbox](outbox.md) requests of HTTP, which send
+`HttpRequest<RQ>`s and get `HttpResponse`s. The outbox marshals the payload of a request with its `requestPayloadType`
+into the bytes sent, an `HttpRequest<byte[]>`, and the callbacks get the response with the payload parsed by the
+`contentParser`, as an `HttpResponse<RS>`. Their builders are the outbox's, in HTTP's concepts:
+
+| HTTP builder                           | Outbox builder                     |
+|----------------------------------------|------------------------------------|
+| `requestPayloadType`, `responsePayloadType` | The data types of the messages and replies |
+| `forwarder(httpClient)`                | The transport                      |
+| `contentParser`                        | `replyParser`                      |
+| `isRejectedByInvalidResponse`          | `isRejectedByInvalidReply`         |
+| `isFailureByInvalidResponseTransient`  | `isFailureByInvalidReplyTransient` |
+| `onMissingResponse`                    | `onNoReply`                        |
+| `onValidResponseUnknown`               | `onValidReplyUnknown`              |
+| `onInvalidResponseRejection`           | `onInvalidReplyRejection`          |
+| `onInvalidResponseUnknown`             | `onInvalidReplyUnknown`            |
+| `rollbackOnAcceptedOutbox`, `rollbackOnUnknownOutbox` | The rollback outboxes of `build` |
+
+The [AtLeastOnce example](outbox.md#example) and the [AtMostOnce example](outbox.md#example_1) of the outbox are HTTP
+outboxes.
+
+### Failures
+
+Besides the failures of every outbox, the HTTP transport has its own, in `HttpEventTypes`:
+
+| Event type          | Sent | What happened                                                                                     |
+|---------------------|------|---------------------------------------------------------------------------------------------------|
+| `ConnectionFailed`  | No   | The connection couldn't be made, as the host is unknown or unreachable, the connection was refused, another I/O failure came before the request was started, e.g. of the TLS handshake (which only the `NettyHttpClient` can tell, so with the `JdkHttpClient` such a failure is taken to have come after it), or no connection was free in the pool of the `NettyHttpClient` |
+| `NoAccessToken`     | No   | The `NettyHttpClient` has no access token for the request which hasn't expired by shortly before the inflight timeout, as its `AccessTokenSupplier` hasn't fetched one yet or the one it fetched last has expired before it fetched the next one |
+| `ConnectionDropped` | Maybe | The connection broke after it was made, e.g. as the other system closed it before the whole response came |
+
+A timeout of the HTTP client is `TimeoutExpired`, and an exception it throws, also rather than giving a `Mono`,
+`SendFailed`. In an `AtMostOnce` request, `ConnectionFailed` and `NoAccessToken` have the
+[severity](monitoring.md#severity) `Warning`, as every failure before which a request wasn't sent does there.
+
+### Clients
+
+An outbox sends its requests with the `HttpClient` it is given as its `forwarder(...)`. The http-outbox module has two:
+
+- `NettyHttpClient` sends them with reactor-netty, with a client `NettyHttpClientBuilder` builds, e.g. with a response
+  timeout, TLS protocols and certificates. It can add an access token to every request, from an `AccessTokenSupplier`,
+  which fetches it from a token endpoint and fetches it again before it expires, or HTTP Basic credentials.
+- `JdkHttpClient` sends them with the HTTP client of the JDK, e.g. in a native image.
+
+A request is sent with the method, URI, headers and body of its message, and the headers the client adds, its
+`fixedHeaders()` (see [headers](#headers)).
+
+### Masking in an outbox
+
+Every `AtMostOnce` request of HTTP masks the headers which carry credentials (`Masking.CREDENTIALS`), e.g. its
+`Authorization`, and `masking(...)`, after `isRejectedByInvalidResponse`, adds what else is
+[masked](outbox.md#masking), as an [inbox](#masking-in-an-inbox) does, e.g. the form fields of a token request and the
+body of its response:
+
+```java
+HttpOutbox.atMostOnce()
+    // ...
+    .isRejectedByInvalidResponse(d -> d.t1().statusCode() >= 400)
+    .masking(Masking.formFields("code", "code_verifier").andResponseBody())
+    .build("TokenRequest", UUID.fromString("..."));
+```
+
+A body which can't be read as the payload once masked, e.g. a masked JSON body, is stored as none.

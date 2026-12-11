@@ -2,7 +2,7 @@
 
 The `backoffice` module is a web application in which users look up the entities of an application and follow the
 graph of an entity: its event log, its ids and index keys, the events it waits for, the entities its events refer to,
-and the entities referring to it, such as its [inbox](http-inbox.md) and [outbox](http-outbox.md) requests. Users sign
+and the entities referring to it, such as its [inbox](inbox.md) and [outbox](outbox.md) requests. Users sign
 in with [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html), and only those whose ID token has a
 permitted claim value get in. The backoffice only reads.
 
@@ -25,7 +25,7 @@ change the application's data. Its sessions and the load of its users stay out o
 | Entity | Description |
 |---|---|
 | `BackofficeSession` | A sign-in of a user: the sign-in started, the code redeemed, who signed in, or was refused, every page viewed, and the sign-out or expiry. Found by the hash of the token of the session cookie, which is an id event of `BackofficeTokens`. |
-| `BackofficeTokenRequest` | The request redeeming the code of a sign-in at the provider, an at-most-once [outbox](http-outbox.md) request, as a code can be redeemed only once. Its code, PKCE verifier and client secret, and the tokens of its response, are [masked](http-outbox.md#masking). |
+| `BackofficeTokenRequest` | The request redeeming the code of a sign-in at the provider, an at-most-once [outbox](outbox.md) request, as a code can be redeemed only once. Its code, PKCE verifier and client secret, and the tokens of its response, are [masked](http.md#masking-in-an-outbox). |
 | `BackofficeResource` | A request not of a session: a static file, the health check, a redirect to the start page, or a page not found. It is an entity of the session only, which is [not stored](entities.md#events-and-entities-not-stored), nor is its inbox request. |
 
 <object data="../images/com.github.thxmasj.backend.backoffice.BackofficeSession.svg" type="image/svg+xml"></object>
@@ -62,21 +62,21 @@ find its endpoints and check ID tokens against its keys through a helper, and an
 backoffice serves the pages under `/backoffice`, its static files and `/health`.
 
 The event log of the backoffice records who signed in and which pages they viewed, but keeps no secrets and no pages
-(see [what is kept out of the event log](http-inbox.md#keeping-secrets-and-bulky-data-out-of-the-event-log)):
+(see [what is kept out of the event log](inbox.md#keeping-secrets-and-bulky-data-out-of-the-event-log)):
 
 - The cookies, with the token of a session and the secret of a sign-in, are
-  [masked](http-inbox.md#masking) in the stored requests and responses, as every inbox request masks them. The token
+  [masked](inbox.md#masking) in the stored requests and responses, as every inbox request masks them. The token
   of a session is stored as its hash, by which the session is found. Of the secret of a sign-in, the session stores
   its hash, by which the callback is checked, and the nonce derived from it, by which the ID token is checked.
 - The code of the callback is masked in its stored request and in the session's event of its redemption. The token
-  request redeeming it is [masked](http-outbox.md#masking) in the event log of the outbox: its code, its PKCE
+  request redeeming it is [masked](http.md#masking-in-an-outbox) in the event log of the outbox: its code, its PKCE
   verifier, its client secret and the tokens of the response. Only the claims of the user are stored.
 - The bodies of the responses, i.e. the pages, are masked, as they are rendered from the application's schema when
   viewed.
 - The static files and the health check are not stored, neither their requests nor their entities.
 
 A page requested without a session still starts a sign-in, which is stored, also for someone who doesn't sign in. It is
-the exception to [not storing requests which aren't authenticated](http-inbox.md#requests-which-arent-authenticated):
+the exception to [not storing requests which aren't authenticated](inbox.md#requests-which-arent-authenticated):
 the sign-in must be found again when the user returns from the identity provider, in a session of its own.
 
 ## The database
@@ -105,13 +105,13 @@ and role are not shared with it.
 
 The data of an event is shown as its data type marshalled it: JSON indented, HTTP messages as text, and other bytes as
 text if they are UTF-8 and as hexadecimal otherwise. Entity ids in the data are links to the entities. The data is
-shown as stored, so what the application [masks](http-inbox.md#masking) is shown as `***`, and the events it doesn't
+shown as stored, so what the application [masks](inbox.md#masking) is shown as `***`, and the events it doesn't
 store are not shown.
 
 An entity refers to other entities by their entity ids in the data of its events. An inbox request refers to the
 entity its request was processed on in its `Request accepted` event, for example. An entity is referred to by the
 entities having an index event with its entity id as key: its outbox requests by `Process referenced` of the outbox,
-and its inbox requests by `Process referenced` of the inbox (see [HTTP inboxes](http-inbox.md#the-requests-of-an-entity)).
+and its inbox requests by `Process referenced` of the inbox (see [inboxes](inbox.md#the-requests-of-an-entity)).
 A related entity is expanded in place, loaded by htmx, so a graph can be followed on a single page.
 
 The pages are in the colours of this site, and in its dark scheme if the system is dark. They are sent with a
@@ -147,7 +147,7 @@ with a page telling the user.
 The provider is found by [OpenID Connect Discovery](https://openid.net/specs/openid-connect-discovery-1_0.html) at the
 first sign-in rather than at startup, so the backoffice starts also when its provider is not up yet, e.g. the identity
 provider it is the backoffice of. The backoffice is a client of the provider by the
-[`OpenIdConnectClient`](http-inbox.md#signing-users-in-with-openid-connect) of `http-inbox`, which also fetches the keys
+[`OpenIdConnectClient`](http.md#signing-users-in-with-openid-connect) of `http-inbox`, which also fetches the keys
 of the provider again when it signs an ID token with a new key. Every page viewed is an event of the session, rendered by its transition while the
 session is valid. A session which has expired or been signed out of removes the cookie and redirects to the page
 requested, which then starts a new sign-in. A request of htmx for a part of a page is answered with `HX-Refresh`

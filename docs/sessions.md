@@ -35,14 +35,14 @@ the new event logs, up to three times (see [Processing an event](entities.md#pro
 calculated again if an id one of them claims is found to be taken (see [Existing ids](existing-ids.md)). The outcome of an action
 is the exception, see [What a later transaction sees](#what-a-later-transaction-sees).
 
-The actions of the transitions, such as sending an [outbox request](http-outbox.md), are run only after the
+The actions of the transitions, such as sending an [outbox request](outbox.md), are run only after the
 transaction is committed. Delayed triggers are fired by a worker when they are due, and conditional triggers when
 their condition is met. What happens then is processed as a new event, in a transaction of its own.
 
 ## Sessions
 
 A session starts with an event entering the state machine through `StateMachine.onEvent`, such as a request received
-by an [HTTP inbox](http-inbox.md). It is the transaction storing what that event leads to, and the transactions of
+by an [HTTP inbox](inbox.md). It is the transaction storing what that event leads to, and the transactions of
 the outcomes of its actions, such as the response to an outbox request. The outcome of an action is processed as a
 new event, in a transaction of its own, on the entity whose transition ran the action. Its transaction is part of the
 session.
@@ -61,7 +61,7 @@ A session guarantees three things about each of its transactions:
   on before the trigger: in the transaction of the trigger first, then in the transactions before it. For an
   `EntityTypeGroup`, such as `HttpInbox.Request`, it is the entity of a model in the group, and the session is the
   only way to identify it. That is how an application responds to the
-  [inbox request](http-inbox.md) it was called from, e.g. from the callback of an outbox request, without knowing
+  [inbox request](inbox.md) it was called from, e.g. from the callback of an outbox request, without knowing
   which inbox request that is.
 * **It reaches the caller.** `StateMachine.onEvent` returns the new events with the entity id it was called on, of any
   entity type, so also those of an id or index entity with the same id, and also events which are not stored. The
@@ -71,7 +71,7 @@ A session guarantees three things about each of its transactions:
 A session doesn't guarantee that all its transactions are stored or none of them are. Each one is committed on its
 own, and a failure in a later one doesn't undo the ones before it. That is why the entities involved record what
 they have started, and why an outbox request stores a timeout in the transaction sending it (see
-[HTTP outboxes](http-outbox.md)).
+[outboxes](outbox.md)).
 
 Delayed and conditional triggers start a session of their own when they fire. They keep the correlation id of the
 transaction storing them, but neither its entity nor its caller.

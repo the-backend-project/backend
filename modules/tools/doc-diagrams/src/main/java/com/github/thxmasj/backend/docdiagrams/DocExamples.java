@@ -57,7 +57,7 @@ final class DocExamples {
 
   private static final HttpClient httpClient = null;
 
-  // docs/http-inbox.md
+  // docs/inbox.md
 
   record Order(String item) {}
 
@@ -199,7 +199,7 @@ final class DocExamples {
   /// The inbox of the payment request, with the entity types of the card payment template
   static final HttpInbox PaymentInbox = HttpInbox.of(List.of(PaymentRequest));
 
-  // docs/http-outbox.md
+  // docs/outbox.md
 
   record Notification(String text) {}
 

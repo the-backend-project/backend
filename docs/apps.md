@@ -15,7 +15,7 @@ An app can also live in a repository of its own, built on the released libraries
 [GitHub Packages](getting-started.md#getting-the-libraries-from-github-packages) with `backend-parent` as its parent
 pom. [Kibitzer](https://github.com/the-backend-project/kibitzer) is one: it analyses chess games with Stockfish and has a
 language model summarise them. It is laid out as described below, with an engine service as a second process besides
-the API, which the API sends the games to through the [HTTP outbox](http-outbox.md).
+the API, which the API sends the games to through the [HTTP outbox](outbox.md).
 
 ## Modules of an app
 
@@ -34,7 +34,7 @@ modules/apps/hello-world/
 ```
 
 - **domain** holds the entity types of the app, their transitions and the events they answer requests with, and nothing
-  of HTTP but the [inbox](http-inbox.md) group `Request` and the response event types they answer on, as the
+  of HTTP but the [inbox](inbox.md) group `Request` and the response event types they answer on, as the
   [card payment template](cardpayments.md) does. It doesn't know which requests reach it, so another API could be built on
   the same domain.
 - **api** holds the routes of the HTTP requests (`HttpInboxRequest`s) to the domain, how its responses are made of the

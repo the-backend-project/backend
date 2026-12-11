@@ -15,8 +15,11 @@ nav = [
     { "Transitions, transactions and sessions" = "sessions.md" },
     { "Transition models" = "transition-models.md" },
     { "Existing ids" = "existing-ids.md" },
-    { "HTTP inboxes" = "http-inbox.md" },
-    { "HTTP outboxes" = "http-outbox.md" },
+    { "Inboxes" = "inbox.md" },
+    { "Outboxes" = "outbox.md" },
+    { "Transports" = [
+      { "HTTP" = "http.md" },
+    ] },
     { "Scaling" = "scaling.md" },
     { "Monitoring" = "monitoring.md" },
     { "Databases" = "databases.md" },

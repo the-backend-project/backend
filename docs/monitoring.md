@@ -42,7 +42,7 @@ onEvent(TokenRefused).to(States.Refused).severity(Severity.Warning)
 ```
 
 The severity belongs to the transition rather than to the event type, since the same event means different things
-in different places. `Timeout expired` on an `AtLeastOnce` [outbox request](http-outbox.md) only leads to another
+in different places. `Timeout expired` on an `AtLeastOnce` [outbox request](outbox.md) only leads to another
 attempt, while on an `AtMostOnce` request it leaves the outcome unknown.
 
 A transition which chooses another one [stores the event of the chosen
@@ -70,9 +70,9 @@ These transitions have a severity of their own:
 
 | Model                                      | Events                                                    | Severity  |
 |--------------------------------------------|-----------------------------------------------------------|-----------|
-| `AtLeastOnce` [outbox requests](http-outbox.md#atleastonce) | The events leading to `Dead`: the attempts are exhausted, or the request is rejected permanently | `Error` |
-| `AtMostOnce` [outbox requests](http-outbox.md#atmostonce) | The events of a request not sent: `Connection failed`, `Not sent in time`, as the transaction dispatching the request took longer than the inflight timeout, `Send not scheduled`, as the instance is overloaded or shutting down, and `No access token` | `Warning` |
-| Inbox requests of the [HTTP inbox](http-inbox.md) | `Failed request completed`, which responds 500 Internal Server Error | `Error` |
+| `AtLeastOnce` [outbox requests](outbox.md#atleastonce) | The events leading to `Dead`: the attempts are exhausted, or the request is rejected permanently | `Error` |
+| `AtMostOnce` [outbox requests](outbox.md#atmostonce) | The events of a request not sent: `Not sent in time`, as the transaction dispatching the request took longer than the inflight timeout, `Send not scheduled`, as the instance is overloaded or shutting down, and the failures of the transport before which it wasn't sent, e.g. `Connection failed` and `No access token` of [HTTP](http.md#failures) | `Warning` |
+| Inbox requests of the [HTTP inbox](inbox.md) | `Failed request completed`, which responds 500 Internal Server Error | `Error` |
 | `Token request` of the [identity provider](identity-provider.md) | `Token refused`, as many of them may be an attempt to guess a secret | `Warning` |
 | `Authorization` of the [identity provider](identity-provider.md) | `Authorization refused`, for an unknown client or redirect URI, and `User authentication failed` | `Warning` |
 | `Settlement` of the [card payment template](cardpayments.md) | `Imbalance detected` and `Settlement timed out`, which leave the settlement in `Error` | `Error` |
@@ -104,7 +104,7 @@ Every accepted event is a line of JSON, here an outbox request which is given up
 | `stored`        | `false` for an event which is [not stored](entities.md#events-and-entities-not-stored), and left out otherwise |
 | `eventType`     | The name of the event type                                                      |
 | `action`        | The name of the action, on the line of an action which gave no outcome which was stored |
-| `correlationId` | The correlation id of what led to the event, e.g. of the request to the [HTTP inbox](http-inbox.md) |
+| `correlationId` | The correlation id of what led to the event, e.g. of the request to the [HTTP inbox](inbox.md) |
 
 * **The data of the events is not written**, as it may be sensitive. The event log has it, and the entity type,
   entity id and event number of a line find the event there.
@@ -116,7 +116,7 @@ Every accepted event is a line of JSON, here an outbox request which is given up
   of their numbers. They are written whether or not the one who triggered them still waits for them.
 * **A failed transition** is written as a line of severity `ERROR`. A transition fails when one of its functions
   throws an exception, e.g. an assembler, a guard, the data of a trigger, or a function an
-  [inbox request](http-inbox.md) is given. Nothing of the change is stored, and the exception is passed on to the
+  [inbox request](inbox.md) is given. Nothing of the change is stored, and the exception is passed on to the
   one who triggered the event. The line has the entity type, entity id, event type and correlation id of the
   transition the exception was thrown in, also when that one was triggered by another, but no `eventNumber`, as no
   event was stored. The message ends with the exception, which may have data.
