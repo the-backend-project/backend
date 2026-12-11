@@ -60,7 +60,7 @@ repository has what they name, and skip them where it doesn't. The repository's
    the same time. Ask them to start you again in a worktree, created with Air's
    worktree option or by hand from the main checkout, in a directory outside it
    (see "Worktrees" in
-   https://the-backend-project.github.io/backend/coding-agents/#worktrees):
+   https://github.com/the-backend-project/agents#worktrees):
 
    ```sh
    git fetch <base>

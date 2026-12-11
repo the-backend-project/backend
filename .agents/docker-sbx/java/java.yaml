@@ -1,26 +1,17 @@
 # syntax=docker/sandbox-kit:3
 schemaVersion: "3"
 kind: mixin
-displayName: The Backend
+displayName: Java
 description: >-
-  The JDK, Maven, Graphviz and a headless Chromium, and the hosts that building and testing the project and checking
-  its documentation need
+  The JDK, Maven, Graphviz and a headless Chromium, and the hosts that building and testing backend and checking its
+  documentation need. Goes with the base kit of the-backend-project/agents, which allows GitHub and the package sources
+  that the install hooks below update.
 
 capabilities:
   - type: com.docker.sandbox/network-policy@1
     config:
       install:
-        # The package sources of the agents' images, which the install hooks below update: Claude Code's image is
-        # Debian, and Vibe's is Ubuntu.
         allow:
-          - deb.debian.org:80
-          - dhi.io:80
-          - dhi.io:443
-          - archive.ubuntu.com:80
-          - security.ubuntu.com:80
-          - ports.ubuntu.com:80
-          - cli.github.com:443
-          - download.docker.com:443
           # Playwright, from PyPI, and the build of Chromium that it downloads from its CDN.
           - pypi.org:443
           - files.pythonhosted.org:443
@@ -29,9 +20,6 @@ capabilities:
         allow:
           # Maven Central, where the build resolves dependencies and plugins from.
           - repo.maven.apache.org:443
-          # git and gh.
-          - github.com:443
-          - api.github.com:443
           # Zensical, which bin/serve-docs.sh installs into .venv.
           - pypi.org:443
           - files.pythonhosted.org:443

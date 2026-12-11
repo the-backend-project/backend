@@ -1,8 +1,10 @@
 # Conventions for coding agents
 
 This file holds the conventions every contributor's coding agent follows in this repository. Mistral Vibe reads it
-directly, and Claude Code reads it through [CLAUDE.md](CLAUDE.md). Building, testing and the rest of the contributor workflow are described in
-[CONTRIBUTING.md](CONTRIBUTING.md); read it before building or testing. Keep personal setup out of this file, such as the
+directly, and Claude Code reads it through [CLAUDE.md](CLAUDE.md). The sections up to the shared conventions are this
+repository's own; the shared ones at the end, and the `/fix` skill, are copied from
+[the-backend-project/agents](https://github.com/the-backend-project/agents). Building, testing and the rest of the
+contributor workflow are described in [CONTRIBUTING.md](CONTRIBUTING.md); read it before building or testing. Keep personal setup out of this file, such as the
 GitHub account an agent uses, how tools get on the PATH, or Podman instead of Docker. It belongs in the agent's
 user-level instructions or memory.
 
@@ -46,7 +48,9 @@ user-level instructions or memory.
 
 - Keep [docs](docs), the [README](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md) in line with the change, in the same
   pull request. A new page in `docs` also needs an entry in `nav` in `zensical.toml`.
-- When `docs` changed, do a strict build like CI with `bin/serve-docs.sh --build` and fix any warnings.
+- When `docs` changed, do a strict build like CI with `bin/serve-docs.sh --build` and fix any warnings. The skill
+  `/serve-docs` serves the documentation with live reload, or does the strict build with `--build`. An agent that can't
+  run commands in the background, such as Mistral Vibe, only does the build.
 - Look at a new or changed diagram before asking the user to review it, by rendering it to a PNG with
   `bin/render-diagram.sh` and viewing the PNG it prints the path of. Look at it in the light and the dark colour
   scheme, where you can:
@@ -61,6 +65,7 @@ user-level instructions or memory.
   If you can't view images, tell the user the paths instead. Check that every label is legible, nothing is cut off or
   overlaps, and the outlines and arrows are visible against the background.
 
+<!-- BEGIN shared conventions: copied from the-backend-project/agents, change them there -->
 ## Git and GitHub
 
 - Work on an issue in a worktree of its own, outside the main checkout, never by switching branches in the main
@@ -75,8 +80,8 @@ user-level instructions or memory.
   why none needed to change.
 - When you create a repository in the organization, tell the user, so that an owner can take it over: until then you
   are its admin, and it has no rules for `main` (see
-  [Repositories the agents create](docs/coding-agents.md#repositories-the-agents-create)). Clone it next to the main
-  checkout of this repository, in the directory the sandbox mounts.
+  [Repositories the agents create](https://github.com/the-backend-project/agents#repositories-the-agents-create)).
+  Clone it next to the main checkout of this repository, in the directory the sandbox mounts.
 - Add issues you create to the [project board](https://github.com/orgs/the-backend-project/projects/1), as Todo, if you
   have access to it.
 - Pass the text of an issue, pull request or comment to `gh` with `--body-file`, from a file or from a quoted heredoc
@@ -87,12 +92,14 @@ user-level instructions or memory.
 
 ## Skills
 
-The repository has two skills in [.agents/skills](.agents/skills), which Claude Code finds through the symbolic link
-`.claude/skills`. Keep them free of features only one agent has, such as argument placeholders or tool names. A tool
-that the environment gives every agent, such as a tool of the editor the agents run in, may be named, if the skill also says what
-to do where the tool is missing.
+The skills are in `.agents/skills`, which Claude Code finds through the symbolic link `.claude/skills`. Keep them free
+of features only one agent has, such as argument placeholders or tool names. A tool that the environment gives every
+agent, such as a tool of the editor the agents run in, may be named, if the skill also says what to do where the tool
+is missing.
 
 - `/fix N` takes issue N from the board to a pull request, following the conventions above. See
-  [Working on issues with a coding agent](CONTRIBUTING.md#working-on-issues-with-a-coding-agent).
-- `/serve-docs` serves the documentation with live reload, or does a strict build with `--build`. An agent that can't
-  run commands in the background, such as Mistral Vibe, only does the build.
+  [The `/fix` skill](https://github.com/the-backend-project/agents#the-fix-skill).
+- `/fix` and this part of `AGENTS.md` are copied from
+  [the-backend-project/agents](https://github.com/the-backend-project/agents), and a check fails when a copy differs.
+  Change them there, not in a copy.
+<!-- END shared conventions -->
