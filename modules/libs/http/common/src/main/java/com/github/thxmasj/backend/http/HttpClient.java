@@ -19,10 +19,11 @@ public interface HttpClient {
     return Set.of();
   }
 
-  /// No access token could be had for the request, e.g. as the token endpoint is unavailable, so it wasn't sent
-  class AccessTokenUnavailableException extends RuntimeException {
+  /// No access token could be had for the request, e.g. as the token endpoint is unavailable or refuses the client's
+  /// credentials, so it wasn't sent
+  class NoAccessTokenException extends RuntimeException {
 
-    public AccessTokenUnavailableException(Throwable cause) {
+    public NoAccessTokenException(Throwable cause) {
       super("No access token: " + cause, cause);
     }
 

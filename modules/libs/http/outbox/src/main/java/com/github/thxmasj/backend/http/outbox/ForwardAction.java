@@ -59,7 +59,7 @@ class ForwardAction implements Action<HttpRequest<byte[]>> {
         .<InputEvent<?>>map(response -> new InputEvent<>(ResponseReceived, response))
         .onErrorResume(ConnectException.class, _ -> Mono.just(new InputEvent<>(ConnectionFailed, null)))
         .onErrorResume(
-            HttpClient.AccessTokenUnavailableException.class,
+            HttpClient.NoAccessTokenException.class,
             _ -> Mono.just(new InputEvent<>(NoAccessToken, null))
         )
         .onErrorResume(HttpClient.ConnectionDroppedException.class, _ -> Mono.just(new InputEvent<>(ConnectionDropped, null)));

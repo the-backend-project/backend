@@ -85,11 +85,11 @@ public class NettyHttpClient implements HttpClient {
   /// The fixed headers, e.g. with the access token, are made when the response is subscribed to, as reactor-netty
   /// adds headers to its client straight away. An access token is waited for until shortly before `maxWait`, counted
   /// from then, has passed. If no access token could be had, the request isn't sent, which is told as an
-  /// [AccessTokenUnavailableException].
+  /// [NoAccessTokenException].
   @Override
   public Mono<HttpResponse<byte[]>> exchange(HttpRequest<byte[]> message, Duration maxWait) {
     return Mono.defer(() -> fixedHeaders.apply(maxWait))
-        .onErrorMap(AccessTokenUnavailableException::new)
+        .onErrorMap(NoAccessTokenException::new)
         .flatMap(fixed -> exchange(message, fixed));
   }
 

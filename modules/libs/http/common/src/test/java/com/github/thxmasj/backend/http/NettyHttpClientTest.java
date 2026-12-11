@@ -46,8 +46,8 @@ public class NettyHttpClientTest {
     var response = client.exchange(request, Duration.ofSeconds(1));
     assertEquals(0, fetches.get());
     var e = assertThrows(RuntimeException.class, () -> response.block(Duration.ofSeconds(10)));
-    var unavailable = assertInstanceOf(HttpClient.AccessTokenUnavailableException.class, e, () -> e.toString());
-    assertSame(failure, unavailable.getCause());
+    var noAccessToken = assertInstanceOf(HttpClient.NoAccessTokenException.class, e, () -> e.toString());
+    assertSame(failure, noAccessToken.getCause());
     assertEquals(1, fetches.get());
   }
 
@@ -70,7 +70,7 @@ public class NettyHttpClientTest {
         () -> client.exchange(new HttpRequest<>(Method.GET, URI.create("http://127.0.0.1:1/")), maxWait)
             .block(Duration.ofSeconds(10))
     );
-    assertInstanceOf(HttpClient.AccessTokenUnavailableException.class, e, () -> e.toString());
+    assertInstanceOf(HttpClient.NoAccessTokenException.class, e, () -> e.toString());
     var waited = Duration.ofNanos(System.nanoTime() - start);
     assertTrue(waited.compareTo(maxWait) < 0, "Gave up after the time it may wait: " + waited);
   }
@@ -110,7 +110,7 @@ public class NettyHttpClientTest {
           () -> client.exchange(new HttpRequest<>(Method.GET, URI.create("http://127.0.0.1:1/")), maxWait)
               .block(Duration.ofSeconds(10))
       );
-      assertInstanceOf(HttpClient.AccessTokenUnavailableException.class, e, () -> e.toString());
+      assertInstanceOf(HttpClient.NoAccessTokenException.class, e, () -> e.toString());
       var waited = Duration.ofNanos(System.nanoTime() - start);
       assertTrue(waited.compareTo(maxWait) < 0, "Gave up after the time it may wait: " + waited);
     }

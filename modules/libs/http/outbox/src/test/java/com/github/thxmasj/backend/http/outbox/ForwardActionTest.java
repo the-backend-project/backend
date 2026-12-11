@@ -58,7 +58,7 @@ public class ForwardActionTest {
   /// A request for which no access token could be had isn't sent
   @Test
   public void missingAccessTokenGivesNoAccessToken() {
-    var failure = new HttpClient.AccessTokenUnavailableException(new IllegalStateException("No token"));
+    var failure = new HttpClient.NoAccessTokenException(new IllegalStateException("No token"));
     var outcome = outcome((_, _) -> Mono.error(failure));
     assertEquals(NoAccessToken, outcome.eventType());
   }
