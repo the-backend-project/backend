@@ -154,18 +154,56 @@ not have: `sudo .venv-playwright/bin/playwright install-deps chromium` installs 
 `libatomic1` first. Mermaid is loaded from unpkg.com,
 as on the site.
 
+## Making a release
+
+A release publishes the libraries to [GitHub Packages](https://github.com/orgs/the-backend-project/packages?repo_name=backend),
+where applications get them from (see [Adding the libraries](docs/getting-started.md#adding-the-libraries)). Someone who
+can write to the repository makes it from `main`, once the build of `main` has passed, by creating a GitHub release
+whose tag is the version, without a `v`:
+
+```shell
+gh release create 0.3.0 --repo the-backend-project/backend --target main --generate-notes
+```
+
+The workflow [Publish package to GitHub Packages](.github/workflows/maven-deploy.yml) then sets the version of every
+pom to the tag with `versions:set`, builds without running the tests, which have passed on `main`, and deploys to the
+repository `github` of the `distributionManagement` in the root pom, with the workflow's token. GitHub Packages doesn't
+replace a version that has been published, so a failed or wrong release is made again under the next version, or after
+deleting the package versions on GitHub.
+
+A release publishes the libraries under `modules/libs`, the `templates`, and the poms they inherit from: `backend-parent`,
+`backend-modules`, `backend-libs`, `backend-http` and `backend-database`. The aggregator poms of `modules/apps`,
+`modules/tests` and `modules/tools` set `maven.deploy.skip`, which their modules inherit, so a module added below one of
+them isn't published either. To see what a release would publish, without publishing it, run the steps of the workflow
+on a copy of the repository, as `versions:set` changes the poms, with the artifacts deployed into a directory:
+
+```shell
+mvn -B versions:set -DnewVersion=0.3.0 -DgenerateBackupPoms=false
+mvn -B deploy -DskipTests -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=false \
+  -DaltDeploymentRepository=local::file:$PWD/target/staging
+find target/staging -name '*.pom'
+```
+
+After the release, raise the version on `main` to the next snapshot in a pull request, with
+`mvn versions:set -DnewVersion=0.4.0-SNAPSHOT -DgenerateBackupPoms=false`, which changes the versions of the modules
+in their dependencies on each other too.
+
 ## Working on issues with a coding agent
 
 The [fix](.agents/skills/fix/SKILL.md) skill takes a GitHub issue from the board to a pull request. It works with
 [Claude Code](https://claude.com/claude-code) and [Mistral Vibe](https://github.com/mistralai/mistral-vibe), and needs
 the [GitHub CLI](https://cli.github.com) (`gh`), logged in with your account. Run it with `/fix N` (or say "Fix #N"),
-where N is the number of the issue, in a worktree of its own (see [Worktrees](#worktrees) below). The agent then:
+where N is the number of the issue, in a worktree of its own (see [Worktrees](#worktrees) below). It works on any
+repository of the organization: it takes the repository from the remote of the checkout that points to
+`the-backend-project`, or from the repository a fork was made from, and uses the organization's board. Steps that
+need what only some repositories have, such as `backend`'s architecture rules, its docs site or its dependency updates
+issue, it skips where the repository doesn't have them. The agent then:
 
 1. Assigns the issue to you (the user `gh` is logged in as) and moves it to In Progress on the board. If someone else,
    such as another agent's account, is already assigned, it asks you first. Without write access to the repository it
-   skips this step, and you work from a fork instead. In JetBrains Air, it also names its session
-   `N - <issue title>`, so you can tell the sessions apart in Air's list of agent sessions, or tells you why it
-   couldn't.
+   skips this step, and you work from a fork instead. Where the editor has a tool for it, it also names its
+   session `N - <issue title>`, so you can tell the sessions apart in the editor's list of agent sessions, or tells you
+   why it couldn't.
 2. Names the worktree's branch `issue-N-<slug>` and bases it on `main`, if the branch has no commits or changes yet. If
    the issue was worked on before, in another worktree, on a branch or in a pull request, it shows you what it found and
    asks once whether to continue that work, start over or stop, since it may belong to another agent still working on
@@ -185,9 +223,9 @@ the pull request is merged.
 
 ### Worktrees
 
-`/fix` works in a worktree that you create and start the agent in, in a directory outside the main checkout, such as
-Air's `~/.air/worktrees`. [Worktrees](docs/coding-agents.md#worktrees) on the documentation site describes how to
-create one, with JetBrains Air or with `git worktree`, and why the worktrees don't belong inside the main checkout.
+`/fix` works in a worktree that you create and start the agent in, in a directory outside the main checkout.
+[Worktrees](docs/coding-agents.md#worktrees) on the documentation site describes how to create one, with an editor or
+with `git worktree`, and why the worktrees don't belong inside the main checkout.
 
 ### The agents' settings
 
@@ -218,5 +256,14 @@ the network, such as `perl`, `python` or `curl`, still ask, so agents look up de
 The lists of allowed commands are a convenience, not a boundary: an allowed `mvn` runs whatever the build runs, and Vibe
 matches commands by their beginning only. To limit what an agent can do, run it in a Docker Sandbox, with the kits in
 [.agents/sandbox](.agents/sandbox). [Working with coding agents](docs/coding-agents.md) on the documentation site
-describes how to create the sandboxes, with or without ACP for an editor such as JetBrains Air, set them up and run the
-agents in them, with IntelliJ's tools or access to the web, and what that lets an agent do.
+describes how to create the sandboxes, with or without ACP for an editor, set them up and run the
+agents in them, with IntelliJ's tools or access to the web, and what that lets an agent do. To work on a group of
+repositories, keep their main checkouts and worktrees in one directory that the sandbox mounts, as
+[Working on a group of repositories](docs/coding-agents.md#working-on-a-group-of-repositories) describes.
+
+An agent's GitHub account is a member of the organization with Write on every repository, and its token is for all
+of them, so that it can create repositories too: a classic token with `repo`, or a fine-grained one with the
+organization as resource owner, "All repositories" and Administration write. The role, not the token, is what keeps the
+agent from changing the rules of `main`. An agent that creates a repository is its admin until an owner takes it over,
+so it tells you when it does; [Repositories the agents create](docs/coding-agents.md#repositories-the-agents-create)
+describes the takeover.

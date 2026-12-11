@@ -7,12 +7,22 @@
 
     <groupId>com.github.thxmasj.backend</groupId>
     <artifactId>backend-parent</artifactId>
-    <version>0.3.0-SNAPSHOT</version>
+    <version>0.4.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <modules>
         <module>modules</module>
     </modules>
+
+    <!-- Where a release publishes the libraries and the templates. The id is that of the server in Maven's
+         settings.xml with the credentials, which the workflow Publish package to GitHub Packages writes. -->
+    <distributionManagement>
+        <repository>
+            <id>github</id>
+            <name>GitHub Packages</name>
+            <url>https://maven.pkg.github.com/the-backend-project/backend</url>
+        </repository>
+    </distributionManagement>
 
     <build>
         <pluginManagement>

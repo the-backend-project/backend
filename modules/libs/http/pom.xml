@@ -8,7 +8,7 @@
     <parent>
         <groupId>com.github.thxmasj.backend</groupId>
         <artifactId>backend-libs</artifactId>
-        <version>0.3.0-SNAPSHOT</version>
+        <version>0.4.0-SNAPSHOT</version>
     </parent>
 
     <!-- The HTTP libraries: what the inbox and the outbox share, the inbox and the outbox -->

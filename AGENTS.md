@@ -64,7 +64,7 @@ user-level instructions or memory.
 ## Git and GitHub
 
 - Work on an issue in a worktree of its own, outside the main checkout, never by switching branches in the main
-  checkout. The user creates the worktree, by hand or with JetBrains Air, and starts the agent in it. The branch is
+  checkout. The user creates the worktree, by hand or with an editor, and starts the agent in it. The branch is
   named `issue-N-<slug>` after the issue.
 - Don't rely on IntelliJ's MCP tools for code in a worktree: they only work on projects open in the IDE, which a
   worktree isn't, and answer from the main checkout or fail.
@@ -73,6 +73,10 @@ user-level instructions or memory.
 - Don't add `Co-Authored-By` trailers for coding agents to commit messages.
 - Include `Closes #N` in the description of a pull request that resolves issue N. Say which documentation was updated, or
   why none needed to change.
+- When you create a repository in the organization, tell the user, so that an owner can take it over: until then you
+  are its admin, and it has no rules for `main` (see
+  [Repositories the agents create](docs/coding-agents.md#repositories-the-agents-create)). Clone it next to the main
+  checkout of this repository, in the directory the sandbox mounts.
 - Add issues you create to the [project board](https://github.com/orgs/the-backend-project/projects/1), as Todo, if you
   have access to it.
 - Pass the text of an issue, pull request or comment to `gh` with `--body-file`, from a file or from a quoted heredoc
@@ -85,7 +89,7 @@ user-level instructions or memory.
 
 The repository has two skills in [.agents/skills](.agents/skills), which Claude Code finds through the symbolic link
 `.claude/skills`. Keep them free of features only one agent has, such as argument placeholders or tool names. A tool
-that the environment gives every agent, such as an IDE tool of JetBrains Air, may be named, if the skill also says what
+that the environment gives every agent, such as a tool of the editor the agents run in, may be named, if the skill also says what
 to do where the tool is missing.
 
 - `/fix N` takes issue N from the board to a pull request, following the conventions above. See

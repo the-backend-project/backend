@@ -5,7 +5,7 @@
   <parent>
     <groupId>com.github.thxmasj.backend</groupId>
     <artifactId>backend-identity-provider</artifactId>
-    <version>0.3.0-SNAPSHOT</version>
+    <version>0.4.0-SNAPSHOT</version>
   </parent>
   <modelVersion>4.0.0</modelVersion>
 
@@ -15,8 +15,6 @@
 
   <properties>
     <java.module.name>com.github.thxmasj.backend.identityprovider</java.module.name>
-    <!-- Not a library of the project -->
-    <maven.deploy.skip>true</maven.deploy.skip>
   </properties>
 
   <dependencies>
