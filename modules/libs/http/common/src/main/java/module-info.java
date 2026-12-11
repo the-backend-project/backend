@@ -1,14 +1,7 @@
-/// HTTP messages, clients and the data types of HTTP messages, shared by the HTTP inbox and outbox.
+/// HTTP messages and their data types, shared by the HTTP inbox and outbox.
 @SuppressWarnings("module")
 module com.github.thxmasj.backend.http {
   requires transitive com.github.thxmasj.backend.core;
-  requires transitive reactor.netty.core;
-  requires transitive reactor.netty.http;
-  requires io.netty.buffer;
-  requires io.netty.codec.http;
-  requires io.netty.handler;
-  requires io.netty.resolver;
-  requires java.net.http;
   requires jakarta.validation;
   requires org.hibernate.validator;
 

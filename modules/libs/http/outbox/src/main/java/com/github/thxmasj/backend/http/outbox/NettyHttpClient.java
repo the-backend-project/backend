@@ -1,5 +1,8 @@
-package com.github.thxmasj.backend.http;
+package com.github.thxmasj.backend.http.outbox;
 
+import com.github.thxmasj.backend.http.Headers;
+import com.github.thxmasj.backend.http.HttpRequest;
+import com.github.thxmasj.backend.http.HttpResponse;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.ssl.NotSslRecordException;

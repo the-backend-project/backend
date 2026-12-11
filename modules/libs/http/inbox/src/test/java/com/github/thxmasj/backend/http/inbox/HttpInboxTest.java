@@ -58,11 +58,12 @@ import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.Masking;
-import com.github.thxmasj.backend.http.NettyHttpClient;
-import com.github.thxmasj.backend.http.NettyHttpClientBuilder;
 import com.github.thxmasj.backend.http.inbox.HttpInbox.RoutedRequest;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Rollback;
+import com.github.thxmasj.backend.http.inbox.HttpServer.Listening;
 import com.github.thxmasj.backend.http.outbox.HttpOutboxRequest;
+import com.github.thxmasj.backend.http.outbox.NettyHttpClient;
+import com.github.thxmasj.backend.http.outbox.NettyHttpClientBuilder;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
@@ -92,7 +93,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
-import reactor.netty.DisposableServer;
 import tools.jackson.databind.ObjectMapper;
 
 public class HttpInboxTest {
@@ -695,7 +695,7 @@ public class HttpInboxTest {
 
   @Test
   public void whenInternalProcessRequestOverHttpThenInternalProcessResponse() throws IOException {
-    DisposableServer listener = new HttpInboxListener(stateMachine, inbox).listen(0);
+    Listening listener = new NettyHttpServer(stateMachine, inbox).listen(0);
     try {
       HttpResponse<byte[]> response = new NettyHttpClient(new NettyHttpClientBuilder().build())
           .exchange(new HttpRequest<>(
@@ -708,20 +708,20 @@ public class HttpInboxTest {
       assertEquals(201, response.statusCode());
       assertTrue(ProblemDetail.parse(response.body()).detail().startsWith("Light is on!"));
     } finally {
-      listener.disposeNow();
+      listener.close();
     }
   }
 
   @Test
   public void whenCorrelationIdHeaderOverHttpThenResponseHasSameCorrelationId() throws IOException {
-    HttpResponse<byte[]> response = exchangeOverHttp(new HttpInboxListener(stateMachine, inbox), Headers.of("X-Correlation-Id", "abc-123"));
+    HttpResponse<byte[]> response = exchangeOverHttp(new NettyHttpServer(stateMachine, inbox), Headers.of("X-Correlation-Id", "abc-123"));
     assertEquals("abc-123", response.headerValue("X-Correlation-Id"));
   }
 
   @Test
   public void whenCustomCorrelationIdHeaderOverHttpThenResponseHasSameCorrelationId() throws IOException {
     HttpResponse<byte[]> response = exchangeOverHttp(
-        new HttpInboxListener(stateMachine, inbox.correlationIdHeader("CorrelationId")),
+        new NettyHttpServer(stateMachine, inbox.correlationIdHeader("CorrelationId")),
         Headers.of("CorrelationId", "correlation-123", "X-Correlation-Id", "ignored")
     );
     assertEquals("correlation-123", response.headerValue("X-Correlation-Id"));
@@ -755,7 +755,7 @@ public class HttpInboxTest {
 
   @Test
   public void whenNoCorrelationIdHeaderOverHttpThenGeneratedCorrelationId() throws IOException {
-    HttpResponse<byte[]> response = exchangeOverHttp(new HttpInboxListener(stateMachine, inbox), Headers.of());
+    HttpResponse<byte[]> response = exchangeOverHttp(new NettyHttpServer(stateMachine, inbox), Headers.of());
     assertThat(response.headerValue("X-Correlation-Id")).matches("SYS-\\d{19}");
   }
 
@@ -763,14 +763,14 @@ public class HttpInboxTest {
   /// NUL in a value, which an HTTP client won't send, so the request is written to the socket
   @Test
   public void whenHeaderValueInvalidOverHttpThenBadRequest() throws IOException {
-    DisposableServer listener = new HttpInboxListener(stateMachine, inbox).listen(0);
+    Listening listener = new NettyHttpServer(stateMachine, inbox).listen(0);
     try (var socket = new Socket("localhost", listener.port())) {
       socket.setSoTimeout(5000);
       socket.getOutputStream().write("GET /internal/1 HTTP/1.1\r\nHost: localhost\r\nX-Foo: a\0b\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       String statusLine = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.ISO_8859_1)).readLine();
       assertThat(statusLine).startsWith("HTTP/1.1 400");
     } finally {
-      listener.disposeNow();
+      listener.close();
     }
   }
 
@@ -779,7 +779,7 @@ public class HttpInboxTest {
   @Test
   public void whenHeaderRepeatedOverHttpThenValuesKeptApart() throws IOException {
     var received = new AtomicReference<HttpRequest<byte[]>>();
-    DisposableServer listener = new HttpInboxListener(stateMachine, inbox)
+    Listening listener = new NettyHttpServer(stateMachine, inbox)
         .filter((request, next) -> {
           received.set(request);
           return next.apply(request).map(response -> new HttpResponse<>(
@@ -803,12 +803,12 @@ public class HttpInboxTest {
       assertEquals(List.of("a, b", "d"), received.get().headerValues("X-Tag"));
       assertEquals(List.of("a=1", "b=2"), response.headerValues("Set-Cookie"));
     } finally {
-      listener.disposeNow();
+      listener.close();
     }
   }
 
-  private HttpResponse<byte[]> exchangeOverHttp(HttpInboxListener inboxListener, Headers headers) throws IOException {
-    DisposableServer listener = inboxListener.listen(0);
+  private HttpResponse<byte[]> exchangeOverHttp(NettyHttpServer inboxServer, Headers headers) throws IOException {
+    Listening listener = inboxServer.listen(0);
     try {
       HttpResponse<byte[]> response = new NettyHttpClient(new NettyHttpClientBuilder().build())
           .exchange(new HttpRequest<>(
@@ -821,7 +821,7 @@ public class HttpInboxTest {
       assertEquals(201, response.statusCode());
       return response;
     } finally {
-      listener.disposeNow();
+      listener.close();
     }
   }
 
@@ -829,7 +829,7 @@ public class HttpInboxTest {
   /// fails the transition, and the request is answered with 500 Internal Server Error
   @Test
   public void whenNormalizerThrowsOnRetriedRequestOverHttpThenInternalServerError() {
-    DisposableServer listener = new HttpInboxListener(stateMachine, inbox).listen(0);
+    Listening listener = new NettyHttpServer(stateMachine, inbox).listen(0);
     try {
       var client = new NettyHttpClient(new NettyHttpClientBuilder().build());
       URI uri = URI.create("http://localhost:" + listener.port() + "/normalized/" + UUID.randomUUID());
@@ -842,13 +842,13 @@ public class HttpInboxTest {
           .block(Duration.ofSeconds(5));
       assertEquals(500, retried.statusCode());
     } finally {
-      listener.disposeNow();
+      listener.close();
     }
   }
 
   @Test
   public void whenFilterRewritesRequestOverHttpThenRewrittenRequestIsRouted() throws IOException {
-    DisposableServer listener = new HttpInboxListener(stateMachine, inbox)
+    Listening listener = new NettyHttpServer(stateMachine, inbox)
         .filter((request, next) -> next.apply(new HttpRequest<>(
             PUT,
             URI.create(request.uri().getPath().replace("/rewritten/", "/internal/")),
@@ -867,7 +867,7 @@ public class HttpInboxTest {
           .block(Duration.ofSeconds(5));
       assertEquals(201, response.statusCode());
     } finally {
-      listener.disposeNow();
+      listener.close();
     }
   }
 
@@ -879,7 +879,7 @@ public class HttpInboxTest {
   public void whenEventIsRejectedWhileAnActionIsPendingOverHttpThenTheRejectionIsAnsweredWithinTheResponseTimeout() throws Exception {
     Held heldRequest = new Held(new CompletableFuture<>(), new CompletableFuture<>());
     held.set(heldRequest);
-    DisposableServer listener = new HttpInboxListener(stateMachine, inbox, Duration.ofMillis(2500))
+    Listening listener = new NettyHttpServer(stateMachine, inbox, Duration.ofMillis(2500))
         // Takes a second of the response timeout before the request reaches the inbox
         .filter((request, next) -> Mono.delay(Duration.ofSeconds(1)).then(next.apply(request)))
         .listen(0);
@@ -914,26 +914,64 @@ public class HttpInboxTest {
       assertEquals(201, accepted.statusCode());
     } finally {
       heldRequest.released().complete(null);
-      listener.disposeNow();
+      listener.close();
+    }
+  }
+
+  /// A request not answered within the response timeout, here as a filter holds it, is answered with 504 Gateway
+  /// Timeout
+  @Test
+  public void whenResponseTimeoutPassesOverHttpThenGatewayTimeout() throws IOException {
+    Listening listener = new NettyHttpServer(stateMachine, inbox, Duration.ofMillis(500))
+        .filter((request, next) -> Mono.delay(Duration.ofSeconds(5)).then(next.apply(request)))
+        .listen(0);
+    try {
+      HttpResponse<byte[]> response = new NettyHttpClient(new NettyHttpClientBuilder().build())
+          .exchange(new HttpRequest<>(
+              PUT,
+              URI.create("http://localhost:" + listener.port() + "/internal/" + UUID.randomUUID()),
+              Headers.of(),
+              new ObjectMapper().writeValueAsBytes(new InternalProcess("Hello", 1))
+          ), Duration.ofSeconds(5))
+          .block(Duration.ofSeconds(5));
+      assertEquals(504, response.statusCode());
+    } finally {
+      listener.close();
+    }
+  }
+
+  /// The response timeout covers the reading of the body, so a request whose body doesn't come is answered with 504
+  /// Gateway Timeout, here one with a body of 10 bytes announced, but never sent, so the request is written to the
+  /// socket
+  @Test
+  public void whenBodyDoesNotComeWithinResponseTimeoutOverHttpThenGatewayTimeout() throws IOException {
+    Listening listener = new NettyHttpServer(stateMachine, inbox, Duration.ofMillis(500)).listen(0);
+    try (var socket = new Socket("localhost", listener.port())) {
+      socket.setSoTimeout(5000);
+      socket.getOutputStream().write("PUT /internal/1 HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+      String statusLine = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.ISO_8859_1)).readLine();
+      assertThat(statusLine).startsWith("HTTP/1.1 504");
+    } finally {
+      listener.close();
     }
   }
 
   /// A response timeout too long to be told in nanoseconds, as for no timeout, is taken as it is
   @Test
   public void whenResponseTimeoutIsCenturiesOverHttpThenResponse() throws IOException {
-    exchangeOverHttp(new HttpInboxListener(stateMachine, inbox, Duration.ofSeconds(Long.MAX_VALUE)), Headers.of());
+    exchangeOverHttp(new NettyHttpServer(stateMachine, inbox, Duration.ofSeconds(Long.MAX_VALUE)), Headers.of());
   }
 
   @Test
   public void negativeResponseTimeoutIsRejected() {
-    assertThatThrownBy(() -> new HttpInboxListener(stateMachine, inbox, Duration.ofSeconds(-1)))
+    assertThatThrownBy(() -> new NettyHttpServer(stateMachine, inbox, Duration.ofSeconds(-1)))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
   public void whenFilterRespondsOverHttpThenLaterFiltersAndInboxAreSkipped() {
     List<String> applied = new ArrayList<>();
-    DisposableServer listener = new HttpInboxListener(stateMachine, inbox)
+    Listening listener = new NettyHttpServer(stateMachine, inbox)
         .filter((request, next) -> {
           applied.add("first");
           return next.apply(request);
@@ -959,7 +997,7 @@ public class HttpInboxTest {
       assertEquals(401, response.statusCode());
       assertEquals(List.of("first", "second"), applied);
     } finally {
-      listener.disposeNow();
+      listener.close();
     }
   }
 
@@ -1215,7 +1253,7 @@ public class HttpInboxTest {
   /// other requests
   @Test
   public void listenerOfAnotherInboxIsRejected() {
-    assertThatThrownBy(() -> new HttpInboxListener(stateMachine, HttpInbox.of(requests)))
+    assertThatThrownBy(() -> new NettyHttpServer(stateMachine, HttpInbox.of(requests)))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("doesn't run the request routing of the inbox");
   }
@@ -1243,7 +1281,7 @@ public class HttpInboxTest {
         .disableDelayedWorker()
         .disableConditionalWorker()
         .build()) {
-      assertThatThrownBy(() -> new HttpInboxListener(withoutInbox, inbox))
+      assertThatThrownBy(() -> new NettyHttpServer(withoutInbox, inbox))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("doesn't run the request routing of the inbox");
     }

@@ -112,8 +112,8 @@ A transition has four kinds of triggers:
     * The processing of an event given to `StateMachine.onEvent`, or of the outcome of an action, is done again as a
       whole, from a new timestamp and the event logs as they are then, after at most half a second and then with a
       growing delay of at most 2 s, for at most 10 s in all. The caller waits as long. A caller which waits no longer
-      than a timeout of its own gives it to `StateMachine.onEvent(trigger, input, timeout)`, as the [HTTP inbox
-      listener](http-inbox.md) does with its response timeout: the processing is then done again only until a second
+      than a timeout of its own gives it to `StateMachine.onEvent(trigger, input, timeout)`, as the [HTTP
+      server](http-inbox.md) of an inbox does with its response timeout: the processing is then done again only until a second
       before the timeout passes, if that is sooner, and not at all for a timeout of a second or less, so that the
       rejection is handled before the caller gives up. So is the processing of the outcome of an action the event
       triggers, whose events reach the caller too, if the caller is still waiting when the outcome comes: its timeout

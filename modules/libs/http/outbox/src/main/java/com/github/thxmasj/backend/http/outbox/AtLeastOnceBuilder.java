@@ -6,7 +6,6 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.TransitionModelBuilder.TransitionContext;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import com.github.thxmasj.backend.core.Validated;
-import com.github.thxmasj.backend.http.HttpClient;
 import com.github.thxmasj.backend.http.outbox.AtLeastOnce.RetryContext;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;

@@ -1,4 +1,4 @@
-package com.github.thxmasj.backend.http;
+package com.github.thxmasj.backend.http.outbox;
 
 import java.time.Clock;
 import java.time.Instant;

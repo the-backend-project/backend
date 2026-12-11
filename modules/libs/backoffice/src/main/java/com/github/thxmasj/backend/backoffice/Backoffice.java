@@ -2,10 +2,10 @@ package com.github.thxmasj.backend.backoffice;
 
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.database.DatabaseClient;
-import com.github.thxmasj.backend.http.HttpClient;
-import com.github.thxmasj.backend.http.JdkHttpClient;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.OpenIdConnectClient;
+import com.github.thxmasj.backend.http.outbox.HttpClient;
+import com.github.thxmasj.backend.http.outbox.JdkHttpClient;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Arrays;

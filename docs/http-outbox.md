@@ -389,6 +389,15 @@ outbox requests are built. If one transition triggers on the outbox request the 
 on its `outbox()`, the state machine finds two entity types with the same id when it is created, and fails. Trigger on
 the `outbox()`.
 
+### Clients
+
+An outbox sends its requests with the `HttpClient` it is given as its `forwarder(...)`. The http-outbox module has two:
+
+- `NettyHttpClient` sends them with reactor-netty, with a client `NettyHttpClientBuilder` builds, e.g. with a response
+  timeout, TLS protocols and certificates. It can add an access token to every request, from an `AccessTokenSupplier`,
+  which fetches it from a token endpoint and fetches it again before it expires, or HTTP Basic credentials.
+- `JdkHttpClient` sends them with the HTTP client of the JDK, e.g. in a native image.
+
 ### Headers
 
 The headers of a message are `Headers`: fields of a name and a value, in the order they were sent or received, where a

@@ -236,7 +236,7 @@ collected, so keep an eye on the size of the logs of an application with more th
 * **Only events are monitored**, and failed transitions, actions which gave no outcome which was stored, failures to
   process a delayed trigger and rejected triggers, the last as `INFO` lines, which raise nothing. Other failures raise
   no alert ([#216](https://github.com/the-backend-project/backend/issues/216)). A request failing outside a transition,
-  e.g. as the database is unavailable, is answered with 500 by the HTTP inbox listener and is among the `requests` of
+  e.g. as the database is unavailable, is answered with 500 by the HTTP server of the inbox and is among the `requests` of
   Application Insights. A failure of the work in the background, other than a failed transition or action, is in the
   debug output at best, e.g. a conditional trigger failing to fire for another reason than a rejection. The same goes
   for a delayed trigger which can't be read from the database, e.g. as its event type is no longer in the code.
