@@ -25,7 +25,8 @@ them should touch the main checkout, where you may have work in progress. A
 checked out, which shares the main checkout's repository. You create a worktree for the issue and start the agent in
 it. Started in the main checkout, `/fix` stops and asks you to start it in a worktree.
 
-Keep the worktrees in a directory outside the main checkout, one directory per repository:
+Keep the worktrees in a directory outside the main checkout. One directory can hold the worktrees of several
+repositories, as long as a worktree's name says which repository it belongs to:
 
 === "JetBrains Air"
 
@@ -39,18 +40,18 @@ Keep the worktrees in a directory outside the main checkout, one directory per r
 
 === "Terminal"
 
-    Create the worktree from the main checkout, for example in `~/src/backend.worktrees` next to a checkout in
-    `~/src/backend`, and start the agent in it:
+    Create the worktree from the main checkout, in a directory for worktrees next to it, and start the agent in it:
 
     ```shell
+    cd ~/repos/<repository>
     git fetch origin
-    git worktree add --no-track -b issue-N-<slug> ~/src/backend.worktrees/issue-N-<slug> origin/main
-    cd ~/src/backend.worktrees/issue-N-<slug>
+    git worktree add --no-track -b issue-N-<slug> ../worktrees/<repository>-issue-N-<slug> origin/main
+    cd ../worktrees/<repository>-issue-N-<slug>
     claude    # or vibe
     ```
 
-    Remove it with `git worktree remove ~/src/backend.worktrees/issue-N-<slug>` and `git branch -D issue-N-<slug>`
-    once the pull request is merged.
+    Remove it with `git worktree remove ../worktrees/<repository>-issue-N-<slug>` and `git branch -D issue-N-<slug>`, from
+    the main checkout, once the pull request is merged.
 
 The worktrees don't belong inside the main checkout, not even in an ignored directory such as `.worktrees`:
 
@@ -58,22 +59,57 @@ The worktrees don't belong inside the main checkout, not even in an ignored dire
   projects open in the IDE, and send a call to the open project that contains the path. A worktree under the main
   checkout gets answers from the main checkout, without a word, such as searches that miss classes only the branch has.
   Outside it, the tools fail with "Unable to determine the target project", which is better than a wrong answer. They
-  work in a worktree only once it is open as a project of its own, which Air doesn't do, so the agent doesn't rely on
-  them for the worktree's code.
+  work in a worktree only once it is open as a project of its own, which isn't done for the worktrees the agents work
+  in, so the agent doesn't rely on them for the worktree's code.
 - Everything that walks the main checkout also sees a copy of the code for every worktree in it: `grep -r` and `find`,
   the IDE's index and searches, and `git status`, unless each is told to leave the directory out, with `.gitignore`,
   by excluding it in the IDE, and so on.
 - Git itself puts worktrees next to the main worktree, not in it: the examples of
   [git worktree](https://git-scm.com/docs/git-worktree) create them with `git worktree add ../hotfix` and `../temp`.
 
-Worktrees made earlier under `.worktrees` in the main checkout, as `/fix` used to, can stay there until their pull
-requests are merged. To move one, run `git worktree move .worktrees/issue-N-<slug> ~/src/backend.worktrees/` from the
-main checkout, on the host, with no agent working in it.
-
 Claude Code and Mistral Vibe ask before they edit files outside the directory they were started in. Started in the
 worktree, they don't ask for its files. If you start one elsewhere on the host, add the worktree directory to your own
 settings, e.g. `permissions.additionalDirectories` in `~/.claude/settings.json`, since its path differs between
 machines. In the sandbox, the agents don't ask.
+
+## Working on a group of repositories
+
+An agent can work on several repositories, and clone a repository it creates. In a [sandbox](#sandboxing) it can do
+that only for the repositories in the directories the sandbox mounts, which are fixed when the sandbox is created. So
+put the main checkouts of the repositories the agents work on, and their worktrees, in one directory, such as
+`~/repos`, and mount that:
+
+```text
+~/repos/
+├── <repository>/                        # a main checkout
+├── <another>/                           # another main checkout
+└── worktrees/                           # the worktrees of both
+    ├── <repository>-issue-N-<slug>/
+    └── <another>-issue-M-<slug>/
+```
+
+- A worktree's `.git` file holds the path of its main checkout's `.git`, and the main checkout's `.git` holds the path
+  of each of its worktrees. The sandbox mounts directories at the same paths as on the host, so the paths resolve there
+  only if the main checkout and its worktrees are all mounted. With one directory for both, they are.
+- A repository added later, cloned by you or by the agent, is in the sandbox as soon as it is in the directory, with
+  no need to create the sandbox again.
+- Worktrees can be in another directory, such as one where an editor creates them, if the sandbox mounts that as
+  well (see [Creating the sandbox](#creating-the-sandbox)).
+- Everything in the directory is visible to the agent, and can be changed by it, also in repositories you give it no
+  issues of: every checkout and worktree, with its unpushed branches and its untracked and ignored files, such as an
+  `.env` or the IDE's settings. Keep secrets, and repositories the agents shouldn't see, out of the directory.
+
+How much an agent can do in a repository depends on what the repository has:
+
+- In any Git repository in the directory, the agent can read and change the code and commit. It can push and open pull
+  requests where its GitHub account has access.
+- It can build and test the code only with the tools the sandbox has, and the hosts it may reach. The backend kit
+  (see [Sandboxing](#sandboxing)) has those of a Java project built with Maven. Another toolchain needs a kit that adds
+  it and allows its package registry, or the [web kit](#letting-the-sandbox-reach-the-web).
+- An `AGENTS.md` tells the agent the repository's conventions, and how to build and test it.
+- [`/fix`](#the-fix-skill) works in a repository that has the skill and belongs to the organization, whose board it
+  uses. It skips the steps for what the repository doesn't have, such as architecture rules, a documentation site or an
+  issue for dependency updates.
 
 ## Sandboxing
 
@@ -130,27 +166,27 @@ that talks to agents over ACP.
 
 !!! info "What a sandbox mounts"
 
-    Either way the sandbox mounts two directories, at the same paths as on the host. They are usually in different
-    places:
+    Either way the sandbox mounts these directories, at the same paths as on the host:
 
-    - The main checkout of this repository, e.g. `~/src/backend`, because the worktrees need its `.git`.
-    - The directory of the [worktrees](#worktrees),
-      for which the main checkout's `.git` holds the paths. It is outside the main checkout. With JetBrains Air it is
-      the directory where Air creates its worktrees, `~/.air/worktrees` by default. Otherwise it is wherever you create
-      them, e.g. `~/src/backend.worktrees`. Everything in it is visible in the sandbox, including worktrees of other
-      repositories.
+    - The directory with the main checkouts of the repositories and their worktrees, e.g. `~/repos`, laid out as in
+      [Working on a group of repositories](#working-on-a-group-of-repositories).
+    - [With ACP](#with-acp), the directory where the editor creates its worktrees, if that is elsewhere, as the
+      editor starts its sessions there.
+
+    Everything in these directories is visible to the agent, and can be changed by it. With the
+    [web kit](#letting-the-sandbox-reach-the-web), the agent can send all of that to the web too.
 
     A sandbox's workspaces are fixed when it is created. To change them, remove the sandbox with `sbx rm`, create it
-    again and [set it up](#setting-up-the-sandboxes) again. It starts with an empty Maven repository.
+    again, with the kits it had, such as [intellij-mcp](#intellijs-tools-in-the-sandbox) and
+    [web](#letting-the-sandbox-reach-the-web), and [set it up](#setting-up-the-sandboxes) again, with its secrets and
+    git user. It starts with an empty Maven repository.
 
-Set the two directories for the commands below, with your own paths. The worktree directory is created if it doesn't
-exist:
+Set the directory for the commands below, with your own path. It is created if it doesn't exist:
 
 ```shell
-src=~/src/backend              # the main checkout
-worktrees=~/.air/worktrees     # Air's default; or your own, e.g. ~/src/backend.worktrees
+repos=~/repos              # the main checkouts and their worktrees
 kit='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/backend'
-mkdir -p "$worktrees"
+mkdir -p "$repos"
 ```
 
 The kits are taken from `main` on GitHub rather than from the checkout, which the agent can change. A local path such as
@@ -164,23 +200,28 @@ For the agents' terminal UIs, which you start with `sbx run`, each sandbox needs
 === "Claude Code"
 
     ```shell
-    sbx create --name backend-claude --kit "$kit" claude "$src" "$worktrees"
+    sbx create --name backend-claude --kit "$kit" claude "$repos"
     ```
 
 === "Mistral Vibe"
 
     ```shell
-    sbx create --name backend-vibe --kit "$kit" sbx/vibe "$src" "$worktrees"
+    sbx create --name backend-vibe --kit "$kit" sbx/vibe "$repos"
     ```
 
 ### With ACP
 
 To use an agent in the sandbox from an editor that talks to agents over the
-[Agent Client Protocol](https://agentclientprotocol.com), such as JetBrains Air or Zed, the editor starts the agent's
-ACP server in the sandbox with `sbx exec -i`. Each agent has a kit that adds its server. Create the sandbox with the
-backend kit and the ACP kit. Here `worktrees` must be the directory where the editor creates its worktrees, such as
-Air's `~/.air/worktrees`: the editor starts its sessions there, and the agent refuses to start in a directory the
+[Agent Client Protocol](https://agentclientprotocol.com), the editor starts the agent's ACP server in the sandbox
+with `sbx exec -i`. Each agent has a kit that adds its server. Create the sandbox with the backend kit and the ACP kit,
+and mount the directory where the editor creates its worktrees as well, if it isn't in `repos` (see
+[Worktrees](#worktrees)): the editor starts its sessions there, and the agent refuses to start in a directory the
 sandbox doesn't have, with the error `cwd does not exist on the machine running the agent`.
+
+```shell
+editor_worktrees=<the editor's worktree directory>
+mkdir -p "$editor_worktrees"
+```
 
 === "Claude Code"
 
@@ -190,22 +231,19 @@ sandbox doesn't have, with the error `cwd does not exist on the machine running 
     takes the latest, and Docker publishes a release for each release of the adapter.
 
     ```shell
-    sbx create --name backend-claude --kit "$kit" --kit sbx/claude-acp claude "$src" "$worktrees"
+    sbx create --name backend-claude --kit "$kit" --kit sbx/claude-acp claude "$repos" "$editor_worktrees"
     ```
-
-    A sandbox that has this repository's earlier `claude-acp` kit must be removed with `sbx rm` and created again: both
-    kits keep their metadata in `/usr/share/sandbox/kit/claude-acp`, so Docker's can't be added next to it.
 
 === "Mistral Vibe"
 
     [.agents/sandbox/vibe-acp](https://github.com/the-backend-project/backend/tree/main/.agents/sandbox/vibe-acp)
-    adds Vibe's server, `/opt/vibe-acp/vibe-acp`, in the release JetBrains Air uses. Vibe's image has an older
-    `vibe-acp` of its own, which comes first on the PATH. The kit also makes `auto-approve` Vibe's default agent in the
+    adds Vibe's server, `/opt/vibe-acp/vibe-acp`, in a newer release than the `vibe-acp` of Vibe's image, which comes
+    first on the PATH. The kit also makes `auto-approve` Vibe's default agent in the
     sandbox, as `vibe-acp` has no option for it.
 
     ```shell
     vibe_acp='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/sandbox/vibe-acp'
-    sbx create --name backend-vibe --kit "$kit" --kit "$vibe_acp" sbx/vibe "$src" "$worktrees"
+    sbx create --name backend-vibe --kit "$kit" --kit "$vibe_acp" sbx/vibe "$repos" "$editor_worktrees"
     ```
 
 The terminal UI works in these sandboxes too. A sandbox created without ACP gets its ACP kit later with
@@ -321,6 +359,8 @@ In Air, add the agent to `agent_servers` in `~/.jetbrains/acp.json`. With both a
 
 === "Mistral Vibe"
 
+    The [vibe-acp](#with-acp) kit has the release of Vibe's server that Air uses.
+
     ```json
     {
       "agent_servers": {
@@ -337,7 +377,8 @@ In Air, add the agent to `agent_servers` in `~/.jetbrains/acp.json`. With both a
 
 `bash` starts `sbx`, here installed with Homebrew on macOS, with `PATH` having its directory, and `jq` in front of it,
 which comes with macOS from version 15 (on macOS 14, `brew install jq` and use `/opt/homebrew/bin/jq`). Start the
-session in a worktree in the directory the sandbox mounts, as the sandbox has only that and the main checkout. The
+session in a worktree in Air's worktree directory, which the sandbox mounts, as the sandbox has only that and the
+directory of the repositories. The
 IDE's own tools for agents (`use_idea_mcp`) and the MCP servers you added to Air (`use_custom_mcp`) are turned off, as
 they run on the host, outside the sandbox.
 
@@ -403,6 +444,9 @@ repository tells you so, as [AGENTS.md](https://github.com/the-backend-project/b
 Until an owner of the organization takes it over, the agent can merge or force-push to `main` of the new repository
 and change its settings. The other repositories aren't affected, as the agent has only Write there.
 
+The agent clones the new repository next to the other main checkouts, where the sandbox has it and you have it on
+the host too (see [Working on a group of repositories](#working-on-a-group-of-repositories)).
+
 To take a repository over, an owner, here with `gh`:
 
 1. Lowers the agent's role on it to Write:
@@ -453,12 +497,13 @@ rules that `sbx` shows you:
 doesn't stand in its way: it only refuses the requests that no rule allows.
 
 The rules can't be limited to reading, so they let the agent send requests anywhere too. The tokens and API keys don't
-enter the sandbox, but everything in the mounted checkout does, not only the code that has been pushed: unpushed
-branches and worktrees, and untracked files such as an `.env` or the IDE's settings. Keep secrets out of the checkout.
+enter the sandbox, but everything in the [mounted directories](#creating-the-sandbox) does, not only the code that has
+been pushed: every checkout of the repositories, with its unpushed branches and worktrees, and untracked
+files such as an `.env` or the IDE's settings. Keep secrets out of those directories.
 What the kit adds is more pages that can tell the agent what to do, and the agent does it without asking. Four ways
 lead from the sandbox to the host, and they are where such instructions could do harm:
 
-- The checkout is mounted, `.git` included, and the agent can write files there that the host runs later: a hook in
+- The checkouts are mounted, `.git` included, and the agent can write files there that the host runs later: a hook in
   `.git/hooks`, which git runs at your next commit or checkout, the scripts in `bin`, the files in `test` that set up
   the test databases, the settings in `.mvn`, or run configurations in `.idea`. Read an agent's changes before you run
   anything from its branch, and look at `.git/hooks` now and then.
