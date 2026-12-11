@@ -11,7 +11,7 @@ import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.o
 import static com.github.thxmasj.backend.core.Tuples.tuple;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.RequestCompleted;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.Request;
-import static com.github.thxmasj.backend.http.outbox.HttpOutboxRequest.BatchReferenced;
+import static com.github.thxmasj.backend.messaging.outbox.OutboxRequest.BatchReferenced;
 import static com.github.thxmasj.backend.templates.cardpayment.Identifiers.AcquirerBatchNumberClaimed;
 import static com.github.thxmasj.backend.templates.cardpayment.Identifiers.BatchNumberClaimed;
 import static com.github.thxmasj.backend.templates.cardpayment.Identifiers.Index;
@@ -51,9 +51,9 @@ import com.github.thxmasj.backend.core.TransitionModel;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import com.github.thxmasj.backend.core.Tuples.Tuple3;
 import com.github.thxmasj.backend.core.Tuples.Tuple4;
-import com.github.thxmasj.backend.http.outbox.DispatchContext;
-import com.github.thxmasj.backend.http.outbox.Dispatcher;
-import com.github.thxmasj.backend.http.outbox.HttpOutboxRequest;
+import com.github.thxmasj.backend.messaging.outbox.DispatchContext;
+import com.github.thxmasj.backend.messaging.outbox.Dispatcher;
+import com.github.thxmasj.backend.messaging.outbox.OutboxRequest;
 import com.github.thxmasj.backend.templates.cardpayment.AcquirerResponse.ReconciliationValues;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.Merchant;
 import com.github.thxmasj.backend.templates.cardpayment.SettlementEvent.CutOff;
@@ -86,7 +86,7 @@ public class SettlementTransitions {
     return transitions;
   }
 
-  public List<HttpOutboxRequest<?>> acquirerOutboxRequestEntityTypes() {
+  public List<OutboxRequest<?>> acquirerOutboxRequestEntityTypes() {
     return List.of(reconciliation.outbox());
   }
 
@@ -260,7 +260,7 @@ public class SettlementTransitions {
             .trigger(MerchantLookedUp).on(merchant).identifiedBy(d -> idEvent(MerchantIdClaimed, d.t1().merchantId()))
             .trigger(reconciliation.requestDispatched())
             // A rolled back request is settled too, as its reversal is a request referencing the batch on its own
-            .when(BatchReferenced, d -> d.t1().t5()).is(HttpOutboxRequest.requestAccepted(), HttpOutboxRequest.rollbackDispatched())
+            .when(BatchReferenced, d -> d.t1().t5()).is(OutboxRequest.requestAccepted(), OutboxRequest.rollbackDispatched())
             .withReactive(d -> reconciliation.input(d.t1().t6(), tuple(d.t1().t2(), d.t1().t3(), d.t2().accepted().event().getUnmarshalledData())))
             .on(reconciliation.outbox())
             .identifiedBy(newEntityId())

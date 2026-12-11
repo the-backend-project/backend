@@ -6,7 +6,11 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.TransitionModelBuilder.TransitionContext;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import com.github.thxmasj.backend.core.Validated;
-import com.github.thxmasj.backend.http.outbox.AtLeastOnce.RetryContext;
+import com.github.thxmasj.backend.messaging.outbox.AtLeastOnce;
+import com.github.thxmasj.backend.messaging.outbox.AtLeastOnce.RetryContext;
+import com.github.thxmasj.backend.messaging.outbox.AtLeastOnceBuilder;
+import com.github.thxmasj.backend.messaging.outbox.Callback;
+import com.github.thxmasj.backend.http.HttpDataType;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import java.time.Duration;
@@ -15,16 +19,16 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-/// Builder of [AtLeastOnce] outboxes. The settings are given in the fixed order of the steps below, each step
-/// returning the next one, so that the order is enforced by the compiler. A step which has a default is optional and
-/// can be skipped, as it also offers the settings of the steps following it.
+/// Builder of [AtLeastOnce] outboxes sending HTTP requests with an [HttpClient]. The settings are given in the fixed
+/// order of the steps below, each step returning the next one, so that the order is enforced by the compiler. A step
+/// which has a default is optional and can be skipped, as it also offers the settings of the steps following it.
 ///
 /// The type of the request payload is introduced by [RequestPayloadTypeStep] and the type of the response payload by
 /// [ResponsePayloadTypeStep]. The request messages are not created by the outbox, but given as the input when the
 /// request is dispatched.
-public final class AtLeastOnceBuilder {
+public final class HttpAtLeastOnceBuilder {
 
-  private AtLeastOnceBuilder() {}
+  private HttpAtLeastOnceBuilder() {}
 
   static RequestPayloadTypeStep create() {
     return new WithNothing();
@@ -122,15 +126,9 @@ public final class AtLeastOnceBuilder {
     BuildStep<RQ> backoffAlgorithm(Function<RetryContext, Duration> backoffAlgorithm);
   }
 
-  /// Optional: the super entity type defaults to none.
-//  public interface SuperOutboxStep<RQ> extends BuildStep<RQ> {
-//
-//    BuildStep<RQ> superOutbox(AtMostOnce<?, ?> superOutbox);
-//  }
-
   public interface BuildStep<RQ> {
 
-    AtLeastOnce<RQ> build(String name, UUID id);
+    AtLeastOnce<HttpRequest<RQ>> build(String name, UUID id);
   }
 
   private static final class WithNothing implements RequestPayloadTypeStep {
@@ -245,13 +243,11 @@ public final class AtLeastOnceBuilder {
     private final BiFunction<HttpRequest<RQ>, HttpResponse<byte[]>, Validated<RS>> requestAwareContentParser;
     private Callback<HttpResponse<RS>, ?> onSuccess;
     private Predicate<HttpResponse<RS>> isAccepted;
-    //private Predicate<Tuple2<HttpResponse<RS>, Boolean>> isRollbackAccepted;
     private Predicate<HttpResponse<RS>> isFailureTransient;
     private Predicate<Tuple2<HttpResponse<byte[]>, String>> isRejectedByInvalidResponse;
     private Predicate<Tuple2<HttpResponse<byte[]>, String>> isFailureByInvalidResponseTransient;
     private Predicate<RetryContext> isAttemptAvailable;
     private Function<RetryContext, Duration> backoffAlgorithm;
-    //private AtMostOnce<?, ?> superOutbox;
 
     private WithContentParser(
         DataType<RQ> requestPayloadType,
@@ -329,35 +325,26 @@ public final class AtLeastOnceBuilder {
       return this;
     }
 
-//    @Override
-//    public BuildStep<RQ> superOutbox(AtMostOnce<?, ?> superOutbox) {
-//      this.superOutbox = superOutbox;
-//      return this;
-//    }
-
     @Override
-    public AtLeastOnce<RQ> build(String name, UUID id) {
-      return new AtLeastOnce<>(
-          name,
-          id,
-          requestPayloadType,
-          responsePayloadType,
-          repeatMessageCreator,
-          forwarder,
-          inflightTimeout,
-          processType,
-          onSuccess,
-          contentParser,
-          requestAwareContentParser,
-          isAccepted,
-          //isRollbackAccepted,
-          isFailureTransient,
-          isRejectedByInvalidResponse,
-          isFailureByInvalidResponseTransient,
-          isAttemptAvailable,
-          backoffAlgorithm
-          //,superOutbox
-      );
+    public AtLeastOnce<HttpRequest<RQ>> build(String name, UUID id) {
+      return AtLeastOnceBuilder.of(
+              new HttpTransport<>(forwarder, requestPayloadType),
+              HttpDataType.forRequest(requestPayloadType),
+              HttpDataType.forResponse(),
+              HttpDataType.forResponse(responsePayloadType)
+          )
+          .repeatMessageCreator(repeatMessageCreator)
+          .inflightTimeout(inflightTimeout)
+          .processType(processType)
+          .onSuccess(onSuccess)
+          .replyParser(HttpReplies.replyParser(contentParser, requestAwareContentParser))
+          .isAccepted(isAccepted)
+          .isFailureTransient(isFailureTransient)
+          .isRejectedByInvalidReply(isRejectedByInvalidResponse)
+          .isFailureByInvalidReplyTransient(isFailureByInvalidResponseTransient)
+          .isAttemptAvailable(isAttemptAvailable)
+          .backoffAlgorithm(backoffAlgorithm)
+          .build(name, id);
     }
   }
 }

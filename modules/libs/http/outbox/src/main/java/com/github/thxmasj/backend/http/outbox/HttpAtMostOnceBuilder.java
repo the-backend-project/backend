@@ -1,8 +1,8 @@
 package com.github.thxmasj.backend.http.outbox;
 
-import static com.github.thxmasj.backend.http.outbox.EventTypes.InvalidResponseReceived;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.RequestNotSent;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.TimeoutExpired;
+import static com.github.thxmasj.backend.messaging.outbox.EventTypes.InvalidReplyReceived;
+import static com.github.thxmasj.backend.messaging.outbox.EventTypes.RequestNotSent;
+import static com.github.thxmasj.backend.messaging.outbox.EventTypes.TimeoutExpired;
 
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
@@ -11,7 +11,13 @@ import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import com.github.thxmasj.backend.core.Validated;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
+import com.github.thxmasj.backend.http.HttpDataType;
 import com.github.thxmasj.backend.http.Masking;
+import com.github.thxmasj.backend.messaging.outbox.AtLeastOnce;
+import com.github.thxmasj.backend.messaging.outbox.AtMostOnce;
+import com.github.thxmasj.backend.messaging.outbox.AtMostOnceBuilder;
+import com.github.thxmasj.backend.messaging.outbox.Callback;
+import com.github.thxmasj.backend.messaging.outbox.Dispatcher;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
@@ -19,17 +25,17 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-/// Builder of [AtMostOnce] outboxes. The settings are given in the fixed order of the steps below, each step
-/// returning the next one, so that the order is enforced by the compiler. A step which has a default is optional and
-/// can be skipped, as it also offers the settings of the steps following it.
+/// Builder of [AtMostOnce] outboxes sending HTTP requests with an [HttpClient]. The settings are given in the fixed
+/// order of the steps below, each step returning the next one, so that the order is enforced by the compiler. A step
+/// which has a default is optional and can be skipped, as it also offers the settings of the steps following it.
 ///
 /// The type of the request payload is introduced by [RequestPayloadTypeStep], the type of the response payload by
 /// [ResponsePayloadTypeStep], and the type of the request payload of the rollback outboxes
 /// by [RollbackOnAcceptedOutboxStep] or [RollbackOnUnknownOutboxStep]. Neither the input nor the rollback input is
 /// created by the outbox request; see [Dispatcher].
-public final class AtMostOnceBuilder {
+public final class HttpAtMostOnceBuilder {
 
-  private AtMostOnceBuilder() {}
+  private HttpAtMostOnceBuilder() {}
 
   static RequestPayloadTypeStep create() {
     return new WithNothing();
@@ -83,7 +89,7 @@ public final class AtMostOnceBuilder {
     OnInvalidResponseRejectionStep<RQ, RS> onMissingResponse(EventType<Void, ?> eventType);
   }
 
-  /// Optional: the invalid response rejection callback defaults to InvalidResponseReceived.
+  /// Optional: the invalid response rejection callback defaults to InvalidReplyReceived.
   public interface OnInvalidResponseRejectionStep<RQ, RS> extends OnInvalidResponseUnknownStep<RQ, RS> {
 
     <S> OnInvalidResponseUnknownStep<RQ, RS> onInvalidResponseRejection(
@@ -94,7 +100,7 @@ public final class AtMostOnceBuilder {
     OnInvalidResponseUnknownStep<RQ, RS> onInvalidResponseRejection(EventType<Void, ?> eventType);
   }
 
-  /// Optional: the invalid response unknown callback defaults to InvalidResponseReceived.
+  /// Optional: the invalid response unknown callback defaults to InvalidReplyReceived.
   public interface OnInvalidResponseUnknownStep<RQ, RS> extends ContentParserStep<RQ, RS> {
 
     <S> ContentParserStep<RQ, RS> onInvalidResponseUnknown(
@@ -175,22 +181,22 @@ public final class AtMostOnceBuilder {
     /// create what is masked itself, e.g. take a new access token rather than copy the request's `Authorization`.
     RollbackOnAcceptedOutboxStep<RQ> masking(Masking masking);
 
-    <RRQ> RollbackOnUnknownOutboxStep<RQ, RRQ> rollbackOnAcceptedOutbox(AtLeastOnce<RRQ> rollbackOnAcceptedOutbox);
+    <RRQ> RollbackOnUnknownOutboxStep<RQ, RRQ> rollbackOnAcceptedOutbox(AtLeastOnce<HttpRequest<RRQ>> rollbackOnAcceptedOutbox);
 
-    <RRQ> BuildStep<RQ, RRQ> rollbackOnUnknownOutbox(AtLeastOnce<RRQ> rollbackOnUnknownOutbox);
+    <RRQ> BuildStep<RQ, HttpRequest<RRQ>> rollbackOnUnknownOutbox(AtLeastOnce<HttpRequest<RRQ>> rollbackOnUnknownOutbox);
 
   }
 
   /// Optional: the rollback on unknown entity type defaults to none.
-  public interface RollbackOnUnknownOutboxStep<RQ, RRQ> extends BuildStep<RQ, RRQ> {
+  public interface RollbackOnUnknownOutboxStep<RQ, RRQ> extends BuildStep<RQ, HttpRequest<RRQ>> {
 
-    BuildStep<RQ, RRQ> rollbackOnUnknownOutbox(AtLeastOnce<RRQ> rollbackOnUnknownOutbox);
+    BuildStep<RQ, HttpRequest<RRQ>> rollbackOnUnknownOutbox(AtLeastOnce<HttpRequest<RRQ>> rollbackOnUnknownOutbox);
 
   }
 
-  public interface BuildStep<RQ, RRQ> {
+  public interface BuildStep<RQ, RM> {
 
-    AtMostOnce<RQ, RRQ> build(String name, UUID id);
+    AtMostOnce<HttpRequest<RQ>, RM> build(String name, UUID id);
   }
 
   private static final class WithNothing implements RequestPayloadTypeStep {
@@ -225,8 +231,8 @@ public final class AtMostOnceBuilder {
     private EntityType processType;
     private Callback<EntityType, ?> onNotSent = new Callback<>(RequestNotSent, _ -> null);
     private Callback<EntityType, ?> onMissingResponse = new Callback<>(TimeoutExpired, _ -> null);
-    private Callback<Tuple2<HttpResponse<byte[]>, String>, ?> onInvalidResponseRejection = new Callback<>(InvalidResponseReceived, Tuple2::t2);
-    private Callback<Tuple2<HttpResponse<byte[]>, String>, ?> onInvalidResponseUnknown = new Callback<>(InvalidResponseReceived, Tuple2::t2);
+    private Callback<Tuple2<HttpResponse<byte[]>, String>, ?> onInvalidResponseRejection = new Callback<>(InvalidReplyReceived, Tuple2::t2);
+    private Callback<Tuple2<HttpResponse<byte[]>, String>, ?> onInvalidResponseUnknown = new Callback<>(InvalidReplyReceived, Tuple2::t2);
 
     private WithPayloadTypes(
         DataType<RQ> requestPayloadType,
@@ -460,32 +466,36 @@ public final class AtMostOnceBuilder {
       return this;
     }
 
-    private <RRQ> BuildStep<RQ, RRQ> buildStep(
-        AtLeastOnce<RRQ> rollbackOnAcceptedOutbox,
-        AtLeastOnce<RRQ> rollbackOnUnknownOutbox
+    private <RM> BuildStep<RQ, RM> buildStep(
+        AtLeastOnce<RM> rollbackOnAcceptedOutbox,
+        AtLeastOnce<RM> rollbackOnUnknownOutbox
     ) {
-      var callbacks = new AtMostOnce.Callbacks<>(
-          onNotSent,
-          onMissingResponse,
-          onSuccess,
-          onFailure,
-          onValidResponseUnknown,
-          onInvalidResponseRejection,
-          onInvalidResponseUnknown
-      );
-      var rules = new AtMostOnce.ResponseRules<>(contentParser, requestAwareContentParser, isAccepted, isRejected, isRejectedByInvalidResponse);
-      var shape = new AtMostOnce.Shape<>(
-          requestPayloadType,
-          responsePayloadType,
-          new ForwardAction(forwarder, inflightTimeout),
-          inflightTimeout,
-          processType,
-          callbacks,
-          rules,
-          Masking.CREDENTIALS.and(masking),
-          AtMostOnce.Shape.ShapeEventTypes.of(requestPayloadType, responsePayloadType)
-      );
-      return (name, id) -> new AtMostOnce<>(name, id, shape, _ -> rollbackOnAcceptedOutbox, _ -> rollbackOnUnknownOutbox);
+      Masking stored = Masking.CREDENTIALS.and(masking);
+      var builder = AtMostOnceBuilder.of(
+              new HttpTransport<>(forwarder, requestPayloadType),
+              HttpDataType.forRequest(requestPayloadType),
+              HttpDataType.forResponse(),
+              HttpDataType.forResponse(responsePayloadType)
+          )
+          .inflightTimeout(inflightTimeout)
+          .processType(processType)
+          .onNotSent(onNotSent)
+          .onNoReply(onMissingResponse)
+          .onInvalidReplyRejection(onInvalidResponseRejection)
+          .onInvalidReplyUnknown(onInvalidResponseUnknown)
+          .onSuccess(onSuccess)
+          .onFailure(onFailure)
+          .onValidReplyUnknown(onValidResponseUnknown)
+          .replyParser(HttpReplies.replyParser(contentParser, requestAwareContentParser))
+          .isAccepted(isAccepted)
+          .isRejected(isRejected)
+          .isRejectedByInvalidReply(isRejectedByInvalidResponse)
+          .masking(
+              request -> HttpReplies.maskedRequest(stored, requestPayloadType, request),
+              stored::mask,
+              response -> HttpReplies.maskedResponse(stored, responsePayloadType, response)
+          );
+      return (name, id) -> builder.build(name, id, rollbackOnAcceptedOutbox, rollbackOnUnknownOutbox);
     }
 
     @Override
@@ -495,27 +505,27 @@ public final class AtMostOnceBuilder {
     }
 
     @Override
-    public <RRQ> RollbackOnUnknownOutboxStep<RQ, RRQ> rollbackOnAcceptedOutbox(AtLeastOnce<RRQ> rollbackOnAcceptedOutbox) {
+    public <RRQ> RollbackOnUnknownOutboxStep<RQ, RRQ> rollbackOnAcceptedOutbox(AtLeastOnce<HttpRequest<RRQ>> rollbackOnAcceptedOutbox) {
       return new RollbackOnUnknownOutboxStep<>() {
         @Override
-        public BuildStep<RQ, RRQ> rollbackOnUnknownOutbox(AtLeastOnce<RRQ> rollbackOnUnknownOutbox) {
+        public BuildStep<RQ, HttpRequest<RRQ>> rollbackOnUnknownOutbox(AtLeastOnce<HttpRequest<RRQ>> rollbackOnUnknownOutbox) {
           return buildStep(rollbackOnAcceptedOutbox, rollbackOnUnknownOutbox);
         }
 
         @Override
-        public AtMostOnce<RQ, RRQ> build(String name, UUID id) {
+        public AtMostOnce<HttpRequest<RQ>, HttpRequest<RRQ>> build(String name, UUID id) {
           return buildStep(rollbackOnAcceptedOutbox, null).build(name, id);
         }
       };
     }
 
     @Override
-    public <RRQ> BuildStep<RQ, RRQ> rollbackOnUnknownOutbox(AtLeastOnce<RRQ> rollbackOnUnknownOutbox) {
+    public <RRQ> BuildStep<RQ, HttpRequest<RRQ>> rollbackOnUnknownOutbox(AtLeastOnce<HttpRequest<RRQ>> rollbackOnUnknownOutbox) {
       return buildStep(null, rollbackOnUnknownOutbox);
     }
 
     @Override
-    public AtMostOnce<RQ, Void> build(String name, UUID id) {
+    public AtMostOnce<HttpRequest<RQ>, Void> build(String name, UUID id) {
       return this.<Void>buildStep(null, null).build(name, id);
     }
   }

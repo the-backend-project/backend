@@ -1,4 +1,4 @@
-package com.github.thxmasj.backend.http.outbox;
+package com.github.thxmasj.backend.messaging.outbox;
 
 import com.github.thxmasj.backend.core.EventType;
 import java.util.function.BiFunction;
@@ -6,7 +6,7 @@ import java.util.function.Function;
 import reactor.core.publisher.Mono;
 
 /// The state common to the [Dispatcher] implementations, of an outbox request of type `R`.
-abstract class BaseDispatcher<X, I, R extends HttpOutboxRequest<?>> {
+abstract class BaseDispatcher<X, I, R extends OutboxRequest<?>> {
 
   private final R outbox;
   private final EventType<I, ?> requestDispatched;

@@ -18,8 +18,8 @@ import static com.github.thxmasj.backend.http.inbox.HttpInbox.FailedRequestCompl
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.InvalidRequestCompleted;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.RequestCompleted;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.Request;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.InvalidResponseReceived;
-import static com.github.thxmasj.backend.http.outbox.EventTypes.RequestNotSent;
+import static com.github.thxmasj.backend.messaging.outbox.EventTypes.InvalidReplyReceived;
+import static com.github.thxmasj.backend.messaging.outbox.EventTypes.RequestNotSent;
 import static com.github.thxmasj.backend.templates.cardpayment.Identifiers.AcquirerBatchNumberClaimed;
 import static com.github.thxmasj.backend.templates.cardpayment.Identifiers.BatchNumberClaimed;
 import static com.github.thxmasj.backend.templates.cardpayment.Identifiers.MerchantIdClaimed;
@@ -86,10 +86,10 @@ import com.github.thxmasj.backend.core.Tuples.Tuple5;
 import com.github.thxmasj.backend.core.Tuples.Tuple6;
 import com.github.thxmasj.backend.core.Tuples.Tuple7;
 import com.github.thxmasj.backend.core.Tuples.Tuple8;
-import com.github.thxmasj.backend.http.outbox.DispatchContext;
-import com.github.thxmasj.backend.http.outbox.Dispatcher;
-import com.github.thxmasj.backend.http.outbox.DispatcherWithRollback;
-import com.github.thxmasj.backend.http.outbox.HttpOutboxRequest;
+import com.github.thxmasj.backend.messaging.outbox.DispatchContext;
+import com.github.thxmasj.backend.messaging.outbox.Dispatcher;
+import com.github.thxmasj.backend.messaging.outbox.DispatcherWithRollback;
+import com.github.thxmasj.backend.messaging.outbox.OutboxRequest;
 import com.github.thxmasj.backend.templates.cardpayment.AuthenticationDataCreator.AuthenticationData;
 import com.github.thxmasj.backend.templates.cardpayment.CaptureRequestDataCreator.CaptureRequestData;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.AcquirerAuthorisation;
@@ -180,7 +180,7 @@ public class PaymentTransitions {
     return preauthorisation;
   }
 
-  public List<HttpOutboxRequest<?>> acquirerOutboxRequestEntityTypes() {
+  public List<OutboxRequest<?>> acquirerOutboxRequestEntityTypes() {
     return outboxes(authorisation, preauthorisation, capture, refund, failedAuthentication, captureRequestedTooLate);
   }
 
@@ -188,11 +188,11 @@ public class PaymentTransitions {
     return approvedCapture;
   }
 
-  public List<HttpOutboxRequest<?>> merchantRefundRequestEntityTypes() {
+  public List<OutboxRequest<?>> merchantRefundRequestEntityTypes() {
     return outboxes(approvedRefund, declinedRefund, failedRefund);
   }
 
-  public List<HttpOutboxRequest<?>> merchantOutboxRequestEntityTypes() {
+  public List<OutboxRequest<?>> merchantOutboxRequestEntityTypes() {
     return outboxes(
         rolledBackAuthorisationRequest,
         rolledBackPreauthorisationRequest,
@@ -621,7 +621,7 @@ public class PaymentTransitions {
                             .output(d -> d.t1().t3()),
                         d -> d.t1()
                     ),
-                onEvent(InvalidResponseReceived /* TODO: This is the default for invalidResponseAndRejected for AtMostOnce. Consider a better name. Perhaps BadRequest or InvalidRequest? */).to(AuthorisationFailed)
+                onEvent(InvalidReplyReceived /* TODO: This is the default for invalidResponseAndRejected for AtMostOnce. Consider a better name. Perhaps BadRequest or InvalidRequest? */).to(AuthorisationFailed)
                     .assemble(c -> tuple(
                         c.log().one(PaymentRequestValidated).t1(),
                         c.log().one(PaymentRequestValidated).t2(),
@@ -682,8 +682,8 @@ public class PaymentTransitions {
     );
   }
 
-  private static List<HttpOutboxRequest<?>> outboxes(Dispatcher<?, ?>... dispatchers) {
-    return Stream.of(dispatchers).<HttpOutboxRequest<?>>map(Dispatcher::outbox).toList();
+  private static List<OutboxRequest<?>> outboxes(Dispatcher<?, ?>... dispatchers) {
+    return Stream.of(dispatchers).<OutboxRequest<?>>map(Dispatcher::outbox).toList();
   }
 
   private Merchant merchant(Merchant merchant, MerchantDetails merchantDetails) {
@@ -857,7 +857,7 @@ public class PaymentTransitions {
         ),
         ProcessingRefund,
         List.of(
-            onEvent(InvalidResponseReceived).to(anchor)
+            onEvent(InvalidReplyReceived).to(anchor)
                 .assemble(c -> tuple(c.log().one(PaymentRequestValidated), c.input(), DispatchContext.of(c)))
                 .trigger(failedRefund.requestDispatched()).withReactive(d -> failedRefund.input(d.t3(), d.t1()))
                 .on(failedRefund.outbox())

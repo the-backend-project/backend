@@ -1,4 +1,4 @@
-package com.github.thxmasj.backend.http.outbox;
+package com.github.thxmasj.backend.messaging.outbox;
 
 import static com.github.thxmasj.backend.core.EntitySelector.lastReferencing;
 import static com.github.thxmasj.backend.core.IndexEntityType.referenceEventType;
@@ -10,24 +10,16 @@ import com.github.thxmasj.backend.core.EntitySelector;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.IndexEntityType;
-import com.github.thxmasj.backend.core.State;
-import com.github.thxmasj.backend.core.TransitionModel;
-import com.github.thxmasj.backend.http.HttpDataType;
-import com.github.thxmasj.backend.http.HttpRequest;
-import com.github.thxmasj.backend.http.HttpResponse;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
-/// An outbox request, which dispatches request messages with payloads of type `RQ`. A request is dispatched with its
-/// request message by [#requestDispatched()], or, as part of a batch, with a [BatchedRequest] by
-/// [#batchedRequestDispatched()]. The request messages are created outside of it, by the dispatcher of the request, so
-/// that the outbox request is independent of where it is used. See [Dispatcher] for ways to pair an outbox request with
-/// the creator of its request messages.
-public sealed interface HttpOutboxRequest<RQ> extends com.github.thxmasj.backend.core.EntityType permits AtLeastOnce, AtMostOnce {
+/// An outbox request, which dispatches messages of type `M`, e.g. HTTP requests, sent by its [Transport]. A request is
+/// dispatched with its message by [#requestDispatched()], or, as part of a batch, with a [BatchedRequest] by
+/// [#batchedRequestDispatched()]. The messages are created outside of it, by the dispatcher of the request, so that the
+/// outbox request is independent of where it is used. See [Dispatcher] for ways to pair an outbox request with the
+/// creator of its messages.
+public sealed interface OutboxRequest<M> extends com.github.thxmasj.backend.core.EntityType permits AtLeastOnce, AtMostOnce {
 
   default List<EventType<?, ?>> eventTypes() {
     return transitions().values()
@@ -38,26 +30,16 @@ public sealed interface HttpOutboxRequest<RQ> extends com.github.thxmasj.backend
         .toList();
   }
 
-  EventType<HttpRequest<RQ>, ?> requestDispatched();
+  EventType<M, ?> requestDispatched();
 
   /// Dispatches a request which belongs to a batch, which the request references.
-  EventType<BatchedRequest<RQ>, ?> batchedRequestDispatched();
+  EventType<BatchedRequest<M>, ?> batchedRequestDispatched();
 
-  DataType<RQ> requestPayloadType();
+  /// The data type of the messages
+  DataType<M> messageType();
 
-  DataType<?> responsePayloadType();
-
-  HttpRequest<RQ> request(EventLog log);
-
-  HttpResponse<?> response(EventLog log);
-
-  static AtLeastOnceBuilder.RequestPayloadTypeStep atLeastOnce() {
-    return AtLeastOnceBuilder.create();
-  }
-
-  static AtMostOnceBuilder.RequestPayloadTypeStep atMostOnce() {
-    return AtMostOnceBuilder.create();
-  }
+  /// The message of the request, as it was dispatched
+  M message(EventLog log);
 
   /// Id of the request accepted event type, shared by all kinds of outbox requests so that a condition can refer to it
   /// without knowing which kind of request it is.
@@ -95,44 +77,24 @@ public sealed interface HttpOutboxRequest<RQ> extends com.github.thxmasj.backend
     return lastReferencing(ProcessReferenced, processId.value());
   }
 
-  static Map<State, List<TransitionModel<?, ?>>> combine(
-      Map<State, List<TransitionModel<?, ?>>> m1,
-      Map<State, List<TransitionModel<?, ?>>> m2
-  ) {
-    return Stream.concat(m1.entrySet().stream(), m2.entrySet().stream())
-        .collect(Collectors.toMap(
-            Map.Entry::getKey,
-            Map.Entry::getValue,
-            (a, b) -> {
-              if (a.isEmpty() && b.isEmpty()) return a;
-              throw new IllegalArgumentException("TransitionModel maps can't be combined - they use the same State key");
-            }
-        ));
-  }
-
-  static <T> HttpRequest<byte[]> toHttpRequest(HttpRequest<T> request, DataType<T> payloadType) {
-    return request.map(payloadType::marshal);
-  }
-
-  /// The input of a batched request: the request message to dispatch, and the id of the batch which the request belongs
-  /// to.
-  record BatchedRequest<RQ>(HttpRequest<RQ> request, UUID batchId) {
+  /// The input of a batched request: the message to dispatch, and the id of the batch which the request belongs to.
+  record BatchedRequest<M>(M request, UUID batchId) {
 
     public BatchedRequest {
       Objects.requireNonNull(request);
       Objects.requireNonNull(batchId);
     }
 
-    public static <RQ> DataType<BatchedRequest<RQ>> dataType(DataType<RQ> requestPayloadType) {
-      return new BatchedRequestDataType<>(HttpDataType.forRequest(requestPayloadType));
+    public static <M> DataType<BatchedRequest<M>> dataType(DataType<M> messageType) {
+      return new BatchedRequestDataType<>(messageType);
     }
 
-    private static final class BatchedRequestDataType<RQ> implements DataType<BatchedRequest<RQ>> {
+    private static final class BatchedRequestDataType<M> implements DataType<BatchedRequest<M>> {
 
-      private final DataType<HttpRequest<RQ>> requestType;
+      private final DataType<M> requestType;
       private final DataType<UUID> batchIdType = DataType.uuid();
 
-      private BatchedRequestDataType(DataType<HttpRequest<RQ>> requestType) {
+      private BatchedRequestDataType(DataType<M> requestType) {
         this.requestType = requestType;
       }
 
@@ -142,13 +104,13 @@ public sealed interface HttpOutboxRequest<RQ> extends com.github.thxmasj.backend
       }
 
       @Override
-      public BatchedRequest<RQ> unmarshal(byte[] value) {
+      public BatchedRequest<M> unmarshal(byte[] value) {
         List<byte[]> split = DataType.split(value);
         return new BatchedRequest<>(requestType.unmarshal(split.getFirst()), batchIdType.unmarshal(split.get(1)));
       }
 
       @Override
-      public byte[] marshal(BatchedRequest<RQ> value) {
+      public byte[] marshal(BatchedRequest<M> value) {
         return DataType.concat(requestType.marshal(value.request()), batchIdType.marshal(value.batchId()));
       }
 

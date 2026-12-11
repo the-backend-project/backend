@@ -7,6 +7,11 @@ of the application.
 An outbox delivers its requests either at least once (`AtLeastOnce`) or at most once (`AtMostOnce`). Which one fits
 depends on what the receiver can tolerate: a duplicate, or not knowing whether the request arrived.
 
+What makes an outbox reliable has nothing to do with HTTP, so it is in a module of its own, messaging-outbox, which
+sends its messages with any [transport](#other-transports), e.g. a message broker. The HTTP outbox of the http-outbox
+module is that outbox with HTTP requests as its messages, HTTP responses as their replies and an `HttpClient` as its
+transport. This page describes it, and the outbox in general, as most of it applies to any transport.
+
 ## The transactional outbox pattern
 
 A transition sending a request to another system has two things to do: store the new state of the entity, and send
@@ -26,13 +31,15 @@ change causing it, and sending it afterwards. The state machine does this for ev
 2. The same transaction stores a delayed trigger, `TimeoutExpired`, after the inflight timeout of the outbox, and
    the action sending the request.
 3. After the transaction is committed, the action sends the request. Its outcome is fed back to the outbox request as an
-   event, in a transaction of its own: `ResponseReceived` with the response, `ConnectionFailed` if the connection
+   event, in a transaction of its own: `Reply received` with the response, `ConnectionFailed` if the connection
    couldn't be made, `NotSentInTime` if the inflight timeout had passed already before the request was to be sent,
    `SendNotScheduled` if sending it couldn't be scheduled, as the instance is overloaded or shutting down,
    `NoAccessToken` if no access token could be had for it, `ConnectionDropped` if the connection broke after it was
    made, e.g. as the other system closed it before the whole response came, `TimeoutExpired` if no response came in
-   time, as the HTTP client timed out or the inflight timeout passed, which cancels the request, or `ExchangeFailed` if
-   the exchange failed otherwise, e.g. as the HTTP client threw an exception. The outbox request moves on by its
+   time, as the HTTP client timed out or the inflight timeout passed, which cancels the request, or `SendFailed` if
+   the send failed otherwise, e.g. as the HTTP client threw an exception. `ConnectionFailed`, `NoAccessToken` and
+   `ConnectionDropped` are the failures of HTTP, in `HttpEventTypes`, and the others those of every outbox, in
+   `EventTypes` of messaging-outbox. The outbox request moves on by its
    inflight timeout at the latest. The delayed `TimeoutExpired` is for an instance which stops before the action gives
    its outcome: whichever is stored first wins, and the other is dropped. A request whose inflight timeout had passed
    when its transaction was committed, e.g. as the transaction took that long, isn't sent, and its `NotSentInTime` races
@@ -59,7 +66,7 @@ sequenceDiagram
 Since the request is stored before it is sent, the application always knows which requests it has started. What it can't
 know is whether a request whose response never came was received: the instance may have stopped before sending it, the
 connection may have broken, or the other system may have handled it without the response getting back. A broken
-connection moves the request on with `ConnectionDropped`, and another failure of the exchange with `ExchangeFailed`. No
+connection moves the request on with `ConnectionDropped`, and another failure of the send with `SendFailed`. No
 response in time moves it on with `TimeoutExpired`: the outcome of the action, or, if the instance stopped, the delayed
 trigger, fired by any instance. A request which certainly wasn't sent moves on with an event which tells why:
 `ConnectionFailed` if the connection couldn't be made, as the host is unknown or unreachable, the connection was
@@ -93,7 +100,7 @@ different answer to on a new attempt, until it is accepted or its attempts run o
 stateDiagram-v2
     [*] --> InFlight: Request dispatched
     InFlight --> Accepted: Response, accepted
-    InFlight --> Compensating: Not sent, connection<br>dropped, timeout<br>or exchange failed,<br>transient rejection<br>or invalid response,<br>attempts available
+    InFlight --> Compensating: Not sent, connection<br>dropped, timeout<br>or send failed,<br>transient rejection<br>or invalid response,<br>attempts available
     Compensating --> InFlight: Request redispatched, after the backoff
     InFlight --> Dead: Permanent rejection
     InFlight --> Dead: Attempts exhausted
@@ -124,7 +131,7 @@ The response is parsed by the content parser of the outbox, and the predicates o
 | An invalid response, rejected transiently   | `isRejectedByInvalidResponse`, `isFailureByInvalidResponseTransient` | Retry     |
 | An invalid response, rejected permanently   | `isRejectedByInvalidResponse`, `isFailureByInvalidResponseTransient` is false | `Dead` |
 | An invalid response, not a rejection        | `isRejectedByInvalidResponse` is false | Retry                                   |
-| Not sent (connection failed, not sent in time, send not scheduled, no access token), connection dropped, no response before the inflight timeout, or the exchange failed otherwise | | Retry |
+| Not sent (connection failed, not sent in time, send not scheduled, no access token), connection dropped, no response before the inflight timeout, or the send failed otherwise | | Retry |
 
 A retry asks `isAttemptAvailable` with a `RetryContext` of when the request was dispatched, the time now and the number
 of the attempt. If an attempt is available, `backoffAlgorithm` gives the delay until the request is sent again, by a
@@ -142,14 +149,14 @@ such as the variant of a message a protocol expects when it is sent again. Witho
 dispatched request as it is stored.
 
 A transition of the process that dispatched the request triggers `requestRedispatched()` of the dispatcher on the
-request, selected by `HttpOutboxRequest.dispatchedBy(processId)`, the request of the outbox the process dispatched last:
+request, selected by `OutboxRequest.dispatchedBy(processId)`, the request of the outbox the process dispatched last:
 
 ```java
 onEvent(CallbackRepeatRequested).to(Done)
     .assemble(c -> c.entityId())
     .trigger(callbacks.requestRedispatched())
     .on(callbacks.outbox())
-    .identifiedBy(HttpOutboxRequest::dispatchedBy)
+    .identifiedBy(OutboxRequest::dispatchedBy)
     .output()
 ```
 
@@ -160,8 +167,7 @@ headers the forwarder adds when it sends a request. From then on, it is like any
   with the `RetryContext` of the request, which counts from when it was dispatched and the attempts before, so a
   request redispatched long after it was dispatched may have no attempt available.
 * If it is accepted, it is `Accepted`, and the success callback tells the process, unless the request was accepted
-  before, as the process has been told already. The response of the request, `response(log)`, is the one it was first
-  accepted with.
+  before, as the process has been told already.
 * If the receiver rejects it permanently, e.g. as a duplicate, or its attempts run out, it is `Dead`, with the
   severity `Error`, also if it was accepted before.
 
@@ -173,7 +179,7 @@ request which is in flight rejects it.
 A notification to a merchant, which the merchant deduplicates by its id, retried every 30 seconds for a day:
 
 ```java
-AtLeastOnce<Notification> notification = HttpOutboxRequest.atLeastOnce()
+AtLeastOnce<HttpRequest<Notification>> notification = HttpOutbox.atLeastOnce()
     .requestPayloadType(DataType.json(Notification.class))
     .responsePayloadType(DataType.json(Receipt.class))
     .forwarder(httpClient)
@@ -204,7 +210,7 @@ stateDiagram-v2
     InFlight --> Accepted: Response, accepted
     InFlight --> Failed: Not sent
     InFlight --> Failed: Response, rejected
-    InFlight --> Unknown: Connection dropped,<br>timeout or exchange failed
+    InFlight --> Unknown: Connection dropped,<br>timeout or send failed
     InFlight --> Unknown: Response, neither accepted nor rejected
     InFlight --> RolledBack: Rollback dispatched
     Accepted --> RolledBack: Rollback dispatched
@@ -227,7 +233,7 @@ A request that wasn't sent is safe to treat as a failure, since it never reached
 `NotSentInTime`, `SendNotScheduled` or `NoAccessToken` (see
 [The transactional outbox pattern](#the-transactional-outbox-pattern)). A connection that drops, a timeout of the HTTP
 client, which moves the request on at once, or a response that doesn't come before the inflight timeout, is not: the
-receiver may have handled it. Neither is any other failure of the exchange, `ExchangeFailed`, which is handled as a
+receiver may have handled it. Neither is any other failure of the send, `SendFailed`, which is handled as a
 timeout, also an exception the HTTP client throws rather than giving a `Mono`, as a client may have sent the request
 before it throws.
 
@@ -251,12 +257,12 @@ Every outcome has a callback, an event triggered on the entity of the process wh
 | Outcome                                    | Decided by                            | State      | Callback                   | Default             |
 |--------------------------------------------|---------------------------------------|------------|----------------------------|---------------------|
 | Not sent: connection failed, not sent in time, send not scheduled, or no access token | | `Failed`   | `onNotSent`                | `RequestNotSent`    |
-| Connection dropped, the timeout expired, or the exchange failed otherwise | | `Unknown`  | `onMissingResponse`        | `TimeoutExpired`    |
+| Connection dropped, the timeout expired, or the send failed otherwise | | `Unknown`  | `onMissingResponse`        | `TimeoutExpired`    |
 | A valid response, accepted                 | `isAccepted`                          | `Accepted` | `onSuccess`                | None                |
 | A valid response, rejected                 | `isRejected`                          | `Failed`   | `onFailure`                | None                |
 | A valid response, neither                  |                                       | `Unknown`  | `onValidResponseUnknown`   | None                |
-| An invalid response, rejected              | `isRejectedByInvalidResponse`         | `Failed`   | `onInvalidResponseRejection` | `InvalidResponseReceived` |
-| An invalid response, not a rejection       |                                       | `Unknown`  | `onInvalidResponseUnknown` | `InvalidResponseReceived`   |
+| An invalid response, rejected              | `isRejectedByInvalidResponse`         | `Failed`   | `onInvalidResponseRejection` | `InvalidReplyReceived` |
+| An invalid response, not a rejection       |                                       | `Unknown`  | `onInvalidResponseUnknown` | `InvalidReplyReceived`   |
 
 The events of an `AtMostOnce` request have no [severity](monitoring.md#severity) of their own. The process is told of
 the outcomes by the callbacks, and its transitions on them declare the severity which fits, e.g. a warning for an
@@ -272,7 +278,7 @@ which carry credentials (`Masking.CREDENTIALS`), e.g. its `Authorization`, and `
 response:
 
 ```java
-HttpOutboxRequest.atMostOnce()
+HttpOutbox.atMostOnce()
     // ...
     .isRejectedByInvalidResponse(d -> d.t1().statusCode() >= 400)
     .masking(Masking.formFields("code", "code_verifier").andResponseBody())
@@ -305,7 +311,7 @@ never received.
 An authorisation of a card payment, reversed by an `AtLeastOnce` reversal if it is accepted or its outcome is unknown:
 
 ```java
-AtMostOnce<AuthorisationRequest, ReversalRequest> authorisation = HttpOutboxRequest.atMostOnce()
+AtMostOnce<HttpRequest<AuthorisationRequest>, HttpRequest<ReversalRequest>> authorisation = HttpOutbox.atMostOnce()
     .requestPayloadType(DataType.json(AuthorisationRequest.class))
     .responsePayloadType(DataType.json(AcquirerResponse.class))
     .forwarder(httpClient)
@@ -330,8 +336,9 @@ The diagram generated from it:
 
 ## Dispatching a request
 
-An outbox request doesn't create its request messages, so it can be used by any process. A dispatcher pairs it with
-the creator of its request message, from data of the transition dispatching it:
+An outbox request doesn't create its messages, so it can be used by any process. A dispatcher pairs it with the
+creator of its message, from data of the transition dispatching it. The dispatchers are of messaging-outbox, so they
+are the same for every transport:
 
 | Dispatcher                                | Outbox                    | Input of the request                        |
 |-------------------------------------------|---------------------------|---------------------------------------------|
@@ -342,7 +349,7 @@ the creator of its request message, from data of the transition dispatching it:
 | `BatchedAtMostOnceDispatcher`             | `AtMostOnce`, no rollback | The request message and the id of its batch |
 | `BatchedAtMostOnceWithRollbackDispatcher` | `AtMostOnce`, rollback    | The request message and the id of its batch |
 
-A request message is an `HttpRequest<RQ>`, whose body is the payload, e.g. `HttpRequest.create(POST, uri, payload)`,
+The message of an HTTP outbox is an `HttpRequest<RQ>`, whose body is the payload, e.g. `HttpRequest.create(POST, uri, payload)`,
 which the outbox marshals with its `requestPayloadType` into the bytes sent, an `HttpRequest<byte[]>`. The callbacks
 get the response the same way, as an `HttpResponse<RS>` with the payload parsed by the `contentParser`. A message as
 sent or received is an `HttpRequest<byte[]>` or `HttpResponse<byte[]>`, which `HttpRequest.raw(..)` and
@@ -378,7 +385,7 @@ A process rolling the request back triggers `rollbackDispatched()` of the dispat
 e.g. by the entity id it got back when it was dispatched.
 
 The state machine runs the entity types the transitions of its entity types trigger events on, so the outbox request is
-run because the process triggers requests on it. Its rollback outboxes and `HttpOutboxRequest.Index`, which the requests
+run because the process triggers requests on it. Its rollback outboxes and `OutboxRequest.Index`, which the requests
 are indexed in (see [below](#finding-the-requests-of-a-process)), are run because the outbox request's transitions
 trigger events on them.
 
@@ -442,6 +449,55 @@ cookies in another number of headers compares equal.
 
 Every request is indexed by the id of the entity which dispatched it, `ProcessReferenced`, and a batched request also
 by the id of its batch, `BatchReferenced`. A process can thereby find its requests, select the last one it dispatched to
-an outbox by `HttpOutboxRequest.dispatchedBy(processId)`, and wait for all the requests of a
-batch to complete by a conditional trigger on `HttpOutboxRequest.requestAccepted()`, which is the same event type for
+an outbox by `OutboxRequest.dispatchedBy(processId)`, and wait for all the requests of a
+batch to complete by a conditional trigger on `OutboxRequest.requestAccepted()`, which is the same event type for
 every outbox.
+
+## Ordering
+
+An outbox doesn't keep the order of the messages of a process. Each request is an entity of its own, sent once its
+transaction has committed, and an `AtLeastOnce` request which is sent again after a failure may arrive after one the
+process dispatched later. Keeping the order would mean holding every message of a process back until the one before it
+is accepted or given up, so that one receiver which is down, or a message given up, would stop the rest.
+
+A receiver which needs the messages of a process in order orders them itself. The `DispatchContext` of a request has
+`eventNumber()`, the number of the event of the dispatching transition in the event log of the process, which grows
+with every transition of the process. A message creator which puts it in the message, e.g. in a header, tells the
+receiver where the message belongs, so that it can drop or hold back one which comes after a later one:
+
+```java
+var notifications = AtLeastOnceDispatcher.reactive(
+    notification,
+    (DispatchContext context, Order order) -> Mono.just(HttpRequest.create(
+        POST,
+        uri,
+        Headers.of("Sequence-Number", String.valueOf(context.eventNumber())),
+        new Notification(order)
+    ))
+);
+```
+
+## Other transports
+
+The outbox of messaging-outbox, `AtLeastOnce` and `AtMostOnce`, is typed on the messages it sends, `M`. It sends them
+with a `Transport<M, W>`, which gives a reply of type `W` to a message, or fails. The HTTP outbox's is an `HttpClient`
+sending `HttpRequest`s and giving `HttpResponse`s; a transport for a message broker would send records and give the
+broker's acknowledgement. A transport implements:
+
+| Method                 | What it does                                                                                       |
+|------------------------|----------------------------------------------------------------------------------------------------|
+| `send(message, maxWait)` | Sends the message and gives its reply, or fails                                                  |
+| `checked(message)`     | Fails the transition dispatching a message which can't be sent, e.g. with a header the transport adds itself |
+| `notSent()`            | The event types of its failures before which the message certainly wasn't sent, e.g. `ConnectionFailed` |
+| `maybeSent()`          | The event types of its failures after which the message may have been sent, e.g. `ConnectionDropped` |
+| `failure(throwable)`   | The event type of a failure of `send`, one of the above, `TimeoutExpired`, or null for `SendFailed` |
+
+The outbox handles the failures as it does those of HTTP: it sends a message again after any of them if it sends at
+least once, while one sending at most once tells the process by `onNotSent` or `onNoReply`. A refusal which isn't a
+failure, e.g. a broker refusing a record as too large, is a reply, which the predicates of the outbox tell apart.
+
+A transport gives its users a builder in its own concepts, as `HttpOutbox.atLeastOnce()` does with status codes, which
+builds the outbox with `AtLeastOnceBuilder.of(transport, messageType, replyType, validReplyType)` or
+`AtMostOnceBuilder.of(..)` of messaging-outbox. The builder is given the data types the messages and replies are stored
+with, a reply parser making a valid reply of a reply, or telling why it isn't valid, and the predicates on the replies,
+such as `isAccepted`.

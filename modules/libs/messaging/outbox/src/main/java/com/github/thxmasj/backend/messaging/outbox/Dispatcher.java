@@ -1,11 +1,11 @@
-package com.github.thxmasj.backend.http.outbox;
+package com.github.thxmasj.backend.messaging.outbox;
 
 import com.github.thxmasj.backend.core.EventType;
 import reactor.core.publisher.Mono;
 
 /// Pairs an outbox request with the creator of its input (of type `I`), which creates it from data of type `X`, so
-/// that the outbox request is reusable regardless of where its request messages come from. The input is the request
-/// message, or, for a batched dispatcher, a [HttpOutboxRequest.BatchedRequest] with the request message and the id of
+/// that the outbox request is reusable regardless of where its messages come from. The input is the request
+/// message, or, for a batched dispatcher, a [OutboxRequest.BatchedRequest] with the message and the id of
 /// the batch which the request belongs to.
 /// ```
 /// .assemble(c -> tuple(..., DispatchContext.of(c)))
@@ -17,7 +17,7 @@ import reactor.core.publisher.Mono;
 public sealed interface Dispatcher<X, I> permits AtLeastOnceDispatcher, BatchedAtLeastOnceDispatcher,
     AtMostOnceDispatcher, BatchedAtMostOnceDispatcher, DispatcherWithRollback {
 
-  HttpOutboxRequest<?> outbox();
+  OutboxRequest<?> outbox();
 
   EventType<I, ?> requestDispatched();
 

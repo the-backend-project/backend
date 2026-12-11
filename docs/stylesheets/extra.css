@@ -267,6 +267,12 @@ body {
 .md-typeset .layers .l5 { background-color: color-mix(in srgb, var(--md-primary-fg-color) 44%, transparent); }
 .md-typeset .layers .l6 { background-color: color-mix(in srgb, var(--md-primary-fg-color) 53%, transparent); }
 .md-typeset .layers .l7 { background-color: color-mix(in srgb, var(--md-primary-fg-color) 62%, transparent); }
+.md-typeset .layers .l8 { background-color: color-mix(in srgb, var(--md-primary-fg-color) 71%, transparent); }
+
+/* An empty cell, which places the box after it under the box above it, e.g. a layer under one beside another */
+.md-typeset .layers .gap {
+  visibility: hidden;
+}
 
 /* A layer that uses more than one layer below it is drawn in two boxes, which form one: the box of its name, open
    below, and a box continuing it down beside the layer under it */
@@ -284,6 +290,7 @@ body {
   .md-typeset .layers > .package { grid-column: span 12; }
   .md-typeset .layers .open-below { border-bottom: 1px solid var(--md-default-fg-color--light); }
   .md-typeset .layers .continued { display: none; }
+  .md-typeset .layers .gap { display: none; }
 }
 
 .md-typeset .layers .internal {

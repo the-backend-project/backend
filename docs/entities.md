@@ -64,7 +64,7 @@ index keys of entities are events of their own, of id entity types (`IdEntityTyp
 
 An event in an event log is something that has happened, so an event type is named in the past tense: the subject
 the event is about, followed by a past participle, e.g. `Registration accepted`, `Merchant suspended` or
-`Response received`. The name is in sentence case, and the constant holding the event type has the same words in
+`Reply received`. The name is in sentence case, and the constant holding the event type has the same words in
 upper camel case:
 
 ```java
@@ -107,7 +107,7 @@ A transition has four kinds of triggers:
   tried again (`RejectedEvent.canRetry()`). The 2 s give a delayed trigger at the same timeout, such as the timeout of
   an outbox request, time to be fired by a worker, which polls every second, and move the entity on. The action is one of the entity itself, whose outcome is the entity's next event, or
   one of an entity that the last event triggered an event on, whose outcome may trigger the entity's next event, e.g.
-  the forward action of an [outbox](http-outbox.md) request, whose response triggers the success or failure callback
+  the send action of an [outbox](http-outbox.md) request, whose reply triggers the success or failure callback
   on the process which dispatched it:
     * The processing of an event given to `StateMachine.onEvent`, or of the outcome of an action, is done again as a
       whole, from a new timestamp and the event logs as they are then, after at most half a second and then with a
@@ -176,7 +176,8 @@ A transition has four kinds of triggers:
   which an outbox request tells as `SendNotScheduled`.
   What the action waits for before its side effect, e.g. an access token, can give up in time, for the action to give an
   outcome which tells why: `execute(data, timeLeft)` is given the time left until its timeout passes, counted by the
-  timer which cancels it. An outbox request passes it on to its `HttpClient`, as the time it may wait before sending.
+  timer which cancels it. An outbox request passes it on to its transport, e.g. its `HttpClient`, as the time it may wait
+  before sending.
   The state the action's transition leads to needs a transition accepting that outcome too, so an action which has
   nothing to report, such as a notification, names an outcome all the same. If `failed` throws or returns null, no
   outcome is stored, and the entity waits for an event which doesn't come. The failure is logged, and the listener is

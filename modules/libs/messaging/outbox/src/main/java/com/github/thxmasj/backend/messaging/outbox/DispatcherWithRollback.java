@@ -1,4 +1,4 @@
-package com.github.thxmasj.backend.http.outbox;
+package com.github.thxmasj.backend.messaging.outbox;
 
 import com.github.thxmasj.backend.core.EventType;
 
