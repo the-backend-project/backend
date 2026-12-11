@@ -47,8 +47,9 @@ HttpServer.Listening server = new NettyHttpServer(stateMachine, inbox).listen(po
 `HttpServer` is the interface of the server, and `NettyHttpServer` its implementation with reactor-netty, whose
 `options(...)` configure the reactor-netty server, e.g. with a host, TLS or protocols. `listen` returns an
 `HttpServer.Listening`, which gives the port, e.g. the ephemeral one of port 0, and is closed to stop the server.
-`close` waits for the server to stop up to a time, 10 seconds unless another is given, and returns then also if it
-hasn't, e.g. as a request is still being answered. `awaitClosed()` waits until the server is closed, e.g. in the main
+`NettyHttpServer` shuts down gracefully: `close` stops accepting connections, closes the idle ones, and lets the
+requests being answered finish within a time, 10 seconds unless another is given. It then closes the connections left
+and returns, so that e.g. a shutdown hook goes on to close the state machine. `awaitClosed()` waits until the server is closed, e.g. in the main
 thread of an application whose shutdown hook closes it.
 
 The server answers 504 Gateway Timeout if the response isn't given within its response timeout, counted from when the

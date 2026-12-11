@@ -814,10 +814,36 @@ public class HttpInboxTest {
         .isInstanceOf(NullPointerException.class);
   }
 
-  /// Closing a server which doesn't stop within the time given, as a request is still being answered, returns when the
-  /// time has passed rather than failing, so that e.g. a shutdown hook goes on to close the state machine
+  /// Closing the server lets a request being answered finish, within the time given, so that a client isn't cut off
+  /// when e.g. the application is stopped
   @Test
-  public void whenClosedWhileRequestIsAnsweredThenCloseReturns() throws Exception {
+  public void whenClosedWhileRequestIsAnsweredThenRequestIsAnswered() throws Exception {
+    var received = new CompletableFuture<Void>();
+    Listening listener = new NettyHttpServer(stateMachine, inbox)
+        .filter((_, _) -> {
+          received.complete(null);
+          return Mono.delay(Duration.ofMillis(500)).thenReturn(new HttpResponse<>(200, "OK"));
+        })
+        .listen(0);
+    try (var socket = new Socket("localhost", listener.port())) {
+      socket.setSoTimeout(5000);
+      socket.getOutputStream().write("GET /internal/1 HTTP/1.1\r\nHost: localhost\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+      received.get(5, TimeUnit.SECONDS);
+      long start = System.nanoTime();
+      listener.close(Duration.ofSeconds(5));
+      Duration took = Duration.ofNanos(System.nanoTime() - start);
+      String statusLine = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.ISO_8859_1)).readLine();
+      assertThat(statusLine).startsWith("HTTP/1.1 200");
+      // It waited for the request, and no longer
+      assertThat(took).isBetween(Duration.ofMillis(300), Duration.ofSeconds(4));
+    }
+  }
+
+  /// Closing a server whose request isn't answered within the time given returns when the time has passed, rather than
+  /// failing, so that e.g. a shutdown hook goes on to close the state machine, and the connection of the request is
+  /// closed rather than kept open
+  @Test
+  public void whenClosedWhileRequestIsNotAnsweredInTimeThenCloseReturnsAndConnectionIsClosed() throws Exception {
     var received = new CompletableFuture<Void>();
     Listening listener = new NettyHttpServer(stateMachine, inbox)
         .filter((_, _) -> {
@@ -826,9 +852,15 @@ public class HttpInboxTest {
         })
         .listen(0);
     try (var socket = new Socket("localhost", listener.port())) {
+      socket.setSoTimeout(5000);
       socket.getOutputStream().write("GET /internal/1 HTTP/1.1\r\nHost: localhost\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       received.get(5, TimeUnit.SECONDS);
-      listener.close(Duration.ofMillis(200));
+      long start = System.nanoTime();
+      listener.close(Duration.ofMillis(500));
+      Duration took = Duration.ofNanos(System.nanoTime() - start);
+      // It waited for the request until the time had passed
+      assertThat(took).isGreaterThanOrEqualTo(Duration.ofMillis(500));
+      assertEquals(-1, socket.getInputStream().read());
     }
   }
 

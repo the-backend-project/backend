@@ -6,7 +6,10 @@ import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpResponse;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.group.ChannelGroup;
+import io.netty.channel.group.DefaultChannelGroup;
 import io.netty.handler.codec.http.HttpResponseStatus;
+import io.netty.util.concurrent.GlobalEventExecutor;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Objects;
@@ -17,6 +20,9 @@ import reactor.netty.http.server.HttpServerRequest;
 import reactor.netty.http.server.HttpServerResponse;
 
 /// An [HttpServer] with reactor-netty
+///
+/// It shuts down gracefully: closing it stops accepting connections, closes the idle ones, and lets the requests being
+/// answered finish within the time given to [Listening#close(Duration)], after which their connections are closed.
 public final class NettyHttpServer implements HttpServer {
 
   private final InboxExchange exchange;
@@ -51,7 +57,8 @@ public final class NettyHttpServer implements HttpServer {
   }
 
   /// Returns a server which also configures the reactor-netty server with the given options, e.g. host, TLS and
-  /// protocols. The port is the one given to [#listen(int)].
+  /// protocols. The port is the one given to [#listen(int)], and the channel group is the server's own, which it shuts
+  /// down gracefully with.
   public NettyHttpServer options(UnaryOperator<reactor.netty.http.server.HttpServer> options) {
     Objects.requireNonNull(options, "options");
     UnaryOperator<reactor.netty.http.server.HttpServer> previous = this.options;
@@ -60,8 +67,12 @@ public final class NettyHttpServer implements HttpServer {
 
   @Override
   public Listening listen(int port) {
+    // The connections of this server, which reactor-netty lets finish the requests being answered when the server is
+    // disposed
+    ChannelGroup connections = new DefaultChannelGroup(GlobalEventExecutor.INSTANCE);
     DisposableServer server = options.apply(reactor.netty.http.server.HttpServer.create())
         .port(port)
+        .channelGroup(connections)
         .handle(this::handle)
         .bindNow();
     return new Listening() {
@@ -75,8 +86,9 @@ public final class NettyHttpServer implements HttpServer {
         try {
           server.disposeNow(timeout);
         } catch (IllegalStateException e) {
-          // Not stopped within the timeout, e.g. as a request is still being answered. The server is disposed anyway,
-          // and its connections are dropped as they finish.
+          // A request is still being answered when the timeout passes. The server doesn't accept connections any more,
+          // and the connections left are closed, rather than kept open for as long as their requests take.
+          connections.close().awaitUninterruptibly();
         }
       }
 

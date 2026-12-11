@@ -8,6 +8,8 @@ module com.github.thxmasj.backend.http.inbox {
   requires java.net.http;
   requires io.netty.buffer;
   requires io.netty.codec.http;
+  requires io.netty.common;
+  requires io.netty.transport;
   requires static jakarta.annotation;
 
   exports com.github.thxmasj.backend.http.inbox;
