@@ -35,10 +35,12 @@ public interface HttpServer {
 
     /// Stops listening, and waits up to the given time for the server to stop. It returns when the time has passed,
     /// also if the server hasn't stopped by then, e.g. as a request is still being answered.
+    ///
+    /// @throws IllegalStateException if called on a thread which mustn't block, e.g. one answering requests
     void close(Duration timeout);
 
-    /// Waits until the server has stopped listening, e.g. as a shutdown hook closed it, so that the main thread of an
-    /// application can wait for it
+    /// Waits until the server is closed, e.g. by a shutdown hook: once [#close(Duration)] has returned, so the requests
+    /// being answered have finished or been cut off, and e.g. the state machine can be closed after it
     void awaitClosed();
 
     /// Stops listening, and waits up to 10 seconds for the server to stop

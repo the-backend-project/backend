@@ -49,8 +49,10 @@ HttpServer.Listening server = new NettyHttpServer(stateMachine, inbox).listen(po
 `HttpServer.Listening`, which gives the port, e.g. the ephemeral one of port 0, and is closed to stop the server.
 `NettyHttpServer` shuts down gracefully: `close` stops accepting connections, closes the idle ones, and lets the
 requests being answered finish within a time, 10 seconds unless another is given. It then closes the connections left
-and returns, so that e.g. a shutdown hook goes on to close the state machine. `awaitClosed()` waits until the server is closed, e.g. in the main
-thread of an application whose shutdown hook closes it.
+and returns, so that e.g. a shutdown hook goes on to close the state machine. `close` can't be called on a thread
+which mustn't block, such as one answering requests. `awaitClosed()` waits until `close` has returned, so the requests
+being answered have finished or been cut off, e.g. in the main thread of an application whose shutdown hook closes the
+server.
 
 The server answers 504 Gateway Timeout if the response isn't given within its response timeout, counted from when the
 request is received, the reading of its body and the filters included, 30 seconds unless another is given to the

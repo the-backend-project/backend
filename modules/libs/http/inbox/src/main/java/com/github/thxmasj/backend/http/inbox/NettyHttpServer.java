@@ -13,8 +13,11 @@ import io.netty.util.concurrent.GlobalEventExecutor;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.UnaryOperator;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
+import reactor.netty.Connection;
 import reactor.netty.DisposableServer;
 import reactor.netty.http.server.HttpServerRequest;
 import reactor.netty.http.server.HttpServerResponse;
@@ -75,6 +78,8 @@ public final class NettyHttpServer implements HttpServer {
         .channelGroup(connections)
         .handle(this::handle)
         .bindNow();
+    // Completed once close has returned, the requests being answered then finished or cut off
+    CompletableFuture<Void> closed = new CompletableFuture<>();
     return new Listening() {
       @Override
       public int port() {
@@ -83,18 +88,26 @@ public final class NettyHttpServer implements HttpServer {
 
       @Override
       public void close(Duration timeout) {
+        // Waiting would block e.g. the event loop answering the requests waited for, and fail
+        if (Schedulers.isInNonBlockingThread())
+          throw new IllegalStateException(
+              "The server can't be closed on a thread which mustn't block, such as " + Thread.currentThread().getName()
+          );
         try {
           server.disposeNow(timeout);
         } catch (IllegalStateException e) {
-          // A request is still being answered when the timeout passes. The server doesn't accept connections any more,
-          // and the connections left are closed, rather than kept open for as long as their requests take.
+          // A request is still being answered when the timeout passes, the only failure of disposing on a thread which
+          // may block. The server doesn't accept connections any more, and the connections left are closed, rather
+          // than kept open for as long as their requests take.
           connections.close().awaitUninterruptibly();
+        } finally {
+          closed.complete(null);
         }
       }
 
       @Override
       public void awaitClosed() {
-        server.onDispose().block();
+        closed.join();
       }
     };
   }
@@ -123,7 +136,19 @@ public final class NettyHttpServer implements HttpServer {
         .switchIfEmpty(Mono.fromSupplier(() -> new HttpRequest<>(method, uri, headers, null)));
     return exchange.respond(message)
         .flatMap(answer -> send(response, answer))
-        .onErrorResume(_ -> response.status(HttpResponseStatus.INTERNAL_SERVER_ERROR).send());
+        .onErrorResume(_ -> failed(response));
+  }
+
+  /// Answers a request which failed with 500 Internal Server Error, unless its response has been started, e.g. as the
+  /// client went away while it was sent, in which case the connection is closed, as the response can't be changed
+  private static Mono<Void> failed(HttpServerResponse response) {
+    if (response.hasSentHeaders()) {
+      response.withConnection(Connection::dispose);
+      return Mono.empty();
+    }
+    // Without the headers of the response which failed, of which some may have been added
+    response.responseHeaders().clear();
+    return response.status(HttpResponseStatus.INTERNAL_SERVER_ERROR).send();
   }
 
   private static Mono<Void> send(HttpServerResponse response, HttpResponse<byte[]> message) {

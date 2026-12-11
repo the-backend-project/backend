@@ -93,6 +93,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 import tools.jackson.databind.ObjectMapper;
 
 public class HttpInboxTest {
@@ -815,27 +816,34 @@ public class HttpInboxTest {
   }
 
   /// Closing the server lets a request being answered finish, within the time given, so that a client isn't cut off
-  /// when e.g. the application is stopped
+  /// when e.g. the application is stopped, and the server is awaited closed only once it has
   @Test
   public void whenClosedWhileRequestIsAnsweredThenRequestIsAnswered() throws Exception {
-    var received = new CompletableFuture<Void>();
+    var received = new CompletableFuture<Long>();
     Listening listener = new NettyHttpServer(stateMachine, inbox)
         .filter((_, _) -> {
-          received.complete(null);
+          received.complete(System.nanoTime());
           return Mono.delay(Duration.ofMillis(500)).thenReturn(new HttpResponse<>(200, "OK"));
         })
         .listen(0);
     try (var socket = new Socket("localhost", listener.port())) {
       socket.setSoTimeout(5000);
+      var awaited = CompletableFuture.supplyAsync(() -> {
+        listener.awaitClosed();
+        return System.nanoTime();
+      });
       socket.getOutputStream().write("GET /internal/1 HTTP/1.1\r\nHost: localhost\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
-      received.get(5, TimeUnit.SECONDS);
-      long start = System.nanoTime();
+      long answering = received.get(5, TimeUnit.SECONDS);
       listener.close(Duration.ofSeconds(5));
-      Duration took = Duration.ofNanos(System.nanoTime() - start);
+      long closed = System.nanoTime();
       String statusLine = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.ISO_8859_1)).readLine();
       assertThat(statusLine).startsWith("HTTP/1.1 200");
-      // It waited for the request, and no longer
-      assertThat(took).isBetween(Duration.ofMillis(300), Duration.ofSeconds(4));
+      // Close and awaitClosed returned only once the request was answered, half a second after it was received, and
+      // close didn't wait for the time given to pass
+      assertThat(Duration.ofNanos(closed - answering)).isBetween(Duration.ofMillis(500), Duration.ofSeconds(4));
+      assertThat(Duration.ofNanos(awaited.get(5, TimeUnit.SECONDS) - answering)).isGreaterThanOrEqualTo(Duration.ofMillis(500));
+    } finally {
+      listener.close();
     }
   }
 
@@ -861,6 +869,22 @@ public class HttpInboxTest {
       // It waited for the request until the time had passed
       assertThat(took).isGreaterThanOrEqualTo(Duration.ofMillis(500));
       assertEquals(-1, socket.getInputStream().read());
+    } finally {
+      listener.close();
+    }
+  }
+
+  /// Closing the server on a thread which mustn't block fails, rather than cutting off the requests being answered at
+  /// once, and the server goes on listening
+  @Test
+  public void whenClosedOnNonBlockingThreadThenFailsAndServerGoesOnListening() throws IOException {
+    Listening listener = new NettyHttpServer(stateMachine, inbox).listen(0);
+    try {
+      assertThatThrownBy(() -> Mono.fromRunnable(listener::close).subscribeOn(Schedulers.parallel()).block())
+          .isInstanceOf(IllegalStateException.class);
+      new Socket("localhost", listener.port()).close();
+    } finally {
+      listener.close();
     }
   }
 
