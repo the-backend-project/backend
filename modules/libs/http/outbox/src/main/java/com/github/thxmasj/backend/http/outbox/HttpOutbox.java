@@ -1,7 +1,7 @@
 package com.github.thxmasj.backend.http.outbox;
 
 /// Outbox requests sending HTTP requests with an [HttpClient]. They are the outbox requests of
-/// `com.github.thxmasj.backend.messaging.outbox`, `AtLeastOnce` and `AtMostOnce`, with HTTP requests as their
+/// `com.github.thxmasj.backend.transport.outbox`, `AtLeastOnce` and `AtMostOnce`, with HTTP requests as their
 /// messages and HTTP responses as their replies, built by the builders here, which tell a response by its status code
 /// and body:
 ///

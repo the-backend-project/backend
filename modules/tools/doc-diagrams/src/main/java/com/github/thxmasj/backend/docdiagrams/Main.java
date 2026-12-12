@@ -1,6 +1,6 @@
 package com.github.thxmasj.backend.docdiagrams;
 
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.MessageIds;
+import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.MessageIds;
 import static com.github.thxmasj.backend.docdiagrams.ExampleLogs.at;
 import static com.github.thxmasj.backend.docdiagrams.ExampleLogs.log;
 import static com.github.thxmasj.backend.templates.cardpayment.Identifiers.Ids;

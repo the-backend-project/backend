@@ -3,7 +3,7 @@ package com.github.thxmasj.backend.http.outbox;
 import static com.github.thxmasj.backend.http.outbox.HttpEventTypes.ConnectionDropped;
 import static com.github.thxmasj.backend.http.outbox.HttpEventTypes.ConnectionFailed;
 import static com.github.thxmasj.backend.http.outbox.HttpEventTypes.NoAccessToken;
-import static com.github.thxmasj.backend.messaging.outbox.EventTypes.TimeoutExpired;
+import static com.github.thxmasj.backend.transport.outbox.EventTypes.TimeoutExpired;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;

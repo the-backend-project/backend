@@ -1,5 +1,7 @@
 package com.github.thxmasj.backend.http.inbox;
 
+import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.MessageIds;
+
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventTrigger;
 import com.github.thxmasj.backend.core.internal.Memoized;

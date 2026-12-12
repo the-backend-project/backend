@@ -1,8 +1,8 @@
 package com.github.thxmasj.backend.http.outbox;
 
-import static com.github.thxmasj.backend.messaging.outbox.EventTypes.InvalidReplyReceived;
-import static com.github.thxmasj.backend.messaging.outbox.EventTypes.RequestNotSent;
-import static com.github.thxmasj.backend.messaging.outbox.EventTypes.TimeoutExpired;
+import static com.github.thxmasj.backend.transport.outbox.EventTypes.InvalidReplyReceived;
+import static com.github.thxmasj.backend.transport.outbox.EventTypes.RequestNotSent;
+import static com.github.thxmasj.backend.transport.outbox.EventTypes.TimeoutExpired;
 
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
@@ -13,11 +13,11 @@ import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.HttpDataType;
 import com.github.thxmasj.backend.http.Masking;
-import com.github.thxmasj.backend.messaging.outbox.AtLeastOnce;
-import com.github.thxmasj.backend.messaging.outbox.AtMostOnce;
-import com.github.thxmasj.backend.messaging.outbox.AtMostOnceBuilder;
-import com.github.thxmasj.backend.messaging.outbox.Callback;
-import com.github.thxmasj.backend.messaging.outbox.Dispatcher;
+import com.github.thxmasj.backend.transport.outbox.AtLeastOnce;
+import com.github.thxmasj.backend.transport.outbox.AtMostOnce;
+import com.github.thxmasj.backend.transport.outbox.AtMostOnceBuilder;
+import com.github.thxmasj.backend.transport.outbox.Callback;
+import com.github.thxmasj.backend.transport.outbox.Dispatcher;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;

@@ -7,7 +7,6 @@ import com.github.thxmasj.backend.core.EntitySelector;
 import com.github.thxmasj.backend.core.EventReference;
 import com.github.thxmasj.backend.core.EventTrigger;
 import com.github.thxmasj.backend.core.EventType;
-import com.github.thxmasj.backend.core.IdEntityType;
 import com.github.thxmasj.backend.core.IndexEntityType;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
@@ -17,6 +16,7 @@ import com.github.thxmasj.backend.http.HttpDataType;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.inbox.Authorization.Refused;
+import com.github.thxmasj.backend.transport.inbox.MessageId;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.BiFunction;
@@ -165,24 +165,6 @@ public interface HttpInbox {
       DataType.string(),
       HttpDataType.forResponse()
   );
-  EventType<MessageId, MessageId> MessageIdClaimed = EventType.of(
-      "Message id claimed",
-      UUID.fromString("f721bf54-891b-41a0-aa63-5d3cbde52437"),
-      new MessageIdDataType()
-  );
-  EventType<MessageId, MessageId> RollbackMessageIdClaimed = EventType.of(
-      "Rollback message id claimed",
-      UUID.fromString("58cafda3-1818-4015-8f97-3d9f3bd2856f"),
-      new MessageIdDataType()
-  );
-  /// Ids of the requests, by the entity id of their inbox request
-  IdEntityType MessageIds = IdEntityType.of(
-      "MessageIds",
-      UUID.fromString("3c8e1f5a-7b2d-4e9c-a6f0-8d4b2e7c1a95"),
-      MessageIdClaimed,
-      RollbackMessageIdClaimed
-  );
-
   /// The entity of the application an accepted request triggered its event on, indexed by the entity id of the
   /// request, so that the requests of an entity are found by its entity id, like the outbox requests of an entity
   EventType<UUID, UUID> ProcessReferenced = IndexEntityType.referenceEventType(
@@ -218,7 +200,7 @@ public interface HttpInbox {
   /// The requests the inbox receives
   List<HttpInboxRequest<?>> requests();
 
-  /// The entity types of the inbox, [#requestRouting()], the inbox requests, [#MessageIds] and [#Index], to create the
+  /// The entity types of the inbox, [#requestRouting()], the inbox requests, the `MessageIds` of the transport inbox and [#Index], to create the
   /// state machine with. It also runs the entity types of the application the inbox requests trigger events on.
   ///
   /// @throws IllegalArgumentException if an inbox request doesn't take a response its processes may give, which is
@@ -323,8 +305,6 @@ public interface HttpInbox {
     RejectedRollbackFromCompleted,
     RejectedRollbackFromDispatched
   }
-
-  record MessageId(String clientId, String value) {}
 
   /// A request routed to an inbox request and found valid by it
   ///

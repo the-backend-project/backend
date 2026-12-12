@@ -62,7 +62,7 @@ import com.github.thxmasj.backend.http.Masking;
 import com.github.thxmasj.backend.http.inbox.HttpInbox.RoutedRequest;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Rollback;
 import com.github.thxmasj.backend.http.inbox.HttpServer.Listening;
-import com.github.thxmasj.backend.messaging.outbox.OutboxRequest;
+import com.github.thxmasj.backend.transport.outbox.OutboxRequest;
 import com.github.thxmasj.backend.http.outbox.NettyHttpClient;
 import com.github.thxmasj.backend.http.outbox.NettyHttpClientBuilder;
 import com.nimbusds.jose.JOSEException;

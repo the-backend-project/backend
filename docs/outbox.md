@@ -8,7 +8,7 @@ An outbox delivers its requests either at least once (`AtLeastOnce`) or at most 
 depends on what the receiver can tolerate: a duplicate, or not knowing whether the request arrived.
 
 What makes an outbox reliable has nothing to do with how its messages are sent, so the outbox is in a module of its
-own, messaging-outbox, and sends its messages with a [transport](#transports). A transport has a page of its own, on
+own, transport-outbox, and sends its messages with a [transport](#transports). A transport has a page of its own, on
 what is particular to it:
 
 | Transport          | Messages              | Replies                     | Module      |
@@ -42,7 +42,7 @@ change causing it, and sending it afterwards. The state machine does this for ev
    scheduled, as the instance is overloaded or shutting down, `TimeoutExpired` if no reply came in time, as the
    transport timed out or the inflight timeout passed, which cancels the send, `SendFailed` if the send failed
    otherwise, e.g. as the transport threw an exception, or a failure of the transport's own, e.g. `ConnectionFailed`
-   of HTTP if the connection couldn't be made. The failures of every outbox are in `EventTypes` of messaging-outbox,
+   of HTTP if the connection couldn't be made. The failures of every outbox are in `EventTypes` of transport-outbox,
    and those of a transport on its page. The outbox request moves on by its inflight timeout at the latest. The
    delayed `TimeoutExpired` is for an instance which stops before the action gives its outcome: whichever is stored
    first wins, and the other is dropped. A request whose inflight timeout had passed when its transaction was
@@ -328,7 +328,7 @@ The diagram generated from it:
 ## Dispatching a request
 
 An outbox request doesn't create its messages, so it can be used by any process. A dispatcher pairs it with the
-creator of its message, from data of the transition dispatching it. The dispatchers are of messaging-outbox, so they
+creator of its message, from data of the transition dispatching it. The dispatchers are of transport-outbox, so they
 are the same for every transport:
 
 | Dispatcher                                | Outbox                    | Input of the request                |
@@ -434,6 +434,6 @@ failure, e.g. a broker refusing a record as too large, is a reply, which the pre
 
 A transport gives its users a builder in its own concepts, as `HttpOutbox.atLeastOnce()` does with status codes, which
 builds the outbox with `AtLeastOnceBuilder.of(transport, messageType, replyType, validReplyType)` or
-`AtMostOnceBuilder.of(..)` of messaging-outbox. The builder is given the data types the messages and replies are stored
+`AtMostOnceBuilder.of(..)` of transport-outbox. The builder is given the data types the messages and replies are stored
 with, a `replyParser` making a valid reply of a reply, or telling why it isn't valid, the predicates on the replies,
 such as `isAccepted`, and the settings and callbacks named on this page.

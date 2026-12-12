@@ -1,5 +1,7 @@
 module com.github.thxmasj.backend.http.inbox {
   requires transitive com.github.thxmasj.backend.http;
+  // The message ids of the inbox, and the message id of a request
+  requires transitive com.github.thxmasj.backend.transport.inbox;
   // The claims of an ID token are given as a JWTClaimsSet
   requires transitive com.nimbusds.jose.jwt;
   // A NettyHttpServer can be given options of a reactor-netty server

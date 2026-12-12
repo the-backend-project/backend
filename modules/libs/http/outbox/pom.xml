@@ -23,7 +23,7 @@
     </dependency>
     <dependency>
       <groupId>com.github.thxmasj.backend</groupId>
-      <artifactId>messaging-outbox</artifactId>
+      <artifactId>transport-outbox</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>
