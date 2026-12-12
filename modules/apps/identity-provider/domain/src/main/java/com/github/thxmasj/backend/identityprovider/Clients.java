@@ -209,7 +209,7 @@ public interface Clients {
   /// The algorithms a client of [#PrivateKeyJwt] may sign its client assertions with
   List<String> assertionSigningAlgorithms = List.of("RS256", "PS256", "ES256");
 
-  /// The public keys a client of [#PrivateKeyJwt] registers, a JWK set of at most 10 public RSA keys of at least 2048
+  /// The public keys a client of [#PrivateKeyJwt] registers, a JWK set of at most 10 public RSA keys of 2048 to 4096
   /// bits or EC keys of the curve P-256, for signing, with unique key ids if there are several
   ///
   /// @param jwks the JWK set as JSON

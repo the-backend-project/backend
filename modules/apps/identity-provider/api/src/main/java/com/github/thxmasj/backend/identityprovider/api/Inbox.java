@@ -363,7 +363,7 @@ public interface Inbox {
     String publicKeys = null;
     if (privateKeyJwt) {
       if (jwks == null || !jwks.isObject() || (publicKeys = Clients.publicKeys(jwks.toString())) == null)
-        return invalid("jwks must be a JWK set of at most 10 public RSA keys of at least 2048 bits or EC keys of the curve P-256, with unique key ids, for private_key_jwt");
+        return invalid("jwks must be a JWK set of at most 10 public RSA keys of 2048 to 4096 bits or EC keys of the curve P-256, with unique key ids, for private_key_jwt");
     } else if (jwks != null) {
       return invalid("jwks are only for the token_endpoint_auth_method private_key_jwt");
     }

@@ -22,11 +22,11 @@ final class ClientAssertions {
   static final String Type = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
   /// The explicit type of a client assertion, its `typ`, RFC 10070 section 4, which clients should set
   static final String ExplicitType = "client-authentication+jwt";
-  /// The values of `typ` accepted, compared ignoring case as media types are, RFC 7515 section 4.1.9: the explicit type
-  /// of a client assertion, also as a media type, and the generic type of a JWT, which many clients set. RFC 10070
-  /// recommends accepting assertions without the explicit type, but one of another explicit type, e.g. an access token
-  /// (`at+jwt`) or a DPoP proof (`dpop+jwt`), is a JWT made for something else.
-  private static final List<String> acceptedTypes = List.of(ExplicitType, "application/" + ExplicitType, "JWT");
+  /// The values of `typ` accepted, without the prefix `application/` and compared ignoring case, as media types are,
+  /// RFC 7515 section 4.1.9: the explicit type of a client assertion, and the generic type of a JWT, which many clients
+  /// set. RFC 10070 recommends accepting assertions without the explicit type, but one of another explicit type, e.g.
+  /// an access token (`at+jwt`) or a DPoP proof (`dpop+jwt`), is a JWT made for something else.
+  private static final List<String> acceptedTypes = List.of(ExplicitType, "JWT");
   /// The longest an assertion may be valid for, from when it is used to when it expires. An assertion can be used once
   /// whatever its lifetime, as its `jti` is claimed for good, so the limit only bounds how long one that is stolen
   /// before it is used can be used by the thief. An hour fits the lifetimes of the client libraries which make
@@ -92,7 +92,7 @@ final class ClientAssertions {
   Checked check(Assertion assertion) {
     JWTClaimsSet claims = assertion.claims();
     Instant now = clock.instant();
-    if (assertion.type() != null && acceptedTypes.stream().noneMatch(assertion.type()::equalsIgnoreCase))
+    if (assertion.type() != null && acceptedTypes.stream().noneMatch(withoutApplicationPrefix(assertion.type())::equalsIgnoreCase))
       return Checked.invalid("The typ of the client assertion is not " + ExplicitType + " or JWT");
     // An assertion for the token endpoint, or for others too, may have been made for another authorization server which
     // gave this one's token endpoint as its own, and be used here by that server, which is the audience injection
@@ -121,6 +121,11 @@ final class ClientAssertions {
     if (jti == null || jti.isEmpty() || jti.length() > maxJtiLength)
       return Checked.invalid("The jti of the client assertion is missing or longer than " + maxJtiLength + " characters");
     return new Checked(jti, null);
+  }
+
+  /// The media type without the prefix `application/`, which a `typ` may leave out, RFC 7515 section 4.1.9
+  private static String withoutApplicationPrefix(String type) {
+    return type.regionMatches(true, 0, "application/", 0, "application/".length()) ? type.substring("application/".length()) : type;
   }
 
   private static Date date(JWTClaimsSet claims, String claim) {

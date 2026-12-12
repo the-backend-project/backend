@@ -122,6 +122,13 @@ client, a wrong secret or a client assertion signed with another key, which the 
 used again is a `Client assertion reused` of its own, as it may have been stolen. So are an authorization request with
 an unknown client or redirect URI, and a failed sign-in with the upstream provider.
 
+The client id of a refused token request is the one the request claims, by its Basic credentials or the `iss` of its
+client assertion, which isn't authenticated if the request is refused: a refusal for a wrong secret, an invalid client
+assertion, or a form which is invalid before the client is authenticated, e.g. without `grant_type`, may have been sent
+by anyone who knows the client id. It tells which client a request claimed to be, e.g. the target of attempts to guess
+its secret, not that the client sent it. Only a token issued, or a refusal after the client was authenticated, e.g.
+`invalid_scope`, is of the client itself.
+
 The [state diagrams](diagrams.md#state-diagrams-of-entity-types) are generated from the model. Hover over the name of an
 event for its details.
 
@@ -203,10 +210,11 @@ other clients as its client id whatever its subject. The bootstrap client has no
 ### Client assertions
 
 A client of `private_key_jwt` registers its public keys, `jwks`, a [JWK
-set](https://www.rfc-editor.org/rfc/rfc7517#section-5) of at most 10 public RSA keys of at least 2048 bits or EC keys of
-the curve P-256, with unique key ids `kid` if there are several, and with a `use` or `key_ops`, if any, that allows
-verifying signatures. The client gets no secret, and a registration with
-`jwks` and another method, or with a secret, is refused with 400. The identity provider doesn't fetch keys from a
+set](https://www.rfc-editor.org/rfc/rfc7517#section-5) of at most 10 public RSA keys of 2048 to 4096 bits, with a
+public exponent of at most 32 bits, e.g. the usual 65537, or EC keys of the curve P-256, with unique key ids `kid` if
+there are several, and with a `use` or `key_ops`, if any, that allows verifying signatures. The bounds keep verifying an
+assertion quick, which anyone who knows the client id can make the token endpoint do. The client gets no secret, and a
+registration with `jwks` and another method, or with a secret, is refused with 400. The identity provider doesn't fetch keys from a
 `jwks_uri`, which is refused too, so it makes no requests to URLs that clients choose. A registered client can't be
 changed, so a client rotates its keys by registering the next ones with the current ones, up to 10, and moving to them
 when it likes, or else by registering under a new client id.

@@ -252,10 +252,17 @@ final class Endpoints {
     // A client authenticates with one method, RFC 6749 section 2.3
     if (form.containsKey("client_secret"))
       return TokenEndpointRequest.refused(clientId, true, "invalid_request", "Clients must authenticate with one method only");
-    ClientAssertions.Checked checked = assertions.check(assertion);
+    ClientAssertions.Checked checked = assertions().check(assertion);
     if (checked.jti() == null)
       return new TokenEndpointRequest(new Tokens.Refusal(clientId, "invalid_client", "Client authentication failed", checked.invalid(), true), null, null);
     return tokenEndpointRequest(form, clientId, null, new Tokens.ClientAssertion(assertion.jwt(), checked.jti()));
+  }
+
+  /// The client assertions, which an inbox for its entity types only, without keys, has not
+  private ClientAssertions assertions() {
+    if (assertions == null)
+      throw new IllegalStateException("The inbox of the identity provider for its entity types only serves no requests, as it has no keys");
+    return assertions;
   }
 
   /// @param secret    the secret of the client, or null if it authenticates with the assertion

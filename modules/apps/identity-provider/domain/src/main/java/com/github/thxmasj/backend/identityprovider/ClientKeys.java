@@ -17,7 +17,7 @@ import java.text.ParseException;
 import java.util.List;
 
 /// The public keys a client of `private_key_jwt` registers, and the signatures of its client assertions made with
-/// them. A client signs with RS256, PS256 or ES256, with RSA keys of at least 2048 bits or EC keys of the curve P-256.
+/// them. A client signs with RS256, PS256 or ES256, with RSA keys of 2048 to 4096 bits or EC keys of the curve P-256.
 final class ClientKeys {
 
   /// The algorithms a client may sign its client assertions with
@@ -25,6 +25,12 @@ final class ClientKeys {
 
   /// The most keys a client may register, enough to rotate them
   static final int maxKeys = 10;
+  /// The sizes of the moduli of the RSA keys a client may register, of which the largest bounds the time verifying a
+  /// signature takes
+  static final int minModulusBits = 2048, maxModulusBits = 4096;
+  /// The largest public exponent of an RSA key a client may register, as verifying a signature with a large one takes
+  /// as long as signing. Keys have 65537, of 17 bits.
+  static final int maxExponentBits = 32;
 
   private ClientKeys() {}
 
@@ -84,8 +90,9 @@ final class ClientKeys {
     }
   }
 
-  /// The public keys of a JWK set a client registers: at most [#maxKeys] public RSA keys of at least 2048 bits or EC
-  /// keys of P-256, for verifying signatures, with key ids which are unique if there are several keys
+  /// The public keys of a JWK set a client registers: at most [#maxKeys] public RSA keys of [#minModulusBits] to
+  /// [#maxModulusBits] bits with a public exponent of at most [#maxExponentBits] bits, or EC keys of P-256, for
+  /// verifying signatures, with key ids which are unique if there are several keys
   ///
   /// @return the JWK set of the public keys, without other members, or null if it isn't valid
   static String validated(String jwks) {
@@ -109,7 +116,8 @@ final class ClientKeys {
         return null;
       // A key of an algorithm of another type of key could verify no signature
       JWSAlgorithm algorithm = key.getAlgorithm() != null ? JWSAlgorithm.parse(key.getAlgorithm().getName()) : null;
-      boolean valid = key instanceof RSAKey rsa && modulusBits(rsa) >= 2048
+      boolean valid = key instanceof RSAKey rsa && modulusBits(rsa) >= minModulusBits && modulusBits(rsa) <= maxModulusBits
+          && rsa.getPublicExponent().decodeToBigInteger().bitLength() <= maxExponentBits
           && (algorithm == null || algorithm.equals(JWSAlgorithm.RS256) || algorithm.equals(JWSAlgorithm.PS256))
           || key instanceof ECKey ec && Curve.P_256.equals(ec.getCurve())
           && (algorithm == null || algorithm.equals(JWSAlgorithm.ES256));

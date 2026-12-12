@@ -38,6 +38,7 @@ import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.KeyOperation;
 import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.util.Base64URL;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -64,6 +65,7 @@ import com.nimbusds.openid.connect.sdk.op.OIDCProviderMetadata;
 import com.nimbusds.openid.connect.sdk.validators.IDTokenValidator;
 import java.io.IOException;
 import java.net.ServerSocket;
+import java.math.BigInteger;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -621,7 +623,7 @@ public class IdentityProviderTest {
   public void whenAssertionHasExplicitTypeThenOnlyThatOfClientAuthenticationIsAccepted() throws Exception {
     RSAKey key = rsaKey();
     registerPrivateKeyJwt("typed", "a", key, Map.of());
-    for (String type : List.of("client-authentication+jwt", "application/client-authentication+jwt", "JWT", "jwt"))
+    for (String type : List.of("client-authentication+jwt", "application/client-authentication+jwt", "JWT", "jwt", "application/jwt"))
       assertThat(assertedToken(signed(key, JWSAlgorithm.RS256, type, assertionClaims("typed", issuer.toString(), Instant.now().plusSeconds(60)).build()), "grant_type=client_credentials").statusCode()).as(type).isEqualTo(200);
     for (String type : List.of("at+jwt", "dpop+jwt"))
       assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, type, assertionClaims("typed", issuer.toString(), Instant.now().plusSeconds(60)).build()), "grant_type=client_credentials"));
@@ -806,6 +808,10 @@ public class IdentityProviderTest {
     String ecKeyOfRsaAlgorithm = new JWKSet(new ECKeyGenerator(Curve.P_256).algorithm(JWSAlgorithm.RS256).generate().toPublicJWK()).toString();
     String rsaKeyOfEcAlgorithm = new JWKSet(new RSAKeyGenerator(2048).algorithm(JWSAlgorithm.ES256).generate().toPublicJWK()).toString();
     String twoKeysWithoutIds = new JWKSet(List.of(new RSAKeyGenerator(2048).generate().toPublicJWK(), new RSAKeyGenerator(2048).generate().toPublicJWK())).toString();
+    // Keys which make verifying a signature slow: a modulus of more than 4096 bits, or a large public exponent
+    RSAKey usual = rsaKey();
+    String largeModulus = new JWKSet(new RSAKey.Builder(Base64URL.encode(BigInteger.ONE.shiftLeft(4200).add(BigInteger.ONE)), usual.getPublicExponent()).build()).toString();
+    String largeExponent = new JWKSet(new RSAKey.Builder(usual.getModulus(), Base64URL.encode(BigInteger.ONE.shiftLeft(40).add(BigInteger.ONE))).build()).toString();
     String encryptionKey = new JWKSet(new RSAKeyGenerator(2048).keyOperations(Set.of(KeyOperation.ENCRYPT)).generate().toPublicJWK()).toString();
     for (String invalid : List.of(
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\"}",
@@ -815,6 +821,8 @@ public class IdentityProviderTest {
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + ecKeyOfRsaAlgorithm + "}",
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + rsaKeyOfEcAlgorithm + "}",
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + encryptionKey + "}",
+        "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + largeModulus + "}",
+        "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + largeExponent + "}",
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":{\"keys\":[]}}",
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks_uri\":\"https://client.example.com/jwks\"}",
         "{\"client_id\":\"bad-keys\",\"jwks\":" + publicKeys + "}",

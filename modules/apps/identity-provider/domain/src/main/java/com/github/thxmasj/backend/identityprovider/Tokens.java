@@ -76,6 +76,9 @@ public interface Tokens {
 
   }
 
+  /// @param clientId    the client id the request claims, by its Basic credentials or the `iss` of its client
+  ///                    assertion, which is not authenticated by a refusal of a failed client authentication or of a
+  ///                    request refused before its client was authenticated, or null if it claims none
   /// @param error       an error code of RFC 6749 section 5.2
   /// @param description the description of the error response, which tells a failed client authentication by nothing
   ///                    but that it failed, so that it doesn't tell which client ids exist, nor how they authenticate
