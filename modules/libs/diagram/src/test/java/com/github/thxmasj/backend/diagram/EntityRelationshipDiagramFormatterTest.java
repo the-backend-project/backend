@@ -127,6 +127,16 @@ class EntityRelationshipDiagramFormatterTest {
   }
 
   @Test
+  void signedDiagramTellsWhatItIsGeneratedFrom() {
+    String diagram = new EntityRelationshipDiagramFormatter("Test", entityType())
+        .generatedFrom("com.example.Cars", "1a2b3c4")
+        .compact()
+        .only(Car, Speed)
+        .format();
+    assertThat(diagram).contains("right footer generated from com.example.Cars@1a2b3c4\n@enduml").doesNotContain("Engine");
+  }
+
+  @Test
   void compactDiagramOmitsTheEventTypesOfTheEntities() {
     String diagram = new EntityRelationshipDiagramFormatter("Test", entityType()).compact().format();
     assertThat(diagram).contains(

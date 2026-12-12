@@ -21,6 +21,10 @@ colours. Events whose transitions have a [severity](monitoring.md#severity) abov
 symbol and in a colour for their severity: ⚠ in amber for `Warning`, ✖ in orange for `Error` and ‼ in red for
 `Critical`. `formatToImage(..)` writes a diagram as SVG, and `format()` gives its source text.
 
+`generatedFrom(source, revision)` signs a diagram with a small grey line under it, on the right,
+`generated from <source>@<revision>`, which tells a reader where to look when the diagram looks wrong: e.g. the class
+the model is in and the commit of the code.
+
 The diagrams in this documentation are generated when it is built, by the `doc-diagrams` module. It is the only module
 depending on the diagram module, so the diagram module and its dependencies are never dependencies of the libraries or
 the apps. A code example in this documentation which creates an entity type has the state diagram of that entity type
@@ -28,11 +32,16 @@ under it. The example is written out in `DocExamples` in `doc-diagrams`, as the 
 is drawn from the model the example creates and the example is known to compile. A change to such an example is made in
 both places. The examples of the [getting started](getting-started.md) guide are taken from the hello world demo, and
 the diagrams of the [card payment template](cardpayments.md) and the [apps](apps.md) are drawn from the template and the
-apps themselves. A diagram of something else, such as how a [rollback](http-inbox.md#rollback) relates the event logs of
+apps themselves. A diagram of something else, such as how a [rollback](inbox.md#rollback) relates the event logs of
 several entities, is drawn by hand in the DOT language of Graphviz, in the resources of `doc-diagrams`, and rendered by
 `GraphvizFormatter` with `dot`. The [graph of the modules](modules.md) is drawn by `ModuleGraph` in `doc-diagrams`, from
 the `module-info.class` of the modules on its class path. A new module of the library is therefore also added as a
 dependency of `doc-diagrams`, or the build of the documentation fails and says which module is missing.
+
+Each diagram in this documentation is signed with the class its model is in, such as `DummyTransitions` for the card
+payment template, or the DOT file it is drawn in, and the commit checked out when the documentation was built, followed
+by `-dirty` if the working tree had changes. `doc-diagrams` asks git for the commit, so the documentation is built in a
+clone of the repository.
 
 ## State diagrams of entity types
 
@@ -56,7 +65,7 @@ it triggers. An event of a type which is [not stored](entities.md#events-and-ent
 To keep a state diagram small, the transitions between the same two states are drawn as one arrow with their events
 stacked, and the self transitions of a state as one loop. Choices with the same branches, i.e. the same events to the
 same states, are drawn as one choice. Several transitions leading to the same choice from a state are thereby one
-arrow: in the diagram of an [outbox request](http-outbox.md#atleastonce), a failed or dropped connection and a timeout
+arrow: in the diagram of an [outbox request](outbox.md#atleastonce), a failed or dropped connection and a timeout
 lead to one choice between retrying the request and giving it up. A choice drawn with `only(..)` has the alternatives
 leading to the states given.
 
@@ -89,7 +98,7 @@ little about how the entities relate.
 ## Sequence diagrams of event logs
 
 `SequenceDiagramFormatter` draws the event log of an entity as a sequence diagram, with related logs, such as those of
-its [inbox](http-inbox.md) and [outbox](http-outbox.md) requests, e.g. read in a test with the [test API](testing.md),
+its [inbox](inbox.md) and [outbox](outbox.md) requests, e.g. read in a test with the [test API](testing.md),
 and the entity types of the state machine:
 
 ```java

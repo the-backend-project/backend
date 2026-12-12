@@ -21,6 +21,7 @@ module com.github.thxmasj.backend.core {
       com.github.thxmasj.backend.database.pgsql.jdbc,
       com.github.thxmasj.backend.http.inbox,
       com.github.thxmasj.backend.http.outbox,
+      com.github.thxmasj.backend.messaging.outbox,
       com.github.thxmasj.backend.testapi;
   exports com.github.thxmasj.backend.core.internal.database to
       com.github.thxmasj.backend.database.mssql,

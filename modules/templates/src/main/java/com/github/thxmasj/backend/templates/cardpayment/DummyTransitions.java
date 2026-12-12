@@ -1,5 +1,7 @@
 package com.github.thxmasj.backend.templates.cardpayment;
 
+import com.github.thxmasj.backend.http.HttpRequest;
+import com.github.thxmasj.backend.http.outbox.HttpOutbox;
 import static com.github.thxmasj.backend.core.Validated.valid;
 import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.ApprovedAuthorisation;
 import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.ApprovedCapture;
@@ -30,12 +32,11 @@ import static com.github.thxmasj.backend.templates.cardpayment.SettlementTransit
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.Identifiable;
-import com.github.thxmasj.backend.http.outbox.AtLeastOnce;
-import com.github.thxmasj.backend.http.outbox.AtLeastOnceDispatcher;
-import com.github.thxmasj.backend.http.outbox.AtMostOnce;
-import com.github.thxmasj.backend.http.outbox.AtMostOnceDispatcher;
-import com.github.thxmasj.backend.http.outbox.AtMostOnceWithRollbackDispatcher;
-import com.github.thxmasj.backend.http.outbox.HttpOutboxRequest;
+import com.github.thxmasj.backend.messaging.outbox.AtLeastOnce;
+import com.github.thxmasj.backend.messaging.outbox.AtLeastOnceDispatcher;
+import com.github.thxmasj.backend.messaging.outbox.AtMostOnce;
+import com.github.thxmasj.backend.messaging.outbox.AtMostOnceDispatcher;
+import com.github.thxmasj.backend.messaging.outbox.AtMostOnceWithRollbackDispatcher;
 import java.time.Duration;
 import reactor.core.publisher.Mono;
 
@@ -71,17 +72,17 @@ public class DummyTransitions {
   public record Response() {}
 
   /// A dispatcher which creates no request messages, for outbox requests which are not exercised.
-  public static <X> AtLeastOnceDispatcher<X, Request> dispatcher(AtLeastOnce<Request> outbox) {
+  public static <X> AtLeastOnceDispatcher<X, HttpRequest<Request>> dispatcher(AtLeastOnce<HttpRequest<Request>> outbox) {
     return AtLeastOnceDispatcher.of(outbox, _ -> null);
   }
 
   /// A dispatcher which creates no request messages, for outbox requests which are not exercised.
-  public static <X> AtMostOnceDispatcher<X, Request> dispatcher(AtMostOnce<Request, Void> outbox) {
+  public static <X> AtMostOnceDispatcher<X, HttpRequest<Request>> dispatcher(AtMostOnce<HttpRequest<Request>, Void> outbox) {
     return AtMostOnceDispatcher.of(outbox, _ -> null);
   }
 
   /// A dispatcher which creates no request messages, for outbox requests which are not exercised.
-  public static <X, Y> AtMostOnceWithRollbackDispatcher<X, Request, Y> reversibleDispatcher(
+  public static <X, Y> AtMostOnceWithRollbackDispatcher<X, HttpRequest<Request>, Y> reversibleDispatcher(
       Identifiable id,
       Identifiable rollbackOnAcceptedId,
       Identifiable rollbackOnUnknownId,
@@ -90,8 +91,8 @@ public class DummyTransitions {
     return AtMostOnceWithRollbackDispatcher.of(atMostOnce(id, rollbackOnAcceptedId, rollbackOnUnknownId, processType), _ -> null, (_, _) -> Mono.empty());
   }
 
-  public static AtMostOnce<Request, Void> atMostOnce(Identifiable id, EntityType processType) {
-    return HttpOutboxRequest.atMostOnce()
+  public static AtMostOnce<HttpRequest<Request>, Void> atMostOnce(Identifiable id, EntityType processType) {
+    return HttpOutbox.atMostOnce()
         .requestPayloadType(DataType.json(Request.class))
         .responsePayloadType(DataType.json(Response.class))
         .forwarder(null)
@@ -103,13 +104,13 @@ public class DummyTransitions {
         .build(id.name(), id.id());
   }
 
-  public static AtMostOnce<Request, Request> atMostOnce(
+  public static AtMostOnce<HttpRequest<Request>, HttpRequest<Request>> atMostOnce(
       Identifiable id,
       Identifiable rollbackOnAcceptedId,
       Identifiable rollbackOnUnknownId,
       EntityType processType
   ) {
-    return HttpOutboxRequest.atMostOnce()
+    return HttpOutbox.atMostOnce()
         .requestPayloadType(DataType.json(Request.class))
         .responsePayloadType(DataType.json(Response.class))
         .forwarder(null)
@@ -123,8 +124,8 @@ public class DummyTransitions {
         .build(id.name(), id.id());
   }
 
-  public static AtLeastOnce<Request> atLeastOnce(Identifiable id, EntityType processType) {
-    return HttpOutboxRequest.atLeastOnce()
+  public static AtLeastOnce<HttpRequest<Request>> atLeastOnce(Identifiable id, EntityType processType) {
+    return HttpOutbox.atLeastOnce()
         .requestPayloadType(DataType.json(Request.class))
         .responsePayloadType(DataType.json(Response.class))
         .forwarder(null)

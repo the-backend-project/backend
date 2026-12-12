@@ -45,22 +45,31 @@ public class StateDiagramFormatter {
   Map<State, List<TransitionModel<?, ?>>> transitions;
   /// The states shown, besides `Begin`, or null for all
   private final Set<State> only;
+  /// The line under the diagram, or null for none
+  private final Signature signature;
 
   /// A state diagram of the transitions of the entity type
   public StateDiagramFormatter(EntityType entityType) {
-    this(entityType, null);
+    this(entityType, null, null);
   }
 
-  private StateDiagramFormatter(EntityType entityType, Set<State> only) {
+  private StateDiagramFormatter(EntityType entityType, Set<State> only, Signature signature) {
     this.entityType = entityType;
     this.transitions = Map.copyOf(entityType.transitions());
     this.only = only;
+    this.signature = signature;
   }
 
   /// This formatter with only the states and the transitions between them, e.g. the main path of an entity type too
   /// large to show in full. A transition with choices is shown with the alternatives leading to the states.
   public StateDiagramFormatter only(State... states) {
-    return new StateDiagramFormatter(entityType, Set.of(states));
+    return new StateDiagramFormatter(entityType, Set.of(states), signature);
+  }
+
+  /// This formatter with `generated from <source>@<revision>` under the diagram, on the right, e.g. the class the
+  /// entity type is created in and the commit of the code
+  public StateDiagramFormatter generatedFrom(String source, String revision) {
+    return new StateDiagramFormatter(entityType, only, new Signature(source, revision));
   }
 
   /// Whether the transition from the state is shown: one to a shown state, or a choice with an alternative which is
@@ -260,7 +269,8 @@ public class StateDiagramFormatter {
     for (int i = 0; i < arrows.size(); i++) {
       labelsBySourceLine.put(firstTransitionLine + i, arrows.get(i).labels());
     }
-    return new Diagram(source, labelsBySourceLine);
+    // The signature comes after the transitions, so their source lines stay as counted
+    return new Diagram(Signature.addTo(source, signature), labelsBySourceLine);
   }
 
   private int firstOccurrence(String transitionLines, State state) {

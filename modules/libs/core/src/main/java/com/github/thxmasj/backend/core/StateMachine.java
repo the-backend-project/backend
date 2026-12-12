@@ -1104,7 +1104,6 @@ public class StateMachine implements AutoCloseable {
   /// the change of its event. Ok if an event was fired, otherwise Empty (or Error). A trigger whose event was rejected,
   /// and not handled by the transition, is deleted (see [#rejected(ConditionalTrigger, RejectedEvent)]).
   Mono<WorkerStatus> fireConditionalTriggers() {
-    Debug.log("fireConditionalTriggers()");
     return storage.conditionalTriggers().execute(MAX_CONDITIONAL_TRIGGERS_PER_POLL)
         .doOnNext(t -> Debug.log("fireConditionalTriggers() found trigger: " + t))
         .concatMap(trigger -> fire(trigger)

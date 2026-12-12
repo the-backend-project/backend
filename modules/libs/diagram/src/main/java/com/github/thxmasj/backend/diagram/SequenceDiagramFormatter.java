@@ -56,6 +56,8 @@ import net.sourceforge.plantuml.SourceStringReader;
 public class SequenceDiagramFormatter {
 
   private final Replay replay;
+  /// The line under the diagram, or null for none
+  private final Signature signature;
 
   /// A sequence diagram of the log alone
   public SequenceDiagramFormatter(EventLog log) {
@@ -70,7 +72,18 @@ public class SequenceDiagramFormatter {
   /// A sequence diagram of the log and the related logs, with the steps of entities which aren't stored deduced from
   /// the transitions of the entity types, e.g. those given to the state machine (see [Replay])
   public SequenceDiagramFormatter(EventLog log, List<EventLog> related, List<? extends EntityType> entityTypes) {
-    this.replay = Replay.of(log, related, entityTypes);
+    this(Replay.of(log, related, entityTypes), null);
+  }
+
+  private SequenceDiagramFormatter(Replay replay, Signature signature) {
+    this.replay = replay;
+    this.signature = signature;
+  }
+
+  /// This formatter with `generated from <source>@<revision>` under the diagram, on the right, e.g. the class the logs
+  /// are read in and the commit of the code
+  public SequenceDiagramFormatter generatedFrom(String source, String revision) {
+    return new SequenceDiagramFormatter(replay, new Signature(source, revision));
   }
 
   /// Writes the diagram as SVG to the file
@@ -123,7 +136,7 @@ public class SequenceDiagramFormatter {
       if (boxed && transaction == transactionsOfSession.getLast())
         messages.append("end\n");
     }
-    return String.format(
+    return Signature.addTo(String.format(
         """
         @startuml
         skinparam backgroundColor transparent
@@ -144,7 +157,7 @@ public class SequenceDiagramFormatter {
         """,
         participants.declarations(),
         messages
-    );
+    ), signature);
   }
 
   /// Draws the step, triggered by the lifeline with the alias, or arriving from outside the diagram if it is null, with

@@ -37,7 +37,7 @@ The instances don't lock entities or elect a leader. They are kept consistent by
 * **Conditional triggers.** Every instance also runs a worker that fires the
   [conditional triggers](data-model.md#conditionaltrigger) whose conditions are met, unless it is turned off. A conditional trigger is deleted
   in the transaction of the event it fires, so if two instances fire it at once, only one of them stores the event.
-* **Actions.** An action, such as an [outbox](http-outbox.md) request, is run by the instance that committed the
+* **Actions.** An action, such as an [outbox](outbox.md) request, is run by the instance that committed the
   transaction it was triggered in. A delayed trigger stored in the same transaction, such as the outbox's inflight
   timeout, moves the entity on if that instance stops before the action completes, and it can be fired by any
   instance.
@@ -78,8 +78,8 @@ numbers, so many concurrent events on one entity lead to retries.
 
 ## Vertically: reactive code
 
-The transaction server is built on [Reactor](https://projectreactor.io) from end to end. The [HTTP inboxes](http-inbox.md)
-and [outboxes](http-outbox.md) use Reactor Netty, and the processing of an event is a chain of non-blocking steps.
+The transaction server is built on [Reactor](https://projectreactor.io) from end to end. The [HTTP inboxes](http.md#the-http-server)
+and [outboxes](http.md#clients) use Reactor Netty, and the processing of an event is a chain of non-blocking steps.
 No thread waits for the database or for another system: while a request is waiting, its thread is handling other
 requests. An instance therefore handles many concurrent requests on a few event loop threads, and adding CPU cores
 or memory to an instance lets it handle more of them, rather than being limited by the number of threads.
