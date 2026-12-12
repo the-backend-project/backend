@@ -594,7 +594,7 @@ public class IdentityProviderTest {
   public void whenAssertionIsMadeByNimbusThenItAuthenticates() throws Exception {
     RSAKey key = rsaKey();
     registerPrivateKeyJwt("nimbus-signer", "a", key, Map.of());
-    // With the issuer as the audience, as draft-ietf-oauth-rfc7523bis requires, rather than the token endpoint
+    // With the issuer as the audience, as RFC 10070 requires, rather than the token endpoint
     var claims = new JWTAuthenticationClaimsSet(new ClientID("nimbus-signer"), new Audience(issuer.toString()));
     var authentication = new PrivateKeyJWT(claims, JWSAlgorithm.RS256, key.toRSAPrivateKey(), key.getKeyID(), null);
     var request = new TokenRequest.Builder(uri("/token"), authentication, new com.nimbusds.oauth2.sdk.ClientCredentialsGrant()).build().toHTTPRequest();
@@ -613,6 +613,19 @@ public class IdentityProviderTest {
 
     assertThat(assertedToken(assertion("long-lived", key, JWSAlgorithm.RS256, issuer.toString(), 600), "grant_type=client_credentials").statusCode()).isEqualTo(200);
     assertThat(assertedToken(assertion("long-lived", key, JWSAlgorithm.RS256, issuer.toString(), 3600), "grant_type=client_credentials").statusCode()).isEqualTo(200);
+  }
+
+  /// Clients should give an assertion the explicit type of RFC 10070, and those which don't, or give it the generic type
+  /// of a JWT, are accepted, while one of another explicit type is a JWT made for something else
+  @Test
+  public void whenAssertionHasExplicitTypeThenOnlyThatOfClientAuthenticationIsAccepted() throws Exception {
+    RSAKey key = rsaKey();
+    registerPrivateKeyJwt("typed", "a", key, Map.of());
+    for (String type : List.of("client-authentication+jwt", "application/client-authentication+jwt", "JWT", "jwt"))
+      assertThat(assertedToken(signed(key, JWSAlgorithm.RS256, type, assertionClaims("typed", issuer.toString(), Instant.now().plusSeconds(60)).build()), "grant_type=client_credentials").statusCode()).as(type).isEqualTo(200);
+    for (String type : List.of("at+jwt", "dpop+jwt"))
+      assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, type, assertionClaims("typed", issuer.toString(), Instant.now().plusSeconds(60)).build()), "grant_type=client_credentials"));
+    assertThat(eventLog()).contains("The typ of the client assertion is not client-authentication+jwt or JWT");
   }
 
   /// An assertion can be used once: one used again is refused as a failed client authentication, RFC 7523 section 3
@@ -638,7 +651,7 @@ public class IdentityProviderTest {
     var valid = assertionClaims("strict-signer", issuer.toString(), now.plusSeconds(60));
 
     // Signed with another key, for another audience, for the token endpoint or for others too (the audience injection
-    // of draft-ietf-oauth-rfc7523bis), expired, valid too long, valid only later, without a jti, by another client
+    // which RFC 10070 prevents), expired, valid too long, valid only later, without a jti, by another client
     // than its subject
     assertAssertionRefused(assertedToken(signed(rsaKey(), JWSAlgorithm.RS256, valid.build()), "grant_type=client_credentials"));
     assertAssertionRefused(assertedToken(signed(key, JWSAlgorithm.RS256, valid.audience("https://elsewhere.example.com").build()), "grant_type=client_credentials"));
@@ -1309,7 +1322,14 @@ public class IdentityProviderTest {
   }
 
   private static String signed(JWK key, JWSAlgorithm algorithm, JWTClaimsSet claims) throws JOSEException {
-    var jwt = new SignedJWT(new JWSHeader.Builder(algorithm).keyID(key.getKeyID()).build(), claims);
+    return signed(key, algorithm, null, claims);
+  }
+
+  private static String signed(JWK key, JWSAlgorithm algorithm, String type, JWTClaimsSet claims) throws JOSEException {
+    var header = new JWSHeader.Builder(algorithm).keyID(key.getKeyID());
+    if (type != null)
+      header.type(new JOSEObjectType(type));
+    var jwt = new SignedJWT(header.build(), claims);
     jwt.sign(key instanceof ECKey ec ? new ECDSASigner(ec) : new RSASSASigner((RSAKey) key));
     return jwt.serialize();
   }

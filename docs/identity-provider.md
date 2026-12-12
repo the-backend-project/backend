@@ -225,7 +225,10 @@ The client sends `client_assertion_type=urn:ietf:params:oauth:client-assertion-t
 with RS256, PS256 or ES256, by the key of its `kid`, and has the claims below. An assertion without a `kid` is verified
 with each key of the client, and one with a `kid` no key of the client has with each key without a `kid`, as many
 client libraries set a `kid` whatever the key was registered with. A key with an `alg` is used for that algorithm
-only, which must fit its type: RS256 or PS256 for an RSA key, ES256 for an EC key.
+only, which must fit its type: RS256 or PS256 for an RSA key, ES256 for an EC key. The JWT should have the explicit type
+of [RFC 10070](https://www.rfc-editor.org/rfc/rfc10070#section-4), `typ` `client-authentication+jwt`. One without a
+`typ`, or with that of any JWT, `JWT`, is accepted too, as the RFC recommends, but one of another type, e.g. an access
+token (`at+jwt`), is a JWT made for something else, and is refused.
 
 | Claim | Value |
 |---|---|
@@ -235,15 +238,29 @@ only, which must fit its type: RS256 or PS256 for an RSA key, ES256 for an EC ke
 | `jti` | A unique id, of at most 200 characters. An assertion can be used once, also on another instance. |
 | `iat`, `nbf` | Optional, and not after the assertion is used. |
 
-The `aud` is the issuer alone, as
-[draft-ietf-oauth-rfc7523bis](https://datatracker.ietf.org/doc/draft-ietf-oauth-rfc7523bis/) requires: an assertion for
+The `aud` is the issuer alone, as [RFC 10070](https://www.rfc-editor.org/rfc/rfc10070#section-4) requires of client
+authentication, updating RFC 7523: an assertion for
 the token endpoint, or for other audiences too, may have been made for another authorization server which gave this
-one's token endpoint as its own, and be used here by that server. Client libraries which set the token endpoint as the
-audience by default, e.g. Spring Security's and Nimbus' `PrivateKeyJWT` given the token endpoint, are configured with
-the issuer instead. An hour fits the lifetimes of the libraries which make assertions valid for up to an hour, e.g.
-MSAL and Authlib, which also set the token endpoint as the audience by default and are configured with the issuer too. The identity provider allows the clocks to differ by 10 seconds. The `jti` is claimed by the token request
-as an id event, as codes are, once the signature is verified and the client is found to be allowed the grant, so an
-assertion used again is refused, also one whose token request was refused later for another reason than the assertion,
+one's token endpoint as its own, and be used here by that server. Most client libraries still set the token endpoint
+as the audience by default, as RFC 7523 and OpenID Connect Core said they should, and are configured with the issuer
+instead (as of December 2026):
+
+| Client library | Audience by default | How to set the issuer as the audience |
+|---|---|---|
+| openid-client (Node.js) | The issuer | Nothing to do. |
+| Nimbus OAuth 2.0 SDK | None | Pass the issuer as the `audience` of `PrivateKeyJWT`. |
+| Spring Security | The token endpoint | `setJwtClientAssertionCustomizer` of `NimbusJwtClientAuthenticationParametersConverter`, setting the `audience` of the claims. |
+| Authlib | The token endpoint | `PrivateKeyJWT(claims={"aud": issuer})`, and `headers={"typ": "client-authentication+jwt"}` for the explicit type. |
+| MSAL Python | The token endpoint | `client_claims={"aud": issuer}` of `ConfidentialClientApplication`. |
+| MSAL.NET | The token endpoint | `WithClientClaims` with all the claims and `mergeWithDefaultClaims: false`, or a signed assertion of your own by `WithClientAssertion`. |
+| MSAL for Java and for Node.js | The token endpoint | A signed assertion of your own, by `ClientCredentialFactory.createFromCallback` or `clientAssertion`. |
+| Duende IdentityModel | None | The assertion is signed by your `IClientAssertionService`, with the issuer as `Audience`. |
+
+Microsoft Entra ID still requires the token endpoint as the audience, which is why the MSAL libraries keep it. An hour
+fits the lifetimes of the libraries which make assertions valid for up to an hour, e.g. MSAL with 10 minutes and
+Authlib with an hour. The identity provider allows the clocks to differ by 10 seconds. The `jti` is claimed by the
+token request as an id event, as codes are, once the signature is verified and the client is found to be allowed the
+grant, so an assertion used again is refused, also one whose token request was refused later for another reason than the assertion,
 e.g. an `invalid_scope` or `invalid_grant`. One refused as `unauthorized_client` is not used up, in either grant. The
 claims are kept for good, one for each token request with a client assertion, though one which has expired couldn't be
 used again anyway. A refused assertion is a failed client authentication, a 400 `invalid_client` of severity `Warning`,
