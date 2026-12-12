@@ -132,8 +132,9 @@ final class Endpoints {
   ///                          verifier
   record TokenEndpointRequest(Tokens.Refusal refusal, Tokens.Request clientCredentials, Tokens.CodeRequest codeRedemption) {
 
-    static TokenEndpointRequest refused(String clientId, String error, String description) {
-      return new TokenEndpointRequest(new Tokens.Refusal(clientId, error, description), null, null);
+    /// @param asserted whether the client authenticated with a client assertion, rather than by the Authorization header
+    static TokenEndpointRequest refused(String clientId, boolean asserted, String error, String description) {
+      return new TokenEndpointRequest(new Tokens.Refusal(clientId, error, description, null, asserted), null, null);
     }
 
   }
@@ -193,6 +194,10 @@ final class Endpoints {
       return Credentials.refused(true, "invalid_request", "Clients must authenticate with one method only");
     if (!ClientAssertions.Type.equals(form.get("client_assertion_type")))
       return Credentials.refused(true, "invalid_request", "client_assertion_type must be " + ClientAssertions.Type);
+    if (!form.containsKey("client_assertion"))
+      return Credentials.refused(true, "invalid_request", form.containsKey("client_secret") ?
+          "Clients must authenticate with one method only" :
+          "client_assertion is missing");
     // An assertion which isn't of a client can't be told apart from noise, and is refused as a request without
     // credentials. One of a client with a secret too is stored as a refusal of the client, as with Basic credentials.
     ClientAssertions.Assertion assertion = ClientAssertions.parse(form.get("client_assertion"));
@@ -231,11 +236,11 @@ final class Endpoints {
     try {
       form = Form.parse(request.body());
     } catch (IllegalArgumentException e) {
-      return valid(TokenEndpointRequest.refused(clientId, "invalid_request", e.getMessage()));
+      return valid(TokenEndpointRequest.refused(clientId, false, "invalid_request", e.getMessage()));
     }
     // A client authenticates with one method, RFC 6749 section 2.3
     if (form.containsKey("client_secret") || form.containsKey("client_assertion") || form.containsKey("client_assertion_type"))
-      return valid(TokenEndpointRequest.refused(clientId, "invalid_request", "Clients must authenticate with one method only"));
+      return valid(TokenEndpointRequest.refused(clientId, false, "invalid_request", "Clients must authenticate with one method only"));
     return valid(tokenEndpointRequest(form, clientId, credentials.basic()[1], null));
   }
 
@@ -246,7 +251,7 @@ final class Endpoints {
     String clientId = assertion.clientId();
     // A client authenticates with one method, RFC 6749 section 2.3
     if (form.containsKey("client_secret"))
-      return TokenEndpointRequest.refused(clientId, "invalid_request", "Clients must authenticate with one method only");
+      return TokenEndpointRequest.refused(clientId, true, "invalid_request", "Clients must authenticate with one method only");
     ClientAssertions.Checked checked = assertions.check(assertion);
     if (checked.jti() == null)
       return new TokenEndpointRequest(new Tokens.Refusal(clientId, "invalid_client", "Client authentication failed", checked.invalid(), true), null, null);
@@ -257,27 +262,27 @@ final class Endpoints {
   /// @param assertion the client assertion of the client, or null if it authenticates with the secret
   private TokenEndpointRequest tokenEndpointRequest(Map<String, String> form, String clientId, String secret, Tokens.ClientAssertion assertion) {
     if (form.containsKey("client_id") && !form.get("client_id").equals(clientId))
-      return TokenEndpointRequest.refused(clientId, "invalid_request", "client_id does not match the authenticated client");
+      return TokenEndpointRequest.refused(clientId, assertion != null, "invalid_request", "client_id does not match the authenticated client");
     String grantType = form.get("grant_type");
     if (grantType == null)
-      return TokenEndpointRequest.refused(clientId, "invalid_request", "grant_type is missing");
+      return TokenEndpointRequest.refused(clientId, assertion != null, "invalid_request", "grant_type is missing");
     if (!grantType.equals(Clients.ClientCredentials) && !grantType.equals(Clients.AuthorizationCode))
-      return TokenEndpointRequest.refused(clientId, "unsupported_grant_type", "Only the client_credentials and authorization_code grants are supported");
+      return TokenEndpointRequest.refused(clientId, assertion != null, "unsupported_grant_type", "Only the client_credentials and authorization_code grants are supported");
     if (!Clients.isValidClientId(clientId))
-      return TokenEndpointRequest.refused(null, "invalid_client", "Client authentication failed");
+      return TokenEndpointRequest.refused(null, assertion != null, "invalid_client", "Client authentication failed");
     if (grantType.equals(Clients.ClientCredentials)) {
       if (form.containsKey("scope") && !Scopes.isValid(form.get("scope")))
-        return TokenEndpointRequest.refused(clientId, "invalid_scope", "scope must be a space separated list of scopes");
+        return TokenEndpointRequest.refused(clientId, assertion != null, "invalid_scope", "scope must be a space separated list of scopes");
       return new TokenEndpointRequest(null, new Tokens.Request(clientId, secretHash(clientId, secret), assertion, form.get("scope")), null);
     }
     String code = form.get("code");
     String verifier = form.get("code_verifier");
     if (code == null || code.isEmpty())
-      return TokenEndpointRequest.refused(clientId, "invalid_request", "code is missing");
+      return TokenEndpointRequest.refused(clientId, assertion != null, "invalid_request", "code is missing");
     if (form.get("redirect_uri") == null)
-      return TokenEndpointRequest.refused(clientId, "invalid_request", "redirect_uri is missing");
+      return TokenEndpointRequest.refused(clientId, assertion != null, "invalid_request", "redirect_uri is missing");
     if (verifier != null && !Inbox.codeChallengePattern.matcher(verifier).matches())
-      return TokenEndpointRequest.refused(clientId, "invalid_request", "code_verifier is invalid");
+      return TokenEndpointRequest.refused(clientId, assertion != null, "invalid_request", "code_verifier is invalid");
     return new TokenEndpointRequest(null, null, new Tokens.CodeRequest(
         clientId,
         secretHash(clientId, secret),

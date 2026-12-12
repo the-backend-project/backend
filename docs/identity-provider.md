@@ -1,8 +1,8 @@
 # Identity provider
 
 The identity provider, `modules/apps/identity-provider`, is an OAuth 2.0 authorization server for the
-[client credentials grant](https://www.rfc-editor.org/rfc/rfc6749#section-4.4), built with the HTTP inbox and the
-state machine. Clients get access tokens to call other services with, and the services verify the tokens with the
+[client credentials grant](https://www.rfc-editor.org/rfc/rfc6749#section-4.4) and the authorization code grant, built
+with the HTTP inbox and the state machine (see [Clients](#clients)). Clients get access tokens to call other services with, and the services verify the tokens with the
 identity provider's public keys, e.g. with the HTTP inbox's [`bearerToken` authorizer](http-inbox.md#access-tokens).
 
 It is also an [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html) provider for the
@@ -15,6 +15,68 @@ authorizations and the sign-ins with the upstream provider, which answer the req
 whatever the requests are. `api` holds the endpoints: the inbox requests routing to the entities, what they do with
 credentials and how their responses are made of the replies, the signing keys, the imported clients, the configuration
 and the main class. `backoffice` holds the backoffice.
+
+## Clients
+
+A client is registered with `POST /clients` (see [Endpoints](#endpoints)), or imported from the configuration (see
+[Imported clients](#imported-clients)). It has grant types, which say how it gets tokens, and a method of client
+authentication, which says how it proves who it is at the token endpoint. Both grant types work with both methods:
+
+| Method | `client_credentials` | `authorization_code` |
+|---|---|---|
+| `client_secret_basic` | Yes | Yes |
+| `private_key_jwt` | Yes | Yes |
+
+The grant types, `grant_types`, of which a client has one or both:
+
+- `client_credentials`, the default: a service gets an access token of its own, with the scopes and the
+  [claims](#claims-of-a-client) of its client, to call other services with.
+- `authorization_code`: a web app signs users in with OpenID Connect, with PKCE if it likes, and gets an access token and
+  an ID token of the user. Only if an upstream provider is configured. See [Signing users in](#signing-users-in).
+
+The methods of client authentication, `token_endpoint_auth_method`:
+
+- `client_secret_basic`, the default: with the client id and secret by HTTP Basic, which every OAuth client supports.
+  A secret in the request body is refused (see [Credentials](#credentials)).
+- `private_key_jwt`: with a JWT signed with the private key of the client, as in
+  [RFC 7523 section 2.2](https://www.rfc-editor.org/rfc/rfc7523#section-2.2) and
+  [OpenID Connect Core section 9](https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication), as
+  Norway's HelseID requires of its clients. See [Client assertions](#client-assertions).
+
+A client authenticates with its own method only, and with one method at a time: a request with a client assertion and
+an Authorization header of any kind, or a secret in its form, is refused with `invalid_request`. Errors are the error
+responses of [RFC 6749 section 5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2), with `invalid_client`
+responded with 401 and the challenge of HTTP Basic, or with 400 to a request with a client assertion, as a 401 must
+have a challenge and client assertions have none.
+An unknown client, a wrong secret, a client assertion which isn't valid and a client using another method than its own
+get the same response, so the token endpoint does not tell which clients exist, nor how they authenticate.
+
+A client of the `authorization_code` grant needs `redirect_uris`, the URIs the users are redirected back to it at.
+They are absolute `https` URIs without a fragment, or `http` URIs of `localhost`, `127.0.0.1` or `[::1]` for
+development, of at most 2000 characters, and an authorization request must give one of them exactly. A client may only use its grant types, and is otherwise refused with
+`unauthorized_client`:
+
+```json
+{"client_id": "webapp", "grant_types": ["authorization_code"], "redirect_uris": ["https://app.example.com/login/oauth2/code/idp"]}
+```
+
+```json
+{
+  "client_id": "webapp",
+  "client_id_issued_at": 1794484429,
+  "scope": "",
+  "grant_types": ["authorization_code"],
+  "response_types": ["code"],
+  "redirect_uris": ["https://app.example.com/login/oauth2/code/idp"],
+  "token_endpoint_auth_method": "client_secret_basic",
+  "client_secret": "...",
+  "client_secret_expires_at": 0
+}
+```
+
+Not supported are other grant types, e.g. `refresh_token`, which are refused with `unsupported_grant_type`, the method
+`client_secret_post`, as a secret in the form is refused, public clients, of the method `none`, and keys a client
+publishes at a `jwks_uri`. Imported clients authenticate with `client_secret_basic` only. See also [Gaps](#gaps).
 
 ## Model
 
@@ -76,7 +138,7 @@ The entity types, with those of the [HTTP inbox](http-inbox.md), and how they re
 
 | Endpoint | Description |
 |---|---|
-| `POST /token` | The [token endpoint](https://www.rfc-editor.org/rfc/rfc6749#section-3.2). Clients authenticate with HTTP Basic or a client assertion (see below). Takes `grant_type=client_credentials` and an optional `scope`. Without a scope the token gets all the scopes of the client. Takes `grant_type=authorization_code` with `code`, `redirect_uri` and `code_verifier` if the authorization request had a PKCE challenge (see [Signing users in](#signing-users-in)). |
+| `POST /token` | The [token endpoint](https://www.rfc-editor.org/rfc/rfc6749#section-3.2). Clients authenticate with HTTP Basic or a client assertion (see [Clients](#clients)). Takes `grant_type=client_credentials` and an optional `scope`. Without a scope the token gets all the scopes of the client. Takes `grant_type=authorization_code` with `code`, `redirect_uri` and `code_verifier` if the authorization request had a PKCE challenge (see [Signing users in](#signing-users-in)). |
 | `POST /clients` | Registers a client, e.g. `{"client_id": "orders", "scope": "orders:read orders:write"}`, with an optional `subject`, `grant_types`, `redirect_uris`, `token_endpoint_auth_method`, `jwks` and `claims` (see below). Without a `scope` the client has no scopes. Requires a bearer token with the scope `client-registration`. Responds with the client's generated `client_secret`, which is shown only this once, unless the client authenticates with `private_key_jwt`, and with its `subject`, `jwks` and `claims` if it has them. |
 | `GET /authorize` | The [authorization endpoint](https://openid.net/specs/openid-connect-core-1_0.html#AuthorizationEndpoint), where users sign in to web apps. Only if an upstream provider is configured. |
 | `GET /callback` | Where the upstream provider redirects users to after they signed in. Only if an upstream provider is configured. |
@@ -85,23 +147,6 @@ The entity types, with those of the [HTTP inbox](http-inbox.md), and how they re
 | `GET /.well-known/oauth-authorization-server` | The [authorization server metadata](https://www.rfc-editor.org/rfc/rfc8414). |
 | `GET /.well-known/openid-configuration` | The [OpenID provider metadata](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata), the same as the authorization server metadata. Only if an upstream provider is configured. |
 | `GET /health` | Responds 200 while the process is serving. |
-
-Clients authenticate to the token endpoint with the method they are registered with, `token_endpoint_auth_method`:
-
-- `client_secret_basic`, the default: with the client id and secret by HTTP Basic, which every OAuth client supports.
-  A secret in the request body is refused (see [Credentials](#credentials)).
-- `private_key_jwt`: with a JWT signed with the private key of the client, as in
-  [RFC 7523 section 2.2](https://www.rfc-editor.org/rfc/rfc7523#section-2.2) and
-  [OpenID Connect Core section 9](https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication), as
-  Norway's HelseID requires of its clients. See [Client assertions](#client-assertions).
-
-A client authenticates with its own method only, and with one method at a time: a request with a client assertion and
-an Authorization header of any kind, or a secret in its form, is refused with `invalid_request`. Errors are the error
-responses of [RFC 6749 section 5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2), with `invalid_client`
-responded with 401 and the challenge of HTTP Basic, or with 400 to a request with a client assertion, as a 401 must
-have a challenge and client assertions have none.
-An unknown client, a wrong secret, a client assertion which isn't valid and a client using another method than its own
-get the same response, so the token endpoint does not tell which clients exist, nor how they authenticate.
 
 Access tokens are JWTs as profiled by [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068): of type `at+jwt`, signed with
 RS256, and with the claims `iss`, `sub`, `client_id`, `scope`, `jti`, `iat`, `exp`, `aud` if configured, and the claims
@@ -134,36 +179,12 @@ with an invalid subject is refused with 400, like any other invalid registration
 The registration endpoint identifies the client of a bearer token by its `client_id` claim, so a client registers
 other clients as its client id whatever its subject. The bootstrap client has no subject.
 
-A client has the grant types of `grant_types`: `client_credentials`, `authorization_code` or both. Without
-`grant_types` a client has `client_credentials`. A client of the `authorization_code` grant signs users in, and needs
-`redirect_uris`, the URIs the users are redirected back to it at. They are absolute `https` URIs without a fragment, or
-`http` URIs of `localhost`, `127.0.0.1` or `[::1]` for development, of at most 2000 characters, and an authorization
-request must give one of them exactly. A client may only use its grant types, and is otherwise refused with
-`unauthorized_client`:
-
-```json
-{"client_id": "webapp", "grant_types": ["authorization_code"], "redirect_uris": ["https://app.example.com/login/oauth2/code/idp"]}
-```
-
-```json
-{
-  "client_id": "webapp",
-  "client_id_issued_at": 1794484429,
-  "scope": "",
-  "grant_types": ["authorization_code"],
-  "response_types": ["code"],
-  "redirect_uris": ["https://app.example.com/login/oauth2/code/idp"],
-  "token_endpoint_auth_method": "client_secret_basic",
-  "client_secret": "...",
-  "client_secret_expires_at": 0
-}
-```
-
 ### Client assertions
 
 A client of `private_key_jwt` registers its public keys, `jwks`, a [JWK
 set](https://www.rfc-editor.org/rfc/rfc7517#section-5) of at most 10 public RSA keys of at least 2048 bits or EC keys of
-the curve P-256, with unique key ids `kid` if there are several. The client gets no secret, and a registration with
+the curve P-256, with unique key ids `kid` if there are several, and with a `use` or `key_ops`, if any, that allows
+verifying signatures. The client gets no secret, and a registration with
 `jwks` and another method, or with a secret, is refused with 400. The identity provider doesn't fetch keys from a
 `jwks_uri`, which is refused too, so it makes no requests to URLs that clients choose. A registered client can't be
 changed, so a client rotates its keys by registering the next ones with the current ones, up to 10, and moving to them
@@ -210,8 +231,7 @@ the assertion has expired, and an assertion used again is a `Client assertion re
 request whose assertion is of no client, as it isn't a JWT or its `iss` and `sub` aren't the same client id, is answered
 at once and not stored, as one without credentials.
 
-Both grants take client assertions. The metadata has
-the methods in `token_endpoint_auth_methods_supported` and the algorithms in
+The metadata has the methods in `token_endpoint_auth_methods_supported` and the algorithms in
 `token_endpoint_auth_signing_alg_values_supported`.
 
 ### Claims of a client
@@ -362,9 +382,9 @@ request to the token endpoint without client authentication by HTTP Basic or a c
 several `Authorization` headers, or whose body isn't a form, is answered at once with the error response of RFC 6749,
 401 `invalid_client`, 400 `invalid_client` for a client assertion of no client, or 400 `invalid_request`, and not
 stored. A request with Basic credentials or a client assertion which is refused, e.g. for a wrong secret, an assertion
-signed with another key or used before, a grant type it may not use or a secret in its form too, is stored as a token
-request refused with `Token refused`, without its credentials, as is one with an access token which its authorizer
-refuses.
+signed with another key, a grant type it may not use or a secret in its form too, is stored as a token request refused
+with `Token refused`, or with `Client assertion reused` for an assertion used before, without its credentials, as is one
+with an access token which its authorizer refuses.
 
 ### Imported clients
 

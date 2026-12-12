@@ -9,6 +9,7 @@ import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.KeyOperation;
 import com.nimbusds.jose.jwk.KeyUse;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jwt.SignedJWT;
@@ -58,13 +59,20 @@ final class ClientKeys {
   private static JWSVerifier verifier(JWK key, JWSAlgorithm algorithm) throws JOSEException {
     if (key.getAlgorithm() != null && !key.getAlgorithm().equals(algorithm))
       return null;
-    if (key.getKeyUse() != null && !KeyUse.SIGNATURE.equals(key.getKeyUse()))
+    if (!isForVerification(key))
       return null;
     if (key instanceof RSAKey rsa && !algorithm.equals(JWSAlgorithm.ES256))
       return new RSASSAVerifier(rsa);
     if (key instanceof ECKey ec && algorithm.equals(JWSAlgorithm.ES256) && Curve.P_256.equals(ec.getCurve()))
       return new ECDSAVerifier(ec);
     return null;
+  }
+
+  /// Whether the key may verify signatures by its use and its operations, RFC 7517 sections 4.2 and 4.3, which are
+  /// unrestricted if absent
+  private static boolean isForVerification(JWK key) {
+    return (key.getKeyUse() == null || KeyUse.SIGNATURE.equals(key.getKeyUse()))
+        && (key.getKeyOperations() == null || key.getKeyOperations().contains(KeyOperation.VERIFY));
   }
 
   /// The length of the modulus of the key, of which [RSAKey#size()] counts the bytes it is encoded in, leading zeros too
@@ -77,7 +85,7 @@ final class ClientKeys {
   }
 
   /// The public keys of a JWK set a client registers: at most [#maxKeys] public RSA keys of at least 2048 bits or EC
-  /// keys of P-256, for signing, with key ids which are unique if there are several keys
+  /// keys of P-256, for verifying signatures, with key ids which are unique if there are several keys
   ///
   /// @return the JWK set of the public keys, without other members, or null if it isn't valid
   static String validated(String jwks) {
@@ -97,7 +105,7 @@ final class ClientKeys {
     for (JWK key : keys) {
       if (key.isPrivate())
         return null;
-      if (key.getKeyUse() != null && !KeyUse.SIGNATURE.equals(key.getKeyUse()))
+      if (!isForVerification(key))
         return null;
       // A key of an algorithm of another type of key could verify no signature
       JWSAlgorithm algorithm = key.getAlgorithm() != null ? JWSAlgorithm.parse(key.getAlgorithm().getName()) : null;

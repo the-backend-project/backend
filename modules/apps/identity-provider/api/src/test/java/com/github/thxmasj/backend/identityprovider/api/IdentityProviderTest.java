@@ -36,6 +36,7 @@ import com.nimbusds.oauth2.sdk.auth.JWTAuthenticationClaimsSet;
 import com.nimbusds.oauth2.sdk.auth.PrivateKeyJWT;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.KeyOperation;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
@@ -80,6 +81,7 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -673,6 +675,19 @@ public class IdentityProviderTest {
     assertThat(json(wrongType).get("error").asString()).isEqualTo("invalid_request");
   }
 
+  /// A request refused after its client assertion was checked is stored as one with a client assertion, whatever it is
+  /// refused for
+  @Test
+  public void whenAssertedRequestIsRefusedThenTheRefusalTellsItHadAnAssertion() throws Exception {
+    RSAKey key = rsaKey();
+    registerPrivateKeyJwt("forgetful", "a", key, Map.of());
+
+    var response = assertedToken(assertion("forgetful", key, JWSAlgorithm.RS256, issuer.toString(), 60), "scope=a");
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(json(response).get("error_description").asString()).isEqualTo("grant_type is missing");
+    assertThat(eventLog()).contains("\"clientId\":\"forgetful\",\"error\":\"invalid_request\",\"description\":\"grant_type is missing\",\"assertion\":true");
+  }
+
   /// A client authenticates with the method it is registered with only
   @Test
   public void whenClientAuthenticatesWithAnotherMethodThanItsOwnThenInvalidClient() throws Exception {
@@ -714,6 +729,15 @@ public class IdentityProviderTest {
     );
     assertThat(secretWithoutAssertion.statusCode()).isEqualTo(400);
     assertThat(json(secretWithoutAssertion).get("error").asString()).isEqualTo("invalid_request");
+    // A missing assertion is a missing parameter, RFC 6749 section 5.2
+    var withoutAssertion = post(
+        "/token",
+        Map.of("Content-Type", "application/x-www-form-urlencoded"),
+        "grant_type=client_credentials&client_assertion_type=" + URLEncoder.encode(ClientAssertions.Type, UTF_8)
+    );
+    assertThat(withoutAssertion.statusCode()).isEqualTo(400);
+    assertThat(json(withoutAssertion).get("error").asString()).isEqualTo("invalid_request");
+    assertThat(json(withoutAssertion).get("error_description").asString()).isEqualTo("client_assertion is missing");
     // A client authenticating with another method than its own is told the event log
     assertThat(eventLog()).contains(
         "The client authenticates with private_key_jwt, not with a secret",
@@ -769,6 +793,7 @@ public class IdentityProviderTest {
     String ecKeyOfRsaAlgorithm = new JWKSet(new ECKeyGenerator(Curve.P_256).algorithm(JWSAlgorithm.RS256).generate().toPublicJWK()).toString();
     String rsaKeyOfEcAlgorithm = new JWKSet(new RSAKeyGenerator(2048).algorithm(JWSAlgorithm.ES256).generate().toPublicJWK()).toString();
     String twoKeysWithoutIds = new JWKSet(List.of(new RSAKeyGenerator(2048).generate().toPublicJWK(), new RSAKeyGenerator(2048).generate().toPublicJWK())).toString();
+    String encryptionKey = new JWKSet(new RSAKeyGenerator(2048).keyOperations(Set.of(KeyOperation.ENCRYPT)).generate().toPublicJWK()).toString();
     for (String invalid : List.of(
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\"}",
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + privateKeys + "}",
@@ -776,6 +801,7 @@ public class IdentityProviderTest {
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + twoKeysWithoutIds + "}",
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + ecKeyOfRsaAlgorithm + "}",
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + rsaKeyOfEcAlgorithm + "}",
+        "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":" + encryptionKey + "}",
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks\":{\"keys\":[]}}",
         "{\"client_id\":\"bad-keys\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"jwks_uri\":\"https://client.example.com/jwks\"}",
         "{\"client_id\":\"bad-keys\",\"jwks\":" + publicKeys + "}",
