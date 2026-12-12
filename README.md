@@ -69,7 +69,9 @@ Documentation is available at https://the-backend-project.github.io/backend/:
 The [apps](modules/apps) are applications built with the HTTP inbox and the state machine, compiled to native executables:
 
 * The [identity provider](modules/apps/identity-provider) is an OAuth 2.0 authorization server for the client credentials
-  grant, and an OpenID Connect provider for web apps to sign users in with. See
+  grant, and an OpenID Connect provider for web apps to sign users in with. It is a security-critical service that is
+  fully audited, with every registration, token and refusal of a client that identified itself in the event log, and
+  whose flows can be read as the diagrams generated from its transitions. See
   [Identity provider](docs/identity-provider.md).
 * The [hello world demo](modules/apps/hello-world) is a web application following the principles of the twelve-factor app. See
   [Hello world demo](docs/hello-world.md).
