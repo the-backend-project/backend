@@ -105,7 +105,7 @@ publishes at a `jwks_uri`. Imported clients authenticate with `client_secret_bas
 |---|---|
 | `Client` | A registered client, with its subject if it has one, the hash of its secret or its public keys, its scopes, its claims and the client id of the client which registered it. Found by its client id, which is an id event of `ClientIds` and therefore unique. |
 | `Client registration` | A registration request: accepted, creating a client, or rejected because the client id is taken. |
-| `Token request` | A token request: the tokens issued, or why they were refused. Its entity id is the `jti` of the access token. The UserInfo endpoint reads the claims of the user from the token request of the access token. A token request of a client authenticating with a client assertion claims the client id and `jti` of the assertion as an id event of `ClientAssertions`, so that the assertion can be used once. |
+| `Token request` | A token request, of either grant: the tokens issued, or why they were refused. Its entity id is the `jti` of the access token. The UserInfo endpoint reads the claims of the user from the token request of the access token. A token request of a client authenticating with a client assertion claims the client id and `jti` of the assertion as an id event of `ClientAssertions`, so that the assertion can be used once. |
 | `Authorization` | An authorization request of a web app: the user who signed in and the code issued, or why it was refused or failed. Found by the hash of its code, which is an id event of `Codes`. |
 | `Upstream sign-in` | The user returning from the upstream provider, which redeems the code of the upstream provider and passes the user on to the authorization: the redemption requested, with the nonce of the sign-in, and the user signed in or the failure passed on. |
 | `UpstreamTokenRequest` | The request redeeming the code of the upstream provider, an at-most-once [outbox](outbox.md) request, as a code can be redeemed only once. Its code and PKCE verifier, the client secret of the identity provider and the tokens of its response are [masked](http.md#masking-in-an-outbox). |
@@ -295,8 +295,8 @@ Microsoft Entra ID still requires the token endpoint as the audience, which is w
 fits the lifetimes of the libraries which make assertions valid for up to an hour, e.g. MSAL with 10 minutes and
 Authlib with an hour. The identity provider allows the clocks to differ by 10 seconds. The `jti` is claimed by the
 token request as an id event, as codes are, once the signature is verified and the client is found to be allowed the
-grant, so an assertion used again is refused, also one whose token request was refused later for another reason than the assertion,
-e.g. an `invalid_scope` or `invalid_grant`. One refused as `unauthorized_client` is not used up, in either grant. The
+grant, so an assertion used again is refused, also one whose token request was refused later for another reason than
+the assertion, e.g. an `invalid_scope` or `invalid_grant`. One refused as `unauthorized_client` is not used up, in either grant. The
 claims are kept for good, one for each token request with a client assertion, though one which has expired couldn't be
 used again anyway. A refused assertion is a failed client authentication, a 400 `invalid_client` of severity `Warning`,
 which tells the client nothing but that it failed, whatever is wrong with it. The event log has the reason, e.g. that
@@ -416,9 +416,9 @@ only in the session of a request, where its content parser, the transitions and 
 
 - The content parser of the token endpoint parses its form with its Basic credentials or client assertion, as the
   requests answered at once do to find those which aren't authenticated. It takes the client id and the hash of the
-  secret from the credentials, which the state machine compares with that of the client, and chooses the process by
-  the request: a token request, a code redemption, or a refusal of a request which is invalid, which is a
-  token request refused with `Token refused`. A request not authenticated by HTTP Basic or a client assertion is
+  secret from the credentials, which the state machine compares with that of the client, and chooses the event that
+  begins the token request by its grant type: `Token requested` for the client credentials grant, `Code redemption
+  requested` for the authorization code grant, or `Token refused` for a request which is invalid. A request not authenticated by HTTP Basic or a client assertion is
   answered at once, and not stored (see below). A secret the client wrongly put in the form is masked in the request
   stored.
 - The content parser checks the claims of a client assertion, and passes the assertion on to the token request as the
