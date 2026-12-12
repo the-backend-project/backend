@@ -166,7 +166,7 @@ The entity types, with those of the [HTTP inbox](inbox.md), and how they relate 
 
 | Endpoint | Description |
 |---|---|
-| `POST /token` | The [token endpoint](https://www.rfc-editor.org/rfc/rfc6749#section-3.2). Clients authenticate with HTTP Basic or a client assertion (see [Clients](#clients)). Takes `grant_type=client_credentials` and an optional `scope`. Without a scope the token gets all the scopes of the client. Takes `grant_type=authorization_code` with `code`, `redirect_uri` and `code_verifier` if the authorization request had a PKCE challenge (see [Signing users in](#signing-users-in)). |
+| `POST /token` | The [token endpoint](https://www.rfc-editor.org/rfc/rfc6749#section-3.2), where clients authenticated with HTTP Basic or a client assertion (see [Clients](#clients)) get tokens of the `client_credentials` and `authorization_code` grants. See the token requests below. |
 | `POST /clients` | Registers a client, e.g. `{"client_id": "orders", "scope": "orders:read orders:write"}`, with an optional `subject`, `grant_types`, `redirect_uris`, `token_endpoint_auth_method`, `jwks` and `claims` (see below). A member which is `null` is taken as absent, as many clients send every member they know. Without a `scope` the client has no scopes. Requires a bearer token with the scope `client-registration`. Responds with the client's generated `client_secret`, which is shown only this once, unless the client authenticates with `private_key_jwt`, and with its `subject`, `jwks` and `claims` if it has them. |
 | `GET /authorize` | The [authorization endpoint](https://openid.net/specs/openid-connect-core-1_0.html#AuthorizationEndpoint), where users sign in to web apps. Only if an upstream provider is configured. |
 | `GET /callback` | Where the upstream provider redirects users to after they signed in. Only if an upstream provider is configured. |
@@ -175,6 +175,33 @@ The entity types, with those of the [HTTP inbox](inbox.md), and how they relate 
 | `GET /.well-known/oauth-authorization-server` | The [authorization server metadata](https://www.rfc-editor.org/rfc/rfc8414). |
 | `GET /.well-known/openid-configuration` | The [OpenID provider metadata](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata), the same as the authorization server metadata. Only if an upstream provider is configured. |
 | `GET /health` | Responds 200 while the process is serving. |
+
+A token request is a form, `application/x-www-form-urlencoded`, with the credentials of the client (see
+[Clients](#clients)), and `client_id` if the client likes, which must then be the authenticated client's, or it is an
+`invalid_request`. With `grant_type=client_credentials` it takes an optional `scope`, the scopes of the client it wants,
+which must be some of those of the client (`invalid_scope`), and without which the token gets all the scopes of the
+client. An empty `scope` is an `invalid_scope`, not no scope. With `grant_type=authorization_code` it takes the `code`,
+the `redirect_uri` the code was issued for, and the `code_verifier` if the authorization request had a PKCE challenge,
+and only then: a verifier for a code issued without a challenge is an `invalid_grant`, as is a missing one (see
+[Signing users in](#signing-users-in)). A `scope` is ignored, as the code has its scopes. Other grant types are an
+`unsupported_grant_type`.
+
+```http
+POST /token HTTP/1.1
+Authorization: Basic b3JkZXJzOi4uLg==
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&scope=orders%3Aread
+```
+
+The response is the access token response of [RFC 6749 section 5.1](https://www.rfc-editor.org/rfc/rfc6749#section-5.1),
+with `Cache-Control: no-store`: the `access_token`, its `token_type`, `Bearer`, `expires_in`, the seconds it is valid
+for, the `scope` it has, and for the `authorization_code` grant the `id_token` of the user too. Errors are the error
+responses of RFC 6749 section 5.2 (see [Clients](#clients)).
+
+```json
+{"access_token": "eyJ...", "token_type": "Bearer", "expires_in": 300, "scope": "orders:read"}
+```
 
 Access tokens are JWTs as profiled by [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068): of type `at+jwt`, signed with
 RS256, and with the claims `iss`, `sub`, `client_id`, `scope`, `jti`, `iat`, `exp`, `aud` if configured, and the claims
