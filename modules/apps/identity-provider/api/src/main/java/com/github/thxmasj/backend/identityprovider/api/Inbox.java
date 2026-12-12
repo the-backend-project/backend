@@ -335,31 +335,31 @@ public interface Inbox {
     if (clientId == null || !clientId.isString() || !Clients.isValidClientId(clientId.asString()))
       return invalid("client_id must be 1 to 100 of the characters A-Z, a-z, 0-9, '.', '_', '~' and '-'");
     // A client without scopes, which is imported, has no scope
-    JsonNode scope = body.get("scope");
+    JsonNode scope = optional(body, "scope");
     if (scope != null && (!scope.isString() || !Scopes.isValid(scope.asString())))
       return invalid("scope must be a space separated list of scopes");
-    JsonNode subject = body.get("subject");
+    JsonNode subject = optional(body, "subject");
     if (subject != null && (!subject.isString() || !Clients.isValidSubject(subject.asString())))
       return invalid("subject must be a string of 1 to " + Clients.maxSubjectLength + " characters, not blank and without control characters");
-    List<String> grantTypes = strings(body.get("grant_types"));
-    List<String> redirectUris = strings(body.get("redirect_uris"));
-    if (body.has("grant_types") && grantTypes == null)
+    List<String> grantTypes = strings(optional(body, "grant_types"));
+    List<String> redirectUris = strings(optional(body, "redirect_uris"));
+    if (optional(body, "grant_types") != null && grantTypes == null)
       return invalid("grant_types must be an array of strings");
-    if (body.has("redirect_uris") && redirectUris == null)
+    if (optional(body, "redirect_uris") != null && redirectUris == null)
       return invalid("redirect_uris must be an array of strings");
     grantTypes = grantTypes != null ? grantTypes.stream().distinct().toList() : List.of(Clients.ClientCredentials);
     redirectUris = redirectUris != null ? redirectUris.stream().distinct().toList() : List.of();
     String invalidGrant = Clients.invalidGrant(grantTypes, redirectUris);
     if (invalidGrant != null)
       return invalid(invalidGrant);
-    JsonNode method = body.get("token_endpoint_auth_method");
+    JsonNode method = optional(body, "token_endpoint_auth_method");
     if (method != null && (!method.isString() || !Clients.tokenEndpointAuthMethods.contains(method.asString())))
       return invalid("token_endpoint_auth_method must be one of " + String.join(", ", Clients.tokenEndpointAuthMethods));
     boolean privateKeyJwt = method != null && method.asString().equals(Clients.PrivateKeyJwt);
     // The identity provider doesn't fetch the keys of clients, so that it makes no requests to URLs clients choose
-    if (body.has("jwks_uri"))
+    if (optional(body, "jwks_uri") != null)
       return invalid("jwks_uri is not supported: register the public keys with jwks");
-    JsonNode jwks = body.get("jwks");
+    JsonNode jwks = optional(body, "jwks");
     String publicKeys = null;
     if (privateKeyJwt) {
       if (jwks == null || !jwks.isObject() || (publicKeys = Clients.publicKeys(jwks.toString())) == null)
@@ -368,9 +368,9 @@ public interface Inbox {
       return invalid("jwks are only for the token_endpoint_auth_method private_key_jwt");
     }
     // A client of private_key_jwt has no secret, and one with a secret no keys
-    if (body.has("client_secret"))
+    if (optional(body, "client_secret") != null)
       return invalid("client_secret can't be registered: a secret is generated for a client of client_secret_basic");
-    JsonNode claims = body.get("claims");
+    JsonNode claims = optional(body, "claims");
     Map<String, Object> claimValues = Map.of();
     if (claims != null) {
       if (!claims.isObject())
@@ -395,6 +395,13 @@ public interface Inbox {
         publicKeys,
         claimValues
     ));
+  }
+
+  /// The member of a registration, or null if it is absent or null, as many clients of dynamic client registration send
+  /// every member of the metadata they know, with null for those they have no value for
+  private static JsonNode optional(JsonNode body, String name) {
+    JsonNode member = body.get(name);
+    return member == null || member.isNull() ? null : member;
   }
 
   /// The strings of a JSON array, or null if the node is absent or not an array of strings

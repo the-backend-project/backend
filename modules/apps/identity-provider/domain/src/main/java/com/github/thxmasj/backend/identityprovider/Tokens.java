@@ -85,13 +85,7 @@ public interface Tokens {
   /// @param reason      what was wrong, for the event log only, or null if the description tells it
   /// @param assertion   whether the client authenticated with a client assertion, rather than by the Authorization
   ///                    header, which decides the status of a failed client authentication
-  record Refusal(String clientId, String error, String description, String reason, boolean assertion) {
-
-    public Refusal(String clientId, String error, String description) {
-      this(clientId, error, description, null, false);
-    }
-
-  }
+  record Refusal(String clientId, String error, String description, String reason, boolean assertion) {}
 
   /// A token request with an authorization code of a client which is yet to be authenticated, with the hash of its
   /// secret or with a client assertion, of which one is null
@@ -226,7 +220,7 @@ public interface Tokens {
                 // Before the assertion is claimed, as for a code redemption
                 .when(d -> !registration(d.t2()).grantTypes().contains(Clients.ClientCredentials)).then(
                     refuse(),
-                    d -> new Refusal(d.t1().t1().clientId(), "unauthorized_client", "The client may not use the client_credentials grant")
+                    d -> new Refusal(d.t1().t1().clientId(), "unauthorized_client", "The client may not use the client_credentials grant", null, d.t1().t1().assertion() != null)
                 )
                 .when(d -> d.t1().t1().assertion() != null).then(
                     claimAssertion(TokenRequestAsserted, States.Issued, d -> d.t1().t1().clientId(), d -> d.t1().t1().assertion(), clientCredentials(lifetime)),
@@ -242,7 +236,7 @@ public interface Tokens {
                 )
                 .when(d -> !registration(d.t2()).grantTypes().contains(Clients.AuthorizationCode)).then(
                     refuse(),
-                    d -> new Refusal(d.t1().t1().clientId(), "unauthorized_client", "The client may not use the authorization_code grant")
+                    d -> new Refusal(d.t1().t1().clientId(), "unauthorized_client", "The client may not use the authorization_code grant", null, d.t1().t1().assertion() != null)
                 )
                 // The client is authenticated before the code is redeemed, so a client can't use up the codes
                 // of others without its secret or private key
@@ -274,7 +268,7 @@ public interface Tokens {
         .assembleInput()
         .when(d -> d.t1().t1().scope() != null && !d.t2().scopes().containsAll(Scopes.parse(d.t1().t1().scope()))).then(
             refuse(),
-            d -> new Refusal(d.t1().t1().clientId(), "invalid_scope", "The requested scope exceeds the scope of the client")
+            d -> new Refusal(d.t1().t1().clientId(), "invalid_scope", "The requested scope exceeds the scope of the client", null, d.t1().t1().assertion() != null)
         )
         .otherwise(
             onEvent(TokenIssued).to(States.Issued)
@@ -376,7 +370,7 @@ public interface Tokens {
   }
 
   private static Refusal invalidGrant(CodeRequest request, String description) {
-    return new Refusal(request.clientId(), "invalid_grant", description);
+    return new Refusal(request.clientId(), "invalid_grant", description, null, request.assertion() != null);
   }
 
   private static Granted granted(ProcessResult<Granted> result) {

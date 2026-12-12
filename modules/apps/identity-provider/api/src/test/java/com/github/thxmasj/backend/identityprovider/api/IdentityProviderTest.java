@@ -227,11 +227,9 @@ public class IdentityProviderTest {
   public void whenSubjectIsInvalidThenBadRequest() throws Exception {
     for (String subject : List.of("", "   ", "a\nb", "a\u0000b", "x".repeat(Clients.maxSubjectLength + 1)))
       assertThat(registration("invalid-subject", "a", subject, adminToken).statusCode()).as("subject %s", subject).isEqualTo(400);
-    for (String body : List.of(
-        "{\"client_id\":\"invalid-subject\",\"scope\":\"a\",\"subject\":null}",
-        "{\"client_id\":\"invalid-subject\",\"scope\":\"a\",\"subject\":42}"
-    ))
-      assertThat(post("/clients", Map.of("Content-Type", "application/json", "Authorization", "Bearer " + adminToken), body).statusCode()).as(body).isEqualTo(400);
+    // A subject of null is no subject (see whenRegistrationHasNullMembersThenTheyAreAbsent)
+    String body = "{\"client_id\":\"invalid-subject\",\"scope\":\"a\",\"subject\":42}";
+    assertThat(post("/clients", Map.of("Content-Type", "application/json", "Authorization", "Bearer " + adminToken), body).statusCode()).as(body).isEqualTo(400);
     // The client id is not taken by the rejected registrations
     assertThat(registration("invalid-subject", "a", "x".repeat(Clients.maxSubjectLength), adminToken).statusCode()).isEqualTo(201);
   }
@@ -701,6 +699,15 @@ public class IdentityProviderTest {
     assertThat(response.statusCode()).isEqualTo(400);
     assertThat(json(response).get("error_description").asString()).isEqualTo("grant_type is missing");
     assertThat(eventLog()).contains("\"clientId\":\"forgetful\",\"error\":\"invalid_request\",\"description\":\"grant_type is missing\",\"assertion\":true");
+    // Also when the state machine refuses it, after the client is authenticated
+    var scope = assertedToken(assertion("forgetful", key, JWSAlgorithm.RS256, issuer.toString(), 60), "grant_type=client_credentials&scope=b");
+    assertThat(json(scope).get("error").asString()).isEqualTo("invalid_scope");
+    var grant = assertedToken(assertion("forgetful", key, JWSAlgorithm.RS256, issuer.toString(), 60), "grant_type=authorization_code&code=unknown&redirect_uri=" + URLEncoder.encode(appRedirectUri.toString(), UTF_8));
+    assertThat(json(grant).get("error").asString()).isEqualTo("unauthorized_client");
+    assertThat(eventLog()).contains(
+        "\"clientId\":\"forgetful\",\"error\":\"invalid_scope\",\"description\":\"The requested scope exceeds the scope of the client\",\"assertion\":true",
+        "\"clientId\":\"forgetful\",\"error\":\"unauthorized_client\",\"description\":\"The client may not use the authorization_code grant\",\"assertion\":true"
+    );
   }
 
   /// A client authenticates with the method it is registered with only
@@ -798,6 +805,20 @@ public class IdentityProviderTest {
     assertThat(json(response).has("id_token")).isTrue();
     // Nor can the assertion redeem another code
     assertAssertionRefused(assertedToken(assertion, "grant_type=authorization_code&code=" + signIn("keyed-app", "openid", null) + "&redirect_uri=" + URLEncoder.encode(appRedirectUri.toString(), UTF_8)));
+  }
+
+  /// Many clients of dynamic client registration send every member of the metadata they know, with null for those they
+  /// have no value for
+  @Test
+  public void whenRegistrationHasNullMembersThenTheyAreAbsent() throws Exception {
+    var response = post(
+        "/clients",
+        Map.of("Content-Type", "application/json", "Authorization", "Bearer " + adminToken),
+        "{\"client_id\":\"nulls\",\"scope\":null,\"subject\":null,\"grant_types\":null,\"redirect_uris\":null,\"token_endpoint_auth_method\":null,\"jwks\":null,\"jwks_uri\":null,\"client_secret\":null,\"claims\":null}"
+    );
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
+    assertThat(json(response).get("token_endpoint_auth_method").asString()).isEqualTo("client_secret_basic");
+    assertThat(json(response).get("client_secret").asString()).isNotEmpty();
   }
 
   @Test
