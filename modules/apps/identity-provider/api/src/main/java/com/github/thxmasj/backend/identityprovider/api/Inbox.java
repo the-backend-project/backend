@@ -379,7 +379,7 @@ public interface Inbox {
       for (Map.Entry<String, JsonNode> claim : claims.properties())
         values.put(claim.getKey(), DataType.objectMapper.treeToValue(claim.getValue(), Object.class));
       claimValues = values;
-      String invalidClaims = Clients.invalidClaims(claimValues, claims.toString().length());
+      String invalidClaims = Clients.invalidClaims(claimValues, claims.toString().getBytes(UTF_8).length);
       if (invalidClaims != null)
         return invalid(invalidClaims);
     }

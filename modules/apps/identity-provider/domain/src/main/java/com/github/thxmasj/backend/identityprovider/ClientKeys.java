@@ -26,6 +26,17 @@ final class ClientKeys {
   /// The most keys a client may register, enough to rotate them
   static final int maxKeys = 10;
 
+  /// Public keys of no client, an RSA key and an EC key whose private keys were thrown away, which verify the client
+  /// assertion of an unknown client or of a client of a secret, so that its refusal takes about as long as that of a
+  /// client of one key, and the time of a refusal doesn't tell which client ids are clients of `private_key_jwt`
+  static final String noClientsKeys =
+      "{\"keys\":[{\"kty\":\"RSA\",\"use\":\"sig\",\"n\":\"pZ5FpL418VKd8VEiPU2XUVGEDxIvr74aNj3GNZBDhzr6bwCr" +
+      "DC2KbniZfly1r_dzLLR3RNXs9s8YkcEjhn-kDFKpg2v9nDZKms_lHTdCL4PCv7DBcqOdWsLLbl1fEAxyZTvWDHcubBHkc29UYCkK" +
+      "Matn3V1d5IraNc9BpAk5bvtACDJA0xzPuxPgFDkE-gFolQdgkQkaqixwHEq31tTnFJmZ41t7fwKOzYRKMaZEk6p1979iQpp7f8ii" +
+      "l-uE0y1PuwoTv51f_-aGTLYQ3SSVyqule6QbmbeCJ7KTOUqz0sFRT0ylGAJNLR-5RhXRYgOgEBtpvFmzHml9kMhe8t91ZQ\",\"e" +
+      "\":\"AQAB\"},{\"kty\":\"EC\",\"use\":\"sig\",\"crv\":\"P-256\",\"x\":\"hLT4E912FGeADJavWHmHaATtqV6M0" +
+      "pXC9J7tZwtzrGo\",\"y\":\"9qJc-JFK4PTmR13mJ79pgjKiYArrB9Umk2JW3I-zZ0s\"}]}";
+
   private ClientKeys() {}
 
   /// Whether the JWT is signed by one of the keys, with an algorithm of [#algorithms]. The key is the one of the key id

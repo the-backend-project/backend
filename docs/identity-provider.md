@@ -1,8 +1,10 @@
 # Identity provider
 
 The identity provider, `modules/apps/identity-provider`, is an OAuth 2.0 authorization server for the
-[client credentials grant](https://www.rfc-editor.org/rfc/rfc6749#section-4.4) and the authorization code grant, built
-with the HTTP inbox and the state machine (see [Clients](#clients)). Clients get access tokens to call other services
+[client credentials grant](https://www.rfc-editor.org/rfc/rfc6749#section-4.4) and the
+[authorization code grant](https://www.rfc-editor.org/rfc/rfc6749#section-4.1) (see [Clients](#clients)), built with the
+state machine, the HTTP [inbox](inbox.md), which receives its requests, and the HTTP [outbox](outbox.md), with which it
+redeems codes at the upstream provider users sign in with. Clients get access tokens to call other services
 with, and the services verify the tokens with the identity provider's public keys, e.g. with the HTTP inbox's
 [`bearerToken` authorizer](http.md#access-tokens).
 
@@ -17,7 +19,8 @@ fully audited, and its behaviour can be read as diagrams:
 - Every request that changes anything is an event in the event log, and so is every refusal of a client that
   identified itself: which client registered which clients, which tokens were issued to whom, which users signed in to
   which web apps, and every failed client authentication, with the reason. The log is a complete record, not a
-  selection of log lines (see [Model](#model)).
+  selection of log lines (see [Model](#model)). Requests that identify no client, e.g. without credentials, are
+  answered at once and not stored, as anyone can send them (see [Credentials](#credentials)).
 - Each situation an operator needs to see has an event type of its own, with a [severity](monitoring.md#severity),
   e.g. `Token refused` and `Client assertion reused`, so the monitoring alerts on event types rather than parsing logs.
 - The event log never holds a secret, a code, a token or a client assertion, only their hashes or the claims of what
@@ -36,12 +39,12 @@ and the main class. `backoffice` holds the backoffice.
 
 A client is registered with `POST /clients` (see [Endpoints](#endpoints)), or imported from the configuration (see
 [Imported clients](#imported-clients)). It has grant types, which say how it gets tokens, and a method of client
-authentication, which says how it proves who it is at the token endpoint. Both grant types work with both methods:
+authentication, which says how it proves who it is at the token endpoint. Each grant type works with each method:
 
-| Method | `client_credentials` | `authorization_code` |
-|---|---|---|
-| `client_secret_basic` | Yes | Yes |
-| `private_key_jwt` | Yes | Yes |
+| Method of client authentication | `client_credentials` grant | `authorization_code` grant |
+|---|:-:|:-:|
+| `client_secret_basic` | ✅ | ✅ |
+| `private_key_jwt` | ✅ | ✅ |
 
 The grant types, `grant_types`, of which a client has one or both:
 
@@ -65,12 +68,14 @@ responses of [RFC 6749 section 5.2](https://www.rfc-editor.org/rfc/rfc6749#secti
 responded with 401 and the challenge of HTTP Basic, or with 400 to a request with a client assertion, as a 401 must
 have a challenge and client assertions have none.
 An unknown client, a wrong secret, a client assertion which isn't valid and a client using another method than its own
-get the same response, so the token endpoint does not tell which clients exist, nor how they authenticate.
+get the same response, so the token endpoint does not tell which clients exist, nor how they authenticate. A client
+assertion of an unknown client or of a client of a secret is verified with keys of no client, so that its refusal takes
+about as long as that of a client of `private_key_jwt` with one key.
 
 A client of the `authorization_code` grant needs `redirect_uris`, the URIs the users are redirected back to it at.
 They are absolute `https` URIs without a fragment, or `http` URIs of `localhost`, `127.0.0.1` or `[::1]` for
-development, of at most 2000 characters, and an authorization request must give one of them exactly. A client may only use its grant types, and is otherwise refused with
-`unauthorized_client`:
+development, of at most 2000 characters, and an authorization request must give one of them exactly. A client may only
+use its grant types, and is otherwise refused with `unauthorized_client`:
 
 ```json
 {"client_id": "webapp", "grant_types": ["authorization_code"], "redirect_uris": ["https://app.example.com/login/oauth2/code/idp"]}
@@ -264,10 +269,11 @@ The claims the identity provider sets itself, or which would make a token say so
 isn't so, can't be claims of a client, and a registration with them is refused with 400: `iss`, `sub`, `aud`, `exp`,
 `nbf`, `iat`, `jti`, `client_id`, `scope`, `auth_time`, `acr`, `amr`, `cnf`, `act`, `may_act`, `nonce`, `azp`,
 `at_hash`, `c_hash` and `sid`, the claims a service may grant access by, `scp`, `roles`, `groups` and `entitlements`
-([RFC 9068 section 2.2.3.1](https://www.rfc-editor.org/rfc/rfc9068#section-2.2.3.1)), as what a client may do is told by
+([RFC 9068 section 2.2.3.1](https://www.rfc-editor.org/rfc/rfc9068#section-2.2.3.1)) and `authorization_details`
+([RFC 9396](https://www.rfc-editor.org/rfc/rfc9396#section-9.1)), as what a client may do is told by
 its scopes, and the standard claims of a user, e.g. `name`, `email`, `email_verified` and `preferred_username` ([OpenID
 Connect Core section 5.1](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims)), as a token of a client
-is not one of a user. The claims are at most 2000 characters as JSON, so the tokens stay a size HTTP headers hold. The
+is not one of a user. The claims are at most 2000 bytes as JSON in UTF-8, so the tokens stay a size HTTP headers hold. The
 access tokens of users signed in to the client don't have them, as they are about the user, not the client. Unlike
 `subject`, which a service identifies the caller by, claims describe the caller, and a service reads them from the
 verified token as any other claim.

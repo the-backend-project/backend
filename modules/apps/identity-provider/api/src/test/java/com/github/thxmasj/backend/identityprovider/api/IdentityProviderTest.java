@@ -848,7 +848,10 @@ public class IdentityProviderTest {
         "{\"client_id\":\"bad-claims\",\"claims\":{\"preferred_username\":\"admin\"}}",
         "{\"client_id\":\"bad-claims\",\"claims\":{\"\":\"empty\"}}",
         "{\"client_id\":\"bad-claims\",\"claims\":[\"country\"]}",
-        "{\"client_id\":\"bad-claims\",\"claims\":{\"long\":\"" + "x".repeat(Clients.maxClaimsLength) + "\"}}"
+        "{\"client_id\":\"bad-claims\",\"claims\":{\"long\":\"" + "x".repeat(Clients.maxClaimsLength) + "\"}}",
+        // Fewer characters than the limit, but more bytes in UTF-8
+        "{\"client_id\":\"bad-claims\",\"claims\":{\"long\":\"" + "\u6f22".repeat(Clients.maxClaimsLength / 2) + "\"}}",
+        "{\"client_id\":\"bad-claims\",\"claims\":{\"authorization_details\":[{\"type\":\"payment_initiation\"}]}}"
     ))
       assertThat(post("/clients", Map.of("Content-Type", "application/json", "Authorization", "Bearer " + adminToken), invalid).statusCode()).as(invalid).isEqualTo(400);
   }

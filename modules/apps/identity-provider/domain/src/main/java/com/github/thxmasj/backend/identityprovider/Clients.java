@@ -221,12 +221,12 @@ public interface Clients {
   /// Claims a client may not have, as the identity provider sets them in its tokens, or they would make a token say
   /// something about how it was issued which isn't so: the registered claims of a JWT, RFC 7519 section 4.1, those of
   /// an access token, RFC 9068 section 2.2, with the authorization claims a service may grant access by, section
-  /// 2.2.3.1, and `scp`, which some services read as `scope`, and the confirmation and actor claims, RFC 7800 and RFC
-  /// 8693. What a client may do is told by its scopes, which a registrar chooses for it. And the standard claims of a
+  /// 2.2.3.1, `scp`, which some services read as `scope`, and `authorization_details`, RFC 9396, and the confirmation
+  /// and actor claims, RFC 7800 and RFC 8693. What a client may do is told by its scopes, which a registrar chooses for it. And the standard claims of a
   /// user, OpenID Connect Core section 5.1, as a token of a client is not one of a user.
   Set<String> reservedClaims = Set.of(
       "iss", "sub", "aud", "exp", "nbf", "iat", "jti",
-      "client_id", "scope", "scp", "roles", "groups", "entitlements",
+      "client_id", "scope", "scp", "roles", "groups", "entitlements", "authorization_details",
       "auth_time", "acr", "amr", "cnf", "act", "may_act",
       "nonce", "azp", "at_hash", "c_hash", "sid",
       "name", "given_name", "family_name", "middle_name", "nickname", "preferred_username", "profile", "picture",
@@ -234,21 +234,22 @@ public interface Clients {
       "phone_number_verified", "address", "updated_at"
   );
 
-  /// The longest the claims of a client may be as JSON, so that its tokens stay a size HTTP headers can hold
+  /// The most bytes the claims of a client may be as JSON in UTF-8, so that its tokens stay a size HTTP headers can
+  /// hold
   int maxClaimsLength = 2000;
 
-  /// The claims of a client are a JSON object of claims which are not reserved, of at most [#maxClaimsLength]
-  /// characters as JSON
+  /// The claims of a client are a JSON object of claims which are not reserved, of at most [#maxClaimsLength] bytes as
+  /// JSON in UTF-8
   ///
   /// @return why they are invalid, or null if they are valid
-  static String invalidClaims(Map<String, Object> claims, int jsonLength) {
+  static String invalidClaims(Map<String, Object> claims, int jsonBytes) {
     var reserved = claims.keySet().stream().filter(reservedClaims::contains).sorted().toList();
     if (!reserved.isEmpty())
       return "claims may not have the claims the identity provider sets: " + String.join(", ", reserved);
     if (claims.keySet().stream().anyMatch(String::isEmpty))
       return "claims may not have an empty name";
-    if (jsonLength > maxClaimsLength)
-      return "claims must be at most " + maxClaimsLength + " characters as JSON";
+    if (jsonBytes > maxClaimsLength)
+      return "claims must be at most " + maxClaimsLength + " bytes as JSON in UTF-8";
     return null;
   }
 
