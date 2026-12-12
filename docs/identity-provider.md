@@ -11,6 +11,21 @@ It is also an [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.
 (see [Signing users in](#signing-users-in)). Users sign in with an upstream OpenID Connect provider, e.g. Microsoft
 Entra ID, so they keep their single sign-on and no passwords are kept here.
 
+An identity provider is security-critical: every service that trusts its tokens is only as safe as it is. This one is
+fully audited, and its behaviour can be read as diagrams:
+
+- Every request that changes anything is an event in the event log, and so is every refusal of a client that
+  identified itself: which client registered which clients, which tokens were issued to whom, which users signed in to
+  which web apps, and every failed client authentication, with the reason. The log is a complete record, not a
+  selection of log lines (see [Model](#model)).
+- Each situation an operator needs to see has an event type of its own, with a [severity](monitoring.md#severity),
+  e.g. `Token refused` and `Client assertion reused`, so the monitoring alerts on event types rather than parsing logs.
+- The event log never holds a secret, a code, a token or a client assertion, only their hashes or the claims of what
+  was issued (see [Credentials](#credentials)).
+- The transitions of each entity are the code that runs, and the [state diagrams](#model) are generated from them, so
+  the flows of registering clients, issuing tokens and signing users in can be reviewed as diagrams that can't drift
+  from the code.
+
 It has the [modules of an app](apps.md#modules-of-an-app). `domain` holds the clients, the token requests, the
 authorizations and the sign-ins with the upstream provider, which answer the requests with the replies of `Replies`,
 whatever the requests are. `api` holds the endpoints: the inbox requests routing to the entities, what they do with
