@@ -305,23 +305,14 @@ public interface Tokens {
         .otherwise(authenticated, d -> d.t1().t1());
   }
 
-  /// Verifies the client assertion, if any, with keys of no client, so that refusing the assertion of an unknown client
-  /// or of a client of a secret takes about as long as refusing one of a client of `private_key_jwt`
-  private static void verifyWithKeysOfNoClient(ClientAssertion assertion) {
-    if (assertion != null)
-      ClientKeys.verifies(assertion.jwt(), ClientKeys.noClientsKeys);
-  }
-
   /// Why the client isn't authenticated by the credentials of its method, the secret of its secret hash or the client
   /// assertion signed with one of its keys, or null if it is
   ///
   /// @param client the client looked up, which is rejected if it is unknown
   private static String authenticationFailure(ProcessResult<Registration> client, String secretHash, ClientAssertion assertion) {
     // isRejected() marks a rejected read as handled
-    if (client.isRejected() || !client.isAccepted()) {
-      verifyWithKeysOfNoClient(assertion);
+    if (client.isRejected() || !client.isAccepted())
       return "The client is unknown";
-    }
     Registration registration = registration(client);
     if (registration.tokenEndpointAuthMethod().equals(Clients.PrivateKeyJwt)) {
       if (assertion == null)
@@ -330,10 +321,8 @@ public interface Tokens {
         return "The client assertion is not signed by a key of the client";
       return null;
     }
-    if (assertion != null) {
-      verifyWithKeysOfNoClient(assertion);
+    if (assertion != null)
       return "The client authenticates with a secret, not with a client assertion";
-    }
     if (registration.secretHash() == null || !Secrets.matches(secretHash, registration.secretHash()))
       return "The secret is wrong";
     return null;

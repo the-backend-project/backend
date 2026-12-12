@@ -68,9 +68,9 @@ responses of [RFC 6749 section 5.2](https://www.rfc-editor.org/rfc/rfc6749#secti
 responded with 401 and the challenge of HTTP Basic, or with 400 to a request with a client assertion, as a 401 must
 have a challenge and client assertions have none.
 An unknown client, a wrong secret, a client assertion which isn't valid and a client using another method than its own
-get the same response, so the token endpoint does not tell which clients exist, nor how they authenticate. A client
-assertion of an unknown client or of a client of a secret is verified with keys of no client, so that its refusal takes
-about as long as that of a client of `private_key_jwt` with one key.
+get the same response, so the token endpoint does not tell which clients exist, nor how they authenticate. The time
+of a refusal may tell it, though: the client assertion of a client of `private_key_jwt` is verified with its keys
+before it is refused, while that of an unknown client or of a client of a secret is not (see [Gaps](#gaps)).
 
 A client of the `authorization_code` grant needs `redirect_uris`, the URIs the users are redirected back to it at.
 They are absolute `https` URIs without a fragment, or `http` URIs of `localhost`, `127.0.0.1` or `[::1]` for
@@ -240,8 +240,8 @@ The `aud` is the issuer alone, as
 the token endpoint, or for other audiences too, may have been made for another authorization server which gave this
 one's token endpoint as its own, and be used here by that server. Client libraries which set the token endpoint as the
 audience by default, e.g. Spring Security's and Nimbus' `PrivateKeyJWT` given the token endpoint, are configured with
-the issuer instead. An hour lets the libraries which make assertions valid for up to an hour work as they are, e.g. MSAL
-and Authlib. The identity provider allows the clocks to differ by 10 seconds. The `jti` is claimed by the token request
+the issuer instead. An hour fits the lifetimes of the libraries which make assertions valid for up to an hour, e.g.
+MSAL and Authlib, which also set the token endpoint as the audience by default and are configured with the issuer too. The identity provider allows the clocks to differ by 10 seconds. The `jti` is claimed by the token request
 as an id event, as codes are, once the signature is verified and the client is found to be allowed the grant, so an
 assertion used again is refused, also one whose token request was refused later for another reason than the assertion,
 e.g. an `invalid_scope` or `invalid_grant`. One refused as `unauthorized_client` is not used up, in either grant. The
@@ -550,6 +550,9 @@ and a stub upstream provider.
   in the configuration are ignored once they are registered.
 - The `jti`s of client assertions are kept for good, one id event for each token request with a client assertion,
   although an assertion which has expired couldn't be used again. Nothing removes them yet.
+- The time of a refused client assertion may tell which client ids are clients of `private_key_jwt`, as a wrong secret
+  of an imported client tells that it is imported. A minimum time for refusals is
+  [#498](https://github.com/the-backend-project/backend/issues/498).
 - Tokens can't be revoked, which keeps their lifetime short. A code redeemed twice does not revoke the tokens issued
   for it, as [RFC 6749 section 4.1.2](https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2) suggests.
 - Signing users in has no refresh tokens, no session (so `prompt=none` always fails with `login_required`), and no

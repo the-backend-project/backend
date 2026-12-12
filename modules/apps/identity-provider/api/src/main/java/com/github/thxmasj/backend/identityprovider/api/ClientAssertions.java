@@ -21,8 +21,9 @@ final class ClientAssertions {
   static final String Type = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
   /// The longest an assertion may be valid for, from when it is used to when it expires. An assertion can be used once
   /// whatever its lifetime, as its `jti` is claimed for good, so the limit only bounds how long one that is stolen
-  /// before it is used can be used by the thief. An hour lets the client libraries which make assertions of up to an
-  /// hour work as they are, e.g. MSAL with 10 minutes and Authlib with an hour.
+  /// before it is used can be used by the thief. An hour fits the lifetimes of the client libraries which make
+  /// assertions of up to an hour, e.g. MSAL with 10 minutes and Authlib with an hour, which like others are configured
+  /// with the issuer as the audience.
   static final Duration maxLifetime = Duration.ofHours(1);
   /// The difference between the clocks of the client and the identity provider that is accepted
   static final Duration clockSkew = Duration.ofSeconds(10);
