@@ -7,9 +7,8 @@ import java.time.ZonedDateTime;
 import java.util.function.Function;
 
 /// The replies of a transport with no replies to send, e.g. a message broker, which are the outcomes of its messages:
-/// it acknowledges a message whose outcome is accepted or rejected, and receives it again if it failed. The outcomes
-/// are stored as the replies, e.g. with `DataType.json(Outcome.class)`, so a repeated message gets the outcome of the
-/// first one.
+/// the outcomes are stored as the replies, with a data type the transport gives, so a repeated message gets the
+/// outcome of the first one, and the transport acknowledges a message with any outcome.
 ///
 /// @param <F> the refusal of an unauthorized message
 public final class OutcomeReplies<F> implements Replies<Outcome, F> {

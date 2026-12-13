@@ -19,6 +19,7 @@ nav = [
     { "Outboxes" = "outbox.md" },
     { "Transports" = [
       { "HTTP" = "http.md" },
+      { "Kafka" = "kafka.md" },
     ] },
     { "Scaling" = "scaling.md" },
     { "Monitoring" = "monitoring.md" },

@@ -11,9 +11,12 @@ What makes an outbox reliable has nothing to do with how its messages are sent, 
 own, transport-outbox, and sends its messages with a [transport](#transports). A transport has a page of its own, on
 what is particular to it:
 
-| Transport          | Messages              | Replies                     | Module      |
-|--------------------|-----------------------|-----------------------------|-------------|
-| [HTTP](http.md)    | `HttpRequest`         | `HttpResponse`              | http-outbox |
+| Transport         | Messages      | Replies        | Module                                              |
+|-------------------|---------------|----------------|-----------------------------------------------------|
+| [HTTP](http.md)   | `HttpRequest` | `HttpResponse` | http-outbox                                         |
+| [Kafka](kafka.md) | `KafkaRecord` | `KafkaReply`   | kafka-outbox, in [transport-kafka][transport-kafka] |
+
+[transport-kafka]: https://github.com/the-backend-project/transport-kafka
 
 The examples on this page use the HTTP transport, whose builders, of `HttpOutbox`, call the replies responses (see
 [HTTP outboxes](http.md#outboxes)).
@@ -435,8 +438,8 @@ var notifications = AtLeastOnceDispatcher.reactive(
 
 The outbox, `AtLeastOnce` and `AtMostOnce`, is typed on the messages it sends, `M`. It sends them with a
 `Transport<M, W>`, which gives a reply of type `W` to a message, or fails. The HTTP transport sends `HttpRequest`s with
-an `HttpClient` and gives `HttpResponse`s; a transport for a message broker would send records and give the broker's
-acknowledgement. A transport implements:
+an `HttpClient` and gives `HttpResponse`s; [Kafka](kafka.md) sends records and gives the broker's acknowledgement. A
+transport implements:
 
 | Method                   | What it does                                                                                       |
 |--------------------------|----------------------------------------------------------------------------------------------------|
