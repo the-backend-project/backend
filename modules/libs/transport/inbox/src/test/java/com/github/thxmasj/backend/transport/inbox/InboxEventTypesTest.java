@@ -39,7 +39,7 @@ public class InboxEventTypesTest {
 
   @Test
   public void replyEventTypesShareTheOutputDataTypeOfTheReply() {
-    var outputDataType = ReplyEventType.outputDataType(DataType.string());
+    var outputDataType = DataType.tuple(DataType.string(), DataType.eventReference());
 
     assertThat(List.of(
         eventTypes.requestCompleted(),

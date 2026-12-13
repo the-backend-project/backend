@@ -211,8 +211,9 @@ public final class InboxTransitions<M, R, F, T> {
   private Optional<Tuple2<R, EventReference>> firstReply(EventLog log) {
     for (var event : log.effectiveEvents()) {
       ReplyEventType<?, R> replyEventType = replyEventTypes.get(event.type().id());
+      // The first event of the type, which is this one, found by its id, as the event may have another instance of it
       if (replyEventType != null)
-        return Optional.of(log.number(event.eventNumber(), replyEventType));
+        return Optional.of(log.one(replyEventType));
     }
     return Optional.empty();
   }

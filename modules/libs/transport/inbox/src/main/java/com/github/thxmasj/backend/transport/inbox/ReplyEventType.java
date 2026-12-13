@@ -7,8 +7,9 @@ import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import java.util.UUID;
 
 /// An event type an application triggers on an inbox request to complete it, whose output is the reply of the message,
-/// of type `R`, and the reference to the event the message caused, e.g. an HTTP response for HTTP. Its output data type
-/// is the same for every reply event type of a transport, so the reply is found in an event log by it.
+/// of type `R`, and the reference to the event the message caused, e.g. an HTTP response for HTTP. The reply is found in
+/// an event log by its event type, not its output data type, which other events may have too, e.g. the accepted request
+/// when the messages and replies are of the same type.
 ///
 /// @param <I> the data of the event
 /// @param <R> the reply
@@ -23,12 +24,7 @@ public class ReplyEventType<I, R> implements EventType<I, Tuple2<R, EventReferen
     this.name = name;
     this.id = id;
     this.inputDataType = inputDataType;
-    this.outputDataType = outputDataType(replyType);
-  }
-
-  /// The output data type of the reply event types of the replies of the type
-  public static <R> DataType<Tuple2<R, EventReference>> outputDataType(DataType<R> replyType) {
-    return DataType.tuple(replyType, DataType.eventReference());
+    this.outputDataType = DataType.tuple(replyType, DataType.eventReference());
   }
 
   @Override
