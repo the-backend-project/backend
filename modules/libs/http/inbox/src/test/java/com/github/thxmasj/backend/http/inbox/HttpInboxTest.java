@@ -1720,6 +1720,28 @@ public class HttpInboxTest {
     assertThat(EntityType.reachable(HttpInbox.of(List.of(request)).entityTypes())).contains(request, bell, Chime);
   }
 
+  static final EventType<Void, Void> Relayed = EventType.of("Relayed", UUID.fromString("e3a7c9d1-6b24-4f80-9c15-2d8f4a6b3e97"));
+
+  /// The relay sends a request to an inbox request of another inbox, which rings the bell. The response of the bell is
+  /// the other inbox request's, so the relay's request doesn't take it.
+  @Test
+  public void requestOfAnotherInboxIsNotFollowed() {
+    var ring = bellRequest(bell(false)).response(Rang, _ -> new HttpResponse<>(200, "OK")).build("RingRequest", UUID.randomUUID());
+    var relay = EntityType.of("Relay", UUID.randomUUID(), () -> Map.of(
+        Begin, List.of(
+            onEvent(Relayed).to(BellStates.Rung)
+                .trigger(HttpInbox.RequestReceived).with(_ -> new HttpRequest<>(PUT, URI.create("/bell"), Headers.none(), null))
+                .on(ring).identifiedBy(newEntityId())
+                .output()
+        ),
+        BellStates.Rung, List.of()
+    ));
+    var relayRequest = HttpInboxRequest.matching(m -> m.requestLine().matches("PUT /relay")).noContent()
+        .process(Relayed, relay, newEntity())
+        .build("RelayRequest", UUID.randomUUID());
+    assertThat(EntityType.reachable(HttpInbox.of(List.of(relayRequest)).entityTypes())).contains(relayRequest, relay, ring);
+  }
+
   private HttpResponse<byte[]> onOwnedRollback(String messageId, Headers headers) throws IOException {
     return HttpMessageParser.parseResponse(onRequest(inbox.trigger(), new HttpRequest<>(
         DELETE,

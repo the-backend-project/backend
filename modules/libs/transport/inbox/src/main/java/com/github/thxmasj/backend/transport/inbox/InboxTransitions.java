@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
 
@@ -187,13 +188,33 @@ public final class InboxTransitions<M, R, F, T> {
         .orElse(false);
   }
 
-  /// The output data type of the reply event types, by which the reply of a request is found in its event log
-  private DataType<Tuple2<R, EventReference>> replyOutputType() {
-    return eventTypes.requestCompleted().outputDataType();
+  /// The event types the application replies to the request with: those of every inbox request, and those of its own
+  private List<ReplyEventType<?, R>> replyEventTypes() {
+    var replyEventTypes = new ArrayList<ReplyEventType<?, R>>(List.of(
+        eventTypes.requestCompleted(),
+        eventTypes.rollbackRequestCompleted(),
+        eventTypes.invalidRequestCompleted(),
+        eventTypes.failedRequestCompleted()
+    ));
+    request.customReplies().forEach(reply -> replyEventTypes.add(reply.eventType()));
+    return replyEventTypes;
+  }
+
+  /// The first reply of the application to the request, and the event it refers to, found by the event type of the
+  /// reply rather than by its data type, which may be that of other events, e.g. when the messages and replies are of
+  /// the same type
+  private Optional<Tuple2<R, EventReference>> firstReply(EventLog log) {
+    for (var event : log.effectiveEvents()) {
+      for (ReplyEventType<?, R> replyEventType : replyEventTypes()) {
+        if (replyEventType.id().equals(event.type().id()))
+          return Optional.of(log.number(event.eventNumber(), replyEventType));
+      }
+    }
+    return Optional.empty();
   }
 
   private boolean hasReply(EventLog log) {
-    return log.effectiveEvents().stream().anyMatch(e -> replyOutputType().equals(e.type().outputDataType()));
+    return firstReply(log).isPresent();
   }
 
   /// Dispatches the request to the process chosen by its content, of several processes
@@ -249,7 +270,7 @@ public final class InboxTransitions<M, R, F, T> {
                 .output(d -> d.t1().t1()).masked(request.maskMessage()),
             d -> tuple(
                 d.t1().t1().routedRequest().message(),
-                d.t2().idExists().log().one(replyOutputType()).t1()
+                firstReply(d.t2().idExists().log()).orElseThrow().t1()
             )
         )
         .when(d -> d.t2().isIdExists()).then(
@@ -364,7 +385,7 @@ public final class InboxTransitions<M, R, F, T> {
   /// A rollback of a dispatched or completed request rolls back the events the request caused on the application
   private TransitionModel<?, ?> rollbackTransition(State rejectedState) {
     return onEvent(eventTypes.rollbackRequestReceived()).to(RollingBack)
-        .assemble((input, log) -> tuple(Validator.validateRollback(request.rollback().checks(), input).routedRequest(), log.entityId(), log.one(eventTypes.requestAccepted()).t2(), log.one(replyOutputType()).t2()))
+        .assemble((input, log) -> tuple(Validator.validateRollback(request.rollback().checks(), input).routedRequest(), log.entityId(), log.one(eventTypes.requestAccepted()).t2(), firstReply(log).orElseThrow().t2()))
         .trigger(EventsRolledBack).with(d -> new Data(d.t3().eventNumber() - 1, transport.rollbackReason())).on(request.processes().getFirst().entityType()).identifiedBy(d -> entityId(d.t3().entityId()))
         .when(d -> d.t2().isRejected()).then(
             onEvent(eventTypes.requestRejected()).to(rejectedState)

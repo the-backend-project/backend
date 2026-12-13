@@ -189,7 +189,7 @@ public final class InboxRouting<M, R, F> implements EntityType.NotStored {
   private record Given(Event by, EntityTypeGroup on, EventType<?, ?> reply) {}
 
   /// The replies triggered on the inbox request by the transitions taken on the event, and on the events they trigger
-  /// at once, except on the inbox's own entity types
+  /// at once, except on the entity types of an inbox
   private List<Given> repliesGiven(Event start, EntityType request) {
     var given = new ArrayList<Given>();
     var visited = new HashSet<List<UUID>>();
@@ -216,8 +216,11 @@ public final class InboxRouting<M, R, F> implements EntityType.NotStored {
     return given;
   }
 
+  /// Whether the entity type is of an inbox, this one or another: a routing, the message ids, the index or an inbox
+  /// request, whose replies are its own
   private boolean isInboxEntityType(EntityType entityType) {
-    return Group.includes(entityType) ||
+    return entityType instanceof InboxRequest ||
+        Group.includes(entityType) ||
         entityType.equals(MessageIds) ||
         entityType.equals(Index) ||
         requests.stream().anyMatch(request -> request.entityType().equals(entityType));

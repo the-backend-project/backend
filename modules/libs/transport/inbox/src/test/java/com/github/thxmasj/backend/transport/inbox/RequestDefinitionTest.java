@@ -33,7 +33,11 @@ public class RequestDefinitionTest {
   }
 
   private static InboxProcess<String, String, String> process(EntityType entityType) {
-    return new InboxProcess<>(null, ORDER_PLACED, entityType, RoutedRequest::body);
+    return process(null, entityType);
+  }
+
+  private static InboxProcess<String, String, String> process(String description, EntityType entityType) {
+    return new InboxProcess<>(description, ORDER_PLACED, entityType, RoutedRequest::body);
   }
 
   private static Checks<String, String, String> checks(boolean dedupe, boolean authorize, List<Route<String, String>> routes) {
@@ -97,6 +101,20 @@ public class RequestDefinitionTest {
   }
 
   @Test
+  public void contentPredicateIsDescribed() {
+    assertThatThrownBy(() -> definition(ORDERS, checks(false, false, List.of(route(_ -> true), route(null))), List.of(process(ORDERS), process(ORDERS)), null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("A process of the request Orders with a content predicate needs a description of it");
+  }
+
+  @Test
+  public void noDescriptionWithoutContentPredicate() {
+    assertThatThrownBy(() -> definition(ORDERS, checks(false, false, List.of(route(null))), List.of(process("all", ORDERS)), null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("A process of the request Orders without a content predicate can't have a description of one");
+  }
+
+  @Test
   public void notStoredIsNotDeduplicated() {
     EntityType notStored = new EntityType.NotStored() {
       public String name() {return "Health";}
@@ -117,7 +135,7 @@ public class RequestDefinitionTest {
 
   @Test
   public void rollbackNeedsOneEntityType() {
-    assertThatThrownBy(() -> definition(ORDERS, checks(true, false, List.of(route(_ -> true), route(null))), List.of(process(ORDERS), process(INVOICES)), rollback(false)))
+    assertThatThrownBy(() -> definition(ORDERS, checks(true, false, List.of(route(_ -> true), route(null))), List.of(process("all", ORDERS), process(INVOICES)), rollback(false)))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("must have the same entity type");
   }

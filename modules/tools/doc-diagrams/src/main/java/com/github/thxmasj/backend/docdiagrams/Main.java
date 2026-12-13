@@ -22,6 +22,7 @@ import com.github.thxmasj.backend.identityprovider.api.Inbox;
 import com.github.thxmasj.backend.templates.cardpayment.DummyTransitions;
 import com.github.thxmasj.backend.templates.cardpayment.Identifiers;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentState;
+import com.github.thxmasj.backend.transport.inbox.InboxMessageIds;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
@@ -74,7 +75,7 @@ public class Main {
     var withRollback = DocExamples.PlaceOrderWithRollback;
     stateDiagram(name + ".PlaceOrderWithRollback", withRollback, DocExamples.class);
     stateDiagram(name + ".RequestRouting", HttpInbox.of(List.of(withRollback)).requestRouting(), HttpInbox.class);
-    stateDiagram(MessageIds, HttpInbox.class);
+    stateDiagram(MessageIds, InboxMessageIds.class);
     graphviz("http-inbox-rollback.dot", name + ".Rollback");
   }
 

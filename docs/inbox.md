@@ -383,12 +383,14 @@ receive records and reply with nothing the sender sees. A transport gives transp
 | `Replies`                | Creates the reply of each kind: `Accepted`, `Invalid`, `Rejected`, `Failed` and `Unrepeatable`, and the reply of a refusal |
 | `RequestDefinition`      | What an inbox request is made of: its entity type, the matcher of its messages, its checks (content parser, `deduplicateOn`, authorizer and the routes of its processes), its processes, normalizer, replies of its own, rollback and masking |
 | `InboxTransport`         | The event types and replies of the transport, the reason it gives the application when a request is rolled back, e.g. `HTTP request`, and the hint the check of the replies gives when a request doesn't take one, in the terms of the transport's builder |
+| `InboxRequest`           | The interface of the entity type of an inbox request, as `HttpInboxRequest` implements it. The check of the replies stops at an inbox request of any inbox, whose replies are its own |
 
 `InboxTransitions.of(definition, transport)` makes the transitions of an inbox request, and `InboxRouting` the
 `RequestRouting` entity type routing the messages to the inbox requests, which `checkReplies()` checks the replies of
 (see [responses](#responses)). A transport gives its users a builder in its own concepts, as `HttpInboxRequest` does
 with requests and responses, which makes the `RequestDefinition`. `RequestDefinition` refuses a request the transitions can't
-be made of: one without a process, with a process without a content predicate before the last one, not stored but
+be made of: one without a process, with a process without a content predicate before the last one, with a process
+described in diagrams without having a content predicate or the other way round, not stored but
 deduplicated, or with a rollback while it isn't deduplicated, has processes of more than one entity type, or has an
 authorizer without the rollback having one, or the other way round.
 

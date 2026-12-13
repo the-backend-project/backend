@@ -39,7 +39,8 @@ public record RequestDefinition<M, R, F, T>(
 
   /// @throws NullPointerException if a component is null, except the rollback
   /// @throws IllegalArgumentException if the request has no process, a process without a content predicate isn't the
-  ///                                  last one, the routes of the checks aren't one per process, a request which is
+  ///                                  last one, a process has a description exactly when it has no content predicate,
+  ///                                  the routes of the checks aren't one per process, a request which is
   ///                                  not stored is deduplicated, or a rollback is given to a request which isn't
   ///                                  deduplicated, has processes of more than one entity type, or has an authorizer
   ///                                  and a rollback without one or the other way round
@@ -61,6 +62,12 @@ public record RequestDefinition<M, R, F, T>(
     for (int i = 0; i < processes.size() - 1; i++) {
       if (checks.routes().get(i).content() == null)
         throw new IllegalArgumentException("A process of the request " + name + " without a content predicate must be the last one");
+    }
+    for (int i = 0; i < processes.size(); i++) {
+      if ((processes.get(i).description() == null) != (checks.routes().get(i).content() == null))
+        throw new IllegalArgumentException(processes.get(i).description() == null ?
+            "A process of the request " + name + " with a content predicate needs a description of it" :
+            "A process of the request " + name + " without a content predicate can't have a description of one");
     }
     if (entityType instanceof EntityType.NotStored && checks.deduplicateOn() != null)
       throw new IllegalArgumentException("The request " + name + " is not stored, so it can't be deduplicated");

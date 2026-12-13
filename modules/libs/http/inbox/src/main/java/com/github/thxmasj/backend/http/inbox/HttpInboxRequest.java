@@ -18,6 +18,7 @@ import com.github.thxmasj.backend.transport.inbox.Authorization;
 import com.github.thxmasj.backend.transport.inbox.Checks;
 import com.github.thxmasj.backend.transport.inbox.CustomReply;
 import com.github.thxmasj.backend.transport.inbox.InboxProcess;
+import com.github.thxmasj.backend.transport.inbox.InboxRequest;
 import com.github.thxmasj.backend.transport.inbox.InboxRollback;
 import com.github.thxmasj.backend.transport.inbox.InboxTransitions;
 import com.github.thxmasj.backend.transport.inbox.RequestDefinition;
@@ -63,7 +64,7 @@ import java.util.regex.Pattern;
 /// ```
 ///
 /// @param <T> the type of the body of the request
-public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxRequest.NotStored {
+public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInboxRequest.NotStored {
 
   private final String name;
   private final UUID id;
