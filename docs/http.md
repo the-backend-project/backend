@@ -58,6 +58,25 @@ cookies in another number of headers compares equal.
 
 ## Inboxes
 
+### Inbox requests
+
+`HttpInboxRequest.matching(..)` builds the [inbox](inbox.md) requests of HTTP, which receive `HttpRequest<byte[]>`s and
+reply with `HttpResponse<byte[]>`s, and calls the replies responses. Its builder is the inbox's
+`RequestDefinition`, in HTTP's concepts:
+
+| HTTP builder                         | Inbox                                                        |
+|--------------------------------------|--------------------------------------------------------------|
+| `matching`                           | The matcher of the messages                                  |
+| `contentParser`, `deduplicateOn`, `authorizer` | The checks, with a `Refused` of a status code and a challenge as the refusal |
+| `process`, `when`                    | The processes, and the routes of the checks                  |
+| `normalizer`                         | The normalizer                                               |
+| `response`                           | The replies of its own, of a `ResponseEventType`             |
+| `rollback`                           | The rollback, with a matcher and checks of its own           |
+| `masking`                            | The masking of the messages and replies                      |
+| `notStored`                          | An entity type which is not stored                           |
+
+The responses of each kind of reply are in [responses](#responses).
+
 ### The HTTP server
 
 The `HttpServer` receives HTTP requests and passes them to the [inbox](inbox.md), which is created of the inbox
@@ -104,7 +123,7 @@ state machine created with the entity types of the first.
 
 ### Responses
 
-The responses of the inbox are HTTP responses:
+The replies of the inbox are HTTP responses, with the status code of each kind of reply:
 
 | Response                                                         | Status code                      |
 |------------------------------------------------------------------|----------------------------------|
