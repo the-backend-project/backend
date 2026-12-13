@@ -1,45 +1,23 @@
 package com.github.thxmasj.backend.http.inbox;
 
-import com.github.thxmasj.backend.core.*;
+import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EventReference;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import com.github.thxmasj.backend.http.HttpDataType;
-import com.github.thxmasj.backend.http.*;
-import java.util.*;
+import com.github.thxmasj.backend.http.HttpResponse;
+import com.github.thxmasj.backend.transport.inbox.ReplyEventType;
+import java.util.UUID;
 
-public class ResponseEventType<I> implements EventType<I, Tuple2<HttpResponse<byte[]>, EventReference>> {
+/// An event type an application triggers on an HTTP inbox request to respond to it, with the HTTP response as its reply
+///
+/// @param <I> the data of the event
+public class ResponseEventType<I> extends ReplyEventType<I, HttpResponse<byte[]>> {
 
-  private final String name;
-  private final UUID id;
-  private final DataType<I> inputDataType;
-  public static final DataType<Tuple2<HttpResponse<byte[]>, EventReference>> outputDataType = DataType.tuple(
-      HttpDataType.forResponse(),
-      DataType.eventReference()
-  );
+  /// The output data type of every response event type, by which the response of a request is found in its event log
+  public static final DataType<Tuple2<HttpResponse<byte[]>, EventReference>> outputDataType =
+      ReplyEventType.outputDataType(HttpDataType.forResponse());
 
   public ResponseEventType(String name, UUID id, DataType<I> inputDataType) {
-    this.name = name;
-    this.id = id;
-    this.inputDataType = inputDataType;
-  }
-
-  @Override
-  public String name() {
-    return name;
-  }
-
-  @Override
-  public UUID id() {
-    return id;
-  }
-
-  @Override
-  public DataType<I> inputDataType() {
-    return inputDataType;
-  }
-
-  @Override
-  public DataType<Tuple2<HttpResponse<byte[]>, EventReference>> outputDataType() {
-    return outputDataType;
+    super(name, id, inputDataType, HttpDataType.forResponse());
   }
 }

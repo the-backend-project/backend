@@ -68,12 +68,12 @@ The inbox gives every request a correlation id, which the events and transaction
 
 ## Responses
 
-The application responds by triggering an event of a `ResponseEventType` on the inbox request, e.g. `RequestCompleted`,
-`InvalidRequestCompleted` or `FailedRequestCompleted`, or one the inbox request has a `response` for, which the
-transport gives the client, e.g. as an [HTTP status code](http.md#responses). It doesn't know which inbox request
-triggered it, since several can trigger the same event, so it triggers the response on `HttpInbox.Request`, the group
-of all inbox requests, identified by the [session](sessions.md). The state machine takes it to the inbox request of the
-session:
+The application responds by triggering a reply event type on the inbox request: `RequestCompleted`,
+`InvalidRequestCompleted` or `FailedRequestCompleted`, which every inbox has, or a `ResponseEventType` of its own that
+the inbox request has a `response` for. The transport gives the client the reply, e.g. as an
+[HTTP status code](http.md#responses). It doesn't know which inbox request triggered it, since several can trigger the
+same event, so it triggers the response on `HttpInbox.Request`, the group of all inbox requests, identified by the
+[session](sessions.md). The state machine takes it to the inbox request of the session:
 
 ```java
 .trigger(RequestCompleted).with(d -> tuple("Order placed", d)).on(HttpInbox.Request).identifiedBy(entityIdFromSession())

@@ -15,9 +15,9 @@ import com.github.thxmasj.backend.core.Validated;
 import com.github.thxmasj.backend.http.HttpDataType;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
-import com.github.thxmasj.backend.http.inbox.Refused;
 import com.github.thxmasj.backend.transport.inbox.Authorization;
 import com.github.thxmasj.backend.transport.inbox.MessageId;
+import com.github.thxmasj.backend.transport.inbox.ReplyEventType;
 import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
 import java.util.List;
 import java.util.UUID;
@@ -36,8 +36,9 @@ import java.util.function.Function;
 /// ```
 public interface HttpInbox {
 
-  /// Any inbox request, which an application responds to by triggering a [ResponseEventType] such as
-  /// [#RequestCompleted] on it, identified by the session, without knowing which inbox request it is:
+  /// Any inbox request, which an application responds to by triggering a reply event type, such as
+  /// [#RequestCompleted] or a [ResponseEventType] of its own, on it, identified by the session, without knowing which
+  /// inbox request it is:
   ///
   /// ```java
   /// .trigger(RequestCompleted).with(d -> tuple("Done", d)).on(HttpInbox.Request).identifiedBy(entityIdFromSession())
@@ -48,94 +49,25 @@ public interface HttpInbox {
       entityType -> entityType instanceof HttpInboxRequest<?>
   );
 
-  EventType<HttpRequest<byte[]>, Void> RequestReceived = EventType.of(
-      "Request received",
-      UUID.fromString("e55c0077-eddd-4840-b880-2bf0ace4468a"),
-      HttpDataType.forRequest(),
-      DataType.none()
-  );
+  EventType<HttpRequest<byte[]>, Void> RequestReceived = HttpInboxEventTypes.INSTANCE.requestReceived();
 
   /// The request is routed to the inbox request matching it
-  EventType<HttpRequest<byte[]>, HttpRequest<byte[]>> RequestRouted = EventType.of(
-      "Request routed",
-      UUID.fromString("5b0d7e3c-2a6f-4f81-9c4e-7d1a8b2e6f39"),
-      HttpDataType.forRequest()
-  );
-  EventType<HttpRequest<byte[]>, Void> RollbackRequestReceived = EventType.of(
-      "Rollback request received",
-      UUID.fromString("c2e94f17-6b3a-4d58-a0e1-3f7c5b9d2a84"),
-      HttpDataType.forRequest(),
-      DataType.none()
-  );
+  EventType<HttpRequest<byte[]>, HttpRequest<byte[]>> RequestRouted = HttpInboxEventTypes.INSTANCE.requestRouted();
+  EventType<HttpRequest<byte[]>, Void> RollbackRequestReceived = HttpInboxEventTypes.INSTANCE.rollbackRequestReceived();
   /// A valid request of an inbox request with `deduplicateOn`, whose message id is claimed before it is dispatched. It
   /// is never stored, as one of the outcomes of the claim always is.
-  EventType<RoutedRequest<HttpRequest<byte[]>, ?>, Void> RequestValidated = EventType.of(
-      "Request validated",
-      UUID.fromString("d4f5f8e7-ab7a-4f20-ac7a-dda94d790c1f"),
-      DataType.unknown(),
-      DataType.none()
-  );
-  EventType<RoutedRequest<HttpRequest<byte[]>, ?>, Void> RequestDispatched = EventType.of(
-      "Request dispatched",
-      UUID.fromString("8a6c2d4f-1e3b-4a97-b5d8-0c9e7f2a1b63"),
-      DataType.unknown(),
-      DataType.none()
-  );
-  EventType<Tuple3<String, UUID, HttpRequest<byte[]>>, HttpRequest<byte[]>> RequestRejected = EventType.of(
-      "Request rejected",
-      UUID.fromString("46106429-3c44-45cd-be04-5eb341c8f381"),
-      DataType.tuple(DataType.string(), DataType.json(UUID.class), HttpDataType.forRequest()),
-      HttpDataType.forRequest()
-  );
-  EventType<Tuple2<HttpRequest<byte[]>, HttpResponse<byte[]>>, HttpRequest<byte[]>> DuplicateRequestRejected = EventType.of(
-      "Duplicate request rejected",
-      UUID.fromString("304f5036-4ae6-406a-9512-f217e34e542b"),
-      DataType.tuple(HttpDataType.forRequest(), HttpDataType.forResponse()),
-      HttpDataType.forRequest()
-  );
-  EventType<Tuple2<RoutedRequest<HttpRequest<byte[]>, ?>, EventReference>, Tuple2<HttpRequest<byte[]>, EventReference>> RequestAccepted = EventType.of(
-      "Request accepted",
-      UUID.fromString("9615c3fb-4f15-47f5-b5d3-6149a6164d70"),
-      DataType.unknown(),
-      DataType.tuple(HttpDataType.forRequest(), DataType.eventReference())
-  );
-  EventType<Tuple3<String, RoutedRequest<HttpRequest<byte[]>, ?>, EventReference>, HttpRequest<byte[]>> RollbackRequestAccepted = EventType.of(
-      "Rollback request accepted",
-      UUID.fromString("abd02d03-8bdc-4bea-9135-214f31489965"),
-      DataType.unknown(),
-      HttpDataType.forRequest()
-  );
-  ResponseEventType<Tuple2<String, EventReference>> RequestCompleted = new ResponseEventType<>(
-      "Request completed",
-      UUID.fromString("fa608cc7-9a2b-42ec-ab83-5207ab3978a0"),
-      DataType.tuple(DataType.string(), DataType.eventReference())
-  );
-  ResponseEventType<Tuple2<String, EventReference>> RollbackRequestCompleted = new ResponseEventType<>(
-      "Rollback request completed",
-      UUID.fromString("57fd7951-b922-42ff-99ed-6752f1d23024"),
-      DataType.tuple(DataType.string(), DataType.eventReference())
-  );
-  EventType<HttpResponse<byte[]>, HttpResponse<byte[]>> DuplicatedRequestCompleted = EventType.of(
-      "Duplicated request completed",
-      UUID.fromString("c448eb33-b5de-4201-9d58-55b9767727b6"),
-      HttpDataType.forResponse()
-  );
-  ResponseEventType<Tuple2<String, EventReference>> InvalidRequestCompleted = new ResponseEventType<>(
-      "Invalid request completed",
-      UUID.fromString("6bc64696-3b9e-4897-b9d0-de3abf567685"),
-      DataType.tuple(DataType.string(), DataType.eventReference())
-  );
-  ResponseEventType<Tuple2<String, EventReference>> FailedRequestCompleted = new ResponseEventType<>(
-      "Failed request completed",
-      UUID.fromString("4ea0817f-c153-4fbb-a09a-ffcd5e8d6960"),
-      DataType.tuple(DataType.string(), DataType.eventReference())
-  );
-  EventType<HttpResponse<byte[]>, HttpResponse<byte[]>> RejectedRequestCompleted = EventType.of(
-      "Rejected request completed",
-      UUID.fromString("887a0173-1847-4e5d-b529-3c25e1f8a5d1"),
-      HttpDataType.forResponse(),
-      HttpDataType.forResponse()
-  );
+  EventType<RoutedRequest<HttpRequest<byte[]>, ?>, Void> RequestValidated = HttpInboxEventTypes.INSTANCE.requestValidated();
+  EventType<RoutedRequest<HttpRequest<byte[]>, ?>, Void> RequestDispatched = HttpInboxEventTypes.INSTANCE.requestDispatched();
+  EventType<Tuple3<String, UUID, HttpRequest<byte[]>>, HttpRequest<byte[]>> RequestRejected = HttpInboxEventTypes.INSTANCE.requestRejected();
+  EventType<Tuple2<HttpRequest<byte[]>, HttpResponse<byte[]>>, HttpRequest<byte[]>> DuplicateRequestRejected = HttpInboxEventTypes.INSTANCE.duplicateRequestRejected();
+  EventType<Tuple2<RoutedRequest<HttpRequest<byte[]>, ?>, EventReference>, Tuple2<HttpRequest<byte[]>, EventReference>> RequestAccepted = HttpInboxEventTypes.INSTANCE.requestAccepted();
+  EventType<Tuple3<String, RoutedRequest<HttpRequest<byte[]>, ?>, EventReference>, HttpRequest<byte[]>> RollbackRequestAccepted = HttpInboxEventTypes.INSTANCE.rollbackRequestAccepted();
+  ReplyEventType<Tuple2<String, EventReference>, HttpResponse<byte[]>> RequestCompleted = HttpInboxEventTypes.INSTANCE.requestCompleted();
+  ReplyEventType<Tuple2<String, EventReference>, HttpResponse<byte[]>> RollbackRequestCompleted = HttpInboxEventTypes.INSTANCE.rollbackRequestCompleted();
+  EventType<HttpResponse<byte[]>, HttpResponse<byte[]>> DuplicatedRequestCompleted = HttpInboxEventTypes.INSTANCE.duplicatedRequestCompleted();
+  ReplyEventType<Tuple2<String, EventReference>, HttpResponse<byte[]>> InvalidRequestCompleted = HttpInboxEventTypes.INSTANCE.invalidRequestCompleted();
+  ReplyEventType<Tuple2<String, EventReference>, HttpResponse<byte[]>> FailedRequestCompleted = HttpInboxEventTypes.INSTANCE.failedRequestCompleted();
+  EventType<HttpResponse<byte[]>, HttpResponse<byte[]>> RejectedRequestCompleted = HttpInboxEventTypes.INSTANCE.rejectedRequestCompleted();
   EventType<String, Void> RequestRejectedAsUnroutable = EventType.of(
       "Request rejected as unroutable",
       UUID.fromString("9b6a57f8-8d3b-46b4-aeef-d8864f19fe13"),
@@ -143,18 +75,8 @@ public interface HttpInbox {
       DataType.none()
   );
   /// The request's body, message id or entity id is invalid
-  EventType<String, HttpResponse<byte[]>> RequestRejectedAsInvalid = EventType.of(
-      "Request rejected as invalid",
-      UUID.fromString("e7a1c94b-3d2f-4b86-9f05-2a8d6c1e7b40"),
-      DataType.string(),
-      HttpDataType.forResponse()
-  );
-  EventType<Refused, HttpResponse<byte[]>> RequestRejectedAsUnauthorized = EventType.of(
-      "Request rejected as unauthorized",
-      UUID.fromString("3a204b0b-2740-4b61-bdfa-4149c819be04"),
-      DataType.json(Refused.class),
-      HttpDataType.forResponse()
-  );
+  EventType<String, HttpResponse<byte[]>> RequestRejectedAsInvalid = HttpInboxEventTypes.INSTANCE.requestRejectedAsInvalid();
+  EventType<Refused, HttpResponse<byte[]>> RequestRejectedAsUnauthorized = HttpInboxEventTypes.INSTANCE.requestRejectedAsUnauthorized();
   EventType<HttpResponse<byte[]>, HttpResponse<byte[]>> ResponseCreated = EventType.of(
       "Response created",
       UUID.fromString("2387a6a5-a483-428d-839f-26b5fe485247"),
