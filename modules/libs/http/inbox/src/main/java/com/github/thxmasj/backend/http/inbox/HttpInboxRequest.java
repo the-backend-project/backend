@@ -4,8 +4,8 @@ import static com.github.thxmasj.backend.core.Validated.invalid;
 import static com.github.thxmasj.backend.core.Validated.valid;
 import static com.github.thxmasj.backend.core.internal.EventTypes.eventTypesFor;
 
-import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EntitySelector;
+import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.TransitionModel;
@@ -14,7 +14,16 @@ import com.github.thxmasj.backend.core.Validated;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.Masking;
-import com.github.thxmasj.backend.http.inbox.HttpInbox.RoutedRequest;
+import com.github.thxmasj.backend.transport.inbox.Authorization;
+import com.github.thxmasj.backend.transport.inbox.Checks;
+import com.github.thxmasj.backend.transport.inbox.CustomReply;
+import com.github.thxmasj.backend.transport.inbox.InboxProcess;
+import com.github.thxmasj.backend.transport.inbox.InboxRequest;
+import com.github.thxmasj.backend.transport.inbox.InboxRollback;
+import com.github.thxmasj.backend.transport.inbox.InboxTransitions;
+import com.github.thxmasj.backend.transport.inbox.RequestDefinition;
+import com.github.thxmasj.backend.transport.inbox.Route;
+import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -55,50 +64,64 @@ import java.util.regex.Pattern;
 /// ```
 ///
 /// @param <T> the type of the body of the request
-public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxRequest.NotStored {
+public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInboxRequest.NotStored {
 
   private final String name;
   private final UUID id;
   private final Predicate<HttpRequest<byte[]>> matcher;
-  private final Function<HttpRequest<byte[]>, Validated<T>> contentParser;
-  private final BiFunction<HttpRequest<byte[]>, T, Validated<String>> deduplicateOn;
-  private final BiFunction<HttpRequest<byte[]>, T, Authorization> authorizer;
-  private final List<Process<T, ?>> processes;
-  private final Function<HttpRequest<byte[]>, HttpRequest<byte[]>> normalizer;
-  private final List<Response<?>> responses;
   private final Rollback<?> rollback;
   private final Masking masking;
+  private final RequestDefinition<HttpRequest<byte[]>, HttpResponse<byte[]>, Refused, T> definition;
   private final Map<State, List<TransitionModel<?, ?>>> transitions;
 
   private HttpInboxRequest(Steps<T, ?> builder, String name, UUID id) {
     this.name = Objects.requireNonNull(name);
     this.id = Objects.requireNonNull(id);
     this.matcher = builder.matcher;
-    this.contentParser = builder.contentParser;
-    this.deduplicateOn = builder.deduplicateOn;
-    this.authorizer = builder.authorizer;
-    this.processes = List.copyOf(builder.processes);
-    if (processes.isEmpty())
-      throw new IllegalArgumentException("The process of the request " + name + " is missing");
-    for (int i = 0; i < processes.size() - 1; i++) {
-      if (processes.get(i).content() == null)
-        throw new IllegalArgumentException("A process of the request " + name + " without a content predicate must be the last one");
-    }
-    this.normalizer = builder.normalizer;
-    this.responses = List.copyOf(builder.responses);
     this.rollback = builder.rollback;
-    if (rollback != null && (rollback.authorizer() == null) != (authorizer == null))
-      throw new IllegalArgumentException(authorizer != null ?
-          "The rollback of the request " + name + " needs an authorizer, as the message id of a request is the authorized subject's" :
-          "The rollback of the request " + name + " can't have an authorizer, as the request has none to give its message id a subject");
-    if (rollback != null && processes.stream().map(Process::entityType).distinct().count() > 1)
-      throw new IllegalArgumentException("The processes of the request " + name + ", which can be rolled back, must have the same entity type");
     this.masking = Masking.CREDENTIALS.and(builder.masking);
+    var deduplicateOn = builder.deduplicateOn;
+    List<Process<T, ?>> processes = List.copyOf(builder.processes);
     if (deduplicateOn != null && masking.wholeResponseBody())
       throw new IllegalArgumentException("The request " + name + " masks the body of its response, so it can't be deduplicated, as a retry gets the response of the first request as stored");
     if (deduplicateOn != null && masking.masksMoreOfRequestsThan(Masking.CREDENTIALS))
       throw new IllegalArgumentException("The request " + name + " masks more of its requests than their credentials, so it can't be deduplicated, as a request differing from the first one in what is masked couldn't be told from a retry");
-    this.transitions = TransitionModels.requestTransitions(this);
+    var checks = new Checks<>(
+        builder.contentParser,
+        deduplicateOn,
+        builder.authorizer,
+        processes.stream().map(p -> new Route<HttpRequest<byte[]>, T>(p.content() == null ? null : p.content().predicate(), p.selector())).toList()
+    );
+    this.definition = new RequestDefinition<>(
+        this,
+        matcher,
+        checks,
+        processes.stream().<InboxProcess<HttpRequest<byte[]>, T, ?>>map(HttpInboxRequest::inboxProcess).toList(),
+        builder.normalizer::apply,
+        builder.responses.stream().<CustomReply<?, HttpResponse<byte[]>>>map(HttpInboxRequest::customReply).toList(),
+        rollback != null ? inboxRollback(rollback) : null,
+        masking::mask,
+        masking::mask,
+        masking::appliesTo
+    );
+    this.transitions = InboxTransitions.of(definition, HttpInboxEventTypes.TRANSPORT);
+  }
+
+  private static <T, U> InboxProcess<HttpRequest<byte[]>, T, U> inboxProcess(Process<T, U> process) {
+    return new InboxProcess<>(
+        process.content() != null ? process.content().description() : null,
+        process.eventType(),
+        process.entityType(),
+        process.input()
+    );
+  }
+
+  private static <I> CustomReply<I, HttpResponse<byte[]>> customReply(Response<I> response) {
+    return new CustomReply<>(response.eventType(), response.messageCreator());
+  }
+
+  private static <R> InboxRollback<HttpRequest<byte[]>, Refused> inboxRollback(Rollback<R> rollback) {
+    return new InboxRollback<>(rollback.matcher(), rollback.checks(), rollback.normalizer()::apply);
   }
 
   /// Starts building an inbox request taking the requests the matcher matches, e.g. by their method and path
@@ -159,19 +182,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     return rollback != null && rollback.matcher().test(request);
   }
 
-  Function<HttpRequest<byte[]>, Validated<T>> contentParser() {return contentParser;}
-
-  BiFunction<HttpRequest<byte[]>, T, Validated<String>> deduplicateOn() {return deduplicateOn;}
-
-  BiFunction<HttpRequest<byte[]>, T, Authorization> authorizer() {return authorizer;}
-
-  List<Process<T, ?>> processes() {return processes;}
-
-  Function<HttpRequest<byte[]>, HttpRequest<byte[]>> normalizer() {return normalizer;}
-
-  List<Response<?>> responses() {return responses;}
-
-  Rollback<?> rollback() {return rollback;}
+  RequestDefinition<HttpRequest<byte[]>, HttpResponse<byte[]>, Refused, T> definition() {return definition;}
 
   /// A predicate on the parsed body of a request, choosing the process of the request
   ///
@@ -203,7 +214,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
       Content<T> content,
       EventType<U, ?> eventType,
       EntityType entityType,
-      Function<RoutedRequest<T>, U> input,
+      Function<RoutedRequest<HttpRequest<byte[]>, T>, U> input,
       BiFunction<HttpRequest<byte[]>, T, ? extends Validated<? extends EntitySelector>> selector
   ) {}
 
@@ -239,7 +250,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     private final Predicate<HttpRequest<byte[]>> matcher;
     private final Function<HttpRequest<byte[]>, Validated<R>> contentParser;
     private final BiFunction<HttpRequest<byte[]>, R, Validated<String>> deduplicateOn;
-    private final BiFunction<HttpRequest<byte[]>, R, Authorization> authorizer;
+    private final BiFunction<HttpRequest<byte[]>, R, Authorization<Refused>> authorizer;
     private final Function<HttpRequest<byte[]>, HttpRequest<byte[]>> normalizer;
 
     private Rollback(Builder<R> builder) {
@@ -257,11 +268,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
 
     Predicate<HttpRequest<byte[]>> matcher() {return matcher;}
 
-    Function<HttpRequest<byte[]>, Validated<R>> contentParser() {return contentParser;}
-
-    BiFunction<HttpRequest<byte[]>, R, Validated<String>> deduplicateOn() {return deduplicateOn;}
-
-    BiFunction<HttpRequest<byte[]>, R, Authorization> authorizer() {return authorizer;}
+    Checks<HttpRequest<byte[]>, R, Refused> checks() {return new Checks<>(contentParser, deduplicateOn, authorizer, null);}
 
     Function<HttpRequest<byte[]>, HttpRequest<byte[]>> normalizer() {return normalizer;}
 
@@ -313,7 +320,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
       private final Predicate<HttpRequest<byte[]>> matcher;
       private final Function<HttpRequest<byte[]>, Validated<R>> contentParser;
       private final BiFunction<HttpRequest<byte[]>, R, Validated<String>> deduplicateOn;
-      private BiFunction<HttpRequest<byte[]>, R, Authorization> authorizer;
+      private BiFunction<HttpRequest<byte[]>, R, Authorization<Refused>> authorizer;
       private Function<HttpRequest<byte[]>, HttpRequest<byte[]>> normalizer = Function.identity();
 
       private Builder(
@@ -329,7 +336,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
       /// Authorizes a rollback, which rolls back the request with the message id the same subject sent. The rollback
       /// has an authorizer of its own, as its content is not the request's. A request with an authorizer needs a
       /// rollback with one, and a request without one a rollback without one.
-      public Builder<R> authorizer(BiFunction<HttpRequest<byte[]>, R, Authorization> authorizer) {
+      public Builder<R> authorizer(BiFunction<HttpRequest<byte[]>, R, Authorization<Refused>> authorizer) {
         this.authorizer = Objects.requireNonNull(authorizer);
         return this;
       }
@@ -387,7 +394,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     private final Predicate<HttpRequest<byte[]>> matcher;
     private final Function<HttpRequest<byte[]>, Validated<T>> contentParser;
     private BiFunction<HttpRequest<byte[]>, T, Validated<String>> deduplicateOn;
-    private BiFunction<HttpRequest<byte[]>, T, Authorization> authorizer;
+    private BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> authorizer;
     private final List<Process<T, ?>> processes = new ArrayList<>();
     private Function<HttpRequest<byte[]>, HttpRequest<byte[]>> normalizer = Function.identity();
     private final List<Response<?>> responses = new ArrayList<>();
@@ -417,8 +424,8 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     }
 
     /// Authorizes a request, e.g. with [HttpInbox#bearerToken(AccessTokenVerifier, String...)]. A refused request is
-    /// answered as the [Authorization.Refused] says.
-    public B authorizer(BiFunction<HttpRequest<byte[]>, T, Authorization> authorizer) {
+    /// answered as its [Refused] says, with the status code, challenge and reason.
+    public B authorizer(BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> authorizer) {
       this.authorizer = authorizer;
       return self();
     }
@@ -434,7 +441,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     public <U> B process(
         EventType<U, ?> eventType,
         EntityType entityType,
-        Function<RoutedRequest<T>, U> input,
+        Function<RoutedRequest<HttpRequest<byte[]>, T>, U> input,
         BiFunction<HttpRequest<byte[]>, T, ? extends Validated<? extends EntitySelector>> selector
     ) {
       return addProcess(null, eventType, entityType, input, selector);
@@ -455,7 +462,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
         Content<T> content,
         EventType<U, ?> eventType,
         EntityType entityType,
-        Function<RoutedRequest<T>, U> input,
+        Function<RoutedRequest<HttpRequest<byte[]>, T>, U> input,
         BiFunction<HttpRequest<byte[]>, T, ? extends Validated<? extends EntitySelector>> selector
     ) {
       return addProcess(Objects.requireNonNull(content), eventType, entityType, input, selector);
@@ -498,7 +505,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
         Content<T> content,
         EventType<U, ?> eventType,
         EntityType entityType,
-        Function<RoutedRequest<T>, U> input,
+        Function<RoutedRequest<HttpRequest<byte[]>, T>, U> input,
         BiFunction<HttpRequest<byte[]>, T, ? extends Validated<? extends EntitySelector>> selector
     ) {
       processes.add(new Process<>(

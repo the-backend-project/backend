@@ -8,7 +8,7 @@ An outbox delivers its requests either at least once (`AtLeastOnce`) or at most 
 depends on what the receiver can tolerate: a duplicate, or not knowing whether the request arrived.
 
 What makes an outbox reliable has nothing to do with how its messages are sent, so the outbox is in a module of its
-own, messaging-outbox, and sends its messages with a [transport](#transports). A transport has a page of its own, on
+own, transport-outbox, and sends its messages with a [transport](#transports). A transport has a page of its own, on
 what is particular to it:
 
 | Transport          | Messages              | Replies                     | Module      |
@@ -42,7 +42,7 @@ change causing it, and sending it afterwards. The state machine does this for ev
    scheduled, as the instance is overloaded or shutting down, `TimeoutExpired` if no reply came in time, as the
    transport timed out or the inflight timeout passed, which cancels the send, `SendFailed` if the send failed
    otherwise, e.g. as the transport threw an exception, or a failure of the transport's own, e.g. `ConnectionFailed`
-   of HTTP if the connection couldn't be made. The failures of every outbox are in `EventTypes` of messaging-outbox,
+   of HTTP if the connection couldn't be made. The failures of every outbox are in `EventTypes` of transport-outbox,
    and those of a transport on its page. The outbox request moves on by its inflight timeout at the latest. The
    delayed `TimeoutExpired` is for an instance which stops before the action gives its outcome: whichever is stored
    first wins, and the other is dropped. A request whose inflight timeout had passed when its transaction was
@@ -328,7 +328,7 @@ The diagram generated from it:
 ## Dispatching a request
 
 An outbox request doesn't create its messages, so it can be used by any process. A dispatcher pairs it with the
-creator of its message, from data of the transition dispatching it. The dispatchers are of messaging-outbox, so they
+creator of its message, from data of the transition dispatching it. The dispatchers are of transport-outbox, so they
 are the same for every transport:
 
 | Dispatcher                                | Outbox                    | Input of the request                |
@@ -389,6 +389,24 @@ an outbox by `OutboxRequest.dispatchedBy(processId)`, and wait for all the reque
 batch to complete by a conditional trigger on `OutboxRequest.requestAccepted()`, which is the same event type for
 every outbox.
 
+## Reading what a request sent and received
+
+The outbox request reads its own event log, so that a test checks what it did without knowing which events it stores. A test finds the log of a request of a process, e.g. with `TestApi`'s
+`entitiesByIndex(OutboxRequest.ProcessReferenced, processId)` (see [Testing](testing.md)), and asks the request:
+
+| Method                                  | Of            | What it gives                                                                         |
+|-----------------------------------------|---------------|---------------------------------------------------------------------------------------|
+| `message(log)`                          | Every request | The message, as it was dispatched                                                     |
+| `reply(log)`                            | Every request | The last reply stored, as stored: the valid reply of a request accepted or rejected, or the reply itself if it wasn't valid. Empty while none is stored, e.g. in flight, also again after a redispatch, when a transient rejection is followed by a retry, or when the attempts ran out, as the reply leading there isn't stored |
+| `attempts(log)`                         | `AtLeastOnce` | The number of the attempt: the first attempt and the retries scheduled, which decide whether another attempt is available. A redispatch on demand doesn't count |
+| `redispatchedMessage(log)`              | `AtLeastOnce` | The message sent again by the last redispatch, by a retry or on demand                |
+| `redispatchScheduled(log)`              | `AtLeastOnce` | Whether a retry is scheduled                                                          |
+
+When a scheduled retry is due isn't in the event log, but in the delayed trigger of the request, which
+`TestApi.delayedTrigger(entityId)` gives, with its `deadline`. The reply is typed `Optional<?>`, as the valid replies
+and the replies of a transport are of different types; a transport gives its users a typed one, as
+[HTTP](http.md#outboxes) does with `HttpOutbox.response(request, log)`.
+
 ## Ordering
 
 An outbox doesn't keep the order of the messages of a process. Each request is an entity of its own, sent once its
@@ -434,6 +452,6 @@ failure, e.g. a broker refusing a record as too large, is a reply, which the pre
 
 A transport gives its users a builder in its own concepts, as `HttpOutbox.atLeastOnce()` does with status codes, which
 builds the outbox with `AtLeastOnceBuilder.of(transport, messageType, replyType, validReplyType)` or
-`AtMostOnceBuilder.of(..)` of messaging-outbox. The builder is given the data types the messages and replies are stored
+`AtMostOnceBuilder.of(..)` of transport-outbox. The builder is given the data types the messages and replies are stored
 with, a `replyParser` making a valid reply of a reply, or telling why it isn't valid, the predicates on the replies,
 such as `isAccepted`, and the settings and callbacks named on this page.

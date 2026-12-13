@@ -58,6 +58,25 @@ cookies in another number of headers compares equal.
 
 ## Inboxes
 
+### Inbox requests
+
+`HttpInboxRequest.matching(..)` builds the [inbox](inbox.md) requests of HTTP, which receive `HttpRequest<byte[]>`s and
+reply with `HttpResponse<byte[]>`s, and calls the replies responses. Its builder is the inbox's
+`RequestDefinition`, in HTTP's concepts:
+
+| HTTP builder                         | Inbox                                                        |
+|--------------------------------------|--------------------------------------------------------------|
+| `matching`                           | The matcher of the messages                                  |
+| `contentParser`, `deduplicateOn`, `authorizer` | The checks, with a `Refused` of a status code and a challenge as the refusal |
+| `process`, `when`                    | The processes, and the routes of the checks                  |
+| `normalizer`                         | The normalizer                                               |
+| `response`                           | The replies of its own, of a `ResponseEventType`             |
+| `rollback`                           | The rollback, with a matcher and checks of its own           |
+| `masking`                            | The masking of the messages and replies                      |
+| `notStored`                          | An entity type which is not stored                           |
+
+The responses of each kind of reply are in [responses](#responses).
+
 ### The HTTP server
 
 The `HttpServer` receives HTTP requests and passes them to the [inbox](inbox.md), which is created of the inbox
@@ -104,7 +123,7 @@ state machine created with the entity types of the first.
 
 ### Responses
 
-The responses of the inbox are HTTP responses:
+The replies of the inbox are HTTP responses, with the status code of each kind of reply:
 
 | Response                                                         | Status code                      |
 |------------------------------------------------------------------|----------------------------------|
@@ -167,8 +186,8 @@ with the claims `sub` and `client_id`. A refused request is answered as
 challenge `Bearer` without a bearer token, 401 and the error `invalid_token` with a token that is invalid or expired,
 403 and the error `insufficient_scope` with a token lacking a scope, and 400 and the error `invalid_request` with
 several `Authorization` headers, as a proxy in front may have checked another one than the first. An authorizer
-returns an `Authorization`, either `Authorized` with the subject or `Refused` with the status code, challenge and reason
-of the response; `Authorization.refused(reason)` refuses with 400.
+returns an `Authorization<Refused>`, either authorized with the subject, as `Authorizations.authorized(subject)`, or refused
+with a `Refused` giving the status code, challenge and reason of the response; `Authorizations.refused(reason)` refuses with 400.
 
 `HttpInbox.bearerToken(verify, realm, subject, scopes...)` does the same with a function verifying the token, e.g. with
 the keys of an issuer the application is itself, a realm for the challenge, and the subject the request is authorized
@@ -262,6 +281,11 @@ into the bytes sent, an `HttpRequest<byte[]>`, and the callbacks get the respons
 
 The [AtLeastOnce example](outbox.md#example) and the [AtMostOnce example](outbox.md#example_1) of the outbox are HTTP
 outboxes.
+
+What a request [sent and received](outbox.md#reading-what-a-request-sent-and-received) is read in HTTP's concepts with
+`HttpOutbox.response(request, log)`, the last response stored as an `HttpResponse`, with the payload the content parser
+made of it, or with the body as bytes if it wasn't valid, and `HttpOutbox.requestPayloadType(request)`, the
+`requestPayloadType` the request was built with, e.g. to tell apart the requests of a process by what they carry.
 
 ### Failures
 

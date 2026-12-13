@@ -2,6 +2,7 @@ package com.github.thxmasj.backend.http;
 
 import com.github.thxmasj.backend.core.DataType;
 import java.util.Objects;
+import java.util.Optional;
 
 public class HttpDataType {
 
@@ -29,6 +30,12 @@ public class HttpDataType {
 
   public static <T> DataType<HttpRequest<T>> forRequest(DataType<T> payloadType) {
     return new RequestDataType<>(payloadType);
+  }
+
+  /// The data type of the payloads of a data type of HTTP requests made by [#forRequest(DataType)], or empty for any
+  /// other data type, e.g. [#forRequest()]
+  public static Optional<DataType<?>> requestPayloadType(DataType<?> requestType) {
+    return requestType instanceof RequestDataType<?> r ? Optional.of(r.payloadType) : Optional.empty();
   }
 
   /// The data type of HTTP responses with their bodies as bytes. It has no state, so every call gives the same

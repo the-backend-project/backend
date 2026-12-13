@@ -1,11 +1,18 @@
 package com.github.thxmasj.backend.http.inbox;
 
+import static com.github.thxmasj.backend.transport.inbox.InboxIndex.Index;
+import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.MessageIds;
+
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventTrigger;
 import com.github.thxmasj.backend.core.internal.Memoized;
 import com.github.thxmasj.backend.http.HttpRequest;
+import com.github.thxmasj.backend.http.HttpResponse;
+import com.github.thxmasj.backend.transport.inbox.InboxRouting;
+import com.github.thxmasj.backend.transport.inbox.RequestDefinition;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 /// The entity types of an inbox. The responses of the requests are checked when the entity types are first asked
@@ -13,14 +20,19 @@ import java.util.concurrent.ThreadLocalRandom;
 /// inbox may be a constant declared before the entity types of the application and what their transitions refer to.
 final class InboxEntityTypes implements HttpInbox {
 
-  private final EntityType requestRouting;
+  private final InboxRouting<HttpRequest<byte[]>, HttpResponse<byte[]>, Refused> requestRouting;
   private final List<HttpInboxRequest<?>> requests;
   private final Memoized<List<EntityType>> entityTypes;
   private final String correlationIdHeader;
   private final EventTrigger.Immediate<HttpRequest<byte[]>, HttpRequest<byte[]>, ?> trigger;
 
   private InboxEntityTypes(List<HttpInboxRequest<?>> requests) {
-    this.requestRouting = new RequestRoutingType(requests);
+    this.requestRouting = new InboxRouting<>(
+        "RequestRouting",
+        UUID.fromString("20755705-fc81-4228-a1a7-5e13d6e3c153"),
+        requests.stream().<RequestDefinition<HttpRequest<byte[]>, HttpResponse<byte[]>, Refused, ?>>map(HttpInboxRequest::definition).toList(),
+        HttpInboxEventTypes.TRANSPORT
+    );
     this.requests = List.copyOf(requests);
     this.entityTypes = new Memoized<>(this::checkedEntityTypes, "entity types of the inbox");
     this.correlationIdHeader = "X-Correlation-Id";
@@ -83,7 +95,7 @@ final class InboxEntityTypes implements HttpInbox {
   }
 
   private List<EntityType> checkedEntityTypes() {
-    TransitionModels.checkResponses(requests);
+    requestRouting.checkReplies();
     var entityTypes = new ArrayList<EntityType>();
     entityTypes.add(requestRouting);
     entityTypes.addAll(requests);

@@ -4,7 +4,7 @@ import com.github.thxmasj.backend.core.EventType;
 import java.util.UUID;
 
 /// The event types of the failures of an HTTP request, besides those every outbox has (see
-/// `com.github.thxmasj.backend.messaging.outbox.EventTypes`)
+/// `com.github.thxmasj.backend.transport.outbox.EventTypes`)
 public interface HttpEventTypes {
 
   /// No connection could be made, so the request wasn't sent

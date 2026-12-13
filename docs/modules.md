@@ -24,9 +24,10 @@ What the modules contain, with the pages that describe them:
 | core                                                                  | The state machine, the builder of transition models, and the interface of the databases        |
 | [http](http.md#messages)                                              | HTTP messages and their data types, shared by http-inbox and http-outbox                       |
 | [database-mssql, database-pgsql-*](databases.md)                      | The SQL of a database and the driver it is reached through, one module per database and driver |
-| [http-inbox](inbox.md)                                                | Inboxes: entity types receiving HTTP requests and routing them to the entities of an application, and the HTTP server receiving them |
-| [messaging-outbox](outbox.md#transports)                              | Outboxes: entity types sending messages at least once or at most once with any transport, and their dispatchers |
-| [http-outbox](http.md#outboxes)                                       | The HTTP outbox: the outboxes of messaging-outbox sending HTTP requests, and the HTTP clients sending them |
+| [http-inbox](http.md#inboxes)                                         | The HTTP inbox: the inbox requests of transport-inbox receiving HTTP requests and answering them with HTTP responses, and the HTTP server receiving them |
+| [transport-inbox](inbox.md#transports)                                | Inboxes: entity types receiving messages with any transport, routing, validating, deduplicating and dispatching them to the entities of an application, and replying to them, with an outcome if the transport has no replies to send |
+| [transport-outbox](outbox.md#transports)                              | Outboxes: entity types sending messages at least once or at most once with any transport, and their dispatchers |
+| [http-outbox](http.md#outboxes)                                       | The HTTP outbox: the outboxes of transport-outbox sending HTTP requests, and the HTTP clients sending them |
 | [backoffice](backoffice.md)                                           | A web application for users signed in with OpenID Connect to look into the entities of an application |
 | [test-api](testing.md)                                                | An API for tests to look into and manipulate the database of a state machine                   |
 | [diagram](diagrams.md)                                                | State diagrams of entity types, ER diagrams of bounded contexts, sequence diagrams of logs     |
@@ -53,17 +54,18 @@ model, which share it for now.
 
 <div class="layers">
 <div class="package l1 w12 open-below"><div class="name">application</div><div class="types">entity types, transition models, data types</div></div>
-<div class="package l1 w4 continued"></div>
-<div class="package l2 w8"><div class="name">backend.http.inbox</div><div class="types">HttpInbox, HttpServer</div><div class="passes">HttpRequest, HttpResponse, HttpDataType (backend.http), StateMachine, TransitionModel, EntityType, EventType, DataType (backend.core)</div></div>
-<div class="package l3 w12"><div class="name">backend.core</div><div class="types">StateMachine, TransitionModelBuilder</div></div>
-<div class="package l4 internal w12"><div class="name">backend.core.internal.database</div><div class="types">Storage, ChangeState, EventAlreadyExists</div></div>
-<div class="package l5 w12"><div class="name">backend.core.database</div><div class="types">Database, DatabaseClient, TableType</div></div>
-<div class="package l6 w12"><div class="name">backend.core</div><div class="types">EntityType, EventType, Event, EventLog, DataType</div></div>
-<div class="package l7 w3"><div class="name">backend.database.mssql</div><div class="types">MssqlDatabase, MssqlClient</div><div class="passes">Database, DatabaseClient (backend.core.database)</div></div>
-<div class="package l7 w3"><div class="name">backend.database.pgsql.*</div><div class="types">PgsqlDatabase, PgsqlClient, ...</div><div class="passes">Database, DatabaseClient (backend.core.database)</div></div>
-<div class="package l7 w6"><div class="name">backend.messaging.outbox</div><div class="types">AtLeastOnce, AtMostOnce, Transport</div><div class="passes">TransitionModel, EntityType, EventType, EventLog, DataType (backend.core)</div></div>
+<div class="package l1 w4 h2 continued"></div>
+<div class="package l2 w8"><div class="name">backend.http.inbox</div><div class="types">HttpInbox, HttpServer</div><div class="passes">HttpRequest, HttpResponse, HttpDataType (backend.http), RoutedRequest, Authorization, ReplyEventType (backend.transport.inbox), StateMachine, TransitionModel, EntityType, EventType, DataType (backend.core)</div></div>
+<div class="package l3 w8"><div class="name">backend.transport.inbox</div><div class="types">InboxTransitions, InboxRouting, InboxEventTypes, Replies</div><div class="passes">TransitionModel, EntityType, EventType, DataType (backend.core)</div></div>
+<div class="package l4 w12"><div class="name">backend.core</div><div class="types">StateMachine, TransitionModelBuilder</div></div>
+<div class="package l5 internal w12"><div class="name">backend.core.internal.database</div><div class="types">Storage, ChangeState, EventAlreadyExists</div></div>
+<div class="package l6 w12"><div class="name">backend.core.database</div><div class="types">Database, DatabaseClient, TableType</div></div>
+<div class="package l7 w12"><div class="name">backend.core</div><div class="types">EntityType, EventType, Event, EventLog, DataType</div></div>
+<div class="package l8 w3"><div class="name">backend.database.mssql</div><div class="types">MssqlDatabase, MssqlClient</div><div class="passes">Database, DatabaseClient (backend.core.database)</div></div>
+<div class="package l8 w3"><div class="name">backend.database.pgsql.*</div><div class="types">PgsqlDatabase, PgsqlClient, ...</div><div class="passes">Database, DatabaseClient (backend.core.database)</div></div>
+<div class="package l8 w6"><div class="name">backend.transport.outbox</div><div class="types">AtLeastOnce, AtMostOnce, Transport</div><div class="passes">TransitionModel, EntityType, EventType, EventLog, DataType (backend.core)</div></div>
 <div class="gap w6"></div>
-<div class="package l8 w6"><div class="name">backend.http.outbox</div><div class="types">HttpOutbox, HttpClient</div><div class="passes">HttpRequest, HttpResponse (backend.http), AtLeastOnce, AtMostOnce, Transport (backend.messaging.outbox)</div></div>
+<div class="package l9 w6"><div class="name">backend.http.outbox</div><div class="types">HttpOutbox, HttpClient</div><div class="passes">HttpRequest, HttpResponse (backend.http), AtLeastOnce, AtMostOnce, Transport (backend.transport.outbox)</div></div>
 </div>
 
 The application is on top: it builds the state machine and its entity types with the core module, and starts its
@@ -74,7 +76,9 @@ The storage and the database interface serve `StateMachine`, and the core module
 as services. Core knows nothing of HTTP: the inboxes and the HTTP outboxes use `backend.http`, the package of the HTTP
 messages, which their modules pass on to the application. An inbox receives its requests with an `HttpServer`, an
 interface of its own module, so that only the implementations, such as `NettyHttpServer`, speak of the library they
-serve HTTP with. The outbox knows nothing of HTTP either: `backend.messaging.outbox` sends its messages, whatever they
+serve HTTP with. The inbox requests themselves know nothing of HTTP: `backend.transport.inbox` builds their
+transitions and the routing to them, whatever the messages and replies are, and `backend.http.inbox` builds its inbox
+requests with it, giving it HTTP requests and responses. The outbox knows nothing of HTTP either: `backend.transport.outbox` sends its messages, whatever they
 are, with a `Transport`, an interface of its own, which `backend.http.outbox` implements with an `HttpClient`, so it is
 beneath the outbox, as the outbox's action calls it. Again only the implementations of the client, such as
 `NettyHttpClient`, speak of the library they send HTTP with. The model is the language

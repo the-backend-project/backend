@@ -18,15 +18,17 @@ import com.github.thxmasj.backend.core.Identifiable;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
-import com.github.thxmasj.backend.http.inbox.Authorization;
-import com.github.thxmasj.backend.http.inbox.HttpInbox.RoutedRequest;
+import com.github.thxmasj.backend.http.inbox.Authorizations;
+import com.github.thxmasj.backend.http.inbox.Refused;
+import com.github.thxmasj.backend.transport.inbox.Authorization;
+import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Rollback;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
-import com.github.thxmasj.backend.messaging.outbox.AtLeastOnce;
-import com.github.thxmasj.backend.messaging.outbox.AtMostOnce;
-import com.github.thxmasj.backend.messaging.outbox.AtMostOnceDispatcher;
-import com.github.thxmasj.backend.messaging.outbox.AtMostOnceWithRollbackDispatcher;
+import com.github.thxmasj.backend.transport.outbox.AtLeastOnce;
+import com.github.thxmasj.backend.transport.outbox.AtMostOnce;
+import com.github.thxmasj.backend.transport.outbox.AtMostOnceDispatcher;
+import com.github.thxmasj.backend.transport.outbox.AtMostOnceWithRollbackDispatcher;
 import com.github.thxmasj.backend.http.outbox.HttpClient;
 import com.github.thxmasj.backend.http.outbox.JsonResponseValidator;
 import com.github.thxmasj.backend.templates.cardpayment.CardPayments;
@@ -51,8 +53,8 @@ final class DocExamples {
 
   // Stands in for HttpInbox.bearerToken(verifier, "orders"), as a verifier needs the keys of an issuer. The diagram is
   // the same for any authorizer.
-  private static <T> BiFunction<HttpRequest<byte[]>, T, Authorization> bearerToken() {
-    return (_, _) -> Authorization.authorized("client");
+  private static <T> BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> bearerToken() {
+    return (_, _) -> Authorizations.authorized("client");
   }
 
   private static final HttpClient httpClient = null;

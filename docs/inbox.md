@@ -5,16 +5,16 @@ whose entities are the requests of that type, with content of one type, which tr
 type of the application. Like an [outbox](outbox.md) request, every request has a state and an event log of its own,
 drawn in the same kind of state diagram as the entities of the application (see the [state diagrams](#state-diagrams)).
 
-What this page describes, the routing, deduplication, rollback and masking of the requests, is the inbox's, whatever
-the requests are received by. A transport has a page of its own, on what is particular to it:
+What this page describes, the routing, deduplication, rollback and masking of the requests, has nothing to do with how
+the requests are received, so the inbox is in a module of its own, transport-inbox, and receives its requests with a
+[transport](#transports). A transport has a page of its own, on what is particular to it:
 
-| Transport          | Requests      | Module     |
-|--------------------|---------------|------------|
-| [HTTP](http.md)    | `HttpRequest` | http-inbox |
+| Transport          | Requests      | Replies        | Module     |
+|--------------------|---------------|----------------|------------|
+| [HTTP](http.md)    | `HttpRequest` | `HttpResponse` | http-inbox |
 
-HTTP is the only transport of the inbox so far, so its inbox requests are `HttpInboxRequest`s, and the examples are
-HTTP requests. Making the inbox independent of HTTP, as the [outbox](outbox.md) is, is
-[#490](https://github.com/the-backend-project/backend/issues/490).
+The examples on this page use the HTTP transport, whose inbox requests are `HttpInboxRequest`s, and whose builder calls
+the replies responses (see [HTTP inboxes](http.md#inbox-requests)).
 
 ```java
 HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest
@@ -44,7 +44,7 @@ HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest
 | `notStored`       | No       | Neither the requests nor their routing are stored, see [requests not stored](#requests-not-stored). Not with `deduplicateOn` |
 
 `HttpInbox.of(requests)` creates the inbox of the requests. Its `entityTypes()` are the inbox's own, the inbox
-requests, `RequestRouting`, `MessageIds` and `Index`, to create the state machine with. The state machine also runs the
+requests, `RequestRouting`, `MessageIds` and `RequestIndex`, to create the state machine with. The state machine also runs the
 entity types their transitions trigger events on, i.e. the entity types of the application the requests are processed
 on, and in turn the entity types those trigger events on, e.g. outbox requests. The transport, e.g. the
 [HTTP server](http.md#the-http-server), is given the inbox too, and passes it the requests it receives.
@@ -55,7 +55,8 @@ A `RequestRouting` entity is created for every request, of the inbox's `requestR
 entity of the first inbox request matching it. Its transitions depend on the inbox requests, so each inbox has a
 routing entity type of its own, and starting a request on it takes the inbox's `trigger()`. The inbox requests give
 their responses to the routing entity type of the session, whichever inbox it is of. The routing entity types of all
-inboxes have the same id. A `RequestRouting` entity is an [entity of the session only](entities.md#events-and-entities-not-stored):
+HTTP inboxes have the same id, so a state machine runs one HTTP inbox, while the inbox of another transport has a
+routing of its own name and id, and runs next to it. A `RequestRouting` entity is an [entity of the session only](entities.md#events-and-entities-not-stored):
 it is not stored, as the inbox request stores the request and the response, but it is found by every transaction of
 the session of the request, e.g. the one of the callback of an outbox request which the application answers in. A
 request no inbox request matches is rejected as invalid, and not stored either. The inbox request validates the
@@ -68,12 +69,12 @@ The inbox gives every request a correlation id, which the events and transaction
 
 ## Responses
 
-The application responds by triggering an event of a `ResponseEventType` on the inbox request, e.g. `RequestCompleted`,
-`InvalidRequestCompleted` or `FailedRequestCompleted`, or one the inbox request has a `response` for, which the
-transport gives the client, e.g. as an [HTTP status code](http.md#responses). It doesn't know which inbox request
-triggered it, since several can trigger the same event, so it triggers the response on `HttpInbox.Request`, the group
-of all inbox requests, identified by the [session](sessions.md). The state machine takes it to the inbox request of the
-session:
+The application responds by triggering a reply event type on the inbox request: `RequestCompleted`,
+`InvalidRequestCompleted` or `FailedRequestCompleted`, which every inbox has, or a `ResponseEventType` of its own that
+the inbox request has a `response` for. The transport gives the client the reply, e.g. as an
+[HTTP status code](http.md#responses). It doesn't know which inbox request triggered it, since several can trigger the
+same event, so it triggers the response on `HttpInbox.Request`, the group of all inbox requests, identified by the
+[session](sessions.md). The state machine takes it to the inbox request of the session:
 
 ```java
 .trigger(RequestCompleted).with(d -> tuple("Order placed", d)).on(HttpInbox.Request).identifiedBy(entityIdFromSession())
@@ -115,7 +116,10 @@ the reason.
 Requests carrying a message id are deduplicated through the `MessageIds` id entity type: a retried request gets the
 response of the first one, also if the application rejected it, without triggering anything again. A message id is
 the client's: the authorized subject and the id, or the id alone without an authorizer. All inbox requests share
-`MessageIds`, so a client can use a message id once, for one request of one type. A request with the message id of an
+`MessageIds`, those of every inbox and transport in the state machine, so a client can use a message id once, for one
+request of one type. The message ids of requests without an authorizer must be unique across all the inboxes, of
+every transport: an HTTP request and a broker message with the same id, both without an authorizer, are of the same
+message id, so the later one is rejected as a conflict. A request with the message id of an
 earlier request it differs from, of the same or another inbox request, is rejected as invalid with the detail
 `Conflict`, and so is a request with the message id of a request still being dispatched. The requests of an inbox
 request without `deduplicateOn` are not deduplicated: each one is dispatched to the application, also when it
@@ -255,10 +259,10 @@ rollback rolls the events back on.
 ## The requests of an entity
 
 An accepted request is indexed by the entity of the application its event was triggered on: the inbox request gets an
-index event `Process referenced` of the index entity type `RequestIndex`, `HttpInbox.Index`, with the entity id of the
+index event `Process referenced` of the index entity type `RequestIndex`, `InboxIndex.Index`, with the entity id of the
 application's entity as key. The inbox requests of an entity are thereby found by its entity id, as its
 [outbox requests](outbox.md#finding-the-requests-of-a-process) are by the `Process referenced` of the outbox, e.g. by
-the [backoffice](backoffice.md). `Index` is one of the entity types of the inbox, along with `MessageIds`.
+the [backoffice](backoffice.md). `RequestIndex` is one of the entity types of the inbox, along with `MessageIds`.
 
 ## Keeping secrets and bulky data out of the event log
 
@@ -303,8 +307,8 @@ The monitoring writes no data of the events, and the [backoffice](backoffice.md)
 
 ### Requests not stored
 
-An inbox request with `notStored()` doesn't store its requests: it is an `HttpInboxRequest.NotStored`, an entity
-type which is not stored, so its requests, like their `RequestRouting` entities, are [entities of the session
+An inbox request with `notStored()` doesn't store its requests: it is an entity type which is not stored, e.g. an
+`HttpInboxRequest.NotStored`, so its requests, like their `RequestRouting` entities, are [entities of the session
 only](entities.md#events-and-entities-not-stored). The event its process triggers on the application is stored if it is
 of a stored type, so a request not stored can still change an entity which is. It suits requests for static files and
 health checks, pages rendered from other entities, and the like:
@@ -370,3 +374,35 @@ The states of an inbox request, which the diagram of `PlaceOrder` with its rollb
 | `RejectedRollbackFromDispatched`, `RejectedRollbackFromCompleted` | The application rejected the rollback                  |
 
 The rollback states are only there for an inbox request with a `rollback`.
+
+## Transports
+
+The inbox is typed on the messages it receives, `M`, the replies it gives them, `R`, and the refusals of its
+authorizers, `F`. HTTP receives `HttpRequest`s and replies with `HttpResponse`s; a transport for a message broker would
+receive records and reply with nothing the sender sees. A transport gives transport-inbox:
+
+| What                     | What it is                                                                                          |
+|--------------------------|-----------------------------------------------------------------------------------------------------|
+| `InboxEventTypes`        | The event types of the inbox requests, made once with `InboxEventTypes.of(messageType, replyType, refusalType)` from the data types the messages, replies and refusals are stored with. They have the same names and ids for every transport |
+| `Replies`                | Creates the reply of each kind: `Accepted`, `Invalid`, `Rejected`, `Failed` and `Unrepeatable`, and the reply of a refusal |
+| `RequestDefinition`      | What an inbox request is made of: its entity type, the matcher of its messages, its checks (content parser, `deduplicateOn`, authorizer and the routes of its processes), its processes, normalizer, replies of its own, rollback and masking |
+| `InboxTransport`         | The event types and replies of the transport, the reason it gives the application when a request is rolled back, e.g. `HTTP request`, and the hint the check of the replies gives when a request doesn't take one, in the terms of the transport's builder |
+| `InboxRequest`           | The interface of the entity type of an inbox request, which a `RequestDefinition` takes, as `HttpInboxRequest` implements it. The check of the replies stops at an inbox request of any inbox, whose replies are its own |
+
+`InboxTransitions.of(definition, transport)` makes the transitions of an inbox request, and `InboxRouting` the entity
+type routing the messages to the inbox requests, with the name and id the transport gives it, e.g. `RequestRouting`
+for HTTP. Each transport gives its routing an id of its own, so that the inboxes of several transports run in one state
+machine. `checkReplies()` checks the replies of the inbox requests (see [responses](#responses)). A transport gives its users a builder in its own concepts, as `HttpInboxRequest` does
+with requests and responses, which makes the `RequestDefinition`. `RequestDefinition` refuses a request the transitions can't
+be made of: one without a process, with a process without a content predicate before the last one, with a process
+described in diagrams without having a content predicate or the other way round, not stored but
+deduplicated, or with a rollback while it isn't deduplicated, has processes of more than one entity type, or has an
+authorizer without the rollback having one, or the other way round.
+
+A transport with no replies to send, e.g. a message broker, still records what became of each message, with
+`OutcomeReplies`: its replies are `Outcome`s, accepted, rejected or failed, with a reason, stored e.g. with
+`DataType.json(Outcome.class)`. A message the application accepted is accepted, one it failed to process failed, and
+one which is invalid, refused, rejected by the application or an unrepeatable retry is rejected. The transport
+acknowledges a message whose outcome is accepted or rejected, as the inbox has stored it and won't dispatch it again,
+and receives it again if it failed. A retried message gets the outcome of the first one, as a retried HTTP request gets
+its response.

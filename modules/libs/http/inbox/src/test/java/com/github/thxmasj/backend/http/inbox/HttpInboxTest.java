@@ -59,10 +59,12 @@ import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.Masking;
-import com.github.thxmasj.backend.http.inbox.HttpInbox.RoutedRequest;
+import com.github.thxmasj.backend.transport.inbox.InboxIndex;
+import com.github.thxmasj.backend.transport.inbox.InboxState;
+import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Rollback;
 import com.github.thxmasj.backend.http.inbox.HttpServer.Listening;
-import com.github.thxmasj.backend.messaging.outbox.OutboxRequest;
+import com.github.thxmasj.backend.transport.outbox.OutboxRequest;
 import com.github.thxmasj.backend.http.outbox.NettyHttpClient;
 import com.github.thxmasj.backend.http.outbox.NettyHttpClientBuilder;
 import com.nimbusds.jose.JOSEException;
@@ -298,13 +300,13 @@ public class HttpInboxTest {
       .matching(m -> m.requestLine().matches("PUT .*/owned/.*"))
       .contentParser(HttpInbox.jsonParser(InternalProcess.class, false))
       .deduplicateOn(parseMessageId("PUT .*/owned/(.*)", 1))
-      .authorizer((_, body) -> Authorization.authorized(body.a()))
+      .authorizer((_, body) -> Authorizations.authorized(body.a()))
       .process(InternalProcessingRequested, Lamp, newEntity())
       .rollback(Rollback
           .matching(m -> m.requestLine().matches("DELETE .*/owned/messages/.*"))
           .noContent()
           .deduplicateOn(parseMessageId("DELETE .*/owned/messages/(.*)", 1))
-          .authorizer((m, _) -> Authorization.authorizedElse(m.headerValue("X-Owner"), "Owner missing")))
+          .authorizer((m, _) -> Authorizations.authorizedElse(m.headerValue("X-Owner"), "Owner missing")))
       .build("OwnedRequest", UUID.fromString("e2b7d14c-6a93-4f08-8c5e-3d9a1f6b2c47"));
 
   /// Rolled back by a rollback with the message id of the request in its content
@@ -526,7 +528,7 @@ public class HttpInboxTest {
             "SELECT EntityId, Data FROM \"" + schema + "\".\"IndexEvent\" WHERE Type=:type"
         )
         .name("Test.ProcessReferenced")
-        .bind("type", HttpInbox.ProcessReferenced.id())
+        .bind("type", InboxIndex.ProcessReferenced.id())
         .map(row -> Map.entry(row.get("EntityId", UUID.class), DataType.uuid().unmarshal(row.get("Data", byte[].class))))
         .all()
         .collectMap(Map.Entry::getKey, Map.Entry::getValue)
@@ -1213,7 +1215,7 @@ public class HttpInboxTest {
   /// A response of 500 is an error for monitoring
   @Test
   public void failedRequestIsCompletedWithSeverityError() {
-    TransitionModel<?, ?> completion = requests.getFirst().transitions().get(HttpInbox.States.Dispatched).stream()
+    TransitionModel<?, ?> completion = requests.getFirst().transitions().get(InboxState.Dispatched).stream()
         .filter(transition -> transition.eventType() == FailedRequestCompleted)
         .findFirst()
         .orElseThrow();
@@ -1603,7 +1605,7 @@ public class HttpInboxTest {
   public void rollbackOfRequestWithAuthorizerNeedsAnAuthorizer() {
     assertThatThrownBy(() -> HttpInboxRequest.matching(_ -> true).noContent()
         .deduplicateOn(parseMessageId("(.*)", 1))
-        .authorizer((_, _) -> Authorization.authorized("alice"))
+        .authorizer((_, _) -> Authorizations.authorized("alice"))
         .process(InternalProcessingRequested, Lamp, newEntity())
         .rollback(Rollback.matching(_ -> false).noContent().deduplicateOn(parseMessageId("(.*)", 1)))
         .build("Invalid", UUID.randomUUID()))
@@ -1616,7 +1618,7 @@ public class HttpInboxTest {
     assertThatThrownBy(() -> HttpInboxRequest.matching(_ -> true).noContent()
         .deduplicateOn(parseMessageId("(.*)", 1))
         .process(InternalProcessingRequested, Lamp, newEntity())
-        .rollback(Rollback.matching(_ -> false).noContent().deduplicateOn(parseMessageId("(.*)", 1)).authorizer((_, _) -> Authorization.authorized("alice")))
+        .rollback(Rollback.matching(_ -> false).noContent().deduplicateOn(parseMessageId("(.*)", 1)).authorizer((_, _) -> Authorizations.authorized("alice")))
         .build("Invalid", UUID.randomUUID()))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("can't have an authorizer");
@@ -1677,7 +1679,7 @@ public class HttpInboxTest {
     var request = bellRequest(bell).build("BellRequest", UUID.randomUUID());
     assertThatThrownBy(() -> HttpInbox.of(List.of(request)).entityTypes())
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("The inbox request BellRequest doesn't take the response Rang, which Bell rung on Bell triggers on Request");
+        .hasMessageContaining("The inbox request BellRequest doesn't take the reply Rang, which Bell rung on Bell triggers on Request");
   }
 
   @Test
@@ -1686,7 +1688,7 @@ public class HttpInboxTest {
     var request = bellRequest(bell).build("BellRequest", UUID.randomUUID());
     assertThatThrownBy(() -> HttpInbox.of(List.of(request)).entityTypes())
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("The inbox request BellRequest doesn't take the response Rang, which Chime rung on Chime triggers on Request");
+        .hasMessageContaining("The inbox request BellRequest doesn't take the reply Rang, which Chime rung on Chime triggers on Request");
   }
 
   /// Two requests on the bell, where only ringing it gives a custom response: only the request ringing it takes it
@@ -1716,6 +1718,28 @@ public class HttpInboxTest {
     var request = bellRequest(bell).response(Rang, _ -> new HttpResponse<>(200, "OK")).build("BellRequest", UUID.randomUUID());
     // The chime is reached only through the bell
     assertThat(EntityType.reachable(HttpInbox.of(List.of(request)).entityTypes())).contains(request, bell, Chime);
+  }
+
+  static final EventType<Void, Void> Relayed = EventType.of("Relayed", UUID.fromString("e3a7c9d1-6b24-4f80-9c15-2d8f4a6b3e97"));
+
+  /// The relay sends a request to an inbox request of another inbox, which rings the bell. The response of the bell is
+  /// the other inbox request's, so the relay's request doesn't take it.
+  @Test
+  public void requestOfAnotherInboxIsNotFollowed() {
+    var ring = bellRequest(bell(false)).response(Rang, _ -> new HttpResponse<>(200, "OK")).build("RingRequest", UUID.randomUUID());
+    var relay = EntityType.of("Relay", UUID.randomUUID(), () -> Map.of(
+        Begin, List.of(
+            onEvent(Relayed).to(BellStates.Rung)
+                .trigger(HttpInbox.RequestReceived).with(_ -> new HttpRequest<>(PUT, URI.create("/bell"), Headers.none(), null))
+                .on(ring).identifiedBy(newEntityId())
+                .output()
+        ),
+        BellStates.Rung, List.of()
+    ));
+    var relayRequest = HttpInboxRequest.matching(m -> m.requestLine().matches("PUT /relay")).noContent()
+        .process(Relayed, relay, newEntity())
+        .build("RelayRequest", UUID.randomUUID());
+    assertThat(EntityType.reachable(HttpInbox.of(List.of(relayRequest)).entityTypes())).contains(relayRequest, relay, ring);
   }
 
   private HttpResponse<byte[]> onOwnedRollback(String messageId, Headers headers) throws IOException {
