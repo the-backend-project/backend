@@ -9,9 +9,12 @@ What this page describes, the routing, deduplication, rollback and masking of th
 the requests are received, so the inbox is in a module of its own, transport-inbox, and receives its requests with a
 [transport](#transports). A transport has a page of its own, on what is particular to it:
 
-| Transport          | Requests      | Replies        | Module     |
-|--------------------|---------------|----------------|------------|
-| [HTTP](http.md)    | `HttpRequest` | `HttpResponse` | http-inbox |
+| Transport         | Requests      | Replies        | Module                                             |
+|-------------------|---------------|----------------|----------------------------------------------------|
+| [HTTP](http.md)   | `HttpRequest` | `HttpResponse` | http-inbox                                         |
+| [Kafka](kafka.md) | `KafkaRecord` | `Outcome`      | kafka-inbox, in [transport-kafka][transport-kafka] |
+
+[transport-kafka]: https://github.com/the-backend-project/transport-kafka
 
 The examples on this page use the HTTP transport, whose inbox requests are `HttpInboxRequest`s, and whose builder calls
 the replies responses (see [HTTP inboxes](http.md#inbox-requests)).
@@ -378,8 +381,8 @@ The rollback states are only there for an inbox request with a `rollback`.
 ## Transports
 
 The inbox is typed on the messages it receives, `M`, the replies it gives them, `R`, and the refusals of its
-authorizers, `F`. HTTP receives `HttpRequest`s and replies with `HttpResponse`s; a transport for a message broker would
-receive records and reply with nothing the sender sees. A transport gives transport-inbox:
+authorizers, `F`. HTTP receives `HttpRequest`s and replies with `HttpResponse`s; [Kafka](kafka.md) receives records and
+replies with nothing the sender sees. A transport gives transport-inbox:
 
 | What                     | What it is                                                                                          |
 |--------------------------|-----------------------------------------------------------------------------------------------------|
@@ -400,9 +403,10 @@ deduplicated, or with a rollback while it isn't deduplicated, has processes of m
 authorizer without the rollback having one, or the other way round.
 
 A transport with no replies to send, e.g. a message broker, still records what became of each message, with
-`OutcomeReplies`: its replies are `Outcome`s, accepted, rejected or failed, with a reason, stored e.g. with
-`DataType.json(Outcome.class)`. A message the application accepted is accepted, one it failed to process failed, and
-one which is invalid, refused, rejected by the application or an unrepeatable retry is rejected. The transport
-acknowledges a message whose outcome is accepted or rejected, as the inbox has stored it and won't dispatch it again,
-and receives it again if it failed. A retried message gets the outcome of the first one, as a retried HTTP request gets
-its response.
+`OutcomeReplies`: its replies are `Outcome`s, accepted, rejected or failed, with a reason, stored with a data type the
+transport gives. A message the application accepted is accepted, one it failed to process failed, and one which is
+invalid, refused, rejected by the application or an unrepeatable retry is rejected. Every outcome is stored with the
+message, and a retried message gets the outcome of the first one, as a retried HTTP request gets its response, so the
+transport acknowledges a message with any outcome, failed included: receiving it again would only give the same outcome.
+It receives a message again when it has no outcome, e.g. as its transaction failed and nothing of it was stored, as
+[Kafka](kafka.md#the-consumer) does.

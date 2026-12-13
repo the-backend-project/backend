@@ -13,8 +13,8 @@ You write domain models in plain Java: the states of a payment, an order or a su
 between them, and the requests it sends to other systems. The library appends every event to an immutable event log,
 takes the transitions in database transactions, receives and deduplicates HTTP requests, and sends requests to other
 systems reliably. It keeps everything in a database, with no framework or application server. The inbox and outbox are independent of
-their transport: HTTP is the only one today, and a message broker can be added as another, without being a dependency
-of the core.
+their transport: HTTP, and [Kafka](kafka.md), a message broker, in a repository of its own, which the core doesn't
+depend on.
 
 The library follows the principles of domain-driven design. The model is written in the language of the domain: its
 entities have an identity and a lifecycle, and its events are named after what has happened in the domain, such as
@@ -79,8 +79,8 @@ An application built on the library needs little maintenance and doesn't age qui
 can break or go out of date. See the [design principles](principles.md) for the details.
 
 * **A small, robust tech stack.** Java, Reactor and a SQL database. There is no framework, cache, application server
-  or message broker. The inbox and outbox use HTTP today, and a broker could be added as another transport, which the
-  application would choose. Fewer moving parts mean fewer
+  or message broker. The inbox and outbox use HTTP, or [Kafka](kafka.md) if the application chooses it, as an optional
+  transport the core doesn't depend on. Fewer moving parts mean fewer
   upgrades, fewer outages and less to learn for whoever maintains the application next.
 * **A small footprint.** Apps compile to native executables that boot in tens of milliseconds and need little memory.
   They run in small container images built from `scratch`, which contain nothing they don't declare. Every dependency

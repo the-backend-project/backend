@@ -5,8 +5,8 @@ design. The library appends the events to an immutable event log, which secrets 
 the transitions in ACID transactions with optimistic concurrency, deduplicates incoming HTTP requests, and sends
 outgoing ones through a transactional outbox.
 It is reactive and stateless, runs on the JVM or as a GraalVM native image, and keeps everything in a database,
-with no framework. The inbox and outbox are independent of their transport: HTTP is the only one today, and a message
-broker can be added as another, without being a dependency of the core.
+with no framework. The inbox and outbox are independent of their transport: HTTP, and Kafka, a message broker, in a
+repository of its own, which the core doesn't depend on.
 
 ## The model is the code, and the diagram is drawn from it
 

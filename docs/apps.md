@@ -15,7 +15,9 @@ An app can also live in a repository of its own, built on the released libraries
 [GitHub Packages](getting-started.md#getting-the-libraries-from-github-packages) with `backend-parent` as its parent
 pom. [Kibitzer](https://github.com/the-backend-project/kibitzer) is one: it analyses chess games with Stockfish and has a
 language model summarise them. It is laid out as described below, with an engine service as a second process besides
-the API, which the API sends the games to through the [HTTP outbox](outbox.md).
+the API, which the API sends the games to through the [HTTP outbox](outbox.md). A library can live in a repository of
+its own too: [transport-kafka](https://github.com/the-backend-project/transport-kafka) has the [Kafka](kafka.md)
+transport.
 
 ## Modules of an app
 
