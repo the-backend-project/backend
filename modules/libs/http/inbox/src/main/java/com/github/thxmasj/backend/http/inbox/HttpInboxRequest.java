@@ -77,6 +77,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
   private final Rollback<?> rollback;
   private final Masking masking;
   private final Checks<HttpRequest<byte[]>, T, Refused> checks;
+  private final RequestDefinition<HttpRequest<byte[]>, HttpResponse<byte[]>, Refused, T> definition;
   private final Map<State, List<TransitionModel<?, ?>>> transitions;
 
   private HttpInboxRequest(Steps<T, ?> builder, String name, UUID id) {
@@ -113,20 +114,19 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
         authorizer,
         processes.stream().map(p -> new Route<HttpRequest<byte[]>, T>(p.content() == null ? null : p.content().predicate(), p.selector())).toList()
     );
-    this.transitions = InboxTransitions.of(
-        new RequestDefinition<>(
-            this,
-            checks,
-            processes.stream().<InboxProcess<HttpRequest<byte[]>, T, ?>>map(HttpInboxRequest::inboxProcess).toList(),
-            normalizer::apply,
-            responses.stream().<CustomReply<?, HttpResponse<byte[]>>>map(HttpInboxRequest::customReply).toList(),
-            rollback != null ? inboxRollback(rollback) : null,
-            masking::mask,
-            masking::mask,
-            masking::appliesTo
-        ),
-        HttpInboxEventTypes.TRANSPORT
+    this.definition = new RequestDefinition<>(
+        this,
+        matcher,
+        checks,
+        processes.stream().<InboxProcess<HttpRequest<byte[]>, T, ?>>map(HttpInboxRequest::inboxProcess).toList(),
+        normalizer::apply,
+        responses.stream().<CustomReply<?, HttpResponse<byte[]>>>map(HttpInboxRequest::customReply).toList(),
+        rollback != null ? inboxRollback(rollback) : null,
+        masking::mask,
+        masking::mask,
+        masking::appliesTo
     );
+    this.transitions = InboxTransitions.of(definition, HttpInboxEventTypes.TRANSPORT);
   }
 
   private static <T, U> InboxProcess<HttpRequest<byte[]>, T, U> inboxProcess(Process<T, U> process) {
@@ -143,7 +143,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
   }
 
   private static <R> InboxRollback<HttpRequest<byte[]>, Refused> inboxRollback(Rollback<R> rollback) {
-    return new InboxRollback<>(rollback.checks(), rollback.normalizer()::apply);
+    return new InboxRollback<>(rollback.matcher(), rollback.checks(), rollback.normalizer()::apply);
   }
 
   /// Starts building an inbox request taking the requests the matcher matches, e.g. by their method and path
@@ -213,6 +213,8 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
   List<Process<T, ?>> processes() {return processes;}
 
   Checks<HttpRequest<byte[]>, T, Refused> checks() {return checks;}
+
+  RequestDefinition<HttpRequest<byte[]>, HttpResponse<byte[]>, Refused, T> definition() {return definition;}
 
   Function<HttpRequest<byte[]>, HttpRequest<byte[]>> normalizer() {return normalizer;}
 

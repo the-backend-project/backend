@@ -1,6 +1,5 @@
 package com.github.thxmasj.backend.http.inbox;
 
-import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EntityTypeGroup;
 import com.github.thxmasj.backend.core.EventReference;
@@ -9,7 +8,6 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import com.github.thxmasj.backend.core.Tuples.Tuple3;
 import com.github.thxmasj.backend.core.Validated;
-import com.github.thxmasj.backend.http.HttpDataType;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.transport.inbox.Authorization;
@@ -64,22 +62,12 @@ public interface HttpInbox {
   ReplyEventType<Tuple2<String, EventReference>, HttpResponse<byte[]>> InvalidRequestCompleted = HttpInboxEventTypes.INSTANCE.invalidRequestCompleted();
   ReplyEventType<Tuple2<String, EventReference>, HttpResponse<byte[]>> FailedRequestCompleted = HttpInboxEventTypes.INSTANCE.failedRequestCompleted();
   EventType<HttpResponse<byte[]>, HttpResponse<byte[]>> RejectedRequestCompleted = HttpInboxEventTypes.INSTANCE.rejectedRequestCompleted();
-  EventType<String, Void> RequestRejectedAsUnroutable = EventType.of(
-      "Request rejected as unroutable",
-      UUID.fromString("9b6a57f8-8d3b-46b4-aeef-d8864f19fe13"),
-      DataType.string(),
-      DataType.none()
-  );
+  EventType<String, Void> RequestRejectedAsUnroutable = HttpInboxEventTypes.INSTANCE.requestRejectedAsUnroutable();
   /// The request's body, message id or entity id is invalid
   EventType<String, HttpResponse<byte[]>> RequestRejectedAsInvalid = HttpInboxEventTypes.INSTANCE.requestRejectedAsInvalid();
   EventType<Refused, HttpResponse<byte[]>> RequestRejectedAsUnauthorized = HttpInboxEventTypes.INSTANCE.requestRejectedAsUnauthorized();
   EventType<HttpResponse<byte[]>, HttpResponse<byte[]>> ResponseCreated = HttpInboxEventTypes.INSTANCE.responseCreated();
-  EventType<String, HttpResponse<byte[]>> BadRequestResponseCreated = EventType.of(
-      "Bad request response created",
-      UUID.fromString("a8225270-6a22-4f1f-ae17-5b5519d46df1"),
-      DataType.string(),
-      HttpDataType.forResponse()
-  );
+  EventType<String, HttpResponse<byte[]>> BadRequestResponseCreated = HttpInboxEventTypes.INSTANCE.badRequestResponseCreated();
 
   /// The inbox of the requests. It asks for no transitions, so that it may be a constant declared before the entity
   /// types the requests trigger events on and what their transitions refer to.

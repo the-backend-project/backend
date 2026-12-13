@@ -24,8 +24,8 @@ What the modules contain, with the pages that describe them:
 | core                                                                  | The state machine, the builder of transition models, and the interface of the databases        |
 | [http](http.md#messages)                                              | HTTP messages and their data types, shared by http-inbox and http-outbox                       |
 | [database-mssql, database-pgsql-*](databases.md)                      | The SQL of a database and the driver it is reached through, one module per database and driver |
-| [http-inbox](inbox.md)                                                | The HTTP inbox: the inbox requests of transport-inbox receiving HTTP requests, the routing of the requests to them, and the HTTP server receiving them |
-| [transport-inbox](inbox.md)                                           | Inboxes: entity types receiving messages with any transport, validating, deduplicating and dispatching them to the entities of an application, and replying to them |
+| [http-inbox](inbox.md)                                                | The HTTP inbox: the inbox requests of transport-inbox receiving HTTP requests and answering them with HTTP responses, and the HTTP server receiving them |
+| [transport-inbox](inbox.md)                                           | Inboxes: entity types receiving messages with any transport, routing, validating, deduplicating and dispatching them to the entities of an application, and replying to them, with an outcome if the transport has no replies to send |
 | [transport-outbox](outbox.md#transports)                              | Outboxes: entity types sending messages at least once or at most once with any transport, and their dispatchers |
 | [http-outbox](http.md#outboxes)                                       | The HTTP outbox: the outboxes of transport-outbox sending HTTP requests, and the HTTP clients sending them |
 | [backoffice](backoffice.md)                                           | A web application for users signed in with OpenID Connect to look into the entities of an application |

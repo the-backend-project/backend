@@ -86,7 +86,7 @@ public final class InboxTransitions<M, R, F, T> {
         // The application failed to process the request
         onEvent(eventTypes.failedRequestCompleted()).to(Completed).severity(Severity.Error)
             .assemble(c -> tuple(replies.reply(Kind.Failed, c.input().t1(), c.input().t2(), c.correlationId(), c.timestamp()), c.input().t2()))
-            .trigger(eventTypes.responseCreated()).with(Tuple2::t1).on(transport.routing()).identifiedBy(entityIdFromSession())
+            .trigger(eventTypes.responseCreated()).with(Tuple2::t1).on(InboxRouting.Group).identifiedBy(entityIdFromSession())
             .output(Tuple2::t1).masked(replyWithReferenceMask())
     ));
     if (rollback)
@@ -97,7 +97,7 @@ public final class InboxTransitions<M, R, F, T> {
         completed(eventTypes.requestCompleted(), Completed, Kind.Rejected),
         onEvent(eventTypes.rejectedRequestCompleted()).to(Completed)
             .assembleInput()
-            .trigger(eventTypes.responseCreated()).with(d -> d).on(transport.routing()).identifiedBy(entityIdFromSession())
+            .trigger(eventTypes.responseCreated()).with(d -> d).on(InboxRouting.Group).identifiedBy(entityIdFromSession())
             .output(Tuple2::t1).masked(request.maskReply()),
         repeatedTransition(Completed)
     ));
@@ -125,7 +125,7 @@ public final class InboxTransitions<M, R, F, T> {
   ) {
     return onEvent(eventType).to(to)
         .assemble(c -> tuple(replies.reply(kind, c.input().t1(), c.input().t2(), c.correlationId(), c.timestamp()), c.input().t2()))
-        .trigger(eventTypes.responseCreated()).with(Tuple2::t1).on(transport.routing()).identifiedBy(entityIdFromSession())
+        .trigger(eventTypes.responseCreated()).with(Tuple2::t1).on(InboxRouting.Group).identifiedBy(entityIdFromSession())
         .output(Tuple2::t1).masked(replyWithReferenceMask());
   }
 
@@ -133,7 +133,7 @@ public final class InboxTransitions<M, R, F, T> {
   private TransitionModel<?, ?> repeatedTransition(State to) {
     return onEvent(eventTypes.duplicatedRequestCompleted()).to(to)
         .assemble(c -> repeated(c.input(), c.correlationId(), c.timestamp()))
-        .trigger(eventTypes.responseCreated()).with(d -> d).on(transport.routing()).identifiedBy(entityIdFromSession())
+        .trigger(eventTypes.responseCreated()).with(d -> d).on(InboxRouting.Group).identifiedBy(entityIdFromSession())
         .output(Tuple2::t1).masked(request.maskReply());
   }
 
@@ -155,14 +155,14 @@ public final class InboxTransitions<M, R, F, T> {
   private TransitionModel<String, R> rejectedAsInvalid() {
     return onEvent(eventTypes.requestRejectedAsInvalid()).to(Completed)
         .assemble(c -> replies.reply(Kind.Invalid, c.input(), null, c.correlationId(), c.timestamp()))
-        .trigger(eventTypes.responseCreated()).with(d -> d).on(transport.routing()).identifiedBy(entityIdFromSession())
+        .trigger(eventTypes.responseCreated()).with(d -> d).on(InboxRouting.Group).identifiedBy(entityIdFromSession())
         .output(Tuple2::t1).masked(request.maskReply());
   }
 
   private TransitionModel<F, R> rejectedAsUnauthorized() {
     return onEvent(eventTypes.requestRejectedAsUnauthorized()).to(Completed)
         .assemble(c -> replies.refused(c.input(), c.correlationId(), c.timestamp()))
-        .trigger(eventTypes.responseCreated()).with(d -> d).on(transport.routing()).identifiedBy(entityIdFromSession())
+        .trigger(eventTypes.responseCreated()).with(d -> d).on(InboxRouting.Group).identifiedBy(entityIdFromSession())
         .output(Tuple2::t1).masked(request.maskReply());
   }
 
@@ -318,7 +318,7 @@ public final class InboxTransitions<M, R, F, T> {
             accepted(),
             d -> tuple(d.t1(), new EventReference(d.t2().completed().entityId(), d.t2().completed().eventNumber()))
         )
-        .when(d -> d.t2() instanceof ProcessResult.Pending<?, ?, ?> p && transport.routing().includes(p.exception().entityType())).then(
+        .when(d -> d.t2() instanceof ProcessResult.Pending<?, ?, ?> p && InboxRouting.Group.includes(p.exception().entityType())).then(
             // TODO: Can immediate reply in router be handled like this?
             onEvent(eventTypes.requestAccepted()).to(Dispatched)
                 .assemble((input, log) -> tuple(input.t1(), input.t2(), log.entityId()))
@@ -435,7 +435,7 @@ public final class InboxTransitions<M, R, F, T> {
   private <I> TransitionModel<?, ?> customReply(CustomReply<I, R> reply) {
     return onEvent(reply.eventType()).to(Completed)
         .assemble(c -> tuple(reply.replyCreator().apply(c), c.eventReference()))
-        .trigger(eventTypes.responseCreated()).with(Tuple2::t1).on(transport.routing()).identifiedBy(entityIdFromSession())
+        .trigger(eventTypes.responseCreated()).with(Tuple2::t1).on(InboxRouting.Group).identifiedBy(entityIdFromSession())
         .output(Tuple2::t1).masked(replyWithReferenceMask());
   }
 

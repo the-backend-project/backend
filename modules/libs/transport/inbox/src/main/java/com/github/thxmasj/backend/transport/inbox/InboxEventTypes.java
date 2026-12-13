@@ -33,7 +33,9 @@ public record InboxEventTypes<M, R, F>(
     EventType<R, R> rejectedRequestCompleted,
     EventType<String, R> requestRejectedAsInvalid,
     EventType<F, R> requestRejectedAsUnauthorized,
-    EventType<R, R> responseCreated
+    EventType<R, R> responseCreated,
+    EventType<String, Void> requestRejectedAsUnroutable,
+    EventType<String, R> badRequestResponseCreated
 ) {
 
   /// The event types of an inbox whose messages, replies and refusals are stored with the data types
@@ -148,6 +150,20 @@ public record InboxEventTypes<M, R, F>(
             "Response created",
             UUID.fromString("2387a6a5-a483-428d-839f-26b5fe485247"),
             replyType,
+            replyType
+        ),
+        // The message matches no inbox request
+        EventType.of(
+            "Request rejected as unroutable",
+            UUID.fromString("9b6a57f8-8d3b-46b4-aeef-d8864f19fe13"),
+            DataType.string(),
+            DataType.none()
+        ),
+        // The reply of a message matching no inbox request
+        EventType.of(
+            "Bad request response created",
+            UUID.fromString("a8225270-6a22-4f1f-ae17-5b5519d46df1"),
+            DataType.string(),
             replyType
         )
     );

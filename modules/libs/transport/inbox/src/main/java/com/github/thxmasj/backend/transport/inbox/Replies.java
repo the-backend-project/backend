@@ -5,7 +5,7 @@ import java.time.ZonedDateTime;
 
 /// Creates the replies of the requests of an inbox, of type `R`, which the inbox stores and gives the routing, e.g. HTTP
 /// responses with the status code of each kind of reply. A transport without replies to send, e.g. a message broker,
-/// still creates them, to record what became of each request.
+/// still creates them, to record what became of each request, as [Outcome]s with [OutcomeReplies].
 ///
 /// @param <R> the reply
 /// @param <F> the refusal of an unauthorized request

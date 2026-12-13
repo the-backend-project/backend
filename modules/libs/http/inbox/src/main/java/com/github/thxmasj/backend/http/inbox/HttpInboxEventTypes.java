@@ -17,10 +17,9 @@ final class HttpInboxEventTypes {
       DataType.json(Refused.class)
   );
 
-  /// The transitions of an inbox request reply to `RequestRouting` with HTTP responses
+  /// The inbox requests and their routing reply with HTTP responses
   static final InboxTransport<HttpRequest<byte[]>, HttpResponse<byte[]>, Refused> TRANSPORT = new InboxTransport<>(
       INSTANCE,
-      RequestRoutingType.RequestRouting,
       new HttpReplies(),
       "HTTP request"
   );
