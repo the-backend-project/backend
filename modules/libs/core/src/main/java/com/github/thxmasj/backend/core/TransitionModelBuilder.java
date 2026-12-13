@@ -427,6 +427,11 @@ public class TransitionModelBuilder<I, T, O> {
         return complete().reversible(reverseModel);
       }
 
+      /// See [TransitionModelBuilder#map(Function)]
+      public <U> TransitionModelBuilder<I, U, O> map(Function<Tuple2<T, ProcessResult<O1>>, U> mapper) {
+        return complete().map(mapper);
+      }
+
       public TransitionModel.WithOutput<I, O> output(Function<Tuple2<T, ProcessResult<O1>>, O> f) {
         return complete().output(f);
       }
@@ -527,6 +532,19 @@ public class TransitionModelBuilder<I, T, O> {
 
   public <I1> WithAction<I, T, O, I1> trigger(Action<I1> action) {
     return new WithAction<>(this, action);
+  }
+
+  /// Maps the data of the transition, e.g. to calculate a value from the result of a trigger once, for the choices and
+  /// data adapters after it to read, instead of each calculating it again. The mapper is given the data alone, not the
+  /// event log, which [WithToState#assemble(BiFunction)] reads before the first step. It must be pure: the step may be
+  /// calculated again, when the changes are calculated again from a step before it. It adds nothing to the model, so
+  /// diagrams don't show it.
+  public <U> TransitionModelBuilder<I, U, O> map(Function<T, U> mapper) {
+    requireNonNull(mapper, "mapper is null");
+    return new TransitionModelBuilder<>(
+        modelContext,
+        builderFunction.andThen(c -> c.flatMap(d -> step(d, () -> Mono.just(new AssembleStep<>(d, mapper.apply(d.stepOutput()))))))
+    );
   }
 
   /// Chooses the transition of the first choice whose predicate holds. The choices are followed by more of them or by

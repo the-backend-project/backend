@@ -67,7 +67,7 @@ timestamp, and the `Transaction` the step is part of. The output of each step is
 | Step                     | Added by                      | Output                                                                                        |
 |--------------------------|-------------------------------|-----------------------------------------------------------------------------------------------|
 | `InputStep`              | The event entering the entity | The input `I`                                                                                 |
-| `AssembleStep`           | `assemble`                    | What the assembler makes of the input and the event log                                       |
+| `AssembleStep`           | `assemble`, `map`             | What the assembler makes of the input and the event log, or the mapper of the data before it  |
 | `TriggerStep`            | `trigger(...).on(...)`        | The output of the step before it, paired with the `ProcessResult<O1>` of the event triggered  |
 | `DelayedTriggerStep`     | `trigger(...).after(...)`     | The output of the step before it. The step has the delayed event to store                     |
 | `ConditionalTriggerStep` | `trigger(...).when(...)`      | The output of the step before it. The step has the conditional trigger to store               |
@@ -170,6 +170,24 @@ of these, whose `ProcessResult` the triggering transition can act on, e.g. with 
 | `UnknownIdStep` | The entity of the event is not found                                                |
 | `PendingStep`   | The event is circular, i.e. on an entity already changed by the transaction         |
 | `IdExistsStep`  | The id of an id event is held by another entity (see [existing ids](existing-ids.md)) |
+
+## Mapping the data
+
+`map(f)` turns the data of the step before it into new data for the steps after it, e.g. a value calculated from the
+result of a trigger, which the choices after it read, instead of each calculating it again. The identity provider
+verifies the client of a token request once, after looking the client up, and both the guard and the refusal read the
+reason it failed:
+
+```java
+.trigger(Clients.ClientLookedUp).on(Client).identifiedBy(d -> idEvent(ClientIdClaimed, d.t1().clientId()))
+.map(d -> tuple(d.t1(), d.t2(), authenticationFailure(d.t2(), d.t1().t1().secretHash(), d.t1().t1().assertion())))
+.when(d -> d.t3() != null).then(refuse(), d -> invalidClient(d.t1().t1().clientId(), d.t1().t1().assertion(), d.t3()))
+```
+
+The mapper is given the data alone, not the event log, which `assemble` reads before the first step. It must be pure,
+as the step may be calculated again when the changes are calculated again from a step before it (see
+[Collecting the changes](#collecting-the-changes)). It adds nothing to the model, so [diagrams](diagrams.md) don't
+show it.
 
 ## Choosing a transition
 
