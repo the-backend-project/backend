@@ -21,7 +21,8 @@ final class HttpInboxEventTypes {
   static final InboxTransport<HttpRequest<byte[]>, HttpResponse<byte[]>, Refused> TRANSPORT = new InboxTransport<>(
       INSTANCE,
       new HttpReplies(),
-      "HTTP request"
+      "HTTP request",
+      "Add it to the request with .response(..)"
   );
 
   private HttpInboxEventTypes() {}

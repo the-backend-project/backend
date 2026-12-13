@@ -15,6 +15,11 @@ public sealed interface Authorization<F> {
     public Refused {
       java.util.Objects.requireNonNull(refusal, "refusal");
     }
+
+    @Override
+    public String subject() {
+      throw new IllegalStateException("Not authorized: " + refusal);
+    }
   }
 
   static <F> Authorization<F> authorized(String subject) {

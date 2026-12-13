@@ -35,8 +35,15 @@ public final class HttpOutbox {
   /// The last response to an HTTP outbox request that is stored, as stored, e.g. masked: with the payload the content
   /// parser made of it if it was valid, and with the body as bytes if it wasn't (see `OutboxRequest.reply(..)`). Empty
   /// if no response is stored.
+  ///
+  /// @throws IllegalArgumentException if the outbox request isn't one of HTTP built here
   public static Optional<HttpResponse<?>> response(OutboxRequest<?> request, EventLog log) {
-    return request.reply(log).map(reply -> (HttpResponse<?>) reply);
+    requestPayloadType(request);
+    return request.reply(log).map(reply -> {
+      if (!(reply instanceof HttpResponse<?> response))
+        throw new IllegalArgumentException("The reply of the outbox request " + request.name() + " isn't an HTTP response: " + reply);
+      return response;
+    });
   }
 
   /// The data type of the payloads of the requests of an HTTP outbox request, as given to `requestPayloadType`, e.g. to

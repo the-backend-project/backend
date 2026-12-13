@@ -382,11 +382,15 @@ receive records and reply with nothing the sender sees. A transport gives transp
 | `InboxEventTypes`        | The event types of the inbox requests, made once with `InboxEventTypes.of(messageType, replyType, refusalType)` from the data types the messages, replies and refusals are stored with. They have the same names and ids for every transport |
 | `Replies`                | Creates the reply of each kind: `Accepted`, `Invalid`, `Rejected`, `Failed` and `Unrepeatable`, and the reply of a refusal |
 | `RequestDefinition`      | What an inbox request is made of: its entity type, the matcher of its messages, its checks (content parser, `deduplicateOn`, authorizer and the routes of its processes), its processes, normalizer, replies of its own, rollback and masking |
+| `InboxTransport`         | The event types and replies of the transport, the reason it gives the application when a request is rolled back, e.g. `HTTP request`, and the hint the check of the replies gives when a request doesn't take one, in the terms of the transport's builder |
 
 `InboxTransitions.of(definition, transport)` makes the transitions of an inbox request, and `InboxRouting` the
 `RequestRouting` entity type routing the messages to the inbox requests, which `checkReplies()` checks the replies of
 (see [responses](#responses)). A transport gives its users a builder in its own concepts, as `HttpInboxRequest` does
-with requests and responses, which makes the `RequestDefinition`.
+with requests and responses, which makes the `RequestDefinition`. `RequestDefinition` refuses a request the transitions can't
+be made of: one without a process, with a process without a content predicate before the last one, not stored but
+deduplicated, or with a rollback while it isn't deduplicated, has processes of more than one entity type, or has an
+authorizer without the rollback having one, or the other way round.
 
 A transport with no replies to send, e.g. a message broker, still records what became of each message, with
 `OutcomeReplies`: its replies are `Outcome`s, accepted, rejected or failed, with a reason, stored e.g. with

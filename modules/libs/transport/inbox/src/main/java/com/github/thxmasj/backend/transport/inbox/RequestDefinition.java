@@ -2,6 +2,7 @@ package com.github.thxmasj.backend.transport.inbox;
 
 import com.github.thxmasj.backend.core.EntityType;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
@@ -35,6 +36,45 @@ public record RequestDefinition<M, R, F, T>(
     UnaryOperator<R> maskReply,
     Predicate<R> replyMasked
 ) {
+
+  /// @throws NullPointerException if a component is null, except the rollback
+  /// @throws IllegalArgumentException if the request has no process, a process without a content predicate isn't the
+  ///                                  last one, the routes of the checks aren't one per process, a request which is
+  ///                                  not stored is deduplicated, or a rollback is given to a request which isn't
+  ///                                  deduplicated, has processes of more than one entity type, or has an authorizer
+  ///                                  and a rollback without one or the other way round
+  public RequestDefinition {
+    Objects.requireNonNull(entityType, "entityType");
+    Objects.requireNonNull(matcher, "matcher");
+    Objects.requireNonNull(checks, "checks");
+    Objects.requireNonNull(normalizer, "normalizer");
+    Objects.requireNonNull(maskMessage, "maskMessage");
+    Objects.requireNonNull(maskReply, "maskReply");
+    Objects.requireNonNull(replyMasked, "replyMasked");
+    processes = List.copyOf(processes);
+    customReplies = List.copyOf(customReplies);
+    String name = entityType.name();
+    if (processes.isEmpty())
+      throw new IllegalArgumentException("The process of the request " + name + " is missing");
+    if (checks.routes() == null || checks.routes().size() != processes.size())
+      throw new IllegalArgumentException("The checks of the request " + name + " must have a route for each process");
+    for (int i = 0; i < processes.size() - 1; i++) {
+      if (checks.routes().get(i).content() == null)
+        throw new IllegalArgumentException("A process of the request " + name + " without a content predicate must be the last one");
+    }
+    if (entityType instanceof EntityType.NotStored && checks.deduplicateOn() != null)
+      throw new IllegalArgumentException("The request " + name + " is not stored, so it can't be deduplicated");
+    if (rollback != null) {
+      if (checks.deduplicateOn() == null)
+        throw new IllegalArgumentException("The request " + name + " can't have a rollback, as a request is rolled back by its message id, which it hasn't");
+      if (processes.stream().map(InboxProcess::entityType).distinct().count() > 1)
+        throw new IllegalArgumentException("The processes of the request " + name + ", which can be rolled back, must have the same entity type");
+      if ((rollback.checks().authorizer() == null) != (checks.authorizer() == null))
+        throw new IllegalArgumentException(checks.authorizer() != null ?
+            "The rollback of the request " + name + " needs an authorizer, as the message id of a request is the authorized subject's" :
+            "The rollback of the request " + name + " can't have an authorizer, as the request has none to give its message id a subject");
+    }
+  }
 
   /// Whether the requests are deduplicated by their message id
   public boolean deduplicated() {
