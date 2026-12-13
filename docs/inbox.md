@@ -116,7 +116,10 @@ the reason.
 Requests carrying a message id are deduplicated through the `MessageIds` id entity type: a retried request gets the
 response of the first one, also if the application rejected it, without triggering anything again. A message id is
 the client's: the authorized subject and the id, or the id alone without an authorizer. All inbox requests share
-`MessageIds`, so a client can use a message id once, for one request of one type. A request with the message id of an
+`MessageIds`, those of every inbox and transport in the state machine, so a client can use a message id once, for one
+request of one type. The message ids of requests without an authorizer must be unique across all the inboxes, of
+every transport: an HTTP request and a broker message with the same id, both without an authorizer, are of the same
+message id, so the later one is rejected as a conflict. A request with the message id of an
 earlier request it differs from, of the same or another inbox request, is rejected as invalid with the detail
 `Conflict`, and so is a request with the message id of a request still being dispatched. The requests of an inbox
 request without `deduplicateOn` are not deduplicated: each one is dispatched to the application, also when it
@@ -384,7 +387,7 @@ receive records and reply with nothing the sender sees. A transport gives transp
 | `Replies`                | Creates the reply of each kind: `Accepted`, `Invalid`, `Rejected`, `Failed` and `Unrepeatable`, and the reply of a refusal |
 | `RequestDefinition`      | What an inbox request is made of: its entity type, the matcher of its messages, its checks (content parser, `deduplicateOn`, authorizer and the routes of its processes), its processes, normalizer, replies of its own, rollback and masking |
 | `InboxTransport`         | The event types and replies of the transport, the reason it gives the application when a request is rolled back, e.g. `HTTP request`, and the hint the check of the replies gives when a request doesn't take one, in the terms of the transport's builder |
-| `InboxRequest`           | The interface of the entity type of an inbox request, as `HttpInboxRequest` implements it. The check of the replies stops at an inbox request of any inbox, whose replies are its own |
+| `InboxRequest`           | The interface of the entity type of an inbox request, which a `RequestDefinition` takes, as `HttpInboxRequest` implements it. The check of the replies stops at an inbox request of any inbox, whose replies are its own |
 
 `InboxTransitions.of(definition, transport)` makes the transitions of an inbox request, and `InboxRouting` the entity
 type routing the messages to the inbox requests, with the name and id the transport gives it, e.g. `RequestRouting`

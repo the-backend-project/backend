@@ -1,6 +1,7 @@
 module com.github.thxmasj.backend.http.inbox {
   requires transitive com.github.thxmasj.backend.http;
-  // The message ids of the inbox, and the message id of a request
+  // The HTTP inbox requests are built on transport-inbox, and expose its types, e.g. Authorization, RoutedRequest,
+  // MessageId and ReplyEventType, the supertype of ResponseEventType
   requires transitive com.github.thxmasj.backend.transport.inbox;
   // The claims of an ID token are given as a JWTClaimsSet
   requires transitive com.nimbusds.jose.jwt;

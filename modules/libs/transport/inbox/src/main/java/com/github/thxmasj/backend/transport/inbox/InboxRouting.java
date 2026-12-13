@@ -229,8 +229,7 @@ public final class InboxRouting<M, R, F> implements EntityType.NotStored {
     return entityType instanceof InboxRequest ||
         Group.includes(entityType) ||
         entityType.equals(MessageIds) ||
-        entityType.equals(Index) ||
-        requests.stream().anyMatch(request -> request.entityType().equals(entityType));
+        entityType.equals(Index);
   }
 
   /// The triggers of the transition and of the transitions it may choose, which trigger their events at once. A

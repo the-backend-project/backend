@@ -25,7 +25,7 @@ import java.util.function.UnaryOperator;
 /// @param <F> the refusal
 /// @param <T> the parsed body
 public record RequestDefinition<M, R, F, T>(
-    EntityType entityType,
+    InboxRequest entityType,
     Predicate<M> matcher,
     Checks<M, T, F> checks,
     List<InboxProcess<M, T, ?>> processes,

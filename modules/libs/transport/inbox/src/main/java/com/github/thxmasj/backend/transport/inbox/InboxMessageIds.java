@@ -6,7 +6,9 @@ import java.util.UUID;
 
 /// The message ids an inbox claims, so that a message is dispatched once, whatever transport it is received with. A
 /// message with a message id claims it before it is dispatched, and a rollback claims the id of the message it rolls
-/// back. The ids are entities of their own, [#MessageIds], identified by the id.
+/// back. The ids are entities of their own, [#MessageIds], identified by the id. They are shared by every inbox and
+/// transport of a state machine, so the ids of messages without an authorizer, which have no subject to tell them apart,
+/// must be unique across them all.
 public interface InboxMessageIds {
 
   EventType<MessageId, MessageId> MessageIdClaimed = EventType.of(

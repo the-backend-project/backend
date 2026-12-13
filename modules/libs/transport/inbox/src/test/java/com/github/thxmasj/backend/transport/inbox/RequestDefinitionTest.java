@@ -20,13 +20,28 @@ import org.junit.jupiter.api.Test;
 /// are plain strings
 public class RequestDefinitionTest {
 
-  private static final EntityType ORDERS = entityType("Orders");
+  private static final InboxRequest ORDERS = new Request("Orders");
   private static final EntityType INVOICES = entityType("Invoices");
   private static final EventType<String, ?> ORDER_PLACED = EventType.of("Order placed", UUID.randomUUID(), com.github.thxmasj.backend.core.DataType.string());
 
   private static EntityType entityType(String name) {
     return EntityType.of(name, UUID.randomUUID(), () -> Map.<State, List<TransitionModel<?, ?>>>of());
   }
+
+  /// An inbox request without transitions, which the definitions don't need
+  private record Request(String name, UUID id) implements InboxRequest {
+
+    Request(String name) {
+      this(name, UUID.randomUUID());
+    }
+
+    @Override
+    public Map<State, List<TransitionModel<?, ?>>> transitions() {
+      return Map.of();
+    }
+  }
+
+  private interface NotStoredRequest extends InboxRequest, EntityType.NotStored {}
 
   private static Route<String, String> route(java.util.function.Predicate<String> content) {
     return new Route<>(content, (_, _) -> Validated.<EntitySelector>valid(null));
@@ -54,7 +69,7 @@ public class RequestDefinitionTest {
   }
 
   private static RequestDefinition<String, String, String, String> definition(
-      EntityType entityType,
+      InboxRequest entityType,
       Checks<String, String, String> checks,
       List<InboxProcess<String, String, ?>> processes,
       InboxRollback<String, String> rollback
@@ -116,7 +131,7 @@ public class RequestDefinitionTest {
 
   @Test
   public void notStoredIsNotDeduplicated() {
-    EntityType notStored = new EntityType.NotStored() {
+    InboxRequest notStored = new NotStoredRequest() {
       public String name() {return "Health";}
       public UUID id() {return UUID.randomUUID();}
       public Map<State, List<TransitionModel<?, ?>>> transitions() {return Map.of();}
