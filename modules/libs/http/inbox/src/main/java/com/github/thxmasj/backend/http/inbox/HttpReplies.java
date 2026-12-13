@@ -10,6 +10,9 @@ import java.time.ZonedDateTime;
 /// refusal of the authorizer, with its challenge
 final class HttpReplies implements Replies<HttpResponse<byte[]>, Refused> {
 
+  /// The detail of the response to a retry whose first response has something masked
+  private static final String UNREPEATABLE = "The response of the first request can't be repeated, as it is masked";
+
   @Override
   public HttpResponse<byte[]> reply(Kind kind, String detail, EventReference reference, String correlationId, ZonedDateTime timestamp) {
     HttpResponseCreator creator = switch (kind) {
@@ -19,7 +22,8 @@ final class HttpReplies implements Replies<HttpResponse<byte[]>, Refused> {
       case Failed -> new InternalServerError();
       case Unrepeatable -> new Conflict();
     };
-    return creator.create(detail, reference != null ? reference.entityId() : null, timestamp, correlationId);
+    String data = kind == Kind.Unrepeatable ? UNREPEATABLE : detail;
+    return creator.create(data, reference != null ? reference.entityId() : null, timestamp, correlationId);
   }
 
   @Override

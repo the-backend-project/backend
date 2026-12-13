@@ -468,7 +468,7 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
     }
 
     /// Authorizes a request, e.g. with [HttpInbox#bearerToken(AccessTokenVerifier, String...)]. A refused request is
-    /// answered as the [Authorization.Refused] says.
+    /// answered as its [Refused] says, with the status code, challenge and reason.
     public B authorizer(BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> authorizer) {
       this.authorizer = authorizer;
       return self();

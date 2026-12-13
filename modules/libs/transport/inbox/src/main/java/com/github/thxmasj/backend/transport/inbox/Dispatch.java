@@ -4,4 +4,4 @@ package com.github.thxmasj.backend.transport.inbox;
 ///
 /// @param <M> the message
 /// @param <T> the parsed body
-public record Dispatch<M, T>(RoutedRequest<M, T> routedRequest, int process) {}
+record Dispatch<M, T>(RoutedRequest<M, T> routedRequest, int process) {}

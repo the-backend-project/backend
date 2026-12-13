@@ -8,7 +8,7 @@ import java.util.List;
 
 /// Marshals a message id as its client id and value in UTF-8, each prefixed with its length. Unlike JSON, it needs no
 /// reflection. Message ids are unique by their marshalled form, so equal message ids always marshal to the same bytes.
-public class MessageIdDataType implements DataType<MessageId> {
+final class MessageIdDataType implements DataType<MessageId> {
 
   @Override
   public String name() {

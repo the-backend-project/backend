@@ -397,8 +397,8 @@ The outbox request reads its own event log, so that a test checks what it did wi
 | Method                                  | Of            | What it gives                                                                         |
 |-----------------------------------------|---------------|---------------------------------------------------------------------------------------|
 | `message(log)`                          | Every request | The message, as it was dispatched                                                     |
-| `reply(log)`                            | Every request | The last reply stored, as stored: the valid reply of a request accepted or rejected, or the reply itself if it wasn't valid. Empty while none is stored, e.g. in flight, or when a transient rejection is followed by a retry |
-| `attempts(log)`                         | `AtLeastOnce` | How many times the message has been sent: the first attempt and the retries scheduled |
+| `reply(log)`                            | Every request | The last reply stored, as stored: the valid reply of a request accepted or rejected, or the reply itself if it wasn't valid. Empty while none is stored, e.g. in flight, also again after a redispatch, when a transient rejection is followed by a retry, or when the attempts ran out, as the reply leading there isn't stored |
+| `attempts(log)`                         | `AtLeastOnce` | The number of the attempt: the first attempt and the retries scheduled, which decide whether another attempt is available. A redispatch on demand doesn't count |
 | `redispatchedMessage(log)`              | `AtLeastOnce` | The message sent again by the last redispatch, by a retry or on demand                |
 | `redispatchScheduled(log)`              | `AtLeastOnce` | Whether a retry is scheduled                                                          |
 

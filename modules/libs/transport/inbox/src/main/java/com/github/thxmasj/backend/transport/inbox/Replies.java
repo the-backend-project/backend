@@ -21,13 +21,14 @@ public interface Replies<R, F> {
     Rejected,
     /// The application failed to process the request
     Failed,
-    /// The request repeats an earlier one, whose reply can't be repeated as it is masked
+    /// The request repeats an earlier one, whose reply can't be repeated as it is masked. It has no detail: the
+    /// transport says it in its own terms.
     Unrepeatable
   }
 
   /// The reply of the kind
   ///
-  /// @param detail what became of the request, e.g. the reason it is invalid
+  /// @param detail what became of the request, e.g. the reason it is invalid, or null for [Kind#Unrepeatable]
   /// @param reference the event the request caused on the application, or null if it caused none
   R reply(Kind kind, String detail, EventReference reference, String correlationId, ZonedDateTime timestamp);
 

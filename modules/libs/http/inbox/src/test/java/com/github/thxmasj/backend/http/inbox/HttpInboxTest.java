@@ -1679,7 +1679,7 @@ public class HttpInboxTest {
     var request = bellRequest(bell).build("BellRequest", UUID.randomUUID());
     assertThatThrownBy(() -> HttpInbox.of(List.of(request)).entityTypes())
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("The inbox request BellRequest doesn't take the response Rang, which Bell rung on Bell triggers on Request");
+        .hasMessageContaining("The inbox request BellRequest doesn't take the reply Rang, which Bell rung on Bell triggers on Request");
   }
 
   @Test
@@ -1688,7 +1688,7 @@ public class HttpInboxTest {
     var request = bellRequest(bell).build("BellRequest", UUID.randomUUID());
     assertThatThrownBy(() -> HttpInbox.of(List.of(request)).entityTypes())
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("The inbox request BellRequest doesn't take the response Rang, which Chime rung on Chime triggers on Request");
+        .hasMessageContaining("The inbox request BellRequest doesn't take the reply Rang, which Chime rung on Chime triggers on Request");
   }
 
   /// Two requests on the bell, where only ringing it gives a custom response: only the request ringing it takes it

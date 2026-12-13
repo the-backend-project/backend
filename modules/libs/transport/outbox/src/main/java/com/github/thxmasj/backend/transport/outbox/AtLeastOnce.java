@@ -274,17 +274,25 @@ public final class AtLeastOnce<M> implements OutboxRequest<M> {
     return shape.dispatched(log).t1();
   }
 
+  /// The last reply stored, unless the request has been redispatched since, as it is then in flight again. A request
+  /// given up as its attempts ran out has none, as the transient rejection or the reply of unknown status leading
+  /// there isn't stored.
   @Override
   public Optional<?> reply(EventLog log) {
     var eventTypes = shape.eventTypes();
-    return EventLogs.last(log, List.of(
-        eventTypes.requestAccepted(),
-        eventTypes.requestReceivedAndRejectedPermanently(),
-        eventTypes.invalidReplyAndRejectedPermanently()
-    ));
+    return EventLogs.lastType(log, List.of(
+            eventTypes.requestAccepted(),
+            eventTypes.requestReceivedAndRejectedPermanently(),
+            eventTypes.invalidReplyAndRejectedPermanently(),
+            eventTypes.requestRedispatched()
+        ))
+        .filter(type -> !type.id().equals(eventTypes.requestRedispatched().id()))
+        .flatMap(log::lastIfExists);
   }
 
-  /// The number of times the message has been sent, or is being sent: the first attempt and the retries scheduled
+  /// The number of the attempt the request is at: the first attempt and the retries scheduled since, which decide
+  /// whether another attempt is available. A redispatch on demand doesn't count, as it sends the request again with
+  /// the retries of the first attempt (see [#requestRedispatched()]).
   public long attempts(EventLog log) {
     return shape.attempts(log);
   }

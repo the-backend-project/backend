@@ -6,7 +6,7 @@ import java.util.List;
 
 /// Validates the messages an inbox request receives, whatever transport they come with: parses the body, claims the
 /// message id, authorizes the message and routes it to the process of its body.
-public final class Validator {
+final class Validator {
 
   private Validator() {}
 
@@ -14,7 +14,7 @@ public final class Validator {
   ///
   /// @param checks the checks of the inbox request, whose `routes` are its processes
   /// @throws IllegalArgumentException if the checks are those of a rollback, i.e. have no routes
-  public static <M, T, F> Validation<M, T, F> validate(Checks<M, T, F> checks, M message) {
+  static <M, T, F> Validation<M, T, F> validate(Checks<M, T, F> checks, M message) {
     if (checks.routes() == null)
       throw new IllegalArgumentException("A rollback is validated with validateRollback");
     Validated<T> body = checks.contentParser().apply(message);
@@ -55,7 +55,7 @@ public final class Validator {
   ///
   /// @param checks the checks of the rollback, whose `routes` must be null
   /// @throws IllegalArgumentException if the checks are those of a request, i.e. have routes
-  public static <M, R, F> Validation<M, R, F> validateRollback(Checks<M, R, F> checks, M message) {
+  static <M, R, F> Validation<M, R, F> validateRollback(Checks<M, R, F> checks, M message) {
     if (checks.routes() != null)
       throw new IllegalArgumentException("A request is validated with validate");
     Validated<R> body = checks.contentParser().apply(message);

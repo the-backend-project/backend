@@ -21,8 +21,14 @@ public class OutcomeRepliesTest {
   public void turnedDownIsRejected() {
     assertThat(replies.reply(Kind.Invalid, "Body is not JSON", null, "c", now)).isEqualTo(Outcome.rejected("Body is not JSON"));
     assertThat(replies.reply(Kind.Rejected, "Insufficient funds", null, "c", now)).isEqualTo(Outcome.rejected("Insufficient funds"));
-    assertThat(replies.reply(Kind.Unrepeatable, "Masked", null, "c", now)).isEqualTo(Outcome.rejected("Masked"));
+    assertThat(replies.reply(Kind.Unrepeatable, null, null, "c", now))
+        .isEqualTo(Outcome.rejected("The outcome of the first message can't be repeated, as it is masked"));
     assertThat(replies.refused("no token", "c", now)).isEqualTo(Outcome.rejected("Refused: no token"));
+  }
+
+  @Test
+  public void refusalWithoutAReasonIsRejected() {
+    assertThat(new OutcomeReplies<String>(_ -> null).refused("no token", "c", now)).isEqualTo(Outcome.rejected("Refused"));
   }
 
   @Test

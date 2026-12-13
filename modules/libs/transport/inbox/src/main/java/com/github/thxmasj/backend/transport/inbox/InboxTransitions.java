@@ -48,9 +48,6 @@ import java.util.function.UnaryOperator;
 /// is stored masked. A repeated request gets the reply of the first, and a rollback rolls back what the request caused.
 public final class InboxTransitions<M, R, F, T> {
 
-  /// The reply of a repeated request whose first reply is masked
-  private static final String UNREPEATABLE = "The response of the first request can't be repeated, as it is masked";
-
   private final RequestDefinition<M, R, F, T> request;
   private final InboxTransport<M, R, F> transport;
   private final InboxEventTypes<M, R, F> eventTypes;
@@ -460,6 +457,6 @@ public final class InboxTransitions<M, R, F, T> {
   private R repeated(R stored, String correlationId, ZonedDateTime timestamp) {
     if (!request.replyMasked().test(stored))
       return stored;
-    return replies.reply(Kind.Unrepeatable, UNREPEATABLE, null, correlationId, timestamp);
+    return replies.reply(Kind.Unrepeatable, null, null, correlationId, timestamp);
   }
 }

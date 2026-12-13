@@ -1277,6 +1277,8 @@ public class HttpOutboxTest {
     UUID processId = machine.onEvent(trigger(processStarted, process)).blockFirst(Duration.ofSeconds(10)).entityId();
 
     EventLog scheduled = awaitOutboxLog(storage, processId, notification::redispatchScheduled);
+    // The transient rejection chooses the retry, which is stored instead of it, so no reply is stored
+    assertEquals(List.of("Request dispatched", "Retry scheduled"), scheduled.events().stream().map(e -> e.type().name()).toList());
     assertEquals("payload", notification.message(scheduled).body());
     assertEquals(2, notification.attempts(scheduled));
     assertTrue(notification.reply(scheduled).isEmpty());
@@ -1289,6 +1291,23 @@ public class HttpOutboxTest {
     HttpResponse<?> response = HttpOutbox.response(notification, accepted).orElseThrow();
     assertEquals(200, response.statusCode());
     assertEquals("ok", response.body());
+
+    // Redispatched on demand, the request is in flight again, so the earlier reply is no longer its reply
+    EventType<Void, HttpRequest<String>> redispatched = EventType.of(
+        "Request redispatched",
+        UUID.fromString("a4be4a1a-2b51-42f5-851d-ea3d74504633"),
+        DataType.none(),
+        HttpDataType.forRequest(DataType.string())
+    );
+    var inFlightAgain = accepted.withNewEvent(new Event<>(
+        accepted.entityId(),
+        accepted.lastEventNumber() + 1,
+        redispatched,
+        Clock.systemUTC(),
+        notification.message(accepted)
+    ));
+    assertTrue(notification.reply(inFlightAgain).isEmpty());
+    assertEquals(2, notification.attempts(inFlightAgain));
   }
 
   /// The reply of an at-most-once request is the valid response it was accepted with, or the response itself if it

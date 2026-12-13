@@ -160,8 +160,8 @@ public final class InboxRouting<M, R, F> implements EntityType.NotStored {
         for (var given : repliesGiven(new Event(process.entityType(), process.eventType()), request.entityType())) {
           if (!taken.contains(given.reply().id()))
             throw new IllegalArgumentException(String.format(
-                "The inbox request %s doesn't take the response %s, which %s on %s triggers on %s, on the way from " +
-                    "its process %s on %s. Add it to the request with .response(..)",
+                "The inbox request %s doesn't take the reply %s, which %s on %s triggers on %s, on the way from " +
+                    "its process %s on %s. Add it to the replies the request takes",
                 request.entityType().name(),
                 given.reply().name(),
                 given.by().eventType().name(),

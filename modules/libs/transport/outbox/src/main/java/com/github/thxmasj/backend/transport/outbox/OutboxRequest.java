@@ -44,7 +44,8 @@ public sealed interface OutboxRequest<M> extends com.github.thxmasj.backend.core
 
   /// The last reply to the request that is stored, as stored, e.g. masked: the valid reply, as the reply parser made it,
   /// of a request accepted or rejected, or the reply itself if it wasn't valid. Empty if no reply is stored, e.g. as the
-  /// request is in flight, a reply rejecting it transiently is followed by a retry, or no reply came. For HTTP it is an
+  /// request is in flight, also again after a redispatch, a reply rejecting it transiently is followed by a retry, or
+  /// no reply came. For HTTP it is an
   /// `HttpResponse`, see `HttpOutbox.response(..)`.
   Optional<?> reply(EventLog log);
 
