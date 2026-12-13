@@ -165,4 +165,12 @@ public class RequestDefinitionTest {
         .hasMessage("Not authorized: token expired");
     assertThat(Authorization.<String>authorized("alice").subject()).isEqualTo("alice");
   }
+
+  /// A message id is the subject's, so a message can't be authorized for no subject
+  @Test
+  public void authorizedNeedsASubject() {
+    assertThatThrownBy(() -> Authorization.<String>authorized(null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("subject");
+  }
 }

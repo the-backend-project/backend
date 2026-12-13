@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntitySelector;
 import com.github.thxmasj.backend.core.EntityType;
+import com.github.thxmasj.backend.core.EntityTypeGroup;
 import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventReference;
 import com.github.thxmasj.backend.core.EventTrigger;
@@ -34,7 +35,7 @@ import reactor.core.publisher.Mono;
 ///
 /// A message is `reply:<id>`, whose order the application places and replies to, or `silent:<id>`, whose order it holds
 /// without replying. The message is its own message id. A reply is the kind of reply and its detail, e.g.
-/// `Accepted:Placed`.
+/// `Accepted:Placed`. A message is rolled back with `undo:<message>`.
 public class StringInboxTest {
 
   private enum OrderState implements State {Placed, Held}
@@ -65,10 +66,14 @@ public class StringInboxTest {
   /// The inbox request of the orders, whose transitions are made of its definition
   private static final class OrderRequest implements InboxRequest {
 
+    private final String name;
+    private final UUID id;
     private final EntityType orders;
     private Map<State, List<TransitionModel<?, ?>>> transitions;
 
-    private OrderRequest(EntityType orders) {
+    private OrderRequest(String name, UUID id, EntityType orders) {
+      this.name = name;
+      this.id = id;
       this.orders = orders;
     }
 
@@ -88,7 +93,11 @@ public class StringInboxTest {
           ),
           UnaryOperator.identity(),
           List.of(),
-          null,
+          new InboxRollback<>(
+              m -> m.startsWith("undo:"),
+              new Checks<>(Validated::valid, (message, _) -> Validated.valid(message.substring("undo:".length())), null, null),
+              UnaryOperator.identity()
+          ),
           UnaryOperator.identity(),
           UnaryOperator.identity(),
           _ -> false
@@ -97,12 +106,12 @@ public class StringInboxTest {
 
     @Override
     public String name() {
-      return "OrderRequest";
+      return name;
     }
 
     @Override
     public UUID id() {
-      return UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e10");
+      return id;
     }
 
     @Override
@@ -117,34 +126,49 @@ public class StringInboxTest {
     return Validated.valid(newEntity());
   }
 
-  private final OrderRequest request;
+  /// The order requests of both inboxes, which the orders reply to
+  private static final EntityTypeGroup OrderRequests = EntityTypeGroup.of(
+      "OrderRequests",
+      UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e20"),
+      entityType -> entityType instanceof OrderRequest
+  );
+
   private final InboxRouting<String, String, String> routing;
+  private final InboxRouting<String, String, String> otherRouting;
   private final StateMachine machine;
 
+  /// Two inboxes of the transport in one state machine, each with a routing of its own
   public StringInboxTest() {
-    var orderRequest = new OrderRequest[1];
     EntityType orders = EntityType.of("Orders", UUID.randomUUID(), () -> Map.of(
         Begin, List.of(
             onEvent(OrderPlaced).to(OrderState.Placed)
                 .assemble(c -> tuple(c.input(), c.eventReference()))
-                .trigger(EVENT_TYPES.requestCompleted()).with(d -> tuple("Placed", d.t2())).on(orderRequest[0]).identifiedBy(entityIdFromSession())
+                .trigger(EVENT_TYPES.requestCompleted()).with(d -> tuple("Placed", d.t2())).on(OrderRequests).identifiedBy(entityIdFromSession())
                 .output(d -> d.t1().t1()),
             onEvent(OrderHeld).to(OrderState.Held).assembleInput().output(d -> d)
         ),
         OrderState.Placed, List.of(),
         OrderState.Held, List.of()
     ));
-    request = new OrderRequest(orders);
-    orderRequest[0] = request;
-    routing = new InboxRouting<>(List.of(request.definition()), TRANSPORT);
+    var request = new OrderRequest("OrderRequest", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e10"), orders);
+    var otherRequest = new OrderRequest("OtherOrderRequest", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e11"), orders);
+    routing = new InboxRouting<>("StringRouting", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e30"), List.of(request.definition()), TRANSPORT);
+    otherRouting = new InboxRouting<>("OtherStringRouting", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e31"), List.of(otherRequest.definition()), TRANSPORT);
+    routing.checkReplies();
+    otherRouting.checkReplies();
     machine = Init.stateMachine(
         UUID.randomUUID().toString(),
-        List.of(routing, request, InboxMessageIds.MessageIds, InboxIndex.Index, orders)
+        List.of(routing, otherRouting, request, otherRequest, InboxMessageIds.MessageIds, InboxIndex.Index, orders)
     );
   }
 
   /// The reply to a message, or null if none came within the timeout
   private String receive(String message, Duration timeout) {
+    return receive(routing, message, timeout);
+  }
+
+  /// The reply to a message received by the inbox of the routing, or null if none came within the timeout
+  private String receive(InboxRouting<String, String, String> routing, String message, Duration timeout) {
     var trigger = EventTrigger.trigger(EVENT_TYPES.requestReceived(), routing).withCorrelationId(UUID.randomUUID().toString());
     return machine.onEvent(trigger, message, timeout)
         // The first event is the message received, and the second the reply
@@ -171,6 +195,20 @@ public class StringInboxTest {
     String message = "silent:" + UUID.randomUUID();
     assertThat(receive(message, Duration.ofSeconds(1))).isNull();
     assertThat(receive(message, Duration.ofSeconds(10))).isEqualTo("Invalid:Conflict");
+  }
+
+  /// A request still dispatched, which the application hasn't replied to, can be rolled back
+  @Test
+  public void dispatchedRequestIsRolledBack() {
+    String message = "silent:" + UUID.randomUUID();
+    assertThat(receive(message, Duration.ofSeconds(1))).isNull();
+    assertThat(receive("undo:" + message, Duration.ofSeconds(10))).isEqualTo("Accepted:Rolled back");
+  }
+
+  @Test
+  public void eachInboxRepliesToItsOwnMessages() {
+    assertThat(receive(routing, "reply:" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+    assertThat(receive(otherRouting, "reply:" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
   }
 
   @Test

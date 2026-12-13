@@ -55,7 +55,8 @@ A `RequestRouting` entity is created for every request, of the inbox's `requestR
 entity of the first inbox request matching it. Its transitions depend on the inbox requests, so each inbox has a
 routing entity type of its own, and starting a request on it takes the inbox's `trigger()`. The inbox requests give
 their responses to the routing entity type of the session, whichever inbox it is of. The routing entity types of all
-inboxes have the same id. A `RequestRouting` entity is an [entity of the session only](entities.md#events-and-entities-not-stored):
+HTTP inboxes have the same id, so a state machine runs one HTTP inbox, while the inbox of another transport has a
+routing of its own name and id, and runs next to it. A `RequestRouting` entity is an [entity of the session only](entities.md#events-and-entities-not-stored):
 it is not stored, as the inbox request stores the request and the response, but it is found by every transaction of
 the session of the request, e.g. the one of the callback of an outbox request which the application answers in. A
 request no inbox request matches is rejected as invalid, and not stored either. The inbox request validates the
@@ -385,9 +386,10 @@ receive records and reply with nothing the sender sees. A transport gives transp
 | `InboxTransport`         | The event types and replies of the transport, the reason it gives the application when a request is rolled back, e.g. `HTTP request`, and the hint the check of the replies gives when a request doesn't take one, in the terms of the transport's builder |
 | `InboxRequest`           | The interface of the entity type of an inbox request, as `HttpInboxRequest` implements it. The check of the replies stops at an inbox request of any inbox, whose replies are its own |
 
-`InboxTransitions.of(definition, transport)` makes the transitions of an inbox request, and `InboxRouting` the
-`RequestRouting` entity type routing the messages to the inbox requests, which `checkReplies()` checks the replies of
-(see [responses](#responses)). A transport gives its users a builder in its own concepts, as `HttpInboxRequest` does
+`InboxTransitions.of(definition, transport)` makes the transitions of an inbox request, and `InboxRouting` the entity
+type routing the messages to the inbox requests, with the name and id the transport gives it, e.g. `RequestRouting`
+for HTTP. Each transport gives its routing an id of its own, so that the inboxes of several transports run in one state
+machine. `checkReplies()` checks the replies of the inbox requests (see [responses](#responses)). A transport gives its users a builder in its own concepts, as `HttpInboxRequest` does
 with requests and responses, which makes the `RequestDefinition`. `RequestDefinition` refuses a request the transitions can't
 be made of: one without a process, with a process without a content predicate before the last one, with a process
 described in diagrams without having a content predicate or the other way round, not stored but

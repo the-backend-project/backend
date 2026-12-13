@@ -31,14 +31,16 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
 /// The `RequestRouting` entity type of an inbox, routing each message it receives to the inbox request matching it,
 /// and giving the transport the reply of the inbox request. A message matching none is rejected as unroutable, with
 /// a reply of the kind [Kind#Invalid]. Its entities are not stored, but are of the session of the message only (see
-/// [EntityType.NotStored]): the inbox requests store the messages and replies. The entity types of all inboxes have the
-/// same id, and are in the same group, which the inbox requests give their replies to.
+/// [EntityType.NotStored]): the inbox requests store the messages and replies. Each inbox's routing has a name and id of
+/// its own, given by its transport, so that the inboxes of several transports run in one state machine. The routings of
+/// all inboxes are in the same group, which the inbox requests give their replies to.
 ///
 /// @param <M> the message
 /// @param <R> the reply
@@ -53,28 +55,33 @@ public final class InboxRouting<M, R, F> implements EntityType.NotStored {
       entityType -> entityType instanceof InboxRouting<?, ?, ?>
   );
 
-  private static final UUID ID = UUID.fromString("20755705-fc81-4228-a1a7-5e13d6e3c153");
-
+  private final String name;
+  private final UUID id;
   private final List<RequestDefinition<M, R, F, ?>> requests;
   private final InboxTransport<M, R, F> transport;
   private final Memoized<Map<State, List<TransitionModel<?, ?>>>> transitions;
 
   /// The routing to the inbox requests, in the order their matchers are tried. The inbox requests' transitions are
   /// asked for only when the routing's are, so that the inbox may be created before what they refer to.
-  public InboxRouting(List<RequestDefinition<M, R, F, ?>> requests, InboxTransport<M, R, F> transport) {
+  ///
+  /// @param name the name of the routing, e.g. `RequestRouting` for HTTP
+  /// @param id the id of the routing, which differs from those of the other inboxes' routings
+  public InboxRouting(String name, UUID id, List<RequestDefinition<M, R, F, ?>> requests, InboxTransport<M, R, F> transport) {
+    this.name = Objects.requireNonNull(name, "name");
+    this.id = Objects.requireNonNull(id, "id");
     this.requests = List.copyOf(requests);
-    this.transport = transport;
-    this.transitions = new Memoized<>(this::routingTransitions, "transitions of RequestRouting");
+    this.transport = Objects.requireNonNull(transport, "transport");
+    this.transitions = new Memoized<>(this::routingTransitions, "transitions of " + name);
   }
 
   @Override
   public String name() {
-    return "RequestRouting";
+    return name;
   }
 
   @Override
   public UUID id() {
-    return ID;
+    return id;
   }
 
   @Override

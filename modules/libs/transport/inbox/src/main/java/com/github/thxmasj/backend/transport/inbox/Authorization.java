@@ -6,8 +6,15 @@ package com.github.thxmasj.backend.transport.inbox;
 /// @param <F> the refusal
 public sealed interface Authorization<F> {
 
-  /// @param subject the subject the message is authorized for, e.g. the client sending it
-  record Authorized<F>(String subject) implements Authorization<F> {}
+  /// @param subject the subject the message is authorized for, e.g. the client sending it, which its message id is
+  ///                the subject's
+  record Authorized<F>(String subject) implements Authorization<F> {
+
+    /// @throws NullPointerException if the subject is null
+    public Authorized {
+      java.util.Objects.requireNonNull(subject, "subject");
+    }
+  }
 
   /// @param refusal the refusal of the message
   record Refused<F>(F refusal) implements Authorization<F> {

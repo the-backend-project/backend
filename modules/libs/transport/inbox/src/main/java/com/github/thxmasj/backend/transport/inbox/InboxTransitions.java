@@ -53,12 +53,15 @@ public final class InboxTransitions<M, R, F, T> {
   private final InboxTransport<M, R, F> transport;
   private final InboxEventTypes<M, R, F> eventTypes;
   private final Replies<R, F> replies;
+  /// The event types the application replies to the request with, by their ids
+  private final Map<UUID, ReplyEventType<?, R>> replyEventTypes;
 
   private InboxTransitions(RequestDefinition<M, R, F, T> request, InboxTransport<M, R, F> transport) {
     this.request = request;
     this.transport = transport;
     this.eventTypes = transport.eventTypes();
     this.replies = transport.replies();
+    this.replyEventTypes = replyEventTypes();
   }
 
   /// The transitions of the inbox request, by state
@@ -189,15 +192,17 @@ public final class InboxTransitions<M, R, F, T> {
   }
 
   /// The event types the application replies to the request with: those of every inbox request, and those of its own
-  private List<ReplyEventType<?, R>> replyEventTypes() {
-    var replyEventTypes = new ArrayList<ReplyEventType<?, R>>(List.of(
+  private Map<UUID, ReplyEventType<?, R>> replyEventTypes() {
+    var replyEventTypes = new HashMap<UUID, ReplyEventType<?, R>>();
+    for (var replyEventType : List.<ReplyEventType<?, R>>of(
         eventTypes.requestCompleted(),
         eventTypes.rollbackRequestCompleted(),
         eventTypes.invalidRequestCompleted(),
         eventTypes.failedRequestCompleted()
-    ));
-    request.customReplies().forEach(reply -> replyEventTypes.add(reply.eventType()));
-    return replyEventTypes;
+    ))
+      replyEventTypes.put(replyEventType.id(), replyEventType);
+    request.customReplies().forEach(reply -> replyEventTypes.put(reply.eventType().id(), reply.eventType()));
+    return Map.copyOf(replyEventTypes);
   }
 
   /// The first reply of the application to the request, and the event it refers to, found by the event type of the
@@ -205,10 +210,9 @@ public final class InboxTransitions<M, R, F, T> {
   /// the same type
   private Optional<Tuple2<R, EventReference>> firstReply(EventLog log) {
     for (var event : log.effectiveEvents()) {
-      for (ReplyEventType<?, R> replyEventType : replyEventTypes()) {
-        if (replyEventType.id().equals(event.type().id()))
-          return Optional.of(log.number(event.eventNumber(), replyEventType));
-      }
+      ReplyEventType<?, R> replyEventType = replyEventTypes.get(event.type().id());
+      if (replyEventType != null)
+        return Optional.of(log.number(event.eventNumber(), replyEventType));
     }
     return Optional.empty();
   }
@@ -385,7 +389,7 @@ public final class InboxTransitions<M, R, F, T> {
   /// A rollback of a dispatched or completed request rolls back the events the request caused on the application
   private TransitionModel<?, ?> rollbackTransition(State rejectedState) {
     return onEvent(eventTypes.rollbackRequestReceived()).to(RollingBack)
-        .assemble((input, log) -> tuple(Validator.validateRollback(request.rollback().checks(), input).routedRequest(), log.entityId(), log.one(eventTypes.requestAccepted()).t2(), firstReply(log).orElseThrow().t2()))
+        .assemble((input, log) -> tuple(Validator.validateRollback(request.rollback().checks(), input).routedRequest(), log.entityId(), log.one(eventTypes.requestAccepted()).t2()))
         .trigger(EventsRolledBack).with(d -> new Data(d.t3().eventNumber() - 1, transport.rollbackReason())).on(request.processes().getFirst().entityType()).identifiedBy(d -> entityId(d.t3().entityId()))
         .when(d -> d.t2().isRejected()).then(
             onEvent(eventTypes.requestRejected()).to(rejectedState)
