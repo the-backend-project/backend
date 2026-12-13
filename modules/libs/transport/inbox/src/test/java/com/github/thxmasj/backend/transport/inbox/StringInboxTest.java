@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
+import reactor.core.Disposable;
 import reactor.core.publisher.Mono;
 
 /// An inbox whose messages and replies are plain strings, which shows that the inbox runs with any transport. As the
@@ -171,8 +172,7 @@ public class StringInboxTest {
 
   /// The reply to a message received by the inbox of the routing, or null if none came within the timeout
   private String receive(InboxRouting<String, String, String> routing, String message, Duration timeout) {
-    var trigger = EventTrigger.trigger(EVENT_TYPES.requestReceived(), routing).withCorrelationId(UUID.randomUUID().toString());
-    return machine.onEvent(trigger, message, timeout)
+    return machine.onEvent(trigger(routing), message, timeout)
         // The first event is the message received, and the second the reply
         .skip(1)
         .next()
@@ -183,11 +183,20 @@ public class StringInboxTest {
         .block(timeout.plusSeconds(5));
   }
 
-  /// Waits until the request of a message without a reply is stored, which is found by its message id, as a rollback
-  /// finds it
-  private void awaitStored(String message) {
+  private static EventTrigger.Immediate<String, String, ?> trigger(InboxRouting<String, String, String> routing) {
+    return EventTrigger.trigger(EVENT_TYPES.requestReceived(), routing).withCorrelationId(UUID.randomUUID().toString());
+  }
+
+  /// Sends a message the application doesn't reply to. Its processing isn't cancelled while it is stored, which waiting
+  /// for a reply with a timeout would do on a slow machine, until the returned subscription is disposed.
+  private Disposable send(String message) {
+    return machine.onEvent(trigger(routing), message, Duration.ofSeconds(10)).subscribe(_ -> {}, _ -> {});
+  }
+
+  /// The state of the request of a message once it is stored, which is found by its message id, as a rollback finds it
+  private State awaitStored(String message) {
     var selector = EntitySelector.idEvent(InboxMessageIds.MessageIdClaimed, new MessageId("N/A", message), NeverCreate);
-    Mono.defer(() -> machine.onStatus(selector, request).onErrorResume(_ -> Mono.empty()))
+    return Mono.defer(() -> machine.onStatus(selector, request).onErrorResume(_ -> Mono.empty()))
         .repeatWhenEmpty(repeats -> repeats.delayElements(Duration.ofMillis(100)))
         .block(Duration.ofSeconds(10));
   }
@@ -204,18 +213,20 @@ public class StringInboxTest {
   @Test
   public void messageRepeatedBeforeTheFirstIsRepliedToIsNoRepeat() {
     String message = "silent:" + UUID.randomUUID();
-    assertThat(receive(message, Duration.ofSeconds(1))).isNull();
-    awaitStored(message);
+    var first = send(message);
+    assertThat(awaitStored(message)).isEqualTo(InboxState.Dispatched);
     assertThat(receive(message, Duration.ofSeconds(10))).isEqualTo("Invalid:Conflict");
+    first.dispose();
   }
 
   /// A request still dispatched, which the application hasn't replied to, can be rolled back
   @Test
   public void dispatchedRequestIsRolledBack() {
     String message = "silent:" + UUID.randomUUID();
-    assertThat(receive(message, Duration.ofSeconds(1))).isNull();
-    awaitStored(message);
+    var first = send(message);
+    assertThat(awaitStored(message)).isEqualTo(InboxState.Dispatched);
     assertThat(receive("undo:" + message, Duration.ofSeconds(10))).isEqualTo("Accepted:Rolled back");
+    first.dispose();
   }
 
   @Test
