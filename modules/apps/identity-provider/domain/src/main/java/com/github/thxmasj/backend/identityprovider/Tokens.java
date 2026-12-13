@@ -212,10 +212,10 @@ public interface Tokens {
                 .assemble(c -> tuple(c.input(), c.log().entityId(), c.timestamp()))
                 .trigger(Clients.ClientLookedUp).on(Client).identifiedBy(d -> idEvent(ClientIdClaimed, d.t1().clientId()))
                 // Why the client isn't authenticated, if it isn't, found once, as it verifies the signature of a client
-                // assertion
+                // assertion. isRejected() in authenticationFailure marks a rejected read as handled.
                 .map(d -> tuple(d.t1(), d.t2(), authenticationFailure(d.t2(), d.t1().t1().secretHash(), d.t1().t1().assertion())))
                 // An unknown client, a wrong secret and a client assertion which isn't the client's are refused alike,
-                // so the response does not tell which client ids exist. isRejected() marks a rejected read as handled.
+                // so the response does not tell which client ids exist
                 .when(d -> d.t3() != null).then(refuse(), d -> invalidClient(d.t1().t1().clientId(), d.t1().t1().assertion(), d.t3()))
                 // Before the assertion is claimed, as for a code redemption
                 .when(d -> !registration(d.t2()).grantTypes().contains(Clients.ClientCredentials)).then(
@@ -230,6 +230,7 @@ public interface Tokens {
             onEvent(CodeRedemptionRequested).to(States.UserTokensIssued)
                 .assemble(c -> tuple(c.input(), c.log().entityId(), c.timestamp()))
                 .trigger(Clients.ClientLookedUp).on(Client).identifiedBy(d -> idEvent(ClientIdClaimed, d.t1().clientId()))
+                // As for a token request
                 .map(d -> tuple(d.t1(), d.t2(), authenticationFailure(d.t2(), d.t1().t1().secretHash(), d.t1().t1().assertion())))
                 .when(d -> d.t3() != null).then(refuse(), d -> invalidClient(d.t1().t1().clientId(), d.t1().t1().assertion(), d.t3()))
                 .when(d -> !registration(d.t2()).grantTypes().contains(Clients.AuthorizationCode)).then(

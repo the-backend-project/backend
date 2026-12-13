@@ -186,8 +186,10 @@ reason it failed:
 
 The mapper is given the data alone, not the event log, which `assemble` reads before the first step. It must be pure,
 as the step may be calculated again when the changes are calculated again from a step before it (see
-[Collecting the changes](#collecting-the-changes)). It adds nothing to the model, so [diagrams](diagrams.md) don't
-show it.
+[Collecting the changes](#collecting-the-changes)). The one exception is `isRejected()` on the result of a trigger, as
+`authenticationFailure` above calls, which marks the rejection as handled: done twice, it is the same as done once. It
+adds nothing to the model, so [diagrams](diagrams.md) don't show it. A reverse model can't end in `map`, since nothing
+would read the mapped data: `reversible(...)` refuses it with an `IllegalArgumentException` when the model is built.
 
 ## Choosing a transition
 

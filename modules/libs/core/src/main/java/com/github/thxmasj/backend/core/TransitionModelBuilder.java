@@ -304,13 +304,24 @@ public class TransitionModelBuilder<I, T, O> {
 
   private final ModelContext<I, O> modelContext;
   private final Function<Mono<InputStep<I>>, Mono<TransitionStep<T>>> builderFunction;
+  /// Whether the last step is [#map(Function)], which a reverse model can't end in
+  private final boolean endsInMap;
 
   private TransitionModelBuilder(
       ModelContext<I, O> modelContext,
       Function<Mono<InputStep<I>>, Mono<TransitionStep<T>>> builderFunction
   ) {
+    this(modelContext, builderFunction, false);
+  }
+
+  private TransitionModelBuilder(
+      ModelContext<I, O> modelContext,
+      Function<Mono<InputStep<I>>, Mono<TransitionStep<T>>> builderFunction,
+      boolean endsInMap
+  ) {
     this.modelContext = modelContext;
     this.builderFunction = builderFunction;
+    this.endsInMap = endsInMap;
   }
 
   public record WithEventType<I, T, O, I1, O1>(TransitionModelBuilder<I, T, O> builder, EventType<I1, O1> eventType) {
@@ -427,11 +438,6 @@ public class TransitionModelBuilder<I, T, O> {
         return complete().reversible(reverseModel);
       }
 
-      /// See [TransitionModelBuilder#map(Function)]
-      public <U> TransitionModelBuilder<I, U, O> map(Function<Tuple2<T, ProcessResult<O1>>, U> mapper) {
-        return complete().map(mapper);
-      }
-
       public TransitionModel.WithOutput<I, O> output(Function<Tuple2<T, ProcessResult<O1>>, O> f) {
         return complete().output(f);
       }
@@ -536,14 +542,17 @@ public class TransitionModelBuilder<I, T, O> {
 
   /// Maps the data of the transition, e.g. to calculate a value from the result of a trigger once, for the choices and
   /// data adapters after it to read, instead of each calculating it again. The mapper is given the data alone, not the
-  /// event log, which [WithToState#assemble(BiFunction)] reads before the first step. It must be pure: the step may be
-  /// calculated again, when the changes are calculated again from a step before it. It adds nothing to the model, so
-  /// diagrams don't show it.
+  /// event log, which [WithToState#assemble(BiFunction)] reads before the first step. It must be pure, as the step may
+  /// be calculated again, when the changes are calculated again from a step before it, except that it may mark the
+  /// rejection of a trigger it reads as handled, by [ProcessResult#isRejected()], which is the same done twice. It adds
+  /// nothing to the model, so diagrams don't show it. A reverse model can't end in it, as nothing would read the
+  /// mapped data (see [#reversible(TransitionModelBuilder)]).
   public <U> TransitionModelBuilder<I, U, O> map(Function<T, U> mapper) {
     requireNonNull(mapper, "mapper is null");
     return new TransitionModelBuilder<>(
         modelContext,
-        builderFunction.andThen(c -> c.flatMap(d -> step(d, () -> Mono.just(new AssembleStep<>(d, mapper.apply(d.stepOutput()))))))
+        builderFunction.andThen(c -> c.flatMap(d -> step(d, () -> Mono.just(new AssembleStep<>(d, mapper.apply(d.stepOutput())))))),
+        true
     );
   }
 
@@ -731,7 +740,14 @@ public class TransitionModelBuilder<I, T, O> {
     );
   }
 
+  /// @throws IllegalArgumentException if the reverse model ends in [#map(Function)], whose data nothing would read, as
+  ///                                  a reverse model ends in the trigger it reverses the transition by
   public TransitionModelBuilder<I, T, O> reversible(TransitionModelBuilder<Data, ?, Data> reverseModel) {
+    if (reverseModel.endsInMap)
+      throw new IllegalArgumentException(
+          "The reverse model ends in map(...), whose data nothing would read. A reverse model ends in the trigger it " +
+              "reverses the transition by"
+      );
     return reversible(reverseModel.complete());
   }
 
@@ -745,7 +761,8 @@ public class TransitionModelBuilder<I, T, O> {
       );
     return new TransitionModelBuilder<>(
         modelContext.withReverseModel(reverseModel),
-        builderFunction
+        builderFunction,
+        endsInMap
     );
   }
 
