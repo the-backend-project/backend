@@ -1,9 +1,9 @@
 package com.github.thxmasj.backend.http.inbox;
 
 import com.github.thxmasj.backend.core.DataType;
+import com.github.thxmasj.backend.core.EntitySelector;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EntityTypeGroup;
-import com.github.thxmasj.backend.core.EntitySelector;
 import com.github.thxmasj.backend.core.EventReference;
 import com.github.thxmasj.backend.core.EventTrigger;
 import com.github.thxmasj.backend.core.EventType;
@@ -15,8 +15,10 @@ import com.github.thxmasj.backend.core.Validated;
 import com.github.thxmasj.backend.http.HttpDataType;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
-import com.github.thxmasj.backend.http.inbox.Authorization.Refused;
+import com.github.thxmasj.backend.http.inbox.Refused;
+import com.github.thxmasj.backend.transport.inbox.Authorization;
 import com.github.thxmasj.backend.transport.inbox.MessageId;
+import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.BiFunction;
@@ -67,13 +69,13 @@ public interface HttpInbox {
   );
   /// A valid request of an inbox request with `deduplicateOn`, whose message id is claimed before it is dispatched. It
   /// is never stored, as one of the outcomes of the claim always is.
-  EventType<RoutedRequest<?>, Void> RequestValidated = EventType.of(
+  EventType<RoutedRequest<HttpRequest<byte[]>, ?>, Void> RequestValidated = EventType.of(
       "Request validated",
       UUID.fromString("d4f5f8e7-ab7a-4f20-ac7a-dda94d790c1f"),
       DataType.unknown(),
       DataType.none()
   );
-  EventType<RoutedRequest<?>, Void> RequestDispatched = EventType.of(
+  EventType<RoutedRequest<HttpRequest<byte[]>, ?>, Void> RequestDispatched = EventType.of(
       "Request dispatched",
       UUID.fromString("8a6c2d4f-1e3b-4a97-b5d8-0c9e7f2a1b63"),
       DataType.unknown(),
@@ -91,13 +93,13 @@ public interface HttpInbox {
       DataType.tuple(HttpDataType.forRequest(), HttpDataType.forResponse()),
       HttpDataType.forRequest()
   );
-  EventType<Tuple2<RoutedRequest<?>, EventReference>, Tuple2<HttpRequest<byte[]>, EventReference>> RequestAccepted = EventType.of(
+  EventType<Tuple2<RoutedRequest<HttpRequest<byte[]>, ?>, EventReference>, Tuple2<HttpRequest<byte[]>, EventReference>> RequestAccepted = EventType.of(
       "Request accepted",
       UUID.fromString("9615c3fb-4f15-47f5-b5d3-6149a6164d70"),
       DataType.unknown(),
       DataType.tuple(HttpDataType.forRequest(), DataType.eventReference())
   );
-  EventType<Tuple3<String, RoutedRequest<?>, EventReference>, HttpRequest<byte[]>> RollbackRequestAccepted = EventType.of(
+  EventType<Tuple3<String, RoutedRequest<HttpRequest<byte[]>, ?>, EventReference>, HttpRequest<byte[]>> RollbackRequestAccepted = EventType.of(
       "Rollback request accepted",
       UUID.fromString("abd02d03-8bdc-4bea-9135-214f31489965"),
       DataType.unknown(),
@@ -229,7 +231,7 @@ public interface HttpInbox {
   /// The authorized subject is the `sub` of the token. A request is refused as section 3 of RFC 6750 says: with 401
   /// and the challenge `Bearer` if it has no bearer token, with 401 and the error `invalid_token` if the token is
   /// invalid or expired, and with 403 and the error `insufficient_scope` if the token lacks one of the scopes.
-  static <T> BiFunction<HttpRequest<byte[]>, T, Authorization> bearerToken(AccessTokenVerifier verifier, String... requiredScopes) {
+  static <T> BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> bearerToken(AccessTokenVerifier verifier, String... requiredScopes) {
     return bearerToken(verifier::verify, null, (_, token) -> java.util.Optional.of(token.subject()), requiredScopes);
   }
 
@@ -241,7 +243,7 @@ public interface HttpInbox {
   /// @param realm   the realm of the challenge, or null for none
   /// @param subject the subject the request is authorized for, of the token and its claims, or empty to refuse the
   ///                token as invalid, e.g. as it is not of a user
-  static <T> BiFunction<HttpRequest<byte[]>, T, Authorization> bearerToken(
+  static <T> BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> bearerToken(
       Function<String, java.util.Optional<AccessTokenVerifier.AccessToken>> verify,
       String realm,
       BiFunction<String, AccessTokenVerifier.AccessToken, java.util.Optional<String>> subject,
@@ -250,14 +252,14 @@ public interface HttpInbox {
     return (request, _) -> {
       List<String> authorizations = request.headerValues("Authorization");
       if (authorizations.isEmpty())
-        return new Refused(401, bearerChallenge(realm, null, null, null), "Authorization header missing");
+        return Authorization.refused(new Refused(401, bearerChallenge(realm, null, null, null), "Authorization header missing"));
       // A request with several Authorization headers is malformed (RFC 6750 section 3.1), and a proxy in front may
       // have checked another one than the first
       if (authorizations.size() > 1)
         return bearerRefusal(400, realm, "invalid_request", "Several Authorization headers", null);
       String authorization = authorizations.getFirst();
       if (!authorization.regionMatches(true, 0, "Bearer ", 0, 7))
-        return new Refused(401, bearerChallenge(realm, null, null, null), "Authorization token is not of type Bearer");
+        return Authorization.refused(new Refused(401, bearerChallenge(realm, null, null, null), "Authorization token is not of type Bearer"));
       String token = authorization.substring(7).trim();
       var claims = verify.apply(token);
       var authorized = claims.flatMap(c -> subject.apply(token, c));
@@ -267,12 +269,12 @@ public interface HttpInbox {
         if (!claims.get().scopes().contains(requiredScope))
           return bearerRefusal(403, realm, "insufficient_scope", "Bearer token lacks the scope " + requiredScope, String.join(" ", requiredScopes));
       }
-      return Authorization.authorized(authorized.get());
+      return Authorizations.authorized(authorized.get());
     };
   }
 
-  private static Refused bearerRefusal(int statusCode, String realm, String error, String description, String scope) {
-    return new Refused(statusCode, bearerChallenge(realm, error, description, scope), description);
+  private static Authorization<Refused> bearerRefusal(int statusCode, String realm, String error, String description, String scope) {
+    return Authorization.refused(new Refused(statusCode, bearerChallenge(realm, error, description, scope), description));
   }
 
   /// The challenge of RFC 6750 section 3, of a `WWW-Authenticate` header
@@ -306,18 +308,5 @@ public interface HttpInbox {
     RejectedRollbackFromDispatched
   }
 
-  /// A request routed to an inbox request and found valid by it
-  ///
-  /// @param body the parsed body of the request
-  /// @param messageId the id of the request, by which a retried request is recognised, if it has one
-  /// @param authorizedSubject the subject the request is authorized for, if the inbox request has an authorizer
-  /// @param processSelector the entity of the application the request triggers an event on
-  record RoutedRequest<T>(
-      HttpRequest<byte[]> request,
-      T body,
-      MessageId messageId,
-      String authorizedSubject,
-      EntitySelector processSelector
-  ) {}
 
 }

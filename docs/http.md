@@ -167,8 +167,8 @@ with the claims `sub` and `client_id`. A refused request is answered as
 challenge `Bearer` without a bearer token, 401 and the error `invalid_token` with a token that is invalid or expired,
 403 and the error `insufficient_scope` with a token lacking a scope, and 400 and the error `invalid_request` with
 several `Authorization` headers, as a proxy in front may have checked another one than the first. An authorizer
-returns an `Authorization`, either `Authorized` with the subject or `Refused` with the status code, challenge and reason
-of the response; `Authorization.refused(reason)` refuses with 400.
+returns an `Authorization<Refused>`, either authorized with the subject, as `Authorizations.authorized(subject)`, or refused
+with a `Refused` giving the status code, challenge and reason of the response; `Authorizations.refused(reason)` refuses with 400.
 
 `HttpInbox.bearerToken(verify, realm, subject, scopes...)` does the same with a function verifying the token, e.g. with
 the keys of an issuer the application is itself, a realm for the challenge, and the subject the request is authorized

@@ -59,7 +59,7 @@ import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.Masking;
-import com.github.thxmasj.backend.http.inbox.HttpInbox.RoutedRequest;
+import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Rollback;
 import com.github.thxmasj.backend.http.inbox.HttpServer.Listening;
 import com.github.thxmasj.backend.transport.outbox.OutboxRequest;
@@ -298,13 +298,13 @@ public class HttpInboxTest {
       .matching(m -> m.requestLine().matches("PUT .*/owned/.*"))
       .contentParser(HttpInbox.jsonParser(InternalProcess.class, false))
       .deduplicateOn(parseMessageId("PUT .*/owned/(.*)", 1))
-      .authorizer((_, body) -> Authorization.authorized(body.a()))
+      .authorizer((_, body) -> Authorizations.authorized(body.a()))
       .process(InternalProcessingRequested, Lamp, newEntity())
       .rollback(Rollback
           .matching(m -> m.requestLine().matches("DELETE .*/owned/messages/.*"))
           .noContent()
           .deduplicateOn(parseMessageId("DELETE .*/owned/messages/(.*)", 1))
-          .authorizer((m, _) -> Authorization.authorizedElse(m.headerValue("X-Owner"), "Owner missing")))
+          .authorizer((m, _) -> Authorizations.authorizedElse(m.headerValue("X-Owner"), "Owner missing")))
       .build("OwnedRequest", UUID.fromString("e2b7d14c-6a93-4f08-8c5e-3d9a1f6b2c47"));
 
   /// Rolled back by a rollback with the message id of the request in its content
@@ -1603,7 +1603,7 @@ public class HttpInboxTest {
   public void rollbackOfRequestWithAuthorizerNeedsAnAuthorizer() {
     assertThatThrownBy(() -> HttpInboxRequest.matching(_ -> true).noContent()
         .deduplicateOn(parseMessageId("(.*)", 1))
-        .authorizer((_, _) -> Authorization.authorized("alice"))
+        .authorizer((_, _) -> Authorizations.authorized("alice"))
         .process(InternalProcessingRequested, Lamp, newEntity())
         .rollback(Rollback.matching(_ -> false).noContent().deduplicateOn(parseMessageId("(.*)", 1)))
         .build("Invalid", UUID.randomUUID()))
@@ -1616,7 +1616,7 @@ public class HttpInboxTest {
     assertThatThrownBy(() -> HttpInboxRequest.matching(_ -> true).noContent()
         .deduplicateOn(parseMessageId("(.*)", 1))
         .process(InternalProcessingRequested, Lamp, newEntity())
-        .rollback(Rollback.matching(_ -> false).noContent().deduplicateOn(parseMessageId("(.*)", 1)).authorizer((_, _) -> Authorization.authorized("alice")))
+        .rollback(Rollback.matching(_ -> false).noContent().deduplicateOn(parseMessageId("(.*)", 1)).authorizer((_, _) -> Authorizations.authorized("alice")))
         .build("Invalid", UUID.randomUUID()))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("can't have an authorizer");
