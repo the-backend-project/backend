@@ -66,6 +66,10 @@ All operations are reactive, like the rest of the state machine, and complete em
 | `delayedTrigger(entityId)` | The event the entity is waiting for, with its deadline and the number of attempts so far |
 | `conditionalTriggers(entityId)` | The events the entity is waiting for on conditions on other entities |
 
+An outbox request reads what it sent and received from its event log, e.g. its reply or how many times it was sent
+(see [reading what a request sent and received](outbox.md#reading-what-a-request-sent-and-received)), so a test asks
+it rather than looking for the events itself.
+
 ### Forcing states
 
 | Operation | Does |

@@ -389,6 +389,24 @@ an outbox by `OutboxRequest.dispatchedBy(processId)`, and wait for all the reque
 batch to complete by a conditional trigger on `OutboxRequest.requestAccepted()`, which is the same event type for
 every outbox.
 
+## Reading what a request sent and received
+
+The outbox request reads its own event log, so that a test checks what it did without knowing which events it stores. A test finds the log of a request of a process, e.g. with `TestApi`'s
+`entitiesByIndex(OutboxRequest.ProcessReferenced, processId)` (see [Testing](testing.md)), and asks the request:
+
+| Method                                  | Of            | What it gives                                                                         |
+|-----------------------------------------|---------------|---------------------------------------------------------------------------------------|
+| `message(log)`                          | Every request | The message, as it was dispatched                                                     |
+| `reply(log)`                            | Every request | The last reply stored, as stored: the valid reply of a request accepted or rejected, or the reply itself if it wasn't valid. Empty while none is stored, e.g. in flight, or when a transient rejection is followed by a retry |
+| `attempts(log)`                         | `AtLeastOnce` | How many times the message has been sent: the first attempt and the retries scheduled |
+| `redispatchedMessage(log)`              | `AtLeastOnce` | The message sent again by the last redispatch, by a retry or on demand                |
+| `redispatchScheduled(log)`              | `AtLeastOnce` | Whether a retry is scheduled                                                          |
+
+When a scheduled retry is due isn't in the event log, but in the delayed trigger of the request, which
+`TestApi.delayedTrigger(entityId)` gives, with its `deadline`. The reply is typed `Optional<?>`, as the valid replies
+and the replies of a transport are of different types; a transport gives its users a typed one, as
+[HTTP](http.md#outboxes) does with `HttpOutbox.response(request, log)`.
+
 ## Ordering
 
 An outbox doesn't keep the order of the messages of a process. Each request is an entity of its own, sent once its

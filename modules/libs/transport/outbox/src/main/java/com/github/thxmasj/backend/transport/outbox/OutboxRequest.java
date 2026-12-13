@@ -12,6 +12,7 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.IndexEntityType;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /// An outbox request, which dispatches messages of type `M`, e.g. HTTP requests, sent by its [Transport]. A request is
@@ -40,6 +41,12 @@ public sealed interface OutboxRequest<M> extends com.github.thxmasj.backend.core
 
   /// The message of the request, as it was dispatched
   M message(EventLog log);
+
+  /// The last reply to the request that is stored, as stored, e.g. masked: the valid reply, as the reply parser made it,
+  /// of a request accepted or rejected, or the reply itself if it wasn't valid. Empty if no reply is stored, e.g. as the
+  /// request is in flight, a reply rejecting it transiently is followed by a retry, or no reply came. For HTTP it is an
+  /// `HttpResponse`, see `HttpOutbox.response(..)`.
+  Optional<?> reply(EventLog log);
 
   /// Id of the request accepted event type, shared by all kinds of outbox requests so that a condition can refer to it
   /// without knowing which kind of request it is.

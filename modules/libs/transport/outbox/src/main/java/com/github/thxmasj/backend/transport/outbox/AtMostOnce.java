@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -225,6 +226,18 @@ public final class AtMostOnce<M, RM> implements OutboxRequest<M> {
   @Override
   public M message(EventLog log) {
     return shape.dispatched(log).t1();
+  }
+
+  @Override
+  public Optional<?> reply(EventLog log) {
+    var eventTypes = shape.eventTypes();
+    return EventLogs.last(log, List.of(
+        eventTypes.requestAccepted(),
+        eventTypes.validReplyAndRejected(),
+        eventTypes.validReplyAndUnknown(),
+        eventTypes.invalidReplyAndRejected(),
+        eventTypes.invalidReplyAndUnknown()
+    ));
   }
 
   public AtLeastOnce<RM> rollbackOnAcceptedOutbox() {

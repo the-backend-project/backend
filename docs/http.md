@@ -282,6 +282,11 @@ into the bytes sent, an `HttpRequest<byte[]>`, and the callbacks get the respons
 The [AtLeastOnce example](outbox.md#example) and the [AtMostOnce example](outbox.md#example_1) of the outbox are HTTP
 outboxes.
 
+What a request [sent and received](outbox.md#reading-what-a-request-sent-and-received) is read in HTTP's concepts with
+`HttpOutbox.response(request, log)`, the last response stored as an `HttpResponse`, with the payload the content parser
+made of it, or with the body as bytes if it wasn't valid, and `HttpOutbox.requestPayloadType(request)`, the
+`requestPayloadType` the request was built with, e.g. to tell apart the requests of a process by what they carry.
+
 ### Failures
 
 Besides the failures of every outbox, the HTTP transport has its own, in `HttpEventTypes`:

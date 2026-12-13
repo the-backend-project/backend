@@ -72,6 +72,7 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -1214,6 +1215,106 @@ public class HttpOutboxTest {
       log = awaitOutboxLog(storage, processId, l -> l.events().stream().filter(e -> e.type().name().equals("Request accepted")).count() == accepted);
     }
     return new Redispatched(messageId, received, log);
+  }
+
+  /// What a test reads of an at-least-once request: while a retry is scheduled, after a reply rejecting it transiently,
+  /// and once the retry is accepted
+  @Test
+  public void atLeastOnceReadAccessors() {
+    // The transitions of the process are set after the outbox requests built with it, which they trigger on
+    var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
+    EntityType process = EntityType.of("Process", UUID.randomUUID(), processTransitions::get);
+    EventType<Void, Void> processStarted = EventType.of("Process started", UUID.randomUUID());
+    EventType<Void, Void> processSucceeded = EventType.of("Process succeeded", UUID.randomUUID());
+    String path = "/" + UUID.randomUUID();
+    AtomicInteger requests = new AtomicInteger();
+    server.createContext(path, exchange -> {
+      exchange.getRequestBody().readAllBytes();
+      byte[] body = "ok".getBytes(StandardCharsets.UTF_8);
+      if (requests.incrementAndGet() == 1) {
+        exchange.sendResponseHeaders(503, -1);
+      } else {
+        exchange.sendResponseHeaders(200, body.length);
+        exchange.getResponseBody().write(body);
+      }
+      exchange.close();
+    });
+    AtLeastOnce<HttpRequest<String>> notification = HttpOutbox.atLeastOnce()
+        .requestPayloadType(DataType.string())
+        .responsePayloadType(DataType.string())
+        .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
+        .inflightTimeout(Duration.ofSeconds(10))
+        .processType(process)
+        .contentParser(r -> valid(r.body() != null ? new String(r.body(), StandardCharsets.UTF_8) : null))
+        .onSuccess(processSucceeded)
+        .isAccepted(r -> r.statusCode() == 200)
+        .isFailureTransient(r -> r.statusCode() == 503)
+        .isRejectedByInvalidResponse(_ -> false)
+        .isFailureByInvalidResponseTransient(_ -> false)
+        .isAttemptAvailable(_ -> true)
+        .backoffAlgorithm(_ -> Duration.ofSeconds(2))
+        .build("Notification", UUID.randomUUID());
+    var dispatcher = AtLeastOnceDispatcher.of(
+        notification,
+        (Void _) -> HttpRequest.create(POST, URI.create("http://localhost:" + server.getAddress().getPort() + path), Headers.of(), "payload")
+    );
+    processTransitions.set(Map.of(
+        Begin, List.of(
+            onEvent(processStarted).to(States.WaitingForResponse)
+                .assemble(DispatchContext::of)
+                .trigger(dispatcher.requestDispatched()).withReactive(d -> dispatcher.input(d, null)).on(dispatcher.outbox()).identifiedBy(newEntityId())
+                .output()
+        ),
+        States.WaitingForResponse, List.of(onEvent(processSucceeded).to(States.Done).output()),
+        States.Done, List.of()
+    ));
+    String schema = UUID.randomUUID().toString();
+    var entityTypes = List.of(process, dispatcher.outbox());
+    var machine = Init.stateMachine(schema, entityTypes);
+    var storage = Init.storage(schema, entityTypes);
+
+    assertEquals(DataType.string(), HttpOutbox.requestPayloadType(notification));
+    UUID processId = machine.onEvent(trigger(processStarted, process)).blockFirst(Duration.ofSeconds(10)).entityId();
+
+    EventLog scheduled = awaitOutboxLog(storage, processId, notification::redispatchScheduled);
+    assertEquals("payload", notification.message(scheduled).body());
+    assertEquals(2, notification.attempts(scheduled));
+    assertTrue(notification.reply(scheduled).isEmpty());
+    assertTrue(notification.redispatchedMessage(scheduled).isEmpty());
+
+    EventLog accepted = awaitOutboxLog(storage, processId, l -> l.exists(OutboxRequest.requestAccepted()));
+    assertEquals(2, notification.attempts(accepted));
+    assertEquals(false, notification.redispatchScheduled(accepted));
+    assertEquals("payload", notification.redispatchedMessage(accepted).orElseThrow().body());
+    HttpResponse<?> response = HttpOutbox.response(notification, accepted).orElseThrow();
+    assertEquals(200, response.statusCode());
+    assertEquals("ok", response.body());
+  }
+
+  /// The reply of an at-most-once request is the valid response it was accepted with, or the response itself if it
+  /// wasn't valid
+  @Test
+  public void atMostOnceReply() {
+    var exchange = ProcessType.create().exchange();
+    UUID requestId = UUID.randomUUID();
+    @SuppressWarnings("unchecked")
+    EventType<Object, Object> accepted = (EventType<Object, Object>) OutboxRequest.requestAccepted();
+    HttpResponse<Void> valid = new HttpResponse<>(200, "OK", Headers.of(), null);
+    var acceptedLog = new EventLog(exchange, requestId, List.of(new Event<>(requestId, 2, accepted, Clock.systemUTC(), valid)));
+    assertEquals(Optional.of(valid), HttpOutbox.response(exchange, acceptedLog));
+
+    EventType<Object, HttpResponse<byte[]>> rejectedByInvalid = EventType.of(
+        "Request rejected",
+        UUID.fromString("402f9bf4-855c-4383-ac54-3375f9d156d1"),
+        DataType.unknown(),
+        HttpDataType.forResponse()
+    );
+    HttpResponse<byte[]> invalid = new HttpResponse<>(404, "Not Found", Headers.of(), null);
+    var rejectedLog = new EventLog(exchange, requestId, List.of(new Event<>(requestId, 2, rejectedByInvalid, Clock.systemUTC(), invalid)));
+    assertEquals(Optional.of(invalid), HttpOutbox.response(exchange, rejectedLog));
+
+    assertTrue(exchange.reply(new EventLog(exchange, requestId, List.of())).isEmpty());
+    assertEquals(DataType.none(), HttpOutbox.requestPayloadType(exchange));
   }
 
   /// The event log of the outbox request the process dispatched, once it satisfies the condition

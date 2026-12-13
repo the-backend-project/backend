@@ -26,6 +26,7 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -271,6 +272,36 @@ public final class AtLeastOnce<M> implements OutboxRequest<M> {
   @Override
   public M message(EventLog log) {
     return shape.dispatched(log).t1();
+  }
+
+  @Override
+  public Optional<?> reply(EventLog log) {
+    var eventTypes = shape.eventTypes();
+    return EventLogs.last(log, List.of(
+        eventTypes.requestAccepted(),
+        eventTypes.requestReceivedAndRejectedPermanently(),
+        eventTypes.invalidReplyAndRejectedPermanently()
+    ));
+  }
+
+  /// The number of times the message has been sent, or is being sent: the first attempt and the retries scheduled
+  public long attempts(EventLog log) {
+    return shape.attempts(log);
+  }
+
+  /// The message sent again by the last redispatch, as the repeat message creator made it, whether by a retry or on
+  /// demand (see [#requestRedispatched()]). Empty if the request hasn't been redispatched.
+  public Optional<M> redispatchedMessage(EventLog log) {
+    return log.lastIfExists(shape.eventTypes().requestRedispatched());
+  }
+
+  /// Whether a retry is scheduled, which redispatches the request after the backoff. When it is due isn't in the event
+  /// log but in the delayed trigger of the request, which a test reads with `TestApi.delayedTrigger(entityId)`.
+  public boolean redispatchScheduled(EventLog log) {
+    var eventTypes = shape.eventTypes();
+    return EventLogs.lastType(log, List.of(eventTypes.retryScheduled(), eventTypes.requestRedispatched()))
+        .filter(type -> type.id().equals(eventTypes.retryScheduled().id()))
+        .isPresent();
   }
 
   public record RetryContext(
