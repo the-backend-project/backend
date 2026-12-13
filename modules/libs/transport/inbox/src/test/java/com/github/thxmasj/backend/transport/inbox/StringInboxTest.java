@@ -1,5 +1,6 @@
 package com.github.thxmasj.backend.transport.inbox;
 
+import static com.github.thxmasj.backend.core.EntitySelector.CreationMode.NeverCreate;
 import static com.github.thxmasj.backend.core.EntitySelector.entityIdFromSession;
 import static com.github.thxmasj.backend.core.EntitySelector.newEntity;
 import static com.github.thxmasj.backend.core.EntityType.Begin;
@@ -133,6 +134,7 @@ public class StringInboxTest {
       entityType -> entityType instanceof OrderRequest
   );
 
+  private final OrderRequest request;
   private final InboxRouting<String, String, String> routing;
   private final InboxRouting<String, String, String> otherRouting;
   private final StateMachine machine;
@@ -150,7 +152,7 @@ public class StringInboxTest {
         OrderState.Placed, List.of(),
         OrderState.Held, List.of()
     ));
-    var request = new OrderRequest("OrderRequest", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e10"), orders);
+    request = new OrderRequest("OrderRequest", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e10"), orders);
     var otherRequest = new OrderRequest("OtherOrderRequest", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e11"), orders);
     routing = new InboxRouting<>("StringRouting", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e30"), List.of(request.definition()), TRANSPORT);
     otherRouting = new InboxRouting<>("OtherStringRouting", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e31"), List.of(otherRequest.definition()), TRANSPORT);
@@ -181,6 +183,15 @@ public class StringInboxTest {
         .block(timeout.plusSeconds(5));
   }
 
+  /// Waits until the request of a message without a reply is stored, which is found by its message id, as a rollback
+  /// finds it
+  private void awaitStored(String message) {
+    var selector = EntitySelector.idEvent(InboxMessageIds.MessageIdClaimed, new MessageId("N/A", message), NeverCreate);
+    Mono.defer(() -> machine.onStatus(selector, request).onErrorResume(_ -> Mono.empty()))
+        .repeatWhenEmpty(repeats -> repeats.delayElements(Duration.ofMillis(100)))
+        .block(Duration.ofSeconds(10));
+  }
+
   @Test
   public void repeatedMessageGetsTheFirstReply() {
     String message = "reply:" + UUID.randomUUID();
@@ -194,6 +205,7 @@ public class StringInboxTest {
   public void messageRepeatedBeforeTheFirstIsRepliedToIsNoRepeat() {
     String message = "silent:" + UUID.randomUUID();
     assertThat(receive(message, Duration.ofSeconds(1))).isNull();
+    awaitStored(message);
     assertThat(receive(message, Duration.ofSeconds(10))).isEqualTo("Invalid:Conflict");
   }
 
@@ -202,6 +214,7 @@ public class StringInboxTest {
   public void dispatchedRequestIsRolledBack() {
     String message = "silent:" + UUID.randomUUID();
     assertThat(receive(message, Duration.ofSeconds(1))).isNull();
+    awaitStored(message);
     assertThat(receive("undo:" + message, Duration.ofSeconds(10))).isEqualTo("Accepted:Rolled back");
   }
 
