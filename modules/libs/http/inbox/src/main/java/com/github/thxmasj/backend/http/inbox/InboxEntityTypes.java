@@ -1,5 +1,6 @@
 package com.github.thxmasj.backend.http.inbox;
 
+import static com.github.thxmasj.backend.transport.inbox.InboxIndex.Index;
 import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.MessageIds;
 
 import com.github.thxmasj.backend.core.EntityType;

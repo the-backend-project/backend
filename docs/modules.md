@@ -24,8 +24,8 @@ What the modules contain, with the pages that describe them:
 | core                                                                  | The state machine, the builder of transition models, and the interface of the databases        |
 | [http](http.md#messages)                                              | HTTP messages and their data types, shared by http-inbox and http-outbox                       |
 | [database-mssql, database-pgsql-*](databases.md)                      | The SQL of a database and the driver it is reached through, one module per database and driver |
-| [http-inbox](inbox.md)                                                | Inboxes: entity types receiving HTTP requests and routing them to the entities of an application, and the HTTP server receiving them |
-| [transport-inbox](inbox.md)                                          | Inboxes, independent of the transport their messages are received with: message ids, which deduplicate messages, and the outcome of each message |
+| [http-inbox](inbox.md)                                                | The HTTP inbox: the inbox requests of transport-inbox receiving HTTP requests, the routing of the requests to them, and the HTTP server receiving them |
+| [transport-inbox](inbox.md)                                           | Inboxes: entity types receiving messages with any transport, validating, deduplicating and dispatching them to the entities of an application, and replying to them |
 | [transport-outbox](outbox.md#transports)                              | Outboxes: entity types sending messages at least once or at most once with any transport, and their dispatchers |
 | [http-outbox](http.md#outboxes)                                       | The HTTP outbox: the outboxes of transport-outbox sending HTTP requests, and the HTTP clients sending them |
 | [backoffice](backoffice.md)                                           | A web application for users signed in with OpenID Connect to look into the entities of an application |
@@ -55,7 +55,7 @@ model, which share it for now.
 <div class="layers">
 <div class="package l1 w12 open-below"><div class="name">application</div><div class="types">entity types, transition models, data types</div></div>
 <div class="package l1 w4 continued"></div>
-<div class="package l2 w8"><div class="name">backend.http.inbox</div><div class="types">HttpInbox, HttpServer</div><div class="passes">HttpRequest, HttpResponse, HttpDataType (backend.http), StateMachine, TransitionModel, EntityType, EventType, DataType (backend.core)</div></div>
+<div class="package l2 w8"><div class="name">backend.http.inbox</div><div class="types">HttpInbox, HttpServer</div><div class="passes">HttpRequest, HttpResponse, HttpDataType (backend.http), RoutedRequest, Authorization, ReplyEventType (backend.transport.inbox), StateMachine, TransitionModel, EntityType, EventType, DataType (backend.core)</div></div>
 <div class="package l3 w12"><div class="name">backend.core</div><div class="types">StateMachine, TransitionModelBuilder</div></div>
 <div class="package l4 internal w12"><div class="name">backend.core.internal.database</div><div class="types">Storage, ChangeState, EventAlreadyExists</div></div>
 <div class="package l5 w12"><div class="name">backend.core.database</div><div class="types">Database, DatabaseClient, TableType</div></div>

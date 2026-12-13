@@ -1,6 +1,5 @@
 package com.github.thxmasj.backend.http.inbox;
 
-import static com.github.thxmasj.backend.core.BuiltinEventTypes.EventsRolledBack;
 import static com.github.thxmasj.backend.core.EntitySelector.CreationMode.CreateIfNotExists;
 import static com.github.thxmasj.backend.core.EntitySelector.entityId;
 import static com.github.thxmasj.backend.core.EntitySelector.entityIdFromSession;
@@ -8,87 +7,49 @@ import static com.github.thxmasj.backend.core.EntitySelector.idEvent;
 import static com.github.thxmasj.backend.core.EntitySelector.newEntity;
 import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
-import static com.github.thxmasj.backend.core.Tuples.tuple;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.BadRequestResponseCreated;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.DuplicateRequestRejected;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.DuplicatedRequestCompleted;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.FailedRequestCompleted;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.Index;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.InvalidRequestCompleted;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.ProcessReferenced;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.RejectedRequestCompleted;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.RequestAccepted;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.RequestCompleted;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.RequestReceived;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.RequestRejected;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.RequestRejectedAsInvalid;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.RequestRejectedAsUnauthorized;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.RequestRejectedAsUnroutable;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.RequestRouted;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.ResponseCreated;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.RollbackRequestAccepted;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.RollbackRequestCompleted;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.RollbackRequestReceived;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.States.Completed;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.States.Dispatched;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.States.Rejected;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.States.RejectedRollbackFromCompleted;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.States.RejectedRollbackFromDispatched;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.States.RolledBack;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.States.RollingBack;
-import static com.github.thxmasj.backend.http.inbox.HttpInbox.States.Routed;
 import static com.github.thxmasj.backend.http.inbox.RequestRoutingType.RequestRouting;
+import static com.github.thxmasj.backend.transport.inbox.InboxIndex.Index;
 import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.MessageIdClaimed;
 import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.MessageIds;
-import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.RollbackMessageIdClaimed;
+import static com.github.thxmasj.backend.transport.inbox.InboxState.Completed;
+import static com.github.thxmasj.backend.transport.inbox.InboxState.Dispatched;
+import static com.github.thxmasj.backend.transport.inbox.InboxState.Rejected;
+import static com.github.thxmasj.backend.transport.inbox.InboxState.Routed;
 import static java.util.stream.Collectors.toSet;
 
-import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntitySelector;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EntityTypeGroup;
-import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventReference;
 import com.github.thxmasj.backend.core.EventTrigger;
-import com.github.thxmasj.backend.core.EventType.Rollback.Data;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.GuardedTransition;
-import com.github.thxmasj.backend.core.Severity;
 import com.github.thxmasj.backend.core.State;
-import com.github.thxmasj.backend.core.StateMachine.ProcessResult;
 import com.github.thxmasj.backend.core.TransitionModel;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
-import com.github.thxmasj.backend.core.Validated;
-import com.github.thxmasj.backend.core.internal.EntityTypes;
-import com.github.thxmasj.backend.http.Headers;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
-import com.github.thxmasj.backend.http.Masking;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Process;
-import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Response;
-import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Rollback;
-import com.github.thxmasj.backend.transport.inbox.Authorization;
 import com.github.thxmasj.backend.transport.inbox.Checks;
-import com.github.thxmasj.backend.transport.inbox.Dispatch;
-import com.github.thxmasj.backend.transport.inbox.MessageId;
-import com.github.thxmasj.backend.transport.inbox.Route;
-import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
-import com.github.thxmasj.backend.transport.inbox.Validation;
 import com.github.thxmasj.backend.transport.inbox.Validator;
 import jakarta.annotation.Nullable;
-import java.nio.charset.StandardCharsets;
 import java.time.ZonedDateTime;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.UnaryOperator;
 
-/// The transitions of `RequestRouting` and of the inbox requests
+/// The transitions of `RequestRouting`, and the check of the responses of the inbox requests. The transitions of the
+/// inbox requests are those of the transport inbox (see `InboxTransitions`).
 interface TransitionModels {
 
   static Map<State, List<TransitionModel<?, ?>>> requestRoutingTransitions(List<HttpInboxRequest<?>> requests) {
@@ -141,366 +102,6 @@ interface TransitionModels {
     return validation.routedRequest() != null ?
         idEvent(MessageIdClaimed, validation.routedRequest().messageId(), CreateIfNotExists) :
         newEntity();
-  }
-
-  static <T> Map<State, List<TransitionModel<?, ?>>> requestTransitions(HttpInboxRequest<T> request) {
-    boolean rollback = request.rollback() != null;
-    var transitions = new HashMap<State, List<TransitionModel<?, ?>>>();
-    transitions.put(Begin, rollback ?
-        List.of(receivedTransition(request), rollbackReceivedTransition(request)) :
-        List.of(receivedTransition(request))
-    );
-    var dispatched = new ArrayList<TransitionModel<?, ?>>();
-    request.responses().forEach(response -> dispatched.add(customResponse(request, response)));
-    dispatched.addAll(List.of(
-        onEvent(RequestCompleted).to(Completed)
-            .assemble(c -> tuple(createResponseMessage(new Created(), c.input().t2(), c.correlationId(), c.timestamp(), c.input().t1()), c.input().t2()))
-            .trigger(ResponseCreated).with(Tuple2::t1).on(RequestRouting).identifiedBy(entityIdFromSession())
-            .output(Tuple2::t1).masked(responseWithReferenceMask(request)),
-        onEvent(InvalidRequestCompleted).to(Completed)
-            .assemble(c -> tuple(createResponseMessage(new BadRequest(), c.input().t2(), c.correlationId(), c.timestamp(), c.input().t1()), c.input().t2()))
-            .trigger(ResponseCreated).with(Tuple2::t1).on(RequestRouting).identifiedBy(entityIdFromSession())
-            .output(Tuple2::t1).masked(responseWithReferenceMask(request)),
-        // The response is 500 Internal Server Error
-        onEvent(FailedRequestCompleted).to(Completed).severity(Severity.Error)
-            .assemble(c -> tuple(createResponseMessage(new InternalServerError(), c.input().t2(), c.correlationId(), c.timestamp(), c.input().t1()), c.input().t2()))
-            .trigger(ResponseCreated).with(Tuple2::t1).on(RequestRouting).identifiedBy(entityIdFromSession())
-            .output(Tuple2::t1).masked(responseWithReferenceMask(request))
-    ));
-    if (rollback)
-      dispatched.add(rollbackTransition(request, RejectedRollbackFromDispatched));
-    transitions.put(Dispatched, dispatched);
-    transitions.put(Completed, rollback ? List.of(rollbackTransition(request, RejectedRollbackFromCompleted)) : List.of());
-    transitions.put(Rejected, List.of(
-        onEvent(RequestCompleted).to(Completed)
-            .assemble(c -> tuple(createResponseMessage(new UnprocessableEntity(), c.input().t2(), c.correlationId(), c.timestamp(), c.input().t1()), c.input().t2()))
-            .trigger(ResponseCreated).with(Tuple2::t1).on(RequestRouting).identifiedBy(entityIdFromSession())
-            .output(Tuple2::t1).masked(responseWithReferenceMask(request)),
-        onEvent(RejectedRequestCompleted).to(Completed)
-            .assembleInput()
-            .trigger(ResponseCreated).with(d -> d).on(RequestRouting).identifiedBy(entityIdFromSession())
-            .output(Tuple2::t1).masked(request.masking()::mask),
-        onEvent(DuplicatedRequestCompleted).to(Completed)
-            .assemble(c -> repeated(request, c.input(), c.correlationId(), c.timestamp()))
-            .trigger(ResponseCreated).with(d -> d).on(RequestRouting).identifiedBy(entityIdFromSession())
-            .output(Tuple2::t1).masked(request.masking()::mask)
-    ));
-    if (rollback) {
-      transitions.put(RollingBack, List.of(
-          onEvent(RollbackRequestCompleted).to(RolledBack)
-              .assemble(c -> tuple(createResponseMessage(new Created(), c.input().t2(), c.correlationId(), c.timestamp(), c.input().t1()), c.input().t2()))
-              .trigger(ResponseCreated).with(Tuple2::t1).on(RequestRouting).identifiedBy(entityIdFromSession())
-              .output(Tuple2::t1).masked(responseWithReferenceMask(request)),
-          onEvent(DuplicatedRequestCompleted).to(RolledBack)
-              .assemble(c -> repeated(request, c.input(), c.correlationId(), c.timestamp()))
-              .trigger(ResponseCreated).with(d -> d).on(RequestRouting).identifiedBy(entityIdFromSession())
-              .output(Tuple2::t1).masked(request.masking()::mask)
-      ));
-      transitions.put(RejectedRollbackFromCompleted, List.of(
-          onEvent(RollbackRequestCompleted).to(Completed)
-              .assemble(c -> tuple(createResponseMessage(new UnprocessableEntity(), c.input().t2(), c.correlationId(), c.timestamp(), c.input().t1()), c.input().t2()))
-              .trigger(ResponseCreated).with(Tuple2::t1).on(RequestRouting).identifiedBy(entityIdFromSession())
-              .output(Tuple2::t1).masked(responseWithReferenceMask(request))
-      ));
-      transitions.put(RejectedRollbackFromDispatched, List.of(
-          onEvent(RollbackRequestCompleted).to(Dispatched)
-              .assemble(c -> tuple(createResponseMessage(new UnprocessableEntity(), c.input().t2(), c.correlationId(), c.timestamp(), c.input().t1()), c.input().t2()))
-              .trigger(ResponseCreated).with(Tuple2::t1).on(RequestRouting).identifiedBy(entityIdFromSession())
-              .output(Tuple2::t1).masked(responseWithReferenceMask(request))
-      ));
-      transitions.put(RolledBack, List.of(repeatedRollbackTransition(request)));
-    }
-    return Map.copyOf(transitions);
-  }
-
-  /// A received request is validated, and dispatched to the application if it is valid. A request with a message id
-  /// claims it first, so that a retry is recognised, while a request of an inbox request without `deduplicateOn`
-  /// is not deduplicated, and is dispatched as it is.
-  private static <T> TransitionModel<?, ?> receivedTransition(HttpInboxRequest<T> request) {
-    var validated = onEvent(RequestReceived).to(Dispatched)
-        .assemble(c -> Validator.validate(request.checks(), c.input()))
-        .when(Validation::isInvalid).then(rejectedAsInvalid(request), Validation::invalidReason)
-        .when(Validation::isRefused).then(rejectedAsUnauthorized(request), Validation::refusal);
-    if (request.deduplicateOn() != null)
-      return validated.otherwise(dispatchChoiceTransition(request), Validation::dispatch);
-    return request.processes().size() == 1 ?
-        validated.otherwise(dispatchTransition(request, 0), Validation::routedRequest) :
-        validated.otherwise(contentChoiceTransition(request), Validation::dispatch);
-  }
-
-  private static TransitionModel<String, HttpResponse<byte[]>> rejectedAsInvalid(HttpInboxRequest<?> request) {
-    return onEvent(RequestRejectedAsInvalid).to(Completed)
-        .assemble(c -> badRequest(c.input(), c.correlationId(), c.timestamp()))
-        .trigger(ResponseCreated).with(d -> d).on(RequestRouting).identifiedBy(entityIdFromSession())
-        .output(Tuple2::t1).masked(request.masking()::mask);
-  }
-
-  private static TransitionModel<Refused, HttpResponse<byte[]>> rejectedAsUnauthorized(HttpInboxRequest<?> request) {
-    return onEvent(RequestRejectedAsUnauthorized).to(Completed)
-        .assemble(c -> refused(c.input(), c.correlationId(), c.timestamp()))
-        .trigger(ResponseCreated).with(d -> d).on(RequestRouting).identifiedBy(entityIdFromSession())
-        .output(Tuple2::t1).masked(request.masking()::mask);
-  }
-
-  @SuppressWarnings({"unchecked", "rawtypes"})
-  private static <D> EventType<D, Void> requestDispatched() {
-    return (EventType) HttpInbox.RequestDispatched;
-  }
-
-  @SuppressWarnings({"unchecked", "rawtypes"})
-  private static <D> EventType<D, Void> requestValidated() {
-    return (EventType) HttpInbox.RequestValidated;
-  }
-
-  /// Whether the request is a repeat of the request of the entity which has its message id, accepted or rejected by
-  /// the application, so that it gets the same response. An entity of another inbox request has another request, and
-  /// one whose request is still being dispatched has no response yet, so the request is no repeat of them.
-  private static <T> boolean isSameRequest(HttpRequest<byte[]> newRequest, EventLog existing, HttpInboxRequest<T> request) {
-    if (!existing.entityType().equals(request) || !hasResponse(existing))
-      return false;
-    return existing.oneIfExists(RequestAccepted).map(Tuple2::t1)
-        .or(() -> existing.oneIfExists(RequestRejected))
-        // The first request is stored masked, so the two are compared masked
-        .map(original -> request.normalizer().apply(request.masking().mask(newRequest))
-            .equals(request.normalizer().apply(request.masking().mask(original))))
-        .orElse(false);
-  }
-
-  private static boolean hasResponse(EventLog log) {
-    return log.effectiveEvents().stream().anyMatch(e -> ResponseEventType.outputDataType.equals(e.type().outputDataType()));
-  }
-
-  /// Dispatches the request to the process chosen by its content, of several processes
-  private static <T> TransitionModel<Dispatch<HttpRequest<byte[]>, T>, Void> contentChoiceTransition(HttpInboxRequest<T> request) {
-    int last = request.processes().size() - 1;
-    var choices = new ArrayList<GuardedTransition<Dispatch<HttpRequest<byte[]>, T>, RoutedRequest<HttpRequest<byte[]>, T>, ?>>();
-    for (int i = 0; i < last; i++) {
-      int process = i;
-      choices.add(new GuardedTransition<>(d -> d.process() == process, dispatchTransition(request, process), Dispatch::routedRequest));
-    }
-    return onEvent(TransitionModels.<Dispatch<HttpRequest<byte[]>, T>>requestDispatched()).to(Dispatched)
-        .assembleInput()
-        .choice(choices)
-        .otherwise(dispatchTransition(request, last), Dispatch::routedRequest);
-  }
-
-  /// The event of the dispatch to the process, named after its content predicate if it has one. It is never stored,
-  /// as one of the outcomes of the dispatch always is.
-  private static <T> EventType<RoutedRequest<HttpRequest<byte[]>, T>, Void> dispatchedTo(HttpInboxRequest<T> request, int process) {
-    var content = request.processes().get(process).content();
-    if (content == null)
-      return requestDispatched();
-    return EventType.of(
-        "Request dispatched [" + content.description() + "]",
-        UUID.nameUUIDFromBytes((request.id() + "/" + process).getBytes(StandardCharsets.UTF_8)),
-        DataType.unknown(),
-        DataType.none()
-    );
-  }
-
-  /// Claims the message id of the request, and dispatches it unless the id is taken by an earlier request
-  private static <T> TransitionModel<Dispatch<HttpRequest<byte[]>, T>, Void> dispatchChoiceTransition(HttpInboxRequest<T> request) {
-    var claimed = onEvent(TransitionModels.<Dispatch<HttpRequest<byte[]>, T>>requestValidated()).to(Dispatched)
-        .assemble(c -> tuple(c.input(), c.entityId()))
-        .trigger(MessageIdClaimed).with(d -> d.t1().routedRequest().messageId()).on(MessageIds).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
-        .when(d -> d.t2().isIdExists() && d.t2().idExists().log().oneIfExists(RollbackRequestAccepted).isPresent()).then(
-            onEvent(RequestRejected).to(Rejected)
-                .assemble(c -> tuple(
-                    c.input().t1(), // reason
-                    c.input().t2(), // original entity id
-                    c.input().t3(), // request
-                    c.correlationId(),
-                    c.timestamp()
-                ))
-                .trigger(RejectedRequestCompleted).with(d -> unprocessableEntity(d.t1(), d.t4(), d.t5())).on(request).identifiedBy(entityIdFromSession())
-                .output(d -> d.t1().t3()).masked(request.masking()::mask),
-            d -> tuple("Rolled back", d.t2().idExists().log().entityId(), d.t1().t1().routedRequest().message())
-        )
-        .when(d -> d.t2().isIdExists() && isSameRequest(d.t1().t1().routedRequest().message(), d.t2().idExists().log(), request)).then(
-            onEvent(DuplicateRequestRejected).to(Rejected)
-                .assembleInput()
-                .trigger(DuplicatedRequestCompleted).with(Tuple2::t2).on(request).identifiedBy(entityIdFromSession())
-                .output(d -> d.t1().t1()).masked(request.masking()::mask),
-            d -> tuple(
-                d.t1().t1().routedRequest().message(),
-                d.t2().idExists().log().one(ResponseEventType.outputDataType).t1()
-            )
-        )
-        .when(d -> d.t2().isIdExists()).then(
-            onEvent(RequestRejected).to(Rejected)
-                .assemble(c -> tuple(
-                    c.input().t1(), // reason
-                    c.input().t2(), // original entity id
-                    c.input().t3(), // request
-                    c.correlationId(),
-                    c.timestamp()
-                ))
-                .trigger(RejectedRequestCompleted).with(d -> badRequest(d.t1(), d.t4(), d.t5())).on(request).identifiedBy(entityIdFromSession())
-                .output(d -> d.t1().t3()).masked(request.masking()::mask),
-            d -> tuple("Conflict", d.t2().idExists().log().entityId(), d.t1().t1().routedRequest().message())
-        );
-    return request.processes().size() == 1 ?
-        claimed.otherwise(dispatchTransition(request, 0), d -> d.t1().t1().routedRequest()) :
-        claimed.otherwise(contentChoiceTransition(request), d -> d.t1().t1());
-  }
-
-  /// Triggers the event of the process of the request on the application
-  private static <T, U> TransitionModel<RoutedRequest<HttpRequest<byte[]>, T>, Void> dispatchTransition(HttpInboxRequest<T> request, int processIndex) {
-    @SuppressWarnings("unchecked")
-    Process<T, U> process = (Process<T, U>) request.processes().get(processIndex);
-    return onEvent(dispatchedTo(request, processIndex)).to(Dispatched)
-        .assembleInput()
-        .trigger(process.eventType()).with(process.input()).on(process.entityType()).identifiedBy(RoutedRequest::processSelector)
-        .when(d -> d.t2().isRejected()).then(
-            onEvent(RequestRejected).to(Rejected)
-                .assembleInput()
-                .trigger(RequestCompleted)
-                .with(d -> tuple(d.t1(), new EventReference(d.t2(), 0))) // TODO
-                .on(request)
-                .identifiedBy(entityIdFromSession())
-                .output(d -> d.t1().t3()).masked(request.masking()::mask),
-            d -> tuple(d.t2().rejected().exception().getMessage(), d.t2().rejected().exception().entityId(), d.t1().message())
-        )
-        .when(d -> d.t2().isUnknownId()).then(
-            onEvent(RequestRejected).to(Rejected)
-                .assemble(c -> c)
-                .trigger(RejectedRequestCompleted).with(d -> badRequest("No such entity", d.correlationId(), d.timestamp())).on(request).identifiedBy(entityIdFromSession())
-                .output(d -> d.t1().input().t3()).masked(request.masking()::mask),
-            d -> tuple(d.t2().unknownId().exception().getMessage(), null, d.t1().message())
-        )
-        .when(_ -> process.eventType() instanceof EventType.Rollback).then(
-            EntityTypes.stored(request) ?
-                onEvent(RequestAccepted).to(Dispatched)
-                    .assemble(c -> tuple(c.input().t1(), c.input().t2(), c.entityId()))
-                    .trigger(ProcessReferenced).with(d -> d.t2().entityId()).on(Index).identifiedBy(d -> entityId(d.t3(), CreateIfNotExists))
-                    .trigger(RequestCompleted).with(d -> tuple("Cancelled", d.t1().t2())).on(request).identifiedBy(entityIdFromSession())
-                    .output(d -> tuple(d.t1().t1().t1().message(), d.t1().t1().t2())).masked(requestWithReferenceMask(request)) :
-                onEvent(RequestAccepted).to(Dispatched)
-                    .assembleInput()
-                    .trigger(RequestCompleted).with(d -> tuple("Cancelled", d.t2())).on(request).identifiedBy(entityIdFromSession())
-                    .output(d -> tuple(d.t1().t1().message(), d.t1().t2())),
-            d -> tuple(d.t1(), new EventReference(d.t2().accepted().event().entityId(), d.t2().accepted().event().eventNumber()))
-        )
-        .when(d -> d.t2().isAccepted()).then(
-            accepted(request),
-            d -> tuple(d.t1(), new EventReference(d.t2().accepted().event().entityId(), d.t2().accepted().event().eventNumber()))
-        )
-        .when(d -> d.t2().isCompleted()).then(
-            accepted(request),
-            d -> tuple(d.t1(), new EventReference(d.t2().completed().entityId(), d.t2().completed().eventNumber()))
-        )
-        .when(d -> d.t2() instanceof ProcessResult.Pending<?, ?, ?> p && RequestRouting.includes(p.exception().entityType())).then(
-            // TODO: Can immediate reply in router be handled like this?
-            onEvent(RequestAccepted).to(Dispatched)
-                .assemble((input, log) -> tuple(input.t1(), input.t2(), log.entityId()))
-                .output(d -> tuple(d.t1().message(), d.t2())).masked(requestWithReferenceMask(request)),
-            d -> tuple(d.t1(), new EventReference(d.t2().pending().exception().entityId(), 0 /* eventNumber not used in transition anyways */))
-        )
-        .otherwise(
-            // TODO: How to handle unknown process result? ("should never happen")
-            accepted(request),
-            d -> tuple(d.t1(), new EventReference(d.t2().accepted().event().entityId(), d.t2().accepted().event().eventNumber()))
-        );
-  }
-
-  /// The request is accepted by the application, and indexed by the entity of the application, by which the requests of
-  /// an entity are found. A request which is not stored is not indexed, as it can't be found.
-  private static <T> TransitionModel<Tuple2<RoutedRequest<HttpRequest<byte[]>, ?>, EventReference>, Tuple2<HttpRequest<byte[]>, EventReference>> accepted(HttpInboxRequest<T> request) {
-    if (!EntityTypes.stored(request))
-      return onEvent(RequestAccepted).to(Dispatched)
-          .assembleInput()
-          .output(d -> tuple(d.t1().message(), d.t2()));
-    return onEvent(RequestAccepted).to(Dispatched)
-        .assemble(c -> tuple(c.input().t1(), c.input().t2(), c.entityId()))
-        .trigger(ProcessReferenced).with(d -> d.t2().entityId()).on(Index).identifiedBy(d -> entityId(d.t3(), CreateIfNotExists))
-        .output(d -> tuple(d.t1().t1().message(), d.t1().t2())).masked(requestWithReferenceMask(request));
-  }
-
-  /// A rollback of a request not received: the message id is claimed so that a later request with it is rejected
-  private static <T> TransitionModel<?, ?> rollbackReceivedTransition(HttpInboxRequest<T> request) {
-    return onEvent(RollbackRequestReceived).to(RollingBack)
-        .assemble(c -> Validator.validateRollback(request.rollback().checks(), c.input()))
-        .when(Validation::isInvalid).then(rejectedAsInvalid(request), Validation::invalidReason)
-        .when(Validation::isRefused).then(rejectedAsUnauthorized(request), Validation::refusal)
-        .otherwise(
-            onEvent(RollbackRequestAccepted).to(RollingBack)
-                .assemble(c -> tuple(c.input(), c.entityId()))
-                .trigger(MessageIdClaimed).with(d -> d.t1().t2().messageId()).on(MessageIds).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
-                .trigger(RollbackRequestCompleted)
-                .with(d -> tuple(d.t1().t1().t1(), d.t1().t1().t3()))
-                .on(request)
-                .identifiedBy(entityIdFromSession())
-                .output(d -> d.t1().t1().t1().t2().message()).masked(request.masking()::mask),
-            v -> tuple("Nothing to roll back", v.routedRequest(), null) // TODO: EventReference is null
-        );
-  }
-
-  /// A rollback of a dispatched or completed request rolls back the events the request caused on the application
-  private static <T> TransitionModel<?, ?> rollbackTransition(HttpInboxRequest<T> request, State rejectedState) {
-    return onEvent(RollbackRequestReceived).to(RollingBack)
-        .assemble((input, log) -> tuple(Validator.validateRollback(request.rollback().checks(), input).routedRequest(), log.entityId(), log.one(RequestAccepted).t2(), log.one(ResponseEventType.outputDataType).t2()))
-        .trigger(EventsRolledBack).with(d -> new Data(d.t3().eventNumber() - 1, "HTTP request")).on(request.processes().getFirst().entityType()).identifiedBy(d -> entityId(d.t3().entityId()))
-        .when(d -> d.t2().isRejected()).then(
-            onEvent(RequestRejected).to(rejectedState)
-                .assembleInput()
-                .trigger(RollbackRequestCompleted).with(d -> tuple(d.t1(), new EventReference(d.t2(), 0))).on(request).identifiedBy(entityIdFromSession())
-                .output(d -> d.t1().t3()).masked(request.masking()::mask),
-            d -> tuple(d.t2().rejected().exception().getMessage(), d.t2().rejected().exception().entityId(), d.t1().t1().message())
-        )
-        .when(d -> d.t2().isAccepted()).then(
-            onEvent(RollbackRequestAccepted).to(RollingBack)
-                .assemble(c -> tuple(c.input(), c.entityId()))
-                .trigger(RollbackMessageIdClaimed).with(d -> d.t1().t2().messageId()).on(MessageIds).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
-                .trigger(RollbackRequestCompleted).with(d -> tuple(d.t1().t1().t1(), d.t1().t1().t3())).on(request).identifiedBy(entityIdFromSession())
-                .output(d -> d.t1().t1().t1().t2().message()).masked(request.masking()::mask),
-            d -> tuple(
-                "Rolled back",
-                d.t1().t1(),
-                new EventReference(d.t2().accepted().event().entityId(), d.t2().accepted().event().eventNumber())
-            )
-        )
-        // The rollback on the application is pending, or its entity isn't known: the rollback request is stored
-        .otherwise(onEvent(RollbackRequestReceived).to(RollingBack).output(), d -> d.t1().t1().message());
-  }
-
-  /// Whether the rollback is equal to the first one with the same message id after normalizing, as for requests
-  private static <T> boolean isSameRollback(HttpInboxRequest<T> request, HttpRequest<byte[]> rollback, HttpRequest<byte[]> first) {
-    var normalizer = request.rollback().normalizer();
-    // The first rollback is stored masked, so the two are compared masked
-    return normalizer.apply(request.masking().mask(rollback)).equals(normalizer.apply(request.masking().mask(first)));
-  }
-
-  /// A rollback repeated after the request is rolled back, or found to have nothing to roll back, gets the response of
-  /// the first one
-  private static <T> TransitionModel<?, ?> repeatedRollbackTransition(HttpInboxRequest<T> request) {
-    return onEvent(RollbackRequestReceived).to(RollingBack)
-        .assemble(c -> tuple(
-            Validator.validateRollback(request.rollback().checks(), c.input()).routedRequest(),
-            c.log().one(RollbackRequestAccepted),
-            c.log().one(RollbackRequestCompleted),
-            c.log().entityId()
-        ))
-        // A retry of the first rollback is equal to it after normalizing
-        .when(d -> isSameRollback(request, d.t1().message(), d.t2())).then(
-            onEvent(DuplicateRequestRejected).to(RollingBack)
-                .assembleInput()
-                .trigger(DuplicatedRequestCompleted).with(Tuple2::t2).on(request).identifiedBy(entityIdFromSession())
-                .output(d -> d.t1().t1()).masked(request.masking()::mask),
-            d -> tuple(d.t1().message(), d.t3().t1())
-        )
-        .otherwise(
-            onEvent(RequestRejected).to(Rejected)
-                .assemble(c -> tuple(
-                    c.input().t1(), // reason
-                    c.input().t2(), // original entity id
-                    c.input().t3(), // request
-                    c.correlationId(),
-                    c.timestamp()
-                ))
-                .trigger(RejectedRequestCompleted).with(d -> badRequest(d.t1(), d.t4(), d.t5())).on(request).identifiedBy(entityIdFromSession())
-                .output(d -> d.t1().t3()).masked(request.masking()::mask),
-            d -> tuple("Conflict", d.t4(), d.t1().message())
-        );
   }
 
   /// Checks that every inbox request takes the responses its own processes may give. From the event of a process on
@@ -595,61 +196,8 @@ interface TransitionModels {
     return triggers;
   }
 
-  private static <I> TransitionModel<?, ?> customResponse(HttpInboxRequest<?> request, Response<I> response) {
-    return onEvent(response.eventType()).to(Completed)
-        .assemble(c -> tuple(response.messageCreator().apply(c), c.eventReference()))
-        .trigger(ResponseCreated).with(Tuple2::t1).on(RequestRouting).identifiedBy(entityIdFromSession())
-        .output(Tuple2::t1).masked(responseWithReferenceMask(request));
-  }
-
-  /// The mask of the response of a [ResponseEventType] with its reference, as stored
-  private static UnaryOperator<Tuple2<HttpResponse<byte[]>, EventReference>> responseWithReferenceMask(HttpInboxRequest<?> request) {
-    return firstMasked(request.masking()::mask);
-  }
-
-  /// The mask of the request of [HttpInbox#RequestAccepted] with its reference, as stored
-  private static UnaryOperator<Tuple2<HttpRequest<byte[]>, EventReference>> requestWithReferenceMask(HttpInboxRequest<?> request) {
-    return firstMasked(request.masking()::mask);
-  }
-
-  /// The mask of a message with its reference, which masks the message
-  private static <M> UnaryOperator<Tuple2<M, EventReference>> firstMasked(UnaryOperator<M> mask) {
-    return d -> tuple(mask.apply(d.t1()), d.t2());
-  }
-
   private static HttpResponse<byte[]> badRequest(String detail, String correlationId, ZonedDateTime timestamp) {
     return createResponseMessage(new BadRequest(), null, correlationId, timestamp, detail);
-  }
-
-  private static HttpResponse<byte[]> refused(Refused refused, String correlationId, ZonedDateTime timestamp) {
-    String reasonPhrase = switch (refused.statusCode()) {
-      case 400 -> "Bad Request";
-      case 401 -> "Unauthorized";
-      case 403 -> "Forbidden";
-      default -> "Refused";
-    };
-    var creator = new HttpResponseCreator(refused.statusCode(), reasonPhrase) {
-      @Override
-      protected Headers headers(String correlationId, String data) {
-        if (refused.challenge() == null)
-          return super.headers(correlationId, data);
-        return super.headers(correlationId, data).plus("WWW-Authenticate", refused.challenge());
-      }
-    };
-    return createResponseMessage(creator, null, correlationId, timestamp, refused.reason());
-  }
-
-  /// The response of a retried request or rollback: the response of the first one as stored, unless something of it is
-  /// masked, which the retry can't be given. It is then refused, rather than given a response with `***` for e.g. a
-  /// cookie, which the client would take as the value.
-  private static HttpResponse<byte[]> repeated(HttpInboxRequest<?> request, HttpResponse<byte[]> stored, String correlationId, ZonedDateTime timestamp) {
-    if (!request.masking().appliesTo(stored))
-      return stored;
-    return createResponseMessage(new Conflict(), null, correlationId, timestamp, "The response of the first request can't be repeated, as it is masked");
-  }
-
-  private static HttpResponse<byte[]> unprocessableEntity(String detail, String correlationId, ZonedDateTime timestamp) {
-    return createResponseMessage(new UnprocessableEntity(), null, correlationId, timestamp, detail);
   }
 
   private static HttpResponse<byte[]> createResponseMessage(

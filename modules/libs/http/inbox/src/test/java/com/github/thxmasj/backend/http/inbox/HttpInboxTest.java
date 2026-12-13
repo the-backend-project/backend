@@ -59,6 +59,8 @@ import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.Masking;
+import com.github.thxmasj.backend.transport.inbox.InboxIndex;
+import com.github.thxmasj.backend.transport.inbox.InboxState;
 import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Rollback;
 import com.github.thxmasj.backend.http.inbox.HttpServer.Listening;
@@ -526,7 +528,7 @@ public class HttpInboxTest {
             "SELECT EntityId, Data FROM \"" + schema + "\".\"IndexEvent\" WHERE Type=:type"
         )
         .name("Test.ProcessReferenced")
-        .bind("type", HttpInbox.ProcessReferenced.id())
+        .bind("type", InboxIndex.ProcessReferenced.id())
         .map(row -> Map.entry(row.get("EntityId", UUID.class), DataType.uuid().unmarshal(row.get("Data", byte[].class))))
         .all()
         .collectMap(Map.Entry::getKey, Map.Entry::getValue)
@@ -1213,7 +1215,7 @@ public class HttpInboxTest {
   /// A response of 500 is an error for monitoring
   @Test
   public void failedRequestIsCompletedWithSeverityError() {
-    TransitionModel<?, ?> completion = requests.getFirst().transitions().get(HttpInbox.States.Dispatched).stream()
+    TransitionModel<?, ?> completion = requests.getFirst().transitions().get(InboxState.Dispatched).stream()
         .filter(transition -> transition.eventType() == FailedRequestCompleted)
         .findFirst()
         .orElseThrow();

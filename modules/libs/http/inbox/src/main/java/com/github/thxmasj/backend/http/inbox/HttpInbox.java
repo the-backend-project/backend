@@ -1,14 +1,11 @@
 package com.github.thxmasj.backend.http.inbox;
 
 import com.github.thxmasj.backend.core.DataType;
-import com.github.thxmasj.backend.core.EntitySelector;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EntityTypeGroup;
 import com.github.thxmasj.backend.core.EventReference;
 import com.github.thxmasj.backend.core.EventTrigger;
 import com.github.thxmasj.backend.core.EventType;
-import com.github.thxmasj.backend.core.IndexEntityType;
-import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import com.github.thxmasj.backend.core.Tuples.Tuple3;
 import com.github.thxmasj.backend.core.Validated;
@@ -16,7 +13,6 @@ import com.github.thxmasj.backend.http.HttpDataType;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.transport.inbox.Authorization;
-import com.github.thxmasj.backend.transport.inbox.MessageId;
 import com.github.thxmasj.backend.transport.inbox.ReplyEventType;
 import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
 import java.util.List;
@@ -77,29 +73,12 @@ public interface HttpInbox {
   /// The request's body, message id or entity id is invalid
   EventType<String, HttpResponse<byte[]>> RequestRejectedAsInvalid = HttpInboxEventTypes.INSTANCE.requestRejectedAsInvalid();
   EventType<Refused, HttpResponse<byte[]>> RequestRejectedAsUnauthorized = HttpInboxEventTypes.INSTANCE.requestRejectedAsUnauthorized();
-  EventType<HttpResponse<byte[]>, HttpResponse<byte[]>> ResponseCreated = EventType.of(
-      "Response created",
-      UUID.fromString("2387a6a5-a483-428d-839f-26b5fe485247"),
-      HttpDataType.forResponse(),
-      HttpDataType.forResponse()
-  );
+  EventType<HttpResponse<byte[]>, HttpResponse<byte[]>> ResponseCreated = HttpInboxEventTypes.INSTANCE.responseCreated();
   EventType<String, HttpResponse<byte[]>> BadRequestResponseCreated = EventType.of(
       "Bad request response created",
       UUID.fromString("a8225270-6a22-4f1f-ae17-5b5519d46df1"),
       DataType.string(),
       HttpDataType.forResponse()
-  );
-  /// The entity of the application an accepted request triggered its event on, indexed by the entity id of the
-  /// request, so that the requests of an entity are found by its entity id, like the outbox requests of an entity
-  EventType<UUID, UUID> ProcessReferenced = IndexEntityType.referenceEventType(
-      "Process referenced",
-      UUID.fromString("b8d2f4e6-3a1c-4e7b-9f05-6c8a2d4e1b39")
-  );
-  /// The entities of the application the requests triggered their events on, by the entity id of the request
-  IndexEntityType Index = IndexEntityType.of(
-      "RequestIndex",
-      UUID.fromString("e1a7c3d9-5b2f-4a86-8c4e-0d9f6b3a7e52"),
-      ProcessReferenced
   );
 
   /// The inbox of the requests. It asks for no transitions, so that it may be a constant declared before the entity
@@ -124,8 +103,8 @@ public interface HttpInbox {
   /// The requests the inbox receives
   List<HttpInboxRequest<?>> requests();
 
-  /// The entity types of the inbox, [#requestRouting()], the inbox requests, the `MessageIds` of the transport inbox and [#Index], to create the
-  /// state machine with. It also runs the entity types of the application the inbox requests trigger events on.
+  /// The entity types of the inbox, [#requestRouting()], the inbox requests, and the `MessageIds` and `RequestIndex` of
+  /// the transport inbox, to create the state machine with. It also runs the entity types of the application the inbox requests trigger events on.
   ///
   /// @throws IllegalArgumentException if an inbox request doesn't take a response its processes may give, which is
   ///                                  checked the first time they are asked for (see [#of(List)])
@@ -218,17 +197,6 @@ public interface HttpInbox {
     return parameters.isEmpty() ? "Bearer" : "Bearer " + String.join(", ", parameters);
   }
 
-
-  enum States implements State {
-    Routed,
-    Completed,
-    Rejected,
-    RollingBack,
-    RolledBack,
-    Dispatched,
-    RejectedRollbackFromCompleted,
-    RejectedRollbackFromDispatched
-  }
 
 
 }

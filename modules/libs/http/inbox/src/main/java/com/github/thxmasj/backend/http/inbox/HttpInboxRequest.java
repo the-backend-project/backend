@@ -16,6 +16,11 @@ import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.Masking;
 import com.github.thxmasj.backend.transport.inbox.Authorization;
 import com.github.thxmasj.backend.transport.inbox.Checks;
+import com.github.thxmasj.backend.transport.inbox.CustomReply;
+import com.github.thxmasj.backend.transport.inbox.InboxProcess;
+import com.github.thxmasj.backend.transport.inbox.InboxRollback;
+import com.github.thxmasj.backend.transport.inbox.InboxTransitions;
+import com.github.thxmasj.backend.transport.inbox.RequestDefinition;
 import com.github.thxmasj.backend.transport.inbox.Route;
 import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
 import java.util.ArrayList;
@@ -108,7 +113,37 @@ public sealed class HttpInboxRequest<T> implements EntityType permits HttpInboxR
         authorizer,
         processes.stream().map(p -> new Route<HttpRequest<byte[]>, T>(p.content() == null ? null : p.content().predicate(), p.selector())).toList()
     );
-    this.transitions = TransitionModels.requestTransitions(this);
+    this.transitions = InboxTransitions.of(
+        new RequestDefinition<>(
+            this,
+            checks,
+            processes.stream().<InboxProcess<HttpRequest<byte[]>, T, ?>>map(HttpInboxRequest::inboxProcess).toList(),
+            normalizer::apply,
+            responses.stream().<CustomReply<?, HttpResponse<byte[]>>>map(HttpInboxRequest::customReply).toList(),
+            rollback != null ? inboxRollback(rollback) : null,
+            masking::mask,
+            masking::mask,
+            masking::appliesTo
+        ),
+        HttpInboxEventTypes.TRANSPORT
+    );
+  }
+
+  private static <T, U> InboxProcess<HttpRequest<byte[]>, T, U> inboxProcess(Process<T, U> process) {
+    return new InboxProcess<>(
+        process.content() != null ? process.content().description() : null,
+        process.eventType(),
+        process.entityType(),
+        process.input()
+    );
+  }
+
+  private static <I> CustomReply<I, HttpResponse<byte[]>> customReply(Response<I> response) {
+    return new CustomReply<>(response.eventType(), response.messageCreator());
+  }
+
+  private static <R> InboxRollback<HttpRequest<byte[]>, Refused> inboxRollback(Rollback<R> rollback) {
+    return new InboxRollback<>(rollback.checks(), rollback.normalizer()::apply);
   }
 
   /// Starts building an inbox request taking the requests the matcher matches, e.g. by their method and path

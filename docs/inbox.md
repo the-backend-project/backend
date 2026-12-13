@@ -44,7 +44,7 @@ HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest
 | `notStored`       | No       | Neither the requests nor their routing are stored, see [requests not stored](#requests-not-stored). Not with `deduplicateOn` |
 
 `HttpInbox.of(requests)` creates the inbox of the requests. Its `entityTypes()` are the inbox's own, the inbox
-requests, `RequestRouting`, `MessageIds` and `Index`, to create the state machine with. The state machine also runs the
+requests, `RequestRouting`, `MessageIds` and `RequestIndex`, to create the state machine with. The state machine also runs the
 entity types their transitions trigger events on, i.e. the entity types of the application the requests are processed
 on, and in turn the entity types those trigger events on, e.g. outbox requests. The transport, e.g. the
 [HTTP server](http.md#the-http-server), is given the inbox too, and passes it the requests it receives.
@@ -255,10 +255,10 @@ rollback rolls the events back on.
 ## The requests of an entity
 
 An accepted request is indexed by the entity of the application its event was triggered on: the inbox request gets an
-index event `Process referenced` of the index entity type `RequestIndex`, `HttpInbox.Index`, with the entity id of the
+index event `Process referenced` of the index entity type `RequestIndex`, `InboxIndex.Index`, with the entity id of the
 application's entity as key. The inbox requests of an entity are thereby found by its entity id, as its
 [outbox requests](outbox.md#finding-the-requests-of-a-process) are by the `Process referenced` of the outbox, e.g. by
-the [backoffice](backoffice.md). `Index` is one of the entity types of the inbox, along with `MessageIds`.
+the [backoffice](backoffice.md). `RequestIndex` is one of the entity types of the inbox, along with `MessageIds`.
 
 ## Keeping secrets and bulky data out of the event log
 

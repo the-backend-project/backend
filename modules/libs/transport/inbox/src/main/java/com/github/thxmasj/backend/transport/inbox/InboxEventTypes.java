@@ -32,7 +32,8 @@ public record InboxEventTypes<M, R, F>(
     ReplyEventType<Tuple2<String, EventReference>, R> failedRequestCompleted,
     EventType<R, R> rejectedRequestCompleted,
     EventType<String, R> requestRejectedAsInvalid,
-    EventType<F, R> requestRejectedAsUnauthorized
+    EventType<F, R> requestRejectedAsUnauthorized,
+    EventType<R, R> responseCreated
 ) {
 
   /// The event types of an inbox whose messages, replies and refusals are stored with the data types
@@ -140,6 +141,13 @@ public record InboxEventTypes<M, R, F>(
             "Request rejected as unauthorized",
             UUID.fromString("3a204b0b-2740-4b61-bdfa-4149c819be04"),
             refusalType,
+            replyType
+        ),
+        // The reply of a request, given the routing of the inbox
+        EventType.of(
+            "Response created",
+            UUID.fromString("2387a6a5-a483-428d-839f-26b5fe485247"),
+            replyType,
             replyType
         )
     );
