@@ -74,6 +74,14 @@
       <version>${project.version}</version>
     </dependency>
     <dependency>
+      <!-- For TestDatabase, which the tests wait for the test database with -->
+      <groupId>com.github.thxmasj.backend</groupId>
+      <artifactId>core</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
       <scope>test</scope>

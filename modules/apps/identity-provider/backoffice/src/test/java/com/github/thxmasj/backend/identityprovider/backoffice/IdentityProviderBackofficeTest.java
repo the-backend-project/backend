@@ -8,6 +8,7 @@ import com.github.thxmasj.backend.backoffice.BackofficeApp;
 import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.database.DataSourceBuilder;
 import com.github.thxmasj.backend.core.database.Database;
+import com.github.thxmasj.backend.core.test.TestDatabase;
 import com.github.thxmasj.backend.http.inbox.HttpServer.Listening;
 import com.github.thxmasj.backend.identityprovider.api.IdentityProvider;
 import com.github.thxmasj.backend.identityprovider.api.Inbox;
@@ -45,6 +46,7 @@ public class IdentityProviderBackofficeTest {
 
   @BeforeAll
   public static void setUp() throws Exception {
+    TestDatabase.awaitStarted();
     provider = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     String issuer = "http://localhost:" + provider.getAddress().getPort();
     provider.createContext("/.well-known/openid-configuration", exchange -> {

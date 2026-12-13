@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.StateMachine;
+import com.github.thxmasj.backend.core.test.TestDatabase;
 import com.github.thxmasj.backend.http.inbox.HttpServer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -34,6 +35,7 @@ public class HelloWorldTest {
 
   @BeforeAll
   public static void setUp() {
+    TestDatabase.awaitStarted();
     HelloWorld.migrate(config("testadmin", "Please_hide_me_too!"));
     Config config = config("testlogin", "Please_hide_me!");
     stateMachine = HelloWorld.stateMachine(config);

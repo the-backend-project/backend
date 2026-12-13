@@ -31,6 +31,11 @@ public class Init {
 
   // The tests run on SQL Server by default, and on PostgreSQL with -Ddatabase=pgsql-jdbc or -Ddatabase=pgsql-r2dbc
   private static final Database database = Database.named(System.getProperty("database", "mssql"));
+
+  static {
+    TestDatabase.awaitStarted();
+  }
+
   private static final boolean pgsql = database.name().startsWith("pgsql");
   private static final DataSource dataSource = new DataSourceBuilder(database, databaseConfig("testlogin", "Please_hide_me!")).build();
   // Shared by the state machines of the tests. Closing it does nothing, so that a state machine which is closed, or

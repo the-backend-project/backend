@@ -70,6 +70,11 @@ it, so the other modules don't wait for these tests, the longest of the build. I
 the methods of a class one after the other, so a new test class of core that needs a database must not share tables or
 other state with the others: give its schemas random names, as `Init.stateMachine` does.
 
+CI starts the database in the background, while Maven builds the modules, and sets `TEST_DATABASE_STATUS` to the file
+the exit status of the start script goes to. `TestDatabase.awaitStarted()`, in the test jar of core, waits for that file,
+and fails if the script failed. `Init` calls it before it connects, so a test that connects to the database without
+`Init`, as the tests of the apps do with their own configuration, calls it first. Without the variable it doesn't wait.
+
 The modules are built in parallel, one thread per CPU core, as `.mvn/maven.config` sets `-T 1C`. Add `-T 1` to build
 them one after the other, e.g. to read the output of one module at a time.
 
