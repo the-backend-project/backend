@@ -1,10 +1,18 @@
-# This workflow will build a Java project with Maven, and cache/restore any dependencies to improve the workflow execution time
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-java-with-maven
+# Builds and verifies a pull request, and main again once it is merged.
+#
+# Each Maven job keeps the Maven repository it needs in a cache of its own, which only a job that succeeded on main
+# saves, so that the cache holds everything the job resolves. A pull request can only restore the caches of its own
+# branch and of main. A cache that another workflow on main saved under the same key, from a build that resolves less,
+# such as the documentation's, would leave the jobs of every pull request to download the rest from Maven Central,
+# which rate-limits the runners of GitHub. The other workflows therefore only restore the cache of the build job. When
+# a pom changes, the jobs restore the job's latest cache and download only what changed.
 
 name: Build and verify
 
 on:
   pull_request:
+    branches: [ "main" ]
+  push:
     branches: [ "main" ]
 
 jobs:
@@ -25,9 +33,22 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: maven
+      - name: Restore the Maven repository
+        id: maven-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ github.job }}-
       - name: Build Java artifacts and run any verifications
         run: mvn -B verify --file pom.xml -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+      # Only on main and after the build succeeded, and only when the poms changed, as a cache is never overwritten
+      - name: Save the Maven repository
+        if: github.event_name == 'push' && steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
       # The container is removed when it stops, so its log is shown while it runs
       - name: Show the database's log
         if: failure()
@@ -48,7 +69,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      # The checked out commit merges the pull request into main, so its first parent is main.
+      # The checked out commit of a pull request merges it into main, so its first parent is main. A push to main is a
+      # pull request squashed into a single commit, whose parent is main before it.
       - name: Find the affected native images
         id: filter
         run: |
@@ -62,10 +84,11 @@ jobs:
             echo "${app%%:*}=$affected" | tee -a "$GITHUB_OUTPUT"
           done
 
-  # The native images are built in quick build mode (-Ob), as these jobs only check that they run.
+  # The native images are built in quick build mode (-Ob), as these jobs only check that they run. They keep no Maven
+  # cache, and are built for pull requests only.
   hello-world:
     needs: changes
-    if: needs.changes.outputs.hello-world == 'true'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.hello-world == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -109,7 +132,7 @@ jobs:
 
   identity-provider:
     needs: changes
-    if: needs.changes.outputs.identity-provider == 'true'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.identity-provider == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -174,10 +197,23 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: maven
+      - name: Restore the Maven repository
+        id: maven-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ github.job }}-
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL
         run: mvn -B verify --file pom.xml -pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-jdbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+      # Only on main and after the build succeeded, and only when the poms changed, as a cache is never overwritten
+      - name: Save the Maven repository
+        if: github.event_name == 'push' && steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
       # The container is removed when it stops, so its log is shown while it runs
       - name: Show the database's log
         if: failure()
@@ -200,10 +236,23 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: maven
+      - name: Restore the Maven repository
+        id: maven-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ github.job }}-
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL through R2DBC
         run: mvn -B verify --file pom.xml -pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-r2dbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+      # Only on main and after the build succeeded, and only when the poms changed, as a cache is never overwritten
+      - name: Save the Maven repository
+        if: github.event_name == 'push' && steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
       # The container is removed when it stops, so its log is shown while it runs
       - name: Show the database's log
         if: failure()
@@ -226,10 +275,23 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: maven
+      - name: Restore the Maven repository
+        id: maven-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ github.job }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ github.job }}-
       # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
       - name: Build Java artifacts and run any verifications on PostgreSQL through the Vert.x client
         run: mvn -B verify --file pom.xml -pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-vertx -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+      # Only on main and after the build succeeded, and only when the poms changed, as a cache is never overwritten
+      - name: Save the Maven repository
+        if: github.event_name == 'push' && steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
       # The container is removed when it stops, so its log is shown while it runs
       - name: Show the database's log
         if: failure()

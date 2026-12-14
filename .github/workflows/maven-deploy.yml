@@ -18,8 +18,14 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: maven
           server-id: github
+      # Only restores the cache that the build job of build-verify saves, see there
+      - name: Restore the Maven repository
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-build-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-build-
       # Modules depending on each other at a release version are subject to trusted checksum verification, but
       # their checksums can not be known in advance. Missing checksums are therefore allowed during deploy, while
       # checksum mismatches still fail the build.

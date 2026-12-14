@@ -28,7 +28,13 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: maven
+      # Only restores the cache that the build job of build-verify saves, see there
+      - name: Restore the Maven repository
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-build-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-build-
       # The rules of the versions plugin leave out pre-releases and the ignored updates. The wide lines keep each
       # update on a line of its own.
       - name: Find newer versions
