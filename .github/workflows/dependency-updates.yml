@@ -13,6 +13,7 @@ env:
   # for example: com.pulumi:pulumi 2\..* Needs the Pulumi CLI 4 on the build agents
   # An older version that is not ignored is still listed. The issue names the ignored updates, so they are not forgotten.
   IGNORED: |
+    com.azure:azure-identity .* Kept at the version mssql-jdbc is built with, and changed together with the driver (see the parent pom)
 
 jobs:
   list:

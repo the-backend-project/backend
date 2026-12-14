@@ -45,7 +45,7 @@
                 </plugin>
                 <plugin>
                     <artifactId>maven-surefire-plugin</artifactId>
-                    <version>3.6.1</version>
+                    <version>3.7.0</version>
                     <configuration>
                         <argLine>--add-modules=jdk.httpserver,java.net.http --add-reads=${java.module.name}=jdk.httpserver,java.net.http</argLine>
                     </configuration>
@@ -171,10 +171,11 @@
                 <version>13.6.3.jre11</version>
             </dependency>
             <dependency>
-                <!-- For Microsoft Entra ID authentication with mssql-jdbc, at the version the driver is built with -->
+                <!-- For Microsoft Entra ID authentication with mssql-jdbc, at the version the driver is built with. Change it
+                     together with the driver (see IGNORED in .github/workflows/dependency-updates.yml) -->
                 <groupId>com.azure</groupId>
                 <artifactId>azure-identity</artifactId>
-                <version>1.19.0</version>
+                <version>1.18.4</version>
                 <exclusions>
                     <!-- Excluded in favour of azure-core-http-jdk-httpclient below, which brings no Netty HTTP client of its own -->
                     <exclusion>
@@ -330,12 +331,12 @@
             <dependency>
                 <groupId>com.pulumi</groupId>
                 <artifactId>pulumi</artifactId>
-                <version>1.40.6</version>
+                <version>1.40.7</version>
             </dependency>
             <dependency>
                 <groupId>com.pulumi</groupId>
                 <artifactId>azure-native</artifactId>
-                <version>3.32.0</version>
+                <version>3.32.1</version>
             </dependency>
             <dependency>
                 <groupId>com.pulumi</groupId>
@@ -357,7 +358,7 @@
 
     <properties>
         <reactor.version>3.9.0</reactor.version>
-        <jackson.version>3.3.0</jackson.version>
+        <jackson.version>3.3.1</jackson.version>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
