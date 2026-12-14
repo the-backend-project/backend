@@ -1,12 +1,5 @@
--- Can be run again, also after a run that failed half way
-IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = 'testlogin')
-    CREATE LOGIN [testlogin] WITH PASSWORD = 'Please_hide_me!'
-IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = 'testadmin')
-    CREATE LOGIN [testadmin] WITH PASSWORD = 'Please_hide_me_too!'
-IF DB_ID('work') IS NULL
-    CREATE DATABASE [work] COLLATE Norwegian_100_CS_AS_SC_UTF8
-GO
-USE [work]
+-- The users and rights of the tests in the database work, run connected to it, after test/mssql/init-server.sql has
+-- created it and the logins
 IF DATABASE_PRINCIPAL_ID('testuser') IS NULL
     CREATE USER [testuser] FOR LOGIN [testlogin]
 IF DATABASE_PRINCIPAL_ID('Test') IS NULL

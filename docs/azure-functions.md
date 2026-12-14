@@ -28,7 +28,7 @@ Deploying then runs three steps:
 
 1. Provisions the database, from the deploying machine: contained database users for the managed identities of the
    application and of the migrate admin process, and the role which the migrate admin process grants access to the
-   schema. This is the counterpart of the `database/init.sql` of the apps for local runs.
+   schema. This is the counterpart of the `database/init-*.sql` of the apps for local runs.
 2. Pushes the application's image to the registry, and runs the migrate admin process from it in Azure Container
    Instances, as its managed identity. The deploying machine waits for it to exit, and prints what it wrote.
 3. Deploys the application to the function app.

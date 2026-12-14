@@ -60,14 +60,11 @@ Requires Java 25 and Maven 3.9 or later. The libraries target Java 25, the lates
 features or APIs of later releases. A newer JDK is fine for building, as the compiler targets release 25. See [Java
 version](docs/getting-started.md#java-version) for why.
 
-The tests need a database. They run on SQL Server by default, which can be started with `bin/start-mssql.sh`. Its image
-is only built for amd64: on arm64, such as a Mac with Apple silicon, it runs emulated, which needs Rosetta, as SQL
-Server doesn't run under QEMU. Under QEMU the server exits at once, and the log `bin/start-mssql.sh` shows ends with
-"This container is running as user mssql". Docker Desktop and Podman machines can emulate with Rosetta too. In Rancher
-Desktop, choose VZ under Preferences → Virtual Machine → Emulation and tick "Enable Rosetta support", which restarts
-its virtual machine; `rdctl list-settings` then shows `"type": "vz"` and `"useRosetta": true`. A container shows
-which one emulates it: `docker run --rm --platform=linux/amd64 alpine grep -m1 "model name" /proc/cpuinfo` prints
-`VirtualApple` under Rosetta.
+The tests need a database. They run on SQL Server by default, which can be started with `bin/start-mssql.sh`. It runs
+Microsoft's Azure SQL Database container, in preview, which is built for amd64 and arm64, so it runs without emulation
+on a Mac with Apple silicon too. It needs at least 2 GB of memory in the container runtime's virtual machine. Like Azure
+SQL Database, it can't switch to another database with `USE`, so a script that sets up a database runs connected to it,
+as `test/mssql/init-database.sql` does.
 
 To run the tests on PostgreSQL, start it with `bin/start-postgres.sh` and run the build with
 `-Ddatabase=pgsql-jdbc -pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams'`, or with

@@ -26,20 +26,20 @@ x-database: &database
 services:
 
   database:
-    # Same image as bin/start-mssql.sh. Only built for amd64: on arm64 it runs emulated, which needs Rosetta.
-    image: mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
-    platform: linux/amd64
+    # Same image as bin/start-mssql.sh
+    image: mcr.microsoft.com/mssql/azure-sql-db-server:latest@sha256:a3591ad6a6b0e47e768de141cd211c0bef2bf0b739cec0ff21b777894d6b411a
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: A_Str0ng_Required_Password
 
   database-init:
-    # The server's image, which has sqlcmd. -C trusts the server's own certificate.
-    image: mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
-    platform: linux/amd64
+    # The server's image, which has sqlcmd. -C trusts the server's own certificate. The database is set up connected to
+    # it, as USE can't switch to another database in Azure SQL Database.
+    image: mcr.microsoft.com/mssql/azure-sql-db-server:latest@sha256:a3591ad6a6b0e47e768de141cd211c0bef2bf0b739cec0ff21b777894d6b411a
     depends_on: [database]
     volumes:
-      - ./database/init.sql:/init.sql:ro
+      - ./database/init-server.sql:/init-server.sql:ro
+      - ./database/init-database.sql:/init-database.sql:ro
     # SQL Server refuses a password that contains the name of its login, such as idp
     environment:
       SQLCMDPASSWORD: A_Str0ng_Required_Password
@@ -49,7 +49,9 @@ services:
     entrypoint:
       - bash
       - -c
-      - until /opt/mssql-tools18/bin/sqlcmd -C -b -S database -U sa -i /init.sql; do sleep 1; done
+      - >-
+        until /opt/mssql-tools18/bin/sqlcmd -C -b -S database -U sa -i /init-server.sql
+        && /opt/mssql-tools18/bin/sqlcmd -C -b -S database -U sa -d identity_provider -i /init-database.sql; do sleep 1; done
 
   migrate:
     build:
