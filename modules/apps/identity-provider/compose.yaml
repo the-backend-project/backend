@@ -40,11 +40,12 @@ services:
     depends_on: [database]
     volumes:
       - ./database/init.sql:/init.sql:ro
+    # SQL Server refuses a password that contains the name of its login, such as idp
     environment:
       SQLCMDPASSWORD: A_Str0ng_Required_Password
-      IDP_ADMIN_PASSWORD: Idp_Admin_Passw0rd
-      IDP_PASSWORD: Idp_Passw0rd
-      IDP_BACKOFFICE_PASSWORD: Idp_Backoffice_Passw0rd
+      IDP_ADMIN_PASSWORD: Identity_Pr0vider_Admin_Passw0rd
+      IDP_PASSWORD: Identity_Pr0vider_Passw0rd
+      IDP_BACKOFFICE_PASSWORD: Identity_Pr0vider_Backoffice_Passw0rd
     entrypoint:
       - bash
       - -c
@@ -62,7 +63,7 @@ services:
     environment:
       <<: *database
       DATABASE_USER: idp_admin
-      DATABASE_PASSWORD: Idp_Admin_Passw0rd
+      DATABASE_PASSWORD: Identity_Pr0vider_Admin_Passw0rd
       DATABASE_ROLE: IdentityProvider
 
   api:
@@ -77,7 +78,7 @@ services:
     environment:
       <<: *database
       DATABASE_USER: idp
-      DATABASE_PASSWORD: Idp_Passw0rd
+      DATABASE_PASSWORD: Identity_Pr0vider_Passw0rd
       ISSUER: http://localhost:8080
       # Generated with: docker run --rm identity-provider-api generate-key
       SIGNING_KEYS: ${SIGNING_KEYS}
@@ -100,7 +101,7 @@ services:
     environment:
       <<: *database
       DATABASE_USER: idp_admin
-      DATABASE_PASSWORD: Idp_Admin_Passw0rd
+      DATABASE_PASSWORD: Identity_Pr0vider_Admin_Passw0rd
       DATABASE_ROLE: IdentityProviderBackoffice
 
   backoffice:
@@ -115,7 +116,7 @@ services:
     environment:
       <<: *database
       DATABASE_USER: idp_backoffice
-      DATABASE_PASSWORD: Idp_Backoffice_Passw0rd
+      DATABASE_PASSWORD: Identity_Pr0vider_Backoffice_Passw0rd
       PORT: 8081
       BACKOFFICE_URL: http://localhost:8081
       BACKOFFICE_ISSUER: http://localhost:8080
