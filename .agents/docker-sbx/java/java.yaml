@@ -25,17 +25,21 @@ capabilities:
           - files.pythonhosted.org:443
           # Mermaid, which the documentation's pages load, like bin/render-diagram.sh does.
           - unpkg.com:443
-          # The test databases, SQL Server and PostgreSQL, which run on the host. The proxy takes connections to
-          # host.docker.internal to the host's localhost.
-          - localhost:11433
-          - localhost:15432
+          # The images of the test databases, which bin/start-postgres.sh pulls from Docker Hub and bin/start-mssql.sh
+          # from Microsoft's registry, to run them in the sandbox's Docker. Microsoft's registry hands out the layers
+          # from a host in the client's region.
+          - registry-1.docker.io:443
+          - auth.docker.io:443
+          - production.cloudfront.docker.com:443
+          - mcr.microsoft.com:443
+          - "*.data.mcr.microsoft.com:443"
 
   - type: com.docker.sandbox/lifecycle@1
     config:
       install:
-        # The diagrams of the documentation are drawn with Graphviz. socat forwards the database ports. Playwright, below,
-        # runs a Node.js of its own, which needs libatomic1 on arm64.
-        - command: apt-get update && apt-get install -y --no-install-recommends graphviz socat libatomic1
+        # The diagrams of the documentation are drawn with Graphviz. Playwright, below, runs a Node.js of its own, which
+        # needs libatomic1 on arm64.
+        - command: apt-get update && apt-get install -y --no-install-recommends graphviz libatomic1
           user: "0"
         # bin/render-diagram.sh draws the Mermaid diagrams of the documentation with a headless Chromium, which it drives
         # with Playwright, so that the agent can look at them. Playwright's build of Chromium is used, because Ubuntu's
@@ -67,10 +71,3 @@ capabilities:
             /opt/jdk/bin/keytool -importcert -noprompt -cacerts -storepass changeit -alias sandbox-proxy
             -file /usr/local/share/ca-certificates/proxy-ca.crt
           user: "0"
-      startup:
-        # The tests connect to the databases on localhost, so their ports are forwarded to the host. SQL Server can't
-        # run inside the sandbox on Apple silicon, where the sandbox's kernel uses 16 KB pages.
-        - command: >-
-            for port in 11433 15432; do
-            nohup socat TCP-LISTEN:$port,bind=127.0.0.1,fork,reuseaddr TCP:host.docker.internal:$port > /dev/null 2>&1 &
-            done
