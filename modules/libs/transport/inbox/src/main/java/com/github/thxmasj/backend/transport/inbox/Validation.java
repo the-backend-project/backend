@@ -2,29 +2,24 @@ package com.github.thxmasj.backend.transport.inbox;
 
 /// A received message, which is invalid, refused or routed, to the process with the index if it is a request
 ///
-/// @param oneTimeId the one-time id of the credential the message is authorized by, which is claimed before it is
-///                  dispatched, or null if it has none (see [Authorization#authorizedOnce])
-/// @param reused    the refusal of the message if its one-time id was claimed before
+/// @param invalidReason why the message is invalid, or null if it isn't
+/// @param authorization the authorization of the message, refused or authorized, or null if the inbox request has no
+///                      authorizer or the message is invalid
 /// @param <M> the message
 /// @param <T> the parsed body
 /// @param <F> the refusal
-record Validation<M, T, F>(String invalidReason, F refusal, RoutedRequest<M, T> routedRequest, int process, String oneTimeId, F reused) {
+record Validation<M, T, F>(String invalidReason, Authorization<F> authorization, RoutedRequest<M, T> routedRequest, int process) {
 
   static <M, T, F> Validation<M, T, F> invalid(String reason) {
-    return new Validation<>(reason, null, null, -1, null, null);
+    return new Validation<>(reason, null, null, -1);
   }
 
-  static <M, T, F> Validation<M, T, F> refused(F refusal) {
-    return new Validation<>(null, refusal, null, -1, null, null);
+  static <M, T, F> Validation<M, T, F> refused(Authorization<F> refused) {
+    return new Validation<>(null, refused, null, -1);
   }
 
   Dispatch<M, T> dispatch() {
     return new Dispatch<>(routedRequest, process);
-  }
-
-  /// Whether the message is authorized by a credential which may be used once, whose id is to be claimed
-  boolean isAuthorizedOnce() {
-    return oneTimeId != null;
   }
 
   boolean isInvalid() {
@@ -32,6 +27,15 @@ record Validation<M, T, F>(String invalidReason, F refusal, RoutedRequest<M, T> 
   }
 
   boolean isRefused() {
-    return refusal != null;
+    return authorization != null && authorization.isRefused();
+  }
+
+  /// The refusal of the message
+  ///
+  /// @throws IllegalStateException if the message isn't refused
+  F refusal() {
+    if (!isRefused())
+      throw new IllegalStateException("Not refused");
+    return authorization.refusal();
   }
 }

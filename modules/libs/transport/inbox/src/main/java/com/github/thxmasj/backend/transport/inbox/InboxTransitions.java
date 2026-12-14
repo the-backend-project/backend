@@ -154,7 +154,7 @@ public final class InboxTransitions<M, R, F, T> {
     );
     // Only an authorizer which says it may gives a one-time id
     if (Authorizer.authorizesOnce(request.checks().authorizer()))
-      validated = validated.when(Validation::isAuthorizedOnce).then(oneTimeIdClaimTransition(), v -> v);
+      validated = validated.when(InboxTransitions::isAuthorizedOnce).then(oneTimeIdClaimTransition(), v -> v);
     if (request.deduplicated())
       return validated.otherwise(dispatchChoiceTransition(), Validation::dispatch);
     return request.processes().size() == 1 ?
@@ -178,8 +178,8 @@ public final class InboxTransitions<M, R, F, T> {
     // An id of the request, as its message id is, which it claims next if it has one
     var claimed = onEvent(this.<Validation<M, T, F>>requestAuthorizedOnce()).to(Dispatched)
         .assemble(c -> tuple(c.input(), c.entityId()))
-        .trigger(AuthorizationIdClaimed).with(d -> d.t1().oneTimeId()).on(MessageIds).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
-        .when(d -> d.t2().isIdExists()).then(rejectedAsReplayed(Completed), d -> d.t1().t1().reused());
+        .trigger(AuthorizationIdClaimed).with(d -> authorizedOnce(d.t1()).oneTimeId()).on(MessageIds).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
+        .when(d -> d.t2().isIdExists()).then(rejectedAsReplayed(Completed), d -> authorizedOnce(d.t1().t1()).reused());
     // On as a request without a one-time id
     if (request.deduplicated())
       return claimed.otherwise(dispatchChoiceTransition(), d -> d.t1().t1().dispatch());
@@ -227,7 +227,7 @@ public final class InboxTransitions<M, R, F, T> {
       return received.otherwise(validated, Validation::routedRequest);
     var checked = received.when(Validation::isRefused).then(rejectedAsUnauthorized(state), Validation::refusal);
     if (rollbackAuthorizedOnce())
-      checked = checked.when(Validation::isAuthorizedOnce).then(rollbackClaim(validated, Validation::routedRequest, state), v -> v);
+      checked = checked.when(InboxTransitions::isAuthorizedOnce).then(rollbackClaim(validated, Validation::routedRequest, state), v -> v);
     return checked.otherwise(validated, Validation::routedRequest);
   }
 
@@ -240,13 +240,23 @@ public final class InboxTransitions<M, R, F, T> {
   private <N> TransitionModel<Validation<M, ?, F>, Void> rollbackClaim(TransitionModel<N, ?> next, Function<Validation<M, ?, F>, N> nextInput, State replayed) {
     return onEvent(this.<Validation<M, ?, F>>rollbackRequestAuthorizedOnce()).to(RollingBack)
         .assemble(c -> tuple(c.input(), c.entityId()))
-        .trigger(AuthorizationIdClaimed).with(d -> d.t1().oneTimeId()).on(MessageIds).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
-        .when(d -> d.t2().isIdExists()).then(rejectedAsReplayed(replayed), d -> d.t1().t1().reused())
+        .trigger(AuthorizationIdClaimed).with(d -> authorizedOnce(d.t1()).oneTimeId()).on(MessageIds).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
+        .when(d -> d.t2().isIdExists()).then(rejectedAsReplayed(replayed), d -> authorizedOnce(d.t1().t1()).reused())
         .otherwise(next, d -> nextInput.apply(d.t1().t1()));
   }
 
   private Validation<M, ?, F> rollbackValidation(M rollback) {
     return Validator.validateRollback(request.rollback().checks(), rollback);
+  }
+
+  /// Whether a valid message is authorized by a credential which may be used once, whose id is to be claimed
+  private static boolean isAuthorizedOnce(Validation<?, ?, ?> validation) {
+    return validation.authorization() != null && validation.authorization().isOnce();
+  }
+
+  /// The authorization of a message authorized by a credential which may be used once, with its one-time id
+  private static <F> Authorization.Authorized<F> authorizedOnce(Validation<?, ?, F> validation) {
+    return (Authorization.Authorized<F>) validation.authorization();
   }
 
   /// A request whose one-time id was claimed before is a warning for monitoring, as a client doesn't use a credential
@@ -479,7 +489,7 @@ public final class InboxTransitions<M, R, F, T> {
     );
     var accepted = nothingToRollBack();
     if (rollbackAuthorizedOnce())
-      validated = validated.when(Validation::isAuthorizedOnce).then(rollbackClaim(accepted, v -> tuple("Nothing to roll back", v.routedRequest(), null), Completed), v -> v);
+      validated = validated.when(InboxTransitions::isAuthorizedOnce).then(rollbackClaim(accepted, v -> tuple("Nothing to roll back", v.routedRequest(), null), Completed), v -> v);
     return validated.otherwise(accepted, v -> tuple("Nothing to roll back", v.routedRequest(), null)); // TODO: EventReference is null
   }
 

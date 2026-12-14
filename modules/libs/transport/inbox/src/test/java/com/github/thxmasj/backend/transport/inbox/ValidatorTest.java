@@ -92,9 +92,8 @@ public class ValidatorTest {
 
     var validation = Validator.validate(checks, "order:42");
 
-    assertThat(validation.isAuthorizedOnce()).isTrue();
-    assertThat(validation.oneTimeId()).isEqualTo("proof-1");
-    assertThat(validation.reused()).isEqualTo("reused");
+    assertThat(validation.authorization()).isEqualTo(Authorization.authorizedOnce("alice", "proof-1", "reused"));
+    assertThat(validation.authorization().isOnce()).isTrue();
     assertThat(validation.routedRequest().authorizedSubject()).isEqualTo("alice");
   }
 
@@ -102,7 +101,7 @@ public class ValidatorTest {
   public void withoutOneTimeIdNothingIsToBeClaimed() {
     var validation = Validator.validate(checks(false, true, List.of(route(null))), "order:42");
 
-    assertThat(validation.isAuthorizedOnce()).isFalse();
+    assertThat(validation.authorization().isOnce()).isFalse();
   }
 
   /// A rollback claims its one-time id, as a request does
@@ -112,9 +111,8 @@ public class ValidatorTest {
 
     var validation = Validator.validateRollback(rollback, "order:42");
 
-    assertThat(validation.isAuthorizedOnce()).isTrue();
-    assertThat(validation.oneTimeId()).isEqualTo("proof-1");
-    assertThat(validation.reused()).isEqualTo("reused");
+    assertThat(validation.authorization()).isEqualTo(Authorization.authorizedOnce("alice", "proof-1", "reused"));
+    assertThat(validation.authorization().isOnce()).isTrue();
   }
 
   /// An inbox request whose authorizer doesn't say it may authorize once has no transition to claim a one-time id, so

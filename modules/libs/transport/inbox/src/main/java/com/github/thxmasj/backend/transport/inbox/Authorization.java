@@ -24,6 +24,11 @@ public sealed interface Authorization<F> {
     public Authorized(String subject) {
       this(subject, null, null);
     }
+
+    @Override
+    public boolean isOnce() {
+      return oneTimeId != null;
+    }
   }
 
   /// @param refusal the refusal of the message
@@ -70,6 +75,11 @@ public sealed interface Authorization<F> {
 
   default boolean isRefused() {
     return this instanceof Refused<F>;
+  }
+
+  /// Whether the message is authorized by a credential which may be used once, see [#authorizedOnce]
+  default boolean isOnce() {
+    return false;
   }
 
   /// The refusal, if the message is refused

@@ -26,7 +26,7 @@ final class Validator {
       return Validation.invalid("Unable to parse message id: " + messageIdValue.invalidReason());
     Authorization<F> authorization = authorize(checks, message, content);
     if (authorization != null && authorization.isRefused())
-      return Validation.refused(authorization.refusal());
+      return Validation.refused(authorization);
     int processIndex = process(checks.routes(), content);
     if (processIndex < 0)
       return Validation.invalid("No process for the content");
@@ -38,7 +38,7 @@ final class Validator {
     MessageId messageId = messageIdValue != null ? new MessageId(clientId, messageIdValue.validValue()) : null;
     return new Validation<>(
         null,
-        null,
+        authorization,
         new RoutedRequest<>(
             message,
             content,
@@ -46,9 +46,7 @@ final class Validator {
             authorization != null ? authorization.subject() : null,
             selector.validValue()
         ),
-        processIndex,
-        oneTimeId(authorization),
-        reused(authorization)
+        processIndex
     );
   }
 
@@ -69,11 +67,11 @@ final class Validator {
       return Validation.invalid("Unable to parse message id: " + messageIdValue.invalidReason());
     Authorization<F> authorization = authorize(checks, message, content);
     if (authorization != null && authorization.isRefused())
-      return Validation.refused(authorization.refusal());
+      return Validation.refused(authorization);
     String subject = authorization != null ? authorization.subject() : null;
     return new Validation<>(
         null,
-        null,
+        authorization,
         new RoutedRequest<>(
             message,
             null,
@@ -81,9 +79,7 @@ final class Validator {
             subject,
             null
         ),
-        -1,
-        oneTimeId(authorization),
-        reused(authorization)
+        -1
     );
   }
 
@@ -95,17 +91,9 @@ final class Validator {
     if (checks.authorizer() == null)
       return null;
     Authorization<F> authorization = checks.authorizer().apply(message, content);
-    if (oneTimeId(authorization) != null && !Authorizer.authorizesOnce(checks.authorizer()))
+    if (authorization.isOnce() && !Authorizer.authorizesOnce(checks.authorizer()))
       throw new IllegalStateException("The authorizer authorized a message once, but isn't an Authorizer which may, so the one-time id can't be claimed");
     return authorization;
-  }
-
-  private static String oneTimeId(Authorization<?> authorization) {
-    return authorization instanceof Authorization.Authorized<?> authorized ? authorized.oneTimeId() : null;
-  }
-
-  private static <F> F reused(Authorization<F> authorization) {
-    return authorization instanceof Authorization.Authorized<F> authorized ? authorized.reused() : null;
   }
 
   /// The index of the first process whose content matches the body, or -1 if none does
