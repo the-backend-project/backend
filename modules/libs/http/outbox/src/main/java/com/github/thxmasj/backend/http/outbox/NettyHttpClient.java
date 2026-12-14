@@ -11,7 +11,8 @@ import java.util.Base64;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Function;
+import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -28,23 +29,36 @@ public class NettyHttpClient implements HttpClient {
   /// the caller, e.g. the action of an outbox request, is told the token is missing before it gives up itself
   private static final Duration TOKEN_WAIT_MARGIN = Duration.ofMillis(500);
 
-  /// The fixed headers of a request, given how long it may wait for them
-  private final Function<Duration, Mono<Map<String, String>>> fixedHeaders;
+  /// The fixed headers of a request, given the request, e.g. for a DPoP proof of its method and URL, and how long it
+  /// may wait for them
+  private final BiFunction<HttpRequest<byte[]>, Duration, Mono<Map<String, String>>> fixedHeaders;
   private final Set<String> fixedHeaderNames;
+  /// Whether a request is to be sent once more, with new fixed headers, given its response: one refused for want of a
+  /// DPoP nonce, which the response gave
+  private final BiPredicate<HttpRequest<byte[]>, HttpResponse<byte[]>> sendAgain;
 
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient) {
     this.nettyHttpClient = nettyHttpClient;
-    this.fixedHeaders = _ -> Mono.just(Map.of());
+    this.fixedHeaders = (_, _) -> Mono.just(Map.of());
     this.fixedHeaderNames = Set.of();
+    this.sendAgain = (_, _) -> false;
   }
 
   /// A client which sends the token the supplier fetched last. While the supplier has no token which hasn't expired, as
   /// it hasn't fetched one yet or is fetching the next one, a request waits for one, without blocking, until shortly
   /// before the time it may wait has passed (see [#exchange]). A request without a token isn't sent.
+  ///
+  /// A token bound by DPoP, of a supplier built with [AccessTokenSupplier.Builder#dpop()], is sent as
+  /// `Authorization: DPoP <token>`, with a new proof in the `DPoP` header, of the method and URL of the request and the
+  /// hash of the token, each time a request is sent, also when an outbox sends it again. A request refused with a 401
+  /// and the error `use_dpop_nonce` is sent once more at once, with a proof of the nonce the server gave, which the
+  /// proofs of the next requests to the server have too. Other tokens are sent as bearer tokens.
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, AccessTokenSupplier accessToken) {
     this.nettyHttpClient = nettyHttpClient;
-    this.fixedHeaders = maxWait -> accessToken.token(maxWait.minus(TOKEN_WAIT_MARGIN)).map(NettyHttpClient::bearer);
-    this.fixedHeaderNames = Set.of("Authorization");
+    this.fixedHeaders = (request, maxWait) ->
+        accessToken.authorization(request.method(), request.uri(), maxWait.minus(TOKEN_WAIT_MARGIN));
+    this.fixedHeaderNames = accessToken.dpop() ? Set.of("Authorization", "DPoP") : Set.of("Authorization");
+    this.sendAgain = (request, response) -> accessToken.nonceRequired(request.uri(), response);
   }
 
   /// A client which sends the token the supplier gives. The supplier may block, so it is called on a thread of its own,
@@ -54,7 +68,8 @@ public class NettyHttpClient implements HttpClient {
   /// token isn't sent.
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, Supplier<String> accessToken) {
     this.nettyHttpClient = nettyHttpClient;
-    this.fixedHeaders = maxWait -> {
+    this.sendAgain = (_, _) -> false;
+    this.fixedHeaders = (_, maxWait) -> {
       Duration wait = maxWait.minus(TOKEN_WAIT_MARGIN);
       Mono<Map<String, String>> supplied = Mono.fromSupplier(() -> bearer(accessToken.get()));
       if (!wait.isPositive())
@@ -75,11 +90,13 @@ public class NettyHttpClient implements HttpClient {
 
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, String clientId, String clientSecret) {
     this.nettyHttpClient = nettyHttpClient;
-    this.fixedHeaders = _ -> Mono.just(Map.of("Authorization", "Basic " + Base64.getEncoder().encodeToString((clientId + ":" + clientSecret).getBytes())));
+    this.sendAgain = (_, _) -> false;
+    this.fixedHeaders = (_, _) -> Mono.just(Map.of("Authorization", "Basic " + Base64.getEncoder().encodeToString((clientId + ":" + clientSecret).getBytes())));
     this.fixedHeaderNames = Set.of("Authorization");
   }
 
-  /// `Authorization`, if the client authenticates with an access token or HTTP Basic, and otherwise none
+  /// `Authorization`, if the client authenticates with an access token or HTTP Basic, and `DPoP` too if its access
+  /// tokens are bound by DPoP, and otherwise none
   @Override
   public Set<String> fixedHeaders() {
     return fixedHeaderNames;
@@ -88,10 +105,16 @@ public class NettyHttpClient implements HttpClient {
   /// The fixed headers, e.g. with the access token, are made when the response is subscribed to, as reactor-netty
   /// adds headers to its client straight away. An access token is waited for until shortly before `maxWait`, counted
   /// from then, has passed. If no access token could be had, the request isn't sent, which is told as an
-  /// [NoAccessTokenException].
+  /// [NoAccessTokenException]. A request refused for want of a DPoP nonce is sent once more, with new fixed headers,
+  /// and its response is the one given.
   @Override
   public Mono<HttpResponse<byte[]>> exchange(HttpRequest<byte[]> message, Duration maxWait) {
-    return Mono.defer(() -> fixedHeaders.apply(maxWait))
+    return send(message, maxWait)
+        .flatMap(response -> sendAgain.test(message, response) ? send(message, maxWait) : Mono.just(response));
+  }
+
+  private Mono<HttpResponse<byte[]>> send(HttpRequest<byte[]> message, Duration maxWait) {
+    return Mono.defer(() -> fixedHeaders.apply(message, maxWait))
         .onErrorMap(NoAccessTokenException::new)
         .flatMap(fixed -> exchange(message, fixed));
   }
