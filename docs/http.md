@@ -394,11 +394,13 @@ private key of a JWK, an RSA key by its `alg`, RS256 or PS256, or by RS256 if it
 ES256, with its `kid` if it has one. `privateKeyJwt(clientId, pem, keyId, audience)` signs with a private key in PEM,
 PKCS #8 (`-----BEGIN PRIVATE KEY-----`), an RSA key by RS256 or an EC key of P-256 by ES256, with the key id given, or
 none if it is null. A key which can't sign is refused with an `IllegalArgumentException` when it is given. Each token
-request has a new assertion, as an assertion can be used once: of the type `client-authentication+jwt`, with the
-client id as `iss` and `sub`, the audience as `aud`, a new `jti`, the `iat` and an `exp` 60 seconds later. The audience
+request has a new assertion, as an assertion can be used once: of the explicit type of RFC 10070, `typ`
+`client-authentication+jwt`, with the client id as `iss` and `sub`, the audience as `aud`, a new `jti`, the `iat` and an `exp` 60 seconds later. The audience
 is the issuer, as [RFC 10070](https://www.rfc-editor.org/rfc/rfc10070) requires and the identity provider accepts, or
 the token endpoint for a provider which requires that, e.g. Microsoft Entra ID (see
-[Client assertions](identity-provider.md#client-assertions)).
+[Client assertions](identity-provider.md#client-assertions)). `assertionType(type)` gives the assertions another `typ`,
+e.g. `JWT`, or none if it is null, for a provider which refuses the explicit type, as one checking the type as Nimbus
+does by default may.
 
 `dpop()` binds the tokens by [DPoP](https://www.rfc-editor.org/rfc/rfc9449) to a key pair the supplier generates when it
 is built and keeps, an EC key of P-256: each token request has a proof of the key, and a `NettyHttpClient` given the
@@ -414,7 +416,9 @@ the error `use_dpop_nonce`, or a request refused with 401 and that error in its 
 once, with a new proof of the nonce of its `DPoP-Nonce` header, waiting for a token only for what is left of the time
 the request may wait, and the response to that is the one given. The error is found in the `DPoP` challenge wherever
 it is among the challenges of the header. The supplier
-keeps the nonce each server, by its origin, without the default port, gave last, for the next proofs to it.
+keeps the nonce each server, by its origin, without the default port, gave last, for the next proofs to it, of the
+100 servers it sent requests to last. A token endpoint no proof can be made for, as its URL has no host, is refused
+with an `IllegalArgumentException` when the supplier is built.
 
 `token(maxWait)`, `get()` and `current()` give the token alone, e.g. for a client of another library. A token bound by
 DPoP is of no use without a proof, so only a `NettyHttpClient` given the supplier sends one, also when it is given as a

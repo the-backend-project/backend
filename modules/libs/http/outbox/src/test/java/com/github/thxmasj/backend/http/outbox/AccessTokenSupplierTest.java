@@ -143,6 +143,31 @@ public class AccessTokenSupplierTest {
     assertThat(assertion.getJWTClaimsSet().getAudience()).containsExactly(tokenEndpoint.toString());
   }
 
+  /// The typ of the assertions may be another than the explicit type, or none, for a provider that requires that,
+  /// whether it is set before or after the key
+  @Test
+  public void assertionsHaveTheTypeGiven() throws Exception {
+    RSAKey key = new RSAKeyGenerator(2048).generate();
+    for (String type : java.util.Arrays.asList("JWT", null)) {
+      var endpoint = new TokenEndpoint(token("Bearer", 3600));
+      try (var supplier = new AccessTokenSupplier.Builder(endpoint, tokenEndpoint)
+          .privateKeyJwt("journal", key.toJSONString(), tokenEndpoint)
+          .assertionType(type)
+          .build()) {
+        supplier.get();
+      }
+      var header = verified(form(endpoint.requests.getFirst().body()).get("client_assertion"), key).getHeader();
+      assertThat(header.getType() == null ? null : header.getType().getType()).isEqualTo(type);
+    }
+  }
+
+  /// A token endpoint no DPoP proof can be made for is refused when the supplier is built
+  @Test
+  public void tokenEndpointWithoutHostIsRefusedForDPoP() {
+    assertThatThrownBy(() -> new AccessTokenSupplier.Builder(new TokenEndpoint(), URI.create("/token")).clientCredentials("id", "s").dpop().build())
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
   @Test
   public void keyWhichCantSignAssertionsIsRefusedWhenGiven() throws Exception {
     RSAKey rsa = new RSAKeyGenerator(2048).generate();

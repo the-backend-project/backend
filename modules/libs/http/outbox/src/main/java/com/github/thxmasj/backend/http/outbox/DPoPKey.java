@@ -20,11 +20,12 @@ import java.net.URI;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.util.Collections;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /// The key pair a client proves that it holds by DPoP, RFC 9449, generated when it is created: an EC key of P-256,
@@ -48,8 +49,16 @@ final class DPoPKey {
   private final JWSSigner signer;
   private final JWSHeader header;
   private final Clock clock;
-  /// The nonce each server gave last, by the origin of its URL
-  private final Map<String, String> nonces = new ConcurrentHashMap<>();
+  /// How many servers the nonces are kept of, so that a client calling many, e.g. of webhooks, keeps only those of the
+  /// ones it called last
+  static final int maxNonces = 100;
+  /// The nonce each server gave last, by the origin of its URL, of the [#maxNonces] servers used last
+  private final Map<String, String> nonces = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+    @Override
+    protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+      return size() > maxNonces;
+    }
+  });
 
   DPoPKey(Clock clock) {
     ECKey key;
@@ -137,12 +146,25 @@ final class DPoPKey {
   }
 
   /// The server a nonce is of, as the origin of its URL: the scheme, host and port, without user info, and without the
-  /// default port of the scheme
-  private static String origin(URI url) {
+  /// default port of the scheme. A host which isn't a server name to [URI], e.g. a name with an underscore as a Docker
+  /// service may have, is taken from the authority as it is written.
+  ///
+  /// @throws IllegalArgumentException if the URL has no scheme or authority
+  static String origin(URI url) {
+    if (url.getScheme() == null || url.getRawAuthority() == null)
+      throw new IllegalArgumentException("A DPoP proof is for an absolute URL with a host, not " + url);
     String scheme = url.getScheme().toLowerCase(Locale.ROOT);
-    int port = url.getPort();
-    boolean defaultPort = port == -1 || scheme.equals("http") && port == 80 || scheme.equals("https") && port == 443;
-    return scheme + "://" + url.getHost().toLowerCase(Locale.ROOT) + (defaultPort ? "" : ":" + port);
+    String defaultPort = scheme.equals("http") ? ":80" : scheme.equals("https") ? ":443" : null;
+    if (url.getHost() != null) {
+      int port = url.getPort();
+      boolean isDefault = port == -1 || defaultPort != null && defaultPort.equals(":" + port);
+      return scheme + "://" + url.getHost().toLowerCase(Locale.ROOT) + (isDefault ? "" : ":" + port);
+    }
+    String authority = url.getRawAuthority();
+    authority = authority.substring(authority.lastIndexOf('@') + 1).toLowerCase(Locale.ROOT);
+    if (defaultPort != null && authority.endsWith(defaultPort))
+      authority = authority.substring(0, authority.length() - defaultPort.length());
+    return scheme + "://" + authority;
   }
 
   /// The `ath` of an access token, the base64url-encoded SHA-256 hash of its ASCII encoding, RFC 9449 section 4.2

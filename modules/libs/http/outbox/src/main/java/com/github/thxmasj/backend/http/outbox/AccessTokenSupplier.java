@@ -255,6 +255,7 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
     private String grantType;
     private Function<Clock, Authentication> authentication;
     private boolean dpop;
+    private String assertionType = ClientAssertions.ExplicitType;
     private final List<String> scopes = new ArrayList<>();
 
     /// @param uri the token endpoint
@@ -285,8 +286,8 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
       requireNonNull(jwk, "private key");
       requireNonNull(audience, "audience");
       // Fails at once on a key which can't sign, rather than when the supplier is built
-      ClientAssertions.ofJwk(clientId, jwk, audience, clock);
-      authentication = clock -> assertions(ClientAssertions.ofJwk(clientId, jwk, audience, clock));
+      ClientAssertions.ofJwk(clientId, jwk, audience, assertionType, clock);
+      authentication = clock -> assertions(ClientAssertions.ofJwk(clientId, jwk, audience, assertionType, clock));
       return grantType("client_credentials");
     }
 
@@ -302,9 +303,18 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
       requireNonNull(pem, "private key");
       requireNonNull(audience, "audience");
       // Fails at once on a key which can't sign, rather than when the supplier is built
-      ClientAssertions.ofPem(clientId, pem, keyId, audience, clock);
-      authentication = clock -> assertions(ClientAssertions.ofPem(clientId, pem, keyId, audience, clock));
+      ClientAssertions.ofPem(clientId, pem, keyId, audience, assertionType, clock);
+      authentication = clock -> assertions(ClientAssertions.ofPem(clientId, pem, keyId, audience, assertionType, clock));
       return grantType("client_credentials");
+    }
+
+    /// The `typ` of the client assertions of `private_key_jwt`: the explicit type of RFC 10070,
+    /// `client-authentication+jwt`, by default, which the identity provider of the libraries accepts, or another, e.g.
+    /// `JWT`, or none if it is null, for a provider that refuses that type, as one checking the type as Nimbus does by
+    /// default may
+    public Builder assertionType(String type) {
+      this.assertionType = type;
+      return this;
     }
 
     private static Authentication assertions(ClientAssertions assertions) {
@@ -339,6 +349,9 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
 
     public AccessTokenSupplier build() {
       requireNonNull(grantType, "grant type");
+      if (dpop)
+        // Fails at once on a token endpoint no proof can be made for, rather than when each token is fetched
+        DPoPKey.origin(url);
       return new AccessTokenSupplier(url, createForm(), authentication.apply(clock), dpop, clock, httpClient);
     }
 
