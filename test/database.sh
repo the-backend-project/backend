@@ -49,3 +49,8 @@ pull() {
   done
   docker pull -q "$1" > /dev/null
 }
+
+# Prints the time and the step the script takes next, so that a slow start shows which step takes the time
+step() {
+  echo "$(date -u +%T) $1"
+}

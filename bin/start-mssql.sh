@@ -12,7 +12,9 @@ network=backend-test-databases
 
 check_unchanged
 replace_existing mssql
+step "pulling $image"
 pull "$image"
+step "building the image that sets up the server"
 init=$(docker build -q test/mssql)
 docker network inspect "$network" > /dev/null 2>&1 || docker network create "$network" > /dev/null
 
@@ -22,6 +24,7 @@ docker network inspect "$network" > /dev/null 2>&1 || docker network create "$ne
 # The hex digits alone may all be digits (about once in 3.4 million), so the fixed prefix provides all three.
 password="Aa0$(openssl rand -hex 16)"
 
+step "starting the server"
 docker run \
   --rm \
   --detach \
@@ -37,6 +40,7 @@ docker run \
 trap 'docker logs --tail 50 mssql >&2; docker rm -f mssql > /dev/null 2>&1' EXIT
 trap 'exit 130' INT TERM
 
+step "setting up the server with test/mssql/init.sql"
 docker run \
   --pull=never \
   --rm \
@@ -45,3 +49,4 @@ docker run \
   "$init"
 
 trap - EXIT INT TERM
+step "ready"

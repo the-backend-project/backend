@@ -11,10 +11,10 @@ initDatabase() {
       echo "mssql init: server not ready after $attempts attempts" >&2
       exit 1
     fi
-    echo "mssql init: server not yet ready (status $status)"
+    echo "$(date -u +%T) mssql init: server not yet ready (status $status)"
     sleep 1
   done
-  echo "mssql database initialized"
+  echo "$(date -u +%T) mssql database initialized"
   touch /tmp/initialized
 }
 
