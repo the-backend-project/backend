@@ -92,7 +92,7 @@ describes, the Java kit opens these:
 - The agent can change what the host runs from the checkout: the scripts in `bin`, the files in `test` that set up the
   test databases, and the settings in `.mvn`. Read an agent's changes before you run anything from its branch.
 - The test databases run on the host, and the kit allows their ports. A superuser could reach out of the database's
-  container, e.g. with `COPY ... TO PROGRAM` in PostgreSQL, or with streaming jobs in Azure SQL Edge, and the container
+  container, e.g. with `COPY ... TO PROGRAM` in PostgreSQL, or with a linked server in SQL Server, and the container
   reaches every port of the host's `localhost` through the container runtime, past the sandbox's network policy. So the
   tests log in as `testadmin` and `testlogin`, which may only create schemas and tables in the `work` database or use
   them, and `bin/start-mssql.sh` and `bin/start-postgres.sh` give `sa` and `postgres` a random password, used to set up

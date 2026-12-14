@@ -60,7 +60,9 @@ Requires Java 25 and Maven 3.9 or later. The libraries target Java 25, the lates
 features or APIs of later releases. A newer JDK is fine for building, as the compiler targets release 25. See [Java
 version](docs/getting-started.md#java-version) for why.
 
-The tests need a database. They run on SQL Server by default, which can be started with `bin/start-mssql.sh`. To run
+The tests need a database. They run on SQL Server by default, which can be started with `bin/start-mssql.sh`. Its image
+is only built for amd64: on arm64, such as a Mac with Apple silicon, it runs emulated, which needs Rosetta, e.g. in
+Docker Desktop or a Podman machine, as SQL Server doesn't run under QEMU. To run
 them on PostgreSQL, start it with `bin/start-postgres.sh` and run the build with
 `-Ddatabase=pgsql-jdbc -pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams'`, or with
 `-Ddatabase=pgsql-r2dbc` or `-Ddatabase=pgsql-vertx` for its reactive drivers. The hello world demo runs on SQL Server

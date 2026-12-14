@@ -21,15 +21,16 @@ x-database: &database
 services:
 
   database:
-    # Same image as bin/start-mssql.sh, which also runs on arm64
-    image: mcr.microsoft.com/azure-sql-edge:1.0.7@sha256:1dcc88d2d9e555d0addb0636648d0da033206978d7c5c4da044c904a0f06f58b
+    # Same image as bin/start-mssql.sh. Only built for amd64: on arm64 it runs emulated, which needs Rosetta.
+    image: mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
+    platform: linux/amd64
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: A_Str0ng_Required_Password
 
   database-init:
-    # Same image as test/mssql. Only available for amd64, but it runs emulated on arm64 as well.
-    image: mcr.microsoft.com/mssql-tools@sha256:62556500522072535cb3df2bb5965333dded9be47000473e9e0f84118e248642
+    # The server's image, which has sqlcmd. -C trusts the server's own certificate.
+    image: mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
     platform: linux/amd64
     depends_on: [database]
     volumes:
@@ -42,7 +43,7 @@ services:
     entrypoint:
       - bash
       - -c
-      - until /opt/mssql-tools/bin/sqlcmd -b -S database -U sa -i /init.sql; do sleep 1; done
+      - until /opt/mssql-tools18/bin/sqlcmd -C -b -S database -U sa -i /init.sql; do sleep 1; done
 
   migrate:
     build:

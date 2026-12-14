@@ -4,19 +4,16 @@ set -e
 cd "$(dirname "$0")/.."
 . test/database.sh
 
-# Support multiple architectures using the digest for the "manifest list".
-# > docker buildx imagetools inspect mcr.microsoft.com/azure-sql-edge:1.0.7
-image=mcr.microsoft.com/azure-sql-edge:1.0.7@sha256:1dcc88d2d9e555d0addb0636648d0da033206978d7c5c4da044c904a0f06f58b
-# The init container reaches the server by its name on a network of their own. Podman has no --link.
-network=backend-test-databases
+# The image is only built for amd64. On arm64, such as a Mac with Apple silicon, it runs emulated, which needs Rosetta,
+# e.g. in Docker Desktop or a Podman machine: SQL Server doesn't run under QEMU.
+# > docker buildx imagetools inspect mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04
+image=mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04@sha256:8b39805405ae65bd6342cc9e848ee8fe33f7af819b85899654610c368ebfb901
+platform=linux/amd64
 
 check_unchanged
 replace_existing mssql
 step "pulling $image"
-pull "$image"
-step "building the image that sets up the server"
-init=$(docker build -q test/mssql)
-docker network inspect "$network" > /dev/null 2>&1 || docker network create "$network" > /dev/null
+pull --platform="$platform" "$image"
 
 # The password of sa is random, and only used to set up the database. The tests log in as testadmin and testlogin (see
 # test/mssql/init.sql), which can't change the server's settings or use its other rights, as sa could. The password
@@ -28,11 +25,11 @@ step "starting the server"
 docker run \
   --rm \
   --detach \
+  --platform="$platform" \
   --name=mssql \
-  --network="$network" \
   --publish=11433:1433 \
   --env=ACCEPT_EULA=Y \
-  --env=SA_PASSWORD="$password" \
+  --env=MSSQL_SA_PASSWORD="$password" \
   "$image" > /dev/null
 
 # A server that isn't set up is removed again, as nobody has its password and starting it anew needs the name. Its log
@@ -40,13 +37,23 @@ docker run \
 trap 'docker logs --tail 50 mssql >&2; docker rm -f mssql > /dev/null 2>&1' EXIT
 trap 'exit 130' INT TERM
 
+# sqlcmd of the image runs in the server's container, as sa, and reads the password from the environment. -C trusts the
+# server's own certificate, and -b fails on an error in the SQL.
+step "waiting for the server to accept logins"
+attempts=0
+until docker exec --env=SQLCMDPASSWORD="$password" mssql \
+  /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -l 1 -Q 'SELECT 1' > /dev/null 2>&1; do
+  attempts=$((attempts + 1))
+  if [ "$attempts" -ge 120 ]; then
+    echo "mssql init: server not ready after 2 minutes" >&2
+    exit 1
+  fi
+  sleep 1
+done
+
 step "setting up the server with test/mssql/init.sql"
-docker run \
-  --pull=never \
-  --rm \
-  --network="$network" \
-  --env=SA_PASSWORD="$password" \
-  "$init"
+docker exec -i --env=SQLCMDPASSWORD="$password" mssql \
+  /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b < test/mssql/init.sql
 
 trap - EXIT INT TERM
 step "ready"
