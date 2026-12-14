@@ -162,7 +162,8 @@ HttpInboxRequest<EnrolmentResult> EnrolmentResultReceived = HttpInboxRequest
 
 The diagram shows the choice: a `Request dispatched [status == Accepted]` and a
 `Request dispatched [status == Rejected]`, each triggering its event. A single process can have a predicate too, e.g.
-to reject an authentication response with an error as invalid.
+to reject an authentication response with an error as invalid. As the request has no authorizer, nothing can refuse it, so it has
+no `Request rejected as unauthorized` transition, which `PlaceOrder` has.
 
 ## Rollback
 
