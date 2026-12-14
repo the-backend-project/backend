@@ -12,6 +12,8 @@ module com.github.thxmasj.backend.http.outbox {
   requires io.netty.handler;
   requires io.netty.resolver;
   requires java.net.http;
+  // Signs the client assertions of private_key_jwt and the DPoP proofs, with the JDK's own cryptography
+  requires com.nimbusds.jose.jwt;
 
   exports com.github.thxmasj.backend.http.outbox;
 }

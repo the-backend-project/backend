@@ -11,15 +11,20 @@ import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpResponse;
 import java.net.ConnectException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
@@ -33,6 +38,98 @@ public class NettyHttpClientTest {
     assertEquals(Set.of("Authorization"), new NettyHttpClient(netty, () -> "token").fixedHeaders());
     assertEquals(Set.of("Authorization"), new NettyHttpClient(netty, "client", "secret").fixedHeaders());
     assertEquals(Set.of(), new NettyHttpClient(netty).fixedHeaders());
+    try (var bearer = new AccessTokenSupplier.Builder(dpopTokenEndpoint(), URI.create("http://localhost/token")).clientCredentials("id", "secret").build();
+         var dpop = new AccessTokenSupplier.Builder(dpopTokenEndpoint(), URI.create("http://localhost/token")).clientCredentials("id", "secret").dpop().build()) {
+      assertEquals(Set.of("Authorization"), new NettyHttpClient(netty, bearer).fixedHeaders());
+      assertEquals(Set.of("Authorization", "DPoP"), new NettyHttpClient(netty, dpop).fixedHeaders());
+      // Also when the supplier is given as any supplier of tokens
+      Supplier<String> tokens = dpop;
+      assertEquals(Set.of("Authorization", "DPoP"), new NettyHttpClient(netty, tokens).fixedHeaders());
+    }
+  }
+
+  /// A token endpoint which gives a token bound by DPoP
+  private static HttpClient dpopTokenEndpoint() {
+    return (_, _) -> Mono.just(new HttpResponse<>(
+        200, "OK", Headers.of(), "{\"access_token\":\"t0ken\",\"token_type\":\"DPoP\",\"expires_in\":3600}".getBytes()
+    ));
+  }
+
+  /// A request with a token bound by DPoP has a new proof of its method and URL and the token each time it is sent,
+  /// also when it is sent again as an outbox does, and one refused for want of a nonce is sent once more with it, which
+  /// the next requests to the server have too
+  @Test
+  public void requestWithTokenBoundByDPoPHasANewProofEachTimeItIsSent() throws Exception {
+    var received = new CopyOnWriteArrayList<com.sun.net.httpserver.Headers>();
+    var server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    server.createContext("/", exchange -> {
+      received.add(exchange.getRequestHeaders());
+      exchange.getRequestBody().readAllBytes();
+      if (received.size() == 1) {
+        exchange.getResponseHeaders().add("WWW-Authenticate", "DPoP error=\"use_dpop_nonce\", error_description=\"Resource server requires nonce in DPoP proof\"");
+        exchange.getResponseHeaders().add("DPoP-Nonce", "server-n0nce");
+        exchange.sendResponseHeaders(401, -1);
+      } else {
+        exchange.sendResponseHeaders(204, -1);
+      }
+      exchange.close();
+    });
+    server.start();
+    try (var supplier = new AccessTokenSupplier.Builder(dpopTokenEndpoint(), URI.create("http://localhost/token"))
+        .clientCredentials("id", "secret")
+        .dpop()
+        .build()) {
+      var client = new NettyHttpClient(new NettyHttpClientBuilder().responseTimeout(Duration.ofSeconds(5)).build(), supplier);
+      String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/orders";
+      var request = new HttpRequest<>(Method.POST, URI.create(url + "?dry-run=true"), Headers.of("Content-Type", "application/json"), "{}".getBytes());
+
+      assertEquals(204, client.exchange(request, Duration.ofSeconds(5)).block(Duration.ofSeconds(10)).statusCode());
+      assertEquals(2, received.size());
+      assertEquals(204, client.exchange(request, Duration.ofSeconds(5)).block(Duration.ofSeconds(10)).statusCode());
+      assertEquals(3, received.size());
+
+      var jtis = new java.util.HashSet<String>();
+      for (int i = 0; i < received.size(); i++) {
+        var headers = received.get(i);
+        assertEquals(List.of("DPoP t0ken"), headers.get("Authorization"));
+        assertEquals(1, headers.get("DPoP").size());
+        var claims = TestJwts.proof(headers.getFirst("DPoP")).getJWTClaimsSet();
+        assertEquals("POST", claims.getStringClaim("htm"));
+        assertEquals(url, claims.getStringClaim("htu"));
+        assertEquals(TestJwts.ath("t0ken"), claims.getStringClaim("ath"));
+        assertEquals(i == 0 ? null : "server-n0nce", claims.getStringClaim("nonce"));
+        jtis.add(claims.getJWTID());
+      }
+      assertEquals(3, jtis.size());
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  /// A request refused for want of a nonce again is not sent a third time, and its refusal is the response
+  @Test
+  public void requestIsSentAgainForANonceOnce() throws Exception {
+    var received = new AtomicInteger();
+    var server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    server.createContext("/", exchange -> {
+      received.incrementAndGet();
+      exchange.getResponseHeaders().add("WWW-Authenticate", "DPoP error=\"use_dpop_nonce\"");
+      exchange.getResponseHeaders().add("DPoP-Nonce", "n0nce-" + received.get());
+      exchange.sendResponseHeaders(401, -1);
+      exchange.close();
+    });
+    server.start();
+    try (var supplier = new AccessTokenSupplier.Builder(dpopTokenEndpoint(), URI.create("http://localhost/token"))
+        .clientCredentials("id", "secret")
+        .dpop()
+        .build()) {
+      var client = new NettyHttpClient(new NettyHttpClientBuilder().responseTimeout(Duration.ofSeconds(5)).build(), supplier);
+      var request = new HttpRequest<byte[]>(Method.GET, URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/"));
+      assertEquals(401, client.exchange(request, Duration.ofSeconds(5)).block(Duration.ofSeconds(10)).statusCode());
+      assertEquals(2, received.get());
+    } finally {
+      server.stop(0);
+    }
   }
 
   /// The access token is fetched when the response is subscribed to, not when the exchange is asked for, and a request

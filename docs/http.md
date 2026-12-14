@@ -49,7 +49,8 @@ client of the JDK, so it keeps the order of the values of a name, but not the or
 has several, which the bearer token authorizer of an inbox refuses with 400 Bad Request and `invalid_request` (RFC 6750
 section 3.1), as a proxy in front may have checked another one than the first. A request message must therefore not
 have a header the HTTP client of its outbox adds itself, its `fixedHeaders()`, e.g. `Authorization` of a
-`NettyHttpClient` with an access token or HTTP Basic credentials: the transition dispatching such a message fails, like
+`NettyHttpClient` with an access token or HTTP Basic credentials, and `DPoP` of one whose access tokens are
+[bound by DPoP](#access-tokens-of-a-client): the transition dispatching such a message fails, like
 one whose functions throw, so it is neither stored nor sent. `JdkHttpClient` has no fixed headers, and leaves out of a
 message the headers the JDK sets itself from the URI and the body, such as `Host` and `Content-Length`.
 
@@ -365,12 +366,64 @@ A timeout of the HTTP client is `TimeoutExpired`, and an exception it throws, al
 An outbox sends its requests with the `HttpClient` it is given as its `forwarder(...)`. The http-outbox module has two:
 
 - `NettyHttpClient` sends them with reactor-netty, with a client `NettyHttpClientBuilder` builds, e.g. with a response
-  timeout, TLS protocols and certificates. It can add an access token to every request, from an `AccessTokenSupplier`,
-  which fetches it from a token endpoint and fetches it again before it expires, or HTTP Basic credentials.
+  timeout, TLS protocols and certificates. It can add an access token to every request, from an `AccessTokenSupplier`
+  (see [Access tokens of a client](#access-tokens-of-a-client)), or HTTP Basic credentials.
 - `JdkHttpClient` sends them with the HTTP client of the JDK, e.g. in a native image.
 
 A request is sent with the method, URI, headers and body of its message, and the headers the client adds, its
 `fixedHeaders()` (see [headers](#headers)).
+
+### Access tokens of a client
+
+An `AccessTokenSupplier` gets access tokens from a token endpoint by the client credentials grant, e.g. from the
+[identity provider](identity-provider.md#endpoints), and gets the next one 10 seconds before the last one expires. The
+client authenticates with its secret, by HTTP Basic (`client_secret_basic`), or with a client assertion signed with its
+private key (`private_key_jwt`):
+
+```java
+var supplier = new AccessTokenSupplier.Builder(httpClient, URI.create("https://idp.example.com/token"))
+    .privateKeyJwt("journal", System.getenv("CLIENT_KEY"), URI.create("https://idp.example.com"))
+    .scopes(List.of("payments"))
+    .dpop()
+    .build();
+var client = new NettyHttpClient(new NettyHttpClientBuilder().responseTimeout(Duration.ofSeconds(10)).build(), supplier);
+```
+
+`clientCredentials(id, secret)` authenticates with a secret. `privateKeyJwt(clientId, jwk, audience)` signs with the
+private key of a JWK, an RSA key by its `alg`, RS256 or PS256, or by RS256 if it has none, or an EC key of P-256 by
+ES256, with its `kid` if it has one. `privateKeyJwt(clientId, pem, keyId, audience)` signs with a private key in PEM,
+PKCS #8 (`-----BEGIN PRIVATE KEY-----`), an RSA key by RS256 or an EC key of P-256 by ES256, with the key id given, or
+none if it is null. A key which can't sign is refused with an `IllegalArgumentException` when it is given. Each token
+request has a new assertion, as an assertion can be used once: of the explicit type of RFC 10070, `typ`
+`client-authentication+jwt`, with the client id as `iss` and `sub`, the audience as `aud`, a new `jti`, the `iat` and an `exp` 60 seconds later. The audience
+is the issuer, as [RFC 10070](https://www.rfc-editor.org/rfc/rfc10070) requires and the identity provider accepts, or
+the token endpoint for a provider which requires that, e.g. Microsoft Entra ID (see
+[Client assertions](identity-provider.md#client-assertions)). `assertionType(type)` gives the assertions another `typ`,
+e.g. `JWT`, or none if it is null, for a provider which refuses the explicit type, as one checking the type as Nimbus
+does by default may.
+
+`dpop()` binds the tokens by [DPoP](https://www.rfc-editor.org/rfc/rfc9449) to a key pair the supplier generates when it
+is built and keeps, an EC key of P-256: each token request has a proof of the key, and a `NettyHttpClient` given the
+supplier sends a token of the `token_type` `DPoP` as `Authorization: DPoP <token>`, with a new proof in the `DPoP`
+header each time it sends a request, also when an outbox sends it again. A proof has the method of the request as its
+`htm`, its URL without user info, query and fragment as its `htu`, with the scheme and host in lower case and
+without the default port, and the hash of the token as its `ath`. A token endpoint which
+doesn't bind tokens gives a token of the type `Bearer`, which is sent as a bearer token. The assertions and proofs are
+signed with the JDK's own cryptography, by Nimbus JOSE + JWT.
+
+A server may require a nonce of its own in the proofs (RFC 9449 section 8 and 9): a token request refused with 400 and
+the error `use_dpop_nonce`, or a request refused with 401 and that error in its `DPoP` challenge, is sent once more at
+once, with a new proof of the nonce of its `DPoP-Nonce` header, waiting for a token only for what is left of the time
+the request may wait, and the response to that is the one given. The error is found in the `DPoP` challenge wherever
+it is among the challenges of the header. The supplier
+keeps the nonce each server, by its origin, without the default port, gave last, for the next proofs to it, of the
+100 servers it sent requests to last. A token endpoint no proof can be made for, as its URL has no host, is refused
+with an `IllegalArgumentException` when the supplier is built.
+
+`token(maxWait)`, `get()` and `current()` give the token alone, e.g. for a client of another library. A token bound by
+DPoP is of no use without a proof, so only a `NettyHttpClient` given the supplier sends one, also when it is given as a
+`Supplier<String>`. `JdkHttpClient` sends no
+access tokens.
 
 ### Masking in an outbox
 

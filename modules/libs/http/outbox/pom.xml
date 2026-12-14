@@ -31,6 +31,10 @@
       <artifactId>reactor-netty</artifactId>
     </dependency>
     <dependency>
+      <groupId>com.nimbusds</groupId>
+      <artifactId>nimbus-jose-jwt</artifactId>
+    </dependency>
+    <dependency>
       <groupId>com.github.thxmasj.backend</groupId>
       <artifactId>core</artifactId>
       <version>${project.version}</version>
