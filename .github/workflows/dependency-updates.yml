@@ -23,18 +23,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          java-version: '25'
-          distribution: 'temurin'
-      # Only restores the cache that the build job of build-verify saves, see there
-      - name: Restore the Maven repository
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.m2/repository
-          key: maven-build-${{ hashFiles('**/pom.xml') }}
-          restore-keys: maven-build-
+      - name: Set up Maven
+        uses: ./.github/actions/set-up-maven
       # The rules of the versions plugin leave out pre-releases and the ignored updates. The wide lines keep each
       # update on a line of its own.
       - name: Find newer versions

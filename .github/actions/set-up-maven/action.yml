@@ -1,0 +1,33 @@
+# Sets up Java and restores the Maven repository of one of the builds of build-verify, which saves them (see there).
+# Also writes a settings.xml with the credentials of the repository github, from the environment variables GITHUB_ACTOR
+# and GITHUB_TOKEN, as setup-java does by default.
+name: Set up Maven
+description: Sets up Java and restores the Maven repository that a build of build-verify saved
+
+inputs:
+  build:
+    description: The database of the build of build-verify whose Maven repository is restored
+    default: mssql
+
+outputs:
+  cache-hit:
+    description: Whether a cache of the poms as they are was restored, rather than none or an older one
+    value: ${{ steps.restore.outputs.cache-hit }}
+  cache-key:
+    description: The key to save the Maven repository under
+    value: ${{ steps.restore.outputs.cache-primary-key }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      with:
+        java-version: '25'
+        distribution: 'temurin'
+    # When a pom changed, the latest cache of the build is restored, and Maven downloads only what changed
+    - id: restore
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/.m2/repository
+        key: maven-build-${{ inputs.build }}-${{ hashFiles('**/pom.xml') }}
+        restore-keys: maven-build-${{ inputs.build }}-
