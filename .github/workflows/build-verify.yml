@@ -1,37 +1,60 @@
-# This workflow will build a Java project with Maven, and cache/restore any dependencies to improve the workflow execution time
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-java-with-maven
+# Builds and verifies a pull request, and main again once it is merged.
+#
+# Each build keeps the Maven repository it needs in a cache of its own, which only a build that succeeded on main saves,
+# so that the cache holds everything the build resolves. A pull request can only restore the caches of its own branch
+# and of main. A cache that another workflow on main saved under the same key, from a build that resolves less, such as
+# the documentation's, would leave the builds of every pull request to download the rest from Maven Central, which
+# rate-limits the runners of GitHub. The other workflows therefore only restore the cache of the build on SQL Server,
+# with the action set-up-maven.
 
 name: Build and verify
 
 on:
   pull_request:
     branches: [ "main" ]
+  push:
+    branches: [ "main" ]
 
 jobs:
+  # Builds and verifies the modules on each database, started as locally, with a random password for the administrator,
+  # and the tests logging in as roles that can't run commands.
   build:
     needs: changes
     if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [ mssql, pgsql-jdbc, pgsql-r2dbc, pgsql-vertx ]
+    # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
+    env:
+      CONTAINER: ${{ matrix.database == 'mssql' && 'mssql' || 'postgres' }}
+      MODULES: ${{ matrix.database != 'mssql' && '-pl !:hello-world-api,!:hello-world-backoffice,!:doc-diagrams' || '' }}
     runs-on: ubuntu-latest
     # Fails a hanging build, e.g. a database that doesn't start, rather than waiting for GitHub's limit of 6 hours
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      # As locally, with a random password for sa, and the tests logging in as roles that can't run commands
       - name: Start test database
-        run: bin/start-mssql.sh
-      - name: Set up Java
-        uses: actions/setup-java@v6
+        run: bin/start-$CONTAINER.sh
+      - name: Set up Maven
+        id: maven
+        uses: ./.github/actions/set-up-maven
         with:
-          java-version: '25'
-          distribution: 'temurin'
-          cache: maven
+          build: ${{ matrix.database }}
       - name: Build Java artifacts and run any verifications
-        run: mvn -B verify --file pom.xml -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+        run: mvn -B verify --file pom.xml $MODULES -Ddatabase=${{ matrix.database }} -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
+      # Only on main and after the build succeeded, and only when the poms changed, as a cache is never overwritten
+      - name: Save the Maven repository
+        if: github.event_name == 'push' && steps.maven.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.maven.outputs.cache-key }}
       # The container is removed when it stops, so its log is shown while it runs
       - name: Show the database's log
         if: failure()
-        run: docker logs mssql
+        run: docker logs $CONTAINER
 
   # Finds out which jobs the pull request affects. Changes to documentation only (docs/, Markdown files, the Zensical
   # configuration) skip the Maven builds. Both apps and their backoffices are built from the same modules, so only changes
@@ -48,7 +71,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      # The checked out commit merges the pull request into main, so its first parent is main.
+      # The checked out commit of a pull request merges it into main, so its first parent is main. A push to main is a
+      # pull request squashed into a single commit, whose parent is main before it.
       - name: Find the affected native images
         id: filter
         run: |
@@ -62,10 +86,11 @@ jobs:
             echo "${app%%:*}=$affected" | tee -a "$GITHUB_OUTPUT"
           done
 
-  # The native images are built in quick build mode (-Ob), as these jobs only check that they run.
+  # The native images are built in quick build mode (-Ob), as these jobs only check that they run. They keep no Maven
+  # cache, and are built for pull requests only.
   hello-world:
     needs: changes
-    if: needs.changes.outputs.hello-world == 'true'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.hello-world == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -109,7 +134,7 @@ jobs:
 
   identity-provider:
     needs: changes
-    if: needs.changes.outputs.identity-provider == 'true'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.identity-provider == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -156,81 +181,3 @@ jobs:
         if: always()
         working-directory: modules/apps/identity-provider
         run: docker compose logs
-
-  build-postgres:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    # Fails a hanging build, e.g. a database that doesn't start, rather than waiting for GitHub's limit of 6 hours
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      # As locally, with a random password for postgres, and the tests logging in as roles that can't run commands
-      - name: Start test database
-        run: bin/start-postgres.sh
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          java-version: '25'
-          distribution: 'temurin'
-          cache: maven
-      # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
-      - name: Build Java artifacts and run any verifications on PostgreSQL
-        run: mvn -B verify --file pom.xml -pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-jdbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
-      # The container is removed when it stops, so its log is shown while it runs
-      - name: Show the database's log
-        if: failure()
-        run: docker logs postgres
-
-  build-postgres-r2dbc:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    # Fails a hanging build, e.g. a database that doesn't start, rather than waiting for GitHub's limit of 6 hours
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      # As locally, with a random password for postgres, and the tests logging in as roles that can't run commands
-      - name: Start test database
-        run: bin/start-postgres.sh
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          java-version: '25'
-          distribution: 'temurin'
-          cache: maven
-      # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
-      - name: Build Java artifacts and run any verifications on PostgreSQL through R2DBC
-        run: mvn -B verify --file pom.xml -pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-r2dbc -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
-      # The container is removed when it stops, so its log is shown while it runs
-      - name: Show the database's log
-        if: failure()
-        run: docker logs postgres
-
-  build-postgres-vertx:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    # Fails a hanging build, e.g. a database that doesn't start, rather than waiting for GitHub's limit of 6 hours
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      # As locally, with a random password for postgres, and the tests logging in as roles that can't run commands
-      - name: Start test database
-        run: bin/start-postgres.sh
-      - name: Set up Java
-        uses: actions/setup-java@v6
-        with:
-          java-version: '25'
-          distribution: 'temurin'
-          cache: maven
-      # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
-      - name: Build Java artifacts and run any verifications on PostgreSQL through the Vert.x client
-        run: mvn -B verify --file pom.xml -pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams' -Ddatabase=pgsql-vertx -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
-      # The container is removed when it stops, so its log is shown while it runs
-      - name: Show the database's log
-        if: failure()
-        run: docker logs postgres
