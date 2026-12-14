@@ -67,6 +67,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.hello-world == 'true'
     runs-on: ubuntu-latest
+    # Fails a hanging run, e.g. a database that is never set up, rather than waiting for GitHub's limit of 6 hours. The
+    # native images take 5 to 6½ minutes to build.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -111,6 +114,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.identity-provider == 'true'
     runs-on: ubuntu-latest
+    # Fails a hanging run, e.g. a database that is never set up, rather than waiting for GitHub's limit of 6 hours. The
+    # native images take 5 to 6½ minutes to build.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
