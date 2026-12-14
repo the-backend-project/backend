@@ -279,7 +279,11 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
     /// @param audience the `aud` of the assertions: the issuer, as RFC 10070 requires and the identity provider of the
     ///                 libraries accepts, or the token endpoint for a provider that requires that, e.g. Microsoft Entra ID
     /// @throws IllegalArgumentException if the JWK is not such a private key
+    /// @throws NullPointerException     if the client id, key or audience is null
     public Builder privateKeyJwt(String clientId, String jwk, URI audience) {
+      requireNonNull(clientId, "client id");
+      requireNonNull(jwk, "private key");
+      requireNonNull(audience, "audience");
       // Fails at once on a key which can't sign, rather than when the supplier is built
       ClientAssertions.ofJwk(clientId, jwk, audience, clock);
       authentication = clock -> assertions(ClientAssertions.ofJwk(clientId, jwk, audience, clock));
@@ -292,7 +296,11 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
     /// @param keyId    the `kid` of the assertions, the id the key is registered with, or null for none
     /// @param audience the `aud` of the assertions, as for [#privateKeyJwt(String, String, URI)]
     /// @throws IllegalArgumentException if the PEM is not such a private key
+    /// @throws NullPointerException     if the client id, key or audience is null
     public Builder privateKeyJwt(String clientId, String pem, String keyId, URI audience) {
+      requireNonNull(clientId, "client id");
+      requireNonNull(pem, "private key");
+      requireNonNull(audience, "audience");
       // Fails at once on a key which can't sign, rather than when the supplier is built
       ClientAssertions.ofPem(clientId, pem, keyId, audience, clock);
       authentication = clock -> assertions(ClientAssertions.ofPem(clientId, pem, keyId, audience, clock));

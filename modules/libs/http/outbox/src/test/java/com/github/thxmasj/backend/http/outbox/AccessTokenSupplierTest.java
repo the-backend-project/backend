@@ -161,6 +161,10 @@ public class AccessTokenSupplierTest {
     assertThatThrownBy(() -> new AccessTokenSupplier.Builder(new TokenEndpoint(), tokenEndpoint)
         .privateKeyJwt("journal", "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----", null, issuer))
         .isInstanceOf(IllegalArgumentException.class);
+    // A missing audience, e.g. of an issuer not configured, is told by name
+    assertThatThrownBy(() -> new AccessTokenSupplier.Builder(new TokenEndpoint(), tokenEndpoint).privateKeyJwt("journal", rsa.toJSONString(), null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("audience");
   }
 
   // DPoP
@@ -200,6 +204,23 @@ public class AccessTokenSupplierTest {
     }
   }
 
+  /// The htu of a URL with user info, upper case and the default port is the URL a server normalizes it to, without
+  /// the user info, which may hold a secret
+  @Test
+  public void htuIsTheUrlWithoutUserInfoAndNormalized() throws Exception {
+    try (var supplier = new AccessTokenSupplier.Builder(new TokenEndpoint(token("DPoP", 3600)), tokenEndpoint)
+        .clientCredentials("orders", "s3cret")
+        .dpop()
+        .build()) {
+      String proof = supplier.authorization(Method.GET, URI.create("HTTPS://user:pa55word@API.example.com:443/Payments?x=1"), Duration.ofSeconds(5))
+          .block().get("DPoP");
+      assertThat(proof(proof).getJWTClaimsSet().getStringClaim("htu")).isEqualTo("https://api.example.com/Payments");
+      assertThat(proof(proof).getPayload().toString()).doesNotContain("pa55word", "user");
+      String otherPort = supplier.authorization(Method.GET, URI.create("http://api.example.com:8080"), Duration.ofSeconds(5)).block().get("DPoP");
+      assertThat(proof(otherPort).getJWTClaimsSet().getStringClaim("htu")).isEqualTo("http://api.example.com:8080/");
+    }
+  }
+
   /// A token endpoint which ignores the proof gives a bearer token, which is sent as one
   @Test
   public void tokenNotBoundByTheTokenEndpointIsSentAsABearerToken() {
@@ -231,7 +252,8 @@ public class AccessTokenSupplierTest {
       assertThat(retried.getJWTClaimsSet().getStringClaim("nonce")).isEqualTo("n0nce-1");
       assertThat(form(endpoint.requests.get(0).body()).get("client_assertion"))
           .isNotEqualTo(form(endpoint.requests.get(1).body()).get("client_assertion"));
-      String sameServer = supplier.authorization(Method.GET, URI.create("https://IDP.example.com/userinfo"), Duration.ZERO).block().get("DPoP");
+      // The same server, written with its default port
+      String sameServer = supplier.authorization(Method.GET, URI.create("https://IDP.example.com:443/userinfo"), Duration.ZERO).block().get("DPoP");
       assertThat(proof(sameServer).getJWTClaimsSet().getStringClaim("nonce")).isEqualTo("n0nce-1");
       String otherServer = supplier.authorization(Method.GET, URI.create("https://api.example.com/"), Duration.ZERO).block().get("DPoP");
       assertThat(proof(otherServer).getJWTClaimsSet().getClaim("nonce")).isNull();

@@ -404,17 +404,21 @@ the token endpoint for a provider which requires that, e.g. Microsoft Entra ID (
 is built and keeps, an EC key of P-256: each token request has a proof of the key, and a `NettyHttpClient` given the
 supplier sends a token of the `token_type` `DPoP` as `Authorization: DPoP <token>`, with a new proof in the `DPoP`
 header each time it sends a request, also when an outbox sends it again. A proof has the method of the request as its
-`htm`, its URL without query and fragment as its `htu`, and the hash of the token as its `ath`. A token endpoint which
+`htm`, its URL without user info, query and fragment as its `htu`, with the scheme and host in lower case and
+without the default port, and the hash of the token as its `ath`. A token endpoint which
 doesn't bind tokens gives a token of the type `Bearer`, which is sent as a bearer token. The assertions and proofs are
 signed with the JDK's own cryptography, by Nimbus JOSE + JWT.
 
 A server may require a nonce of its own in the proofs (RFC 9449 section 8 and 9): a token request refused with 400 and
 the error `use_dpop_nonce`, or a request refused with 401 and that error in its `DPoP` challenge, is sent once more at
-once, with a new proof of the nonce of its `DPoP-Nonce` header, and the response to that is the one given. The supplier
-keeps the nonce each server, by its origin, gave last, for the next proofs to it.
+once, with a new proof of the nonce of its `DPoP-Nonce` header, waiting for a token only for what is left of the time
+the request may wait, and the response to that is the one given. The error is found in the `DPoP` challenge wherever
+it is among the challenges of the header. The supplier
+keeps the nonce each server, by its origin, without the default port, gave last, for the next proofs to it.
 
 `token(maxWait)`, `get()` and `current()` give the token alone, e.g. for a client of another library. A token bound by
-DPoP is of no use without a proof, so only a `NettyHttpClient` given the supplier sends one. `JdkHttpClient` sends no
+DPoP is of no use without a proof, so only a `NettyHttpClient` given the supplier sends one, also when it is given as a
+`Supplier<String>`. `JdkHttpClient` sends no
 access tokens.
 
 ### Masking in an outbox

@@ -36,7 +36,14 @@ final class DPoPKey {
   /// The error of a token endpoint, in the body, or of a resource server, in the `WWW-Authenticate` header, which asks
   /// for a proof with its nonce
   private static final Pattern useNonceError = Pattern.compile("\"error\"\\s*:\\s*\"use_dpop_nonce\"");
-  private static final Pattern useNonceChallenge = Pattern.compile("(?i)^\\s*DPoP\\b.*\\berror\\s*=\\s*\"use_dpop_nonce\"");
+  /// A token of RFC 9110 section 5.6.2, e.g. an auth-scheme or the name of an auth-param
+  private static final String token = "[!#$%&'*+.^_`|~0-9A-Za-z-]+";
+  /// An auth-param of a challenge, RFC 9110 section 11.2, with a value that is a token or a quoted string
+  private static final Pattern authParam = Pattern.compile(
+      "\\G[\\s,]*(" + token + ")\\s*=\\s*(?:(" + token + ")|\"((?:[^\"\\\\]|\\\\.)*)\")"
+  );
+  /// The auth-scheme a challenge begins with, after the start of the value or a comma
+  private static final Pattern authScheme = Pattern.compile("\\G[\\s,]*(" + token + ")(?=\\s|,|$)");
 
   private final JWSSigner signer;
   private final JWSHeader header;
@@ -91,20 +98,51 @@ final class DPoPKey {
     nonces.put(origin(url), nonce.get().trim());
     return switch (response.statusCode()) {
       case 400 -> response.body() != null && useNonceError.matcher(new String(response.body(), US_ASCII)).find();
-      case 401 -> response.headers().allValues("WWW-Authenticate").stream().anyMatch(c -> useNonceChallenge.matcher(c).find());
+      case 401 -> response.headers().allValues("WWW-Authenticate").stream().anyMatch(DPoPKey::asksForNonce);
       default -> false;
     };
   }
 
-  /// The `htu` of a request, its URL without query and fragment, RFC 9449 section 4.2
-  private static String htu(URI url) {
-    String path = url.getRawPath() == null || url.getRawPath().isEmpty() ? "/" : url.getRawPath();
-    return url.getScheme() + "://" + url.getRawAuthority() + path;
+  /// Whether a `WWW-Authenticate` value, which may have several challenges, RFC 9110 section 11.6.1, has a `DPoP`
+  /// challenge with the error `use_dpop_nonce`
+  static boolean asksForNonce(String value) {
+    var scheme = authScheme.matcher(value);
+    var param = authParam.matcher(value);
+    String current = null;
+    int at = 0;
+    while (at < value.length()) {
+      // A parameter goes first, as the name of one is a token too
+      if (param.find(at) && param.start() == at) {
+        String paramValue = param.group(2) != null ? param.group(2) : param.group(3).replaceAll("\\\\(.)", "$1");
+        if ("DPoP".equalsIgnoreCase(current) && param.group(1).equalsIgnoreCase("error") && paramValue.equals("use_dpop_nonce"))
+          return true;
+        at = param.end();
+      } else if (scheme.find(at) && scheme.start() == at) {
+        current = scheme.group(1);
+        at = scheme.end();
+      } else {
+        // A token68 or what isn't a challenge, which has no parameters
+        int comma = value.indexOf(',', at + 1);
+        at = comma < 0 ? value.length() : comma;
+      }
+    }
+    return false;
   }
 
-  /// The server a nonce is of, as the origin of its URL
+  /// The `htu` of a request, its URL without user info, query and fragment, RFC 9449 section 4.2, with the scheme and
+  /// host in lower case and without the default port of the scheme, as a server compares it after normalizing it
+  private static String htu(URI url) {
+    String path = url.getRawPath() == null || url.getRawPath().isEmpty() ? "/" : url.getRawPath();
+    return origin(url) + path;
+  }
+
+  /// The server a nonce is of, as the origin of its URL: the scheme, host and port, without user info, and without the
+  /// default port of the scheme
   private static String origin(URI url) {
-    return url.getScheme().toLowerCase(Locale.ROOT) + "://" + url.getRawAuthority().toLowerCase(Locale.ROOT);
+    String scheme = url.getScheme().toLowerCase(Locale.ROOT);
+    int port = url.getPort();
+    boolean defaultPort = port == -1 || scheme.equals("http") && port == 80 || scheme.equals("https") && port == 443;
+    return scheme + "://" + url.getHost().toLowerCase(Locale.ROOT) + (defaultPort ? "" : ":" + port);
   }
 
   /// The `ath` of an access token, the base64url-encoded SHA-256 hash of its ASCII encoding, RFC 9449 section 4.2

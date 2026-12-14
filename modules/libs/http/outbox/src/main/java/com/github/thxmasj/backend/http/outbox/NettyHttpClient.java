@@ -54,11 +54,7 @@ public class NettyHttpClient implements HttpClient {
   /// and the error `use_dpop_nonce` is sent once more at once, with a proof of the nonce the server gave, which the
   /// proofs of the next requests to the server have too. Other tokens are sent as bearer tokens.
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, AccessTokenSupplier accessToken) {
-    this.nettyHttpClient = nettyHttpClient;
-    this.fixedHeaders = (request, maxWait) ->
-        accessToken.authorization(request.method(), request.uri(), maxWait.minus(TOKEN_WAIT_MARGIN));
-    this.fixedHeaderNames = accessToken.dpop() ? Set.of("Authorization", "DPoP") : Set.of("Authorization");
-    this.sendAgain = (request, response) -> accessToken.nonceRequired(request.uri(), response);
+    this(nettyHttpClient, (Supplier<String>) accessToken);
   }
 
   /// A client which sends the token the supplier gives. The supplier may block, so it is called on a thread of its own,
@@ -66,8 +62,19 @@ public class NettyHttpClient implements HttpClient {
   /// [AccessTokenSupplier]. A request with no time left to wait for it calls it at once, as one with an
   /// [AccessTokenSupplier] takes the token it has, rather than give up before it could give one. A request without a
   /// token isn't sent.
+  ///
+  /// A supplier which is an [AccessTokenSupplier] is used as by
+  /// [#NettyHttpClient(reactor.netty.http.client.HttpClient, AccessTokenSupplier)], whatever type it is given as, so
+  /// that a token bound by DPoP is sent with a proof.
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, Supplier<String> accessToken) {
     this.nettyHttpClient = nettyHttpClient;
+    if (accessToken instanceof AccessTokenSupplier supplier) {
+      this.fixedHeaders = (request, maxWait) ->
+          supplier.authorization(request.method(), request.uri(), maxWait.minus(TOKEN_WAIT_MARGIN));
+      this.fixedHeaderNames = supplier.dpop() ? Set.of("Authorization", "DPoP") : Set.of("Authorization");
+      this.sendAgain = (request, response) -> supplier.nonceRequired(request.uri(), response);
+      return;
+    }
     this.sendAgain = (_, _) -> false;
     this.fixedHeaders = (_, maxWait) -> {
       Duration wait = maxWait.minus(TOKEN_WAIT_MARGIN);
@@ -106,11 +113,16 @@ public class NettyHttpClient implements HttpClient {
   /// adds headers to its client straight away. An access token is waited for until shortly before `maxWait`, counted
   /// from then, has passed. If no access token could be had, the request isn't sent, which is told as an
   /// [NoAccessTokenException]. A request refused for want of a DPoP nonce is sent once more, with new fixed headers,
-  /// and its response is the one given.
+  /// waited for for what is left of `maxWait`, and its response is the one given.
   @Override
   public Mono<HttpResponse<byte[]>> exchange(HttpRequest<byte[]> message, Duration maxWait) {
-    return send(message, maxWait)
-        .flatMap(response -> sendAgain.test(message, response) ? send(message, maxWait) : Mono.just(response));
+    return Mono.defer(() -> {
+      long start = System.nanoTime();
+      return send(message, maxWait).flatMap(response -> sendAgain.test(message, response)
+          ? send(message, maxWait.minusNanos(System.nanoTime() - start))
+          : Mono.just(response)
+      );
+    });
   }
 
   private Mono<HttpResponse<byte[]>> send(HttpRequest<byte[]> message, Duration maxWait) {

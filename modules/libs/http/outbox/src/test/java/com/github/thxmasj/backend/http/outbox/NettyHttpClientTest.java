@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
@@ -41,6 +42,9 @@ public class NettyHttpClientTest {
          var dpop = new AccessTokenSupplier.Builder(dpopTokenEndpoint(), URI.create("http://localhost/token")).clientCredentials("id", "secret").dpop().build()) {
       assertEquals(Set.of("Authorization"), new NettyHttpClient(netty, bearer).fixedHeaders());
       assertEquals(Set.of("Authorization", "DPoP"), new NettyHttpClient(netty, dpop).fixedHeaders());
+      // Also when the supplier is given as any supplier of tokens
+      Supplier<String> tokens = dpop;
+      assertEquals(Set.of("Authorization", "DPoP"), new NettyHttpClient(netty, tokens).fixedHeaders());
     }
   }
 
