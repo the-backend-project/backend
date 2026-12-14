@@ -28,7 +28,7 @@ jobs:
           cache: maven
       - name: Build Java artifacts and run any verifications
         run: mvn -B verify --file pom.xml -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
-      # The container is removed when it stops, so its log is shown while it runs
+      # The log of the server, e.g. of a failure of the tests that use it
       - name: Show the database's log
         if: failure()
         run: docker logs mssql
