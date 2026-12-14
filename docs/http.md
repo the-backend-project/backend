@@ -217,8 +217,23 @@ given the URL the clients call the server at:
 
 ```java
 var proofs = new DPoPProofs(URI.create("https://payments.example.com"), Clock.systemUTC());
-var authorizer = HttpInbox.dpopToken(verifier, proofs, "payments");
+
+HttpInboxRequest<Payment> PayInvoice = HttpInboxRequest
+    .matching(m -> m.method() == Method.PUT && m.uri().getPath().startsWith("/payments/"))
+    .contentParser(HttpInbox.jsonParser(Payment.class))
+    .deduplicateOn(parseMessageId("PUT /payments/(.*)", 1))
+    .authorizer(HttpInbox.dpopToken(verifier, proofs, "payments"))
+    .process(PaymentRequested, Payments, RoutedRequest::body, newEntity())
+    .build("PayInvoice", UUID.fromString("..."));
 ```
+
+A valid request authorized so is `Request authorized once`, which claims its proof before its message id is claimed,
+and is `Request rejected as replayed` if the proof was used before. A request authorized by a bearer token has neither,
+as the diagram of [PlaceOrder](inbox.md) shows:
+
+<object data="../images/com.github.thxmasj.backend.http.inbox.PayInvoice.svg" type="image/svg+xml"></object>
+
+[Open the PayInvoice diagram in full size](images/com.github.thxmasj.backend.http.inbox.PayInvoice.svg)
 
 A proof is valid if it has the type `dpop+jwt`, is signed with RS256, PS256 or ES256 by the public key in its header,
 an RSA key of 2048 to 4096 bits or an EC key of P-256, is issued within the last 60 seconds, give or take 10, and is

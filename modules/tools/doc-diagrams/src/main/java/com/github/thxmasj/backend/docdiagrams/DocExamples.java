@@ -21,6 +21,7 @@ import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.inbox.Authorizations;
 import com.github.thxmasj.backend.http.inbox.Refused;
 import com.github.thxmasj.backend.transport.inbox.Authorization;
+import com.github.thxmasj.backend.transport.inbox.Authorizer;
 import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Rollback;
@@ -55,6 +56,12 @@ final class DocExamples {
   // the same for any authorizer.
   private static <T> BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> bearerToken() {
     return (_, _) -> Authorizations.authorized("client");
+  }
+
+  // Stands in for HttpInbox.dpopToken(verifier, proofs, "payments"), which may authorize a request once, for the jti
+  // of its proof. The diagram is the same for any authorizer which may.
+  private static <T> Authorizer<HttpRequest<byte[]>, T, Refused> dpopToken() {
+    return Authorizer.once((_, _) -> Authorizations.authorized("client"));
   }
 
   private static final HttpClient httpClient = null;
@@ -92,6 +99,27 @@ final class DocExamples {
           .deduplicateOn(parseMessageId("DELETE /orders/(.*)", 1))
           .authorizer(bearerToken()))
       .build("PlaceOrder", UUID.fromString("2b7c9e14-5d3f-4a68-8e0b-7f1a6c3d9e52"));
+
+  // docs/http.md, DPoP-bound access tokens
+
+  record Payment(String invoice, long amount) {}
+
+  static final EntityType Payments = EntityType.of("Payments", UUID.fromString("8d3f6a21-4c7e-4b95-a0d2-5e9b1c7f3a68"), Map::of);
+
+  static final EventType<Payment, Void> PaymentRequested = EventType.of(
+      "Payment requested",
+      UUID.fromString("c41e7b93-2d58-4f6a-9b03-7a6e2d8c5f14"),
+      DataType.json(Payment.class),
+      DataType.none()
+  );
+
+  static final HttpInboxRequest<Payment> PayInvoice = HttpInboxRequest
+      .matching(m -> m.method() == Method.PUT && m.uri().getPath().startsWith("/payments/"))
+      .contentParser(HttpInbox.jsonParser(Payment.class))
+      .deduplicateOn(parseMessageId("PUT /payments/(.*)", 1))
+      .authorizer(dpopToken())
+      .process(PaymentRequested, Payments, RoutedRequest::body, newEntity())
+      .build("PayInvoice", UUID.fromString("e2a9c7d4-6b31-4f8e-95c0-3d7f1a8b4e26"));
 
   enum EnrolmentStatus {ACCEPTED, REJECTED}
 
