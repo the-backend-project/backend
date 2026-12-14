@@ -144,8 +144,8 @@ public final class InboxRouting<M, R, F> implements EntityType.NotStored {
   /// to reject the rollback if it is invalid
   private static <M, F> EntitySelector rollbackSelector(InboxRollback<M, F> rollback, M message) {
     var validation = Validator.validateRollback(rollback.checks(), message);
-    return validation.routedRequest() != null ?
-        idEvent(MessageIdClaimed, validation.routedRequest().messageId(), CreateIfNotExists) :
+    return validation.validValue() != null ?
+        idEvent(MessageIdClaimed, validation.validValue().routedRequest().messageId(), CreateIfNotExists) :
         newEntity();
   }
 

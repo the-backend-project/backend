@@ -39,12 +39,12 @@ public class ValidatorTest {
   public void routesToTheFirstProcessWhoseContentMatches() {
     var checks = checks(false, false, List.of(route(n -> n > 100), route(null)));
 
-    Validation<String, Integer, String> big = Validator.validate(checks, "order:101");
-    Validation<String, Integer, String> small = Validator.validate(checks, "order:7");
+    Validation<Dispatch<String, Integer, String>, String> big = Validator.validate(checks, "order:101");
+    Validation<Dispatch<String, Integer, String>, String> small = Validator.validate(checks, "order:7");
 
-    assertThat(big.process()).isEqualTo(0);
-    assertThat(big.routedRequest().body()).isEqualTo(101);
-    assertThat(small.process()).isEqualTo(1);
+    assertThat(big.validValue().process()).isEqualTo(0);
+    assertThat(big.validValue().routedRequest().body()).isEqualTo(101);
+    assertThat(small.validValue().process()).isEqualTo(1);
   }
 
   @Test
@@ -66,16 +66,16 @@ public class ValidatorTest {
   public void messageIdIsClaimedForTheAuthorizedSubject() {
     var validation = Validator.validate(checks(true, true, List.of(route(null))), "order:42");
 
-    assertThat(validation.routedRequest().messageId()).isEqualTo(new MessageId("alice", "42"));
-    assertThat(validation.routedRequest().authorizedSubject()).isEqualTo("alice");
+    assertThat(validation.validValue().routedRequest().messageId()).isEqualTo(new MessageId("alice", "42"));
+    assertThat(validation.validValue().routedRequest().authorizedSubject()).isEqualTo("alice");
   }
 
   @Test
   public void withoutAuthorizerTheClientOfTheMessageIdIsNotAuthorized() {
     var validation = Validator.validate(checks(true, false, List.of(route(null))), "order:42");
 
-    assertThat(validation.routedRequest().messageId()).isEqualTo(new MessageId("N/A", "42"));
-    assertThat(validation.routedRequest().authorizedSubject()).isNull();
+    assertThat(validation.validValue().routedRequest().messageId()).isEqualTo(new MessageId("N/A", "42"));
+    assertThat(validation.validValue().routedRequest().authorizedSubject()).isNull();
   }
 
   @Test
@@ -92,16 +92,15 @@ public class ValidatorTest {
 
     var validation = Validator.validate(checks, "order:42");
 
-    assertThat(validation.authorization()).isEqualTo(Authorization.authorizedOnce("alice", "proof-1", "reused"));
-    assertThat(validation.authorization().isOnce()).isTrue();
-    assertThat(validation.routedRequest().authorizedSubject()).isEqualTo("alice");
+    assertThat(validation.validValue().oneTimeId()).isEqualTo(new OneTimeId<>("proof-1", "reused"));
+    assertThat(validation.validValue().routedRequest().authorizedSubject()).isEqualTo("alice");
   }
 
   @Test
   public void withoutOneTimeIdNothingIsToBeClaimed() {
     var validation = Validator.validate(checks(false, true, List.of(route(null))), "order:42");
 
-    assertThat(validation.authorization().isOnce()).isFalse();
+    assertThat(validation.validValue().isAuthorizedOnce()).isFalse();
   }
 
   /// A rollback claims its one-time id, as a request does
@@ -111,8 +110,7 @@ public class ValidatorTest {
 
     var validation = Validator.validateRollback(rollback, "order:42");
 
-    assertThat(validation.authorization()).isEqualTo(Authorization.authorizedOnce("alice", "proof-1", "reused"));
-    assertThat(validation.authorization().isOnce()).isTrue();
+    assertThat(validation.validValue().oneTimeId()).isEqualTo(new OneTimeId<>("proof-1", "reused"));
   }
 
   /// An inbox request whose authorizer doesn't say it may authorize once has no transition to claim a one-time id, so
@@ -138,9 +136,9 @@ public class ValidatorTest {
 
     var validation = Validator.validateRollback(rollback, "order:42");
 
-    assertThat(validation.routedRequest().body()).isNull();
-    assertThat(validation.routedRequest().messageId()).isEqualTo(new MessageId("alice", "42"));
-    assertThat(validation.process()).isEqualTo(-1);
+    assertThat(validation.validValue().routedRequest().body()).isNull();
+    assertThat(validation.validValue().routedRequest().messageId()).isEqualTo(new MessageId("alice", "42"));
+    assertThat(validation.validValue().process()).isEqualTo(-1);
   }
 
   @Test

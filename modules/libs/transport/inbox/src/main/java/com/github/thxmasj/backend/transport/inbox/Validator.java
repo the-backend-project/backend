@@ -14,7 +14,7 @@ final class Validator {
   ///
   /// @param checks the checks of the inbox request, whose `routes` are its processes
   /// @throws IllegalArgumentException if the checks are those of a rollback, i.e. have no routes
-  static <M, T, F> Validation<M, T, F> validate(Checks<M, T, F> checks, M message) {
+  static <M, T, F> Validation<Dispatch<M, T, F>, F> validate(Checks<M, T, F> checks, M message) {
     if (checks.routes() == null)
       throw new IllegalArgumentException("A rollback is validated with validateRollback");
     Validated<T> body = checks.contentParser().apply(message);
@@ -26,7 +26,7 @@ final class Validator {
       return Validation.invalid("Unable to parse message id: " + messageIdValue.invalidReason());
     Authorization<F> authorization = authorize(checks, message, content);
     if (authorization != null && authorization.isRefused())
-      return Validation.refused(authorization);
+      return Validation.refused(authorization.refusal());
     int processIndex = process(checks.routes(), content);
     if (processIndex < 0)
       return Validation.invalid("No process for the content");
@@ -36,9 +36,7 @@ final class Validator {
     String clientId = authorization != null ? authorization.subject() : "N/A";
     // A message without a message id is not deduplicated, so each one is dispatched
     MessageId messageId = messageIdValue != null ? new MessageId(clientId, messageIdValue.validValue()) : null;
-    return new Validation<>(
-        null,
-        authorization,
+    return Validation.valid(new Dispatch<>(
         new RoutedRequest<>(
             message,
             content,
@@ -46,8 +44,9 @@ final class Validator {
             authorization != null ? authorization.subject() : null,
             selector.validValue()
         ),
-        processIndex
-    );
+        processIndex,
+        oneTimeId(authorization)
+    ));
   }
 
   /// Validates a rollback by its own content, authorizer and message id. The content is only used for that, so the
@@ -55,7 +54,7 @@ final class Validator {
   ///
   /// @param checks the checks of the rollback, whose `routes` must be null
   /// @throws IllegalArgumentException if the checks are those of a request, i.e. have routes
-  static <M, R, F> Validation<M, R, F> validateRollback(Checks<M, R, F> checks, M message) {
+  static <M, R, F> Validation<Dispatch<M, ?, F>, F> validateRollback(Checks<M, R, F> checks, M message) {
     if (checks.routes() != null)
       throw new IllegalArgumentException("A request is validated with validate");
     Validated<R> body = checks.contentParser().apply(message);
@@ -67,11 +66,9 @@ final class Validator {
       return Validation.invalid("Unable to parse message id: " + messageIdValue.invalidReason());
     Authorization<F> authorization = authorize(checks, message, content);
     if (authorization != null && authorization.isRefused())
-      return Validation.refused(authorization);
+      return Validation.refused(authorization.refusal());
     String subject = authorization != null ? authorization.subject() : null;
-    return new Validation<>(
-        null,
-        authorization,
+    return Validation.valid(new Dispatch<M, R, F>(
         new RoutedRequest<>(
             message,
             null,
@@ -79,8 +76,9 @@ final class Validator {
             subject,
             null
         ),
-        -1
-    );
+        -1,
+        oneTimeId(authorization)
+    ));
   }
 
   /// The authorization of the message by the authorizer of the checks, or null if they have none
@@ -94,6 +92,13 @@ final class Validator {
     if (authorization.isOnce() && !Authorizer.authorizesOnce(checks.authorizer()))
       throw new IllegalStateException("The authorizer authorized a message once, but isn't an Authorizer which may, so the one-time id can't be claimed");
     return authorization;
+  }
+
+  /// The one-time id the message is authorized by, or null if it isn't authorized once
+  private static <F> OneTimeId<F> oneTimeId(Authorization<F> authorization) {
+    return authorization instanceof Authorization.Authorized<F> authorized && authorized.isOnce() ?
+        new OneTimeId<>(authorized.oneTimeId(), authorized.reused()) :
+        null;
   }
 
   /// The index of the first process whose content matches the body, or -1 if none does

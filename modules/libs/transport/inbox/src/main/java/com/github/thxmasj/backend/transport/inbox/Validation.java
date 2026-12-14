@@ -1,25 +1,24 @@
 package com.github.thxmasj.backend.transport.inbox;
 
-/// A received message, which is invalid, refused or routed, to the process with the index if it is a request
+/// A received message, which is invalid, refused or valid
 ///
 /// @param invalidReason why the message is invalid, or null if it isn't
-/// @param authorization the authorization of the message, refused or authorized, or null if the inbox request has no
-///                      authorizer or the message is invalid
-/// @param <M> the message
-/// @param <T> the parsed body
+/// @param refusal       the refusal of the message, or null if it isn't refused
+/// @param validValue    the valid message, or null if it is invalid or refused
+/// @param <V> the valid message
 /// @param <F> the refusal
-record Validation<M, T, F>(String invalidReason, Authorization<F> authorization, RoutedRequest<M, T> routedRequest, int process) {
+record Validation<V, F>(String invalidReason, F refusal, V validValue) {
 
-  static <M, T, F> Validation<M, T, F> invalid(String reason) {
-    return new Validation<>(reason, null, null, -1);
+  static <V, F> Validation<V, F> invalid(String reason) {
+    return new Validation<>(reason, null, null);
   }
 
-  static <M, T, F> Validation<M, T, F> refused(Authorization<F> refused) {
-    return new Validation<>(null, refused, null, -1);
+  static <V, F> Validation<V, F> refused(F refusal) {
+    return new Validation<>(null, refusal, null);
   }
 
-  Dispatch<M, T> dispatch() {
-    return new Dispatch<>(routedRequest, process);
+  static <V, F> Validation<V, F> valid(V validValue) {
+    return new Validation<>(null, null, validValue);
   }
 
   boolean isInvalid() {
@@ -27,15 +26,6 @@ record Validation<M, T, F>(String invalidReason, Authorization<F> authorization,
   }
 
   boolean isRefused() {
-    return authorization != null && authorization.isRefused();
-  }
-
-  /// The refusal of the message
-  ///
-  /// @throws IllegalStateException if the message isn't refused
-  F refusal() {
-    if (!isRefused())
-      throw new IllegalStateException("Not refused");
-    return authorization.refusal();
+    return refusal != null;
   }
 }
