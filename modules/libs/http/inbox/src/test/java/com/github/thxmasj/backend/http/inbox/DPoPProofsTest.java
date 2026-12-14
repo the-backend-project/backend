@@ -140,6 +140,7 @@ public class DPoPProofsTest {
     assertThat(verify(proof(key, claims("POST", "https://api.example.com/orders/2", now))).isInvalid()).isTrue();
     assertThat(verify(proof(key, claims("POST", "http://api.example.com/orders/1", now))).isInvalid()).isTrue();
     assertThat(verify(proof(key, claims("POST", "not a url", now))).isInvalid()).isTrue();
+    assertThat(verify(proof(key, claims("POST", "https://attacker@api.example.com/orders/1", now))).isInvalid()).isTrue();
   }
 
   /// RFC 9449 section 4.3 compares the URLs without query and fragment, after syntax-based normalization

@@ -29,12 +29,19 @@ public record PresentedToken(Scheme scheme, String token) {
     if (authorizations.size() != 1)
       return Optional.empty();
     String authorization = authorizations.getFirst();
+    return scheme(authorization)
+        .map(scheme -> new PresentedToken(scheme, authorization.substring(scheme.name().length() + 1).trim()))
+        .filter(token -> !token.token().isEmpty());
+  }
+
+  /// The scheme of an `Authorization` header, compared ignoring case, whether it has a token or not
+  ///
+  /// @return the scheme, or empty if it is another one
+  static Optional<Scheme> scheme(String authorization) {
     for (Scheme scheme : Scheme.values()) {
       String prefix = scheme.name() + " ";
-      if (authorization.regionMatches(true, 0, prefix, 0, prefix.length())) {
-        String token = authorization.substring(prefix.length()).trim();
-        return token.isEmpty() ? Optional.empty() : Optional.of(new PresentedToken(scheme, token));
-      }
+      if (authorization.regionMatches(true, 0, prefix, 0, prefix.length()))
+        return Optional.of(scheme);
     }
     return Optional.empty();
   }

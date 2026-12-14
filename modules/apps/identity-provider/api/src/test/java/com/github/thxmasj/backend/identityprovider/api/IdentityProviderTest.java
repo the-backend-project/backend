@@ -364,6 +364,12 @@ public class IdentityProviderTest {
     assertThat(post("/clients", Map.of("Content-Type", "application/json", "Authorization", "Bearer    "), "{}").statusCode()).isEqualTo(401);
     assertThat(send(HttpRequest.newBuilder(uri("/userinfo")).header("Authorization", "Bearer    ").GET().build()).statusCode()).isEqualTo(401);
     assertThat(send(HttpRequest.newBuilder(uri("/userinfo")).header("Authorization", "DPoP    ").GET().build()).statusCode()).isEqualTo(401);
+    // Several Authorization headers are an invalid request, answered with the challenges of both schemes
+    var several = send(HttpRequest.newBuilder(uri("/userinfo")).header("Authorization", "Bearer a").header("Authorization", "DPoP b").GET().build());
+    assertThat(several.statusCode()).isEqualTo(400);
+    assertThat(several.headers().firstValue("WWW-Authenticate").orElseThrow())
+        .startsWith("Bearer ")
+        .contains("error=\"invalid_request\"", ", DPoP ", "algs=\"RS256 PS256 ES256\"");
 
     assertThat(eventLog().split("\n").length).isEqualTo(events);
   }

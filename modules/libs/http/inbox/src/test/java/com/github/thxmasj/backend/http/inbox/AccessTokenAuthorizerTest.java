@@ -186,7 +186,9 @@ public class AccessTokenAuthorizerTest {
   public void emptyTokenIsNoToken() {
     assertThat(PresentedToken.of(request(Headers.of("Authorization", "Bearer    ")))).isEmpty();
     assertThat(bearer.apply(request(Headers.of("Authorization", "Bearer    ")), null).refusal())
-        .isEqualTo(new Refused(401, "Bearer", "Authorization token is not of type Bearer"));
+        .isEqualTo(new Refused(401, "Bearer", "Authorization token is empty"));
+    assertThat(either.apply(request(Headers.of("Authorization", "dpop ")), null).refusal().reason())
+        .isEqualTo("Authorization token is empty");
   }
 
   @Test

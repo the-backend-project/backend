@@ -517,9 +517,13 @@ final class Endpoints {
   /// has one, which the authorizer of its inbox request verifies. A token is found as the authorizer finds it, so that
   /// the two agree on whether a request has one.
   private HttpResponse<byte[]> withoutToken(HttpRequest<byte[]> request) {
-    // Several Authorization headers are an invalid request, RFC 6750 section 3.1
-    if (request.headerValues("Authorization").size() > 1)
-      return bearerError(400, "invalid_request", "Several Authorization headers", null);
+    // Several Authorization headers are an invalid request, RFC 6750 section 3.1, answered with the challenges of
+    // both schemes, as the authorizer does
+    if (request.headerValues("Authorization").size() > 1) {
+      String description = "Several Authorization headers";
+      String challenges = bearerChallenge("invalid_request", description, null) + ", " + HttpInbox.dpopChallenge(realm(), "invalid_request", description);
+      return new HttpResponse<>(400, "Bad Request", Headers.of("WWW-Authenticate", challenges), null);
+    }
     if (PresentedToken.of(request).isPresent())
       return null;
     return new HttpResponse<>(401, "Unauthorized", Headers.of("WWW-Authenticate", bearerChallenge(null, null, null) + ", " + HttpInbox.dpopChallenge(realm(), null, null)), null);

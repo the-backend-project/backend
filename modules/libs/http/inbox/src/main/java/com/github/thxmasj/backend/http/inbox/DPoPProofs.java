@@ -202,7 +202,7 @@ public final class DPoPProofs {
   /// RFC 9449 section 4.3: the scheme and the host in lower case, without the default port of the scheme, and with the
   /// path `/` if it has none. The path is normalized too (see [#normalizedPath(String)]).
   ///
-  /// @return the normalized URL, or an empty string if it isn't an absolute http or https URL
+  /// @return the normalized URL, or an empty string if it isn't an absolute http or https URL without userinfo
   private static String normalized(String url) {
     URI uri;
     try {
@@ -210,7 +210,8 @@ public final class DPoPProofs {
     } catch (URISyntaxException e) {
       return "";
     }
-    if (uri.getScheme() == null || uri.getHost() == null)
+    // A URL with userinfo is another URI than the one without, and no request URL has one
+    if (uri.getScheme() == null || uri.getHost() == null || uri.getRawUserInfo() != null)
       return "";
     String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
     if (!scheme.equals("http") && !scheme.equals("https"))

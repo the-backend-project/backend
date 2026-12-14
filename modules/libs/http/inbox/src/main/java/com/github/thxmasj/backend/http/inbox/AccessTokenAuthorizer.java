@@ -59,6 +59,9 @@ record AccessTokenAuthorizer<T>(
     if (authorizations.size() > 1)
       return refused(400, null, "invalid_request", "Several Authorization headers", null);
     Optional<PresentedToken> presented = PresentedToken.of(request);
+    // An empty token is no token, so it is refused without an error, as a request without one is
+    if (presented.isEmpty() && PresentedToken.scheme(authorizations.getFirst()).filter(schemes::contains).isPresent())
+      return Authorization.refused(new Refused(401, challenge(null, null, null, null), "Authorization token is empty"));
     if (presented.isEmpty() || !schemes.contains(presented.get().scheme()))
       return Authorization.refused(new Refused(401, challenge(null, null, null, null), "Authorization token is not of type " + schemeNames()));
     Scheme scheme = presented.get().scheme();
