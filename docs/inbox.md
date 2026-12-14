@@ -128,6 +128,19 @@ earlier request it differs from, of the same or another inbox request, is reject
 request without `deduplicateOn` are not deduplicated: each one is dispatched to the application, also when it
 repeats an earlier one.
 
+### Credentials used once
+
+An authorizer may authorize a request by a credential which may be used once, e.g. a
+[DPoP proof](http.md#dpop-bound-access-tokens), with `Authorization.authorizedOnce(subject, oneTimeId, reused)`: the
+subject, the id of the credential, and the refusal of a request using it again. A valid request so authorized claims the
+id as `Authorization id claimed`, on the `MessageIds` entity of the request, before its message id. A request whose
+credential an earlier request has claimed is answered with the refusal, as `Request rejected as replayed` of severity
+`Warning`, without being dispatched. The ids share `MessageIds` with the message ids, of other types of events,
+so an id is claimed once among all the inbox requests. A retry of a deduplicated request comes with a new credential,
+which it claims, and then gets the response of the first request, as the masked headers of a request, which carry the
+credentials, aren't compared. Only requests claim the ids, so a rollback authorized so is rejected as invalid, as it
+could otherwise be replayed.
+
 ## Content routing
 
 The requests to one endpoint can trigger different events, by their content. An inbox request then has several

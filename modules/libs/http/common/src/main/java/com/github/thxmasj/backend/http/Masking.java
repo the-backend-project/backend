@@ -48,8 +48,9 @@ public record Masking(
   public static final Masking NONE = new Masking(Set.of(), Set.of(), Set.of(), Set.of(), false);
 
   /// The headers which carry credentials, masked in the event log of every inbox request and at-most-once outbox
-  /// request: `Authorization`, `Proxy-Authorization` and `Cookie` of requests, and `Set-Cookie` of responses
-  public static final Masking CREDENTIALS = requestHeaders("Authorization", "Proxy-Authorization", "Cookie").andResponseHeaders("Set-Cookie");
+  /// request: `Authorization`, `Proxy-Authorization`, `Cookie` and `DPoP`, the proof of possession of RFC 9449, of
+  /// requests, and `Set-Cookie` of responses
+  public static final Masking CREDENTIALS = requestHeaders("Authorization", "Proxy-Authorization", "Cookie", "DPoP").andResponseHeaders("Set-Cookie");
 
   public Masking {
     requestHeaders = lowerCase(requestHeaders);

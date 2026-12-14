@@ -37,7 +37,8 @@ import reactor.core.publisher.Mono;
 ///
 /// A message is `reply:<id>`, whose order the application places and replies to, or `silent:<id>`, whose order it holds
 /// without replying. The message is its own message id. A reply is the kind of reply and its detail, e.g.
-/// `Accepted:Placed`. A message is rolled back with `undo:<message>`.
+/// `Accepted:Placed`. A message is rolled back with `undo:<message>`. A message `once:<credential>:<id>` of a third
+/// inbox is authorized by a credential which may be used once, and deduplicated by the id.
 public class StringInboxTest {
 
   private enum OrderState implements State {Placed, Held}
@@ -71,15 +72,45 @@ public class StringInboxTest {
     private final String name;
     private final UUID id;
     private final EntityType orders;
+    /// Whether the requests are `once:` messages, authorized by a credential which may be used once
+    private final boolean once;
     private Map<State, List<TransitionModel<?, ?>>> transitions;
 
     private OrderRequest(String name, UUID id, EntityType orders) {
+      this(name, id, orders, false);
+    }
+
+    private OrderRequest(String name, UUID id, EntityType orders, boolean once) {
       this.name = name;
       this.id = id;
       this.orders = orders;
+      this.once = once;
     }
 
     RequestDefinition<String, String, String, String> definition() {
+      if (once)
+        return new RequestDefinition<>(
+            this,
+            m -> m.startsWith("once:"),
+            new Checks<>(
+                Validated::valid,
+                // The order is its message id, so a retry with another credential gets the first reply
+                (message, _) -> Validated.valid(message.split(":")[2]),
+                (message, _) -> {
+                  String credential = message.split(":")[1];
+                  return Authorization.authorizedOnce("alice", credential, "Reused " + credential);
+                },
+                List.of(new Route<>(null, StringInboxTest::newOrder))
+            ),
+            List.of(new InboxProcess<>(null, OrderPlaced, orders, RoutedRequest::body)),
+            // A retry is compared without its credential, as a transport masks credentials, e.g. HTTP the DPoP header
+            m -> "once:" + m.split(":")[2],
+            List.of(),
+            null,
+            UnaryOperator.identity(),
+            UnaryOperator.identity(),
+            _ -> false
+        );
       return new RequestDefinition<>(
           this,
           m -> m.startsWith("reply:") || m.startsWith("silent:"),
@@ -138,6 +169,7 @@ public class StringInboxTest {
   private final OrderRequest request;
   private final InboxRouting<String, String, String> routing;
   private final InboxRouting<String, String, String> otherRouting;
+  private final InboxRouting<String, String, String> onceRouting;
   private final StateMachine machine;
 
   /// Two inboxes of the transport in one state machine, each with a routing of its own
@@ -157,11 +189,24 @@ public class StringInboxTest {
     var otherRequest = new OrderRequest("OtherOrderRequest", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e11"), orders);
     routing = new InboxRouting<>("StringRouting", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e30"), List.of(request.definition()), TRANSPORT);
     otherRouting = new InboxRouting<>("OtherStringRouting", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e31"), List.of(otherRequest.definition()), TRANSPORT);
+    var onceRequest = new OrderRequest("OnceOrderRequest", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e12"), orders, true);
+    onceRouting = new InboxRouting<>("OnceStringRouting", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e32"), List.of(onceRequest.definition()), TRANSPORT);
     routing.checkReplies();
     otherRouting.checkReplies();
+    onceRouting.checkReplies();
     machine = Init.stateMachine(
         UUID.randomUUID().toString(),
-        List.of(routing, otherRouting, request, otherRequest, InboxMessageIds.MessageIds, InboxIndex.Index, orders)
+        List.of(
+            routing,
+            otherRouting,
+            onceRouting,
+            request,
+            otherRequest,
+            onceRequest,
+            InboxMessageIds.MessageIds,
+            InboxIndex.Index,
+            orders
+        )
     );
   }
 
@@ -233,6 +278,24 @@ public class StringInboxTest {
   public void eachInboxRepliesToItsOwnMessages() {
     assertThat(receive(routing, "reply:" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
     assertThat(receive(otherRouting, "reply:" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+  }
+
+  /// A credential which may be used once is refused the second time, with the refusal of its authorizer, also for
+  /// another message, while another credential is accepted
+  @Test
+  public void credentialUsedOnceIsRefusedTheSecondTime() {
+    String credential = UUID.randomUUID().toString();
+    assertThat(receive(onceRouting, "once:" + credential + ":" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+    assertThat(receive(onceRouting, "once:" + credential + ":" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Refused:Reused " + credential);
+    assertThat(receive(onceRouting, "once:" + UUID.randomUUID() + ":" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+  }
+
+  /// A retry has a credential of its own, whose id is claimed as well as the message id of the retry
+  @Test
+  public void retryWithAnotherCredentialGetsTheFirstReply() {
+    String order = UUID.randomUUID().toString();
+    assertThat(receive(onceRouting, "once:" + UUID.randomUUID() + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+    assertThat(receive(onceRouting, "once:" + UUID.randomUUID() + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
   }
 
   @Test

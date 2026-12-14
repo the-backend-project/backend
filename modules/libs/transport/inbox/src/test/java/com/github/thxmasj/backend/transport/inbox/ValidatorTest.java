@@ -87,6 +87,41 @@ public class ValidatorTest {
   }
 
   @Test
+  public void oneTimeIdOfTheAuthorizerIsToBeClaimed() {
+    var checks = new Checks<String, Integer, String>(ValidatorTest::parseBody, null, (_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused"), List.of(route(null)));
+
+    var validation = Validator.validate(checks, "order:42");
+
+    assertThat(validation.isAuthorizedOnce()).isTrue();
+    assertThat(validation.oneTimeId()).isEqualTo("proof-1");
+    assertThat(validation.reused()).isEqualTo("reused");
+    assertThat(validation.routedRequest().authorizedSubject()).isEqualTo("alice");
+  }
+
+  @Test
+  public void withoutOneTimeIdNothingIsToBeClaimed() {
+    var validation = Validator.validate(checks(false, true, List.of(route(null))), "order:42");
+
+    assertThat(validation.isAuthorizedOnce()).isFalse();
+  }
+
+  /// Only requests claim one-time ids, so a rollback with one could be replayed
+  @Test
+  public void rollbackAuthorizedOnceIsInvalid() {
+    var rollback = new Checks<String, Integer, String>(ValidatorTest::parseBody, (_, body) -> Validated.valid(String.valueOf(body)), (_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused"), null);
+
+    var validation = Validator.validateRollback(rollback, "order:42");
+
+    assertThat(validation.isInvalid()).isTrue();
+  }
+
+  @Test
+  public void oneTimeIdNeedsTheRefusalOfItsReuse() {
+    assertThatThrownBy(() -> new Authorization.Authorized<>("alice", "proof-1", null)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new Authorization.Authorized<>("alice", null, "reused")).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   public void rollbackIsValidatedWithoutRoutes() {
     var rollback = new Checks<String, Integer, String>(ValidatorTest::parseBody, (_, body) -> Validated.valid(String.valueOf(body)), (_, _) -> Authorization.authorized("alice"), null);
 

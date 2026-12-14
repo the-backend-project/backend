@@ -46,7 +46,9 @@ final class Validator {
             authorization != null ? authorization.subject() : null,
             selector.validValue()
         ),
-        processIndex
+        processIndex,
+        oneTimeId(authorization),
+        reused(authorization)
     );
   }
 
@@ -68,6 +70,9 @@ final class Validator {
     Authorization<F> authorization = checks.authorizer() != null ? checks.authorizer().apply(message, content) : null;
     if (authorization != null && authorization.isRefused())
       return Validation.refused(authorization.refusal());
+    // Only requests claim one-time ids, so a rollback authorized by a credential to be used once could be replayed
+    if (oneTimeId(authorization) != null)
+      return Validation.invalid("A rollback can't be authorized by a credential which may be used once");
     String subject = authorization != null ? authorization.subject() : null;
     return new Validation<>(
         null,
@@ -79,8 +84,18 @@ final class Validator {
             subject,
             null
         ),
-        -1
+        -1,
+        null,
+        null
     );
+  }
+
+  private static String oneTimeId(Authorization<?> authorization) {
+    return authorization instanceof Authorization.Authorized<?> authorized ? authorized.oneTimeId() : null;
+  }
+
+  private static <F> F reused(Authorization<F> authorization) {
+    return authorization instanceof Authorization.Authorized<F> authorized ? authorized.reused() : null;
   }
 
   /// The index of the first process whose content matches the body, or -1 if none does

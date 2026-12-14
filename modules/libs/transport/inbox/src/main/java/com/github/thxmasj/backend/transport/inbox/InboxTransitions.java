@@ -9,6 +9,7 @@ import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.o
 import static com.github.thxmasj.backend.core.Tuples.tuple;
 import static com.github.thxmasj.backend.transport.inbox.InboxIndex.Index;
 import static com.github.thxmasj.backend.transport.inbox.InboxIndex.ProcessReferenced;
+import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.AuthorizationIdClaimed;
 import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.MessageIdClaimed;
 import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.MessageIds;
 import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.RollbackMessageIdClaimed;
@@ -140,14 +141,18 @@ public final class InboxTransitions<M, R, F, T> {
         .output(Tuple2::t1).masked(request.maskReply());
   }
 
-  /// A received request is validated, and dispatched to the application if it is valid. A request with a message id
-  /// claims it first, so that a retry is recognised, while a request of an inbox request without a message id is not
-  /// deduplicated, and is dispatched as it is.
+  /// A received request is validated, and dispatched to the application if it is valid. A request authorized by a
+  /// credential which may be used once claims its id first, and is refused if it was claimed before. A request with a
+  /// message id then claims it, so that a retry is recognised, while a request of an inbox request without a message id
+  /// is not deduplicated, and is dispatched as it is.
   private TransitionModel<?, ?> receivedTransition() {
     var validated = rejected(
         onEvent(eventTypes.requestReceived()).to(Dispatched)
             .assemble(c -> Validator.validate(request.checks(), c.input()))
     );
+    // Only an authorizer can give a one-time id
+    if (request.checks().authorizer() != null)
+      validated = validated.when(Validation::isAuthorizedOnce).then(oneTimeIdClaimTransition(), v -> v);
     if (request.deduplicated())
       return validated.otherwise(dispatchChoiceTransition(), Validation::dispatch);
     return request.processes().size() == 1 ?
@@ -165,6 +170,22 @@ public final class InboxTransitions<M, R, F, T> {
         rejected.when(Validation::isRefused).then(rejectedAsUnauthorized(), Validation::refusal);
   }
 
+  /// Claims the one-time id of the credential the request is authorized by, and goes on with the request unless the id
+  /// was claimed before, e.g. by a replay of the request
+  private TransitionModel<Validation<M, T, F>, Void> oneTimeIdClaimTransition() {
+    // An id of the request, as its message id is, which it claims next if it has one
+    var claimed = onEvent(this.<Validation<M, T, F>>requestAuthorizedOnce()).to(Dispatched)
+        .assemble(c -> tuple(c.input(), c.entityId()))
+        .trigger(AuthorizationIdClaimed).with(d -> d.t1().oneTimeId()).on(MessageIds).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
+        .when(d -> d.t2().isIdExists()).then(rejectedAsReplayed(), d -> d.t1().t1().reused());
+    // On as a request without a one-time id
+    if (request.deduplicated())
+      return claimed.otherwise(dispatchChoiceTransition(), d -> d.t1().t1().dispatch());
+    return request.processes().size() == 1 ?
+        claimed.otherwise(dispatchTransition(0), d -> d.t1().t1().routedRequest()) :
+        claimed.otherwise(contentChoiceTransition(), d -> d.t1().t1().dispatch());
+  }
+
   private TransitionModel<String, R> rejectedAsInvalid() {
     return onEvent(eventTypes.requestRejectedAsInvalid()).to(Completed)
         .assemble(c -> replies.reply(Kind.Invalid, c.input(), null, c.correlationId(), c.timestamp()))
@@ -177,6 +198,20 @@ public final class InboxTransitions<M, R, F, T> {
         .assemble(c -> replies.refused(c.input(), c.correlationId(), c.timestamp()))
         .trigger(eventTypes.responseCreated()).with(d -> d).on(InboxRouting.Group).identifiedBy(entityIdFromSession())
         .output(Tuple2::t1).masked(request.maskReply());
+  }
+
+  /// A request whose one-time id was claimed before is a warning for monitoring, as a client doesn't use a credential
+  /// twice, and is answered with the refusal its authorizer gave
+  private TransitionModel<F, R> rejectedAsReplayed() {
+    return onEvent(eventTypes.requestRejectedAsReplayed()).to(Completed).severity(Severity.Warning)
+        .assemble(c -> replies.refused(c.input(), c.correlationId(), c.timestamp()))
+        .trigger(eventTypes.responseCreated()).with(d -> d).on(InboxRouting.Group).identifiedBy(entityIdFromSession())
+        .output(Tuple2::t1).masked(request.maskReply());
+  }
+
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  private <D> EventType<D, Void> requestAuthorizedOnce() {
+    return (EventType) eventTypes.requestAuthorizedOnce();
   }
 
   @SuppressWarnings({"unchecked", "rawtypes"})

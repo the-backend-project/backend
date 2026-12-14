@@ -50,7 +50,7 @@ public class AccessTokenVerifierTest {
   @Test
   public void whenTokenIsValidThenClaimsAreReturned() {
     assertThat(verifier.verify(token(key, c -> c)))
-        .contains(new AccessToken("https://wallet.example.com", "wallet", List.of("payments", "refunds")));
+        .contains(new AccessToken("https://wallet.example.com", "wallet", List.of("payments", "refunds"), null));
   }
 
   @Test
