@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 
 /// Validates messages that are plain strings, to show that the validation has nothing of a transport in it: a message is
 /// `order:<number>`, its body the number, its message id the number, and it is authorized for the subject `alice`
-public class ValidatorTest {
+public class InboxChecksTest {
 
   private static final EntitySelector NEW_ENTITY = null;
 
@@ -28,7 +28,7 @@ public class ValidatorTest {
 
   private static Checks<String, Integer, String> checks(boolean dedupe, boolean authorize, List<Route<String, Integer>> routes) {
     return new Checks<>(
-        ValidatorTest::parseBody,
+        InboxChecksTest::parseBody,
         dedupe ? (_, body) -> Validated.valid(String.valueOf(body)) : null,
         authorize ? (_, body) -> body < 0 ? Authorization.refused("negative") : Authorization.authorized("alice") : null,
         routes
@@ -39,8 +39,8 @@ public class ValidatorTest {
   public void routesToTheFirstProcessWhoseContentMatches() {
     var checks = checks(false, false, List.of(route(n -> n > 100), route(null)));
 
-    Validation<Dispatch<String, Integer, String>, String> big = Validator.validate(checks, "order:101");
-    Validation<Dispatch<String, Integer, String>, String> small = Validator.validate(checks, "order:7");
+    Validation<Dispatch<String, Integer, String>, String> big = InboxChecks.request(checks).validate("order:101");
+    Validation<Dispatch<String, Integer, String>, String> small = InboxChecks.request(checks).validate("order:7");
 
     assertThat(big.validValue().process()).isEqualTo(0);
     assertThat(big.validValue().routedRequest().body()).isEqualTo(101);
@@ -49,7 +49,7 @@ public class ValidatorTest {
 
   @Test
   public void invalidBodyIsInvalid() {
-    var validation = Validator.validate(checks(false, false, List.of(route(null))), "order:x");
+    var validation = InboxChecks.request(checks(false, false, List.of(route(null)))).validate("order:x");
 
     assertThat(validation.isInvalid()).isTrue();
     assertThat(validation.invalidReason()).startsWith("Invalid request body");
@@ -57,14 +57,14 @@ public class ValidatorTest {
 
   @Test
   public void noProcessForContentIsInvalid() {
-    var validation = Validator.validate(checks(false, false, List.of(route(n -> n > 100))), "order:1");
+    var validation = InboxChecks.request(checks(false, false, List.of(route(n -> n > 100)))).validate("order:1");
 
     assertThat(validation.invalidReason()).isEqualTo("No process for the content");
   }
 
   @Test
   public void messageIdIsClaimedForTheAuthorizedSubject() {
-    var validation = Validator.validate(checks(true, true, List.of(route(null))), "order:42");
+    var validation = InboxChecks.request(checks(true, true, List.of(route(null)))).validate("order:42");
 
     assertThat(validation.validValue().routedRequest().messageId()).isEqualTo(new MessageId("alice", "42"));
     assertThat(validation.validValue().routedRequest().authorizedSubject()).isEqualTo("alice");
@@ -72,7 +72,7 @@ public class ValidatorTest {
 
   @Test
   public void withoutAuthorizerTheClientOfTheMessageIdIsNotAuthorized() {
-    var validation = Validator.validate(checks(true, false, List.of(route(null))), "order:42");
+    var validation = InboxChecks.request(checks(true, false, List.of(route(null)))).validate("order:42");
 
     assertThat(validation.validValue().routedRequest().messageId()).isEqualTo(new MessageId("N/A", "42"));
     assertThat(validation.validValue().routedRequest().authorizedSubject()).isNull();
@@ -80,7 +80,7 @@ public class ValidatorTest {
 
   @Test
   public void refusedMessageIsRefusedWithTheRefusalOfTheAuthorizer() {
-    var validation = Validator.validate(checks(false, true, List.of(route(null))), "order:-1");
+    var validation = InboxChecks.request(checks(false, true, List.of(route(null)))).validate("order:-1");
 
     assertThat(validation.isRefused()).isTrue();
     assertThat(validation.refusal()).isEqualTo("negative");
@@ -88,9 +88,9 @@ public class ValidatorTest {
 
   @Test
   public void oneTimeIdOfTheAuthorizerIsToBeClaimed() {
-    var checks = new Checks<String, Integer, String>(ValidatorTest::parseBody, null, Authorizer.once((_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused")), List.of(route(null)));
+    var checks = new Checks<String, Integer, String>(InboxChecksTest::parseBody, null, Authorizer.once((_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused")), List.of(route(null)));
 
-    var validation = Validator.validate(checks, "order:42");
+    var validation = InboxChecks.request(checks).validate("order:42");
 
     assertThat(validation.validValue().oneTimeId()).isEqualTo(new OneTimeId<>("proof-1", "reused"));
     assertThat(validation.validValue().routedRequest().authorizedSubject()).isEqualTo("alice");
@@ -98,7 +98,7 @@ public class ValidatorTest {
 
   @Test
   public void withoutOneTimeIdNothingIsToBeClaimed() {
-    var validation = Validator.validate(checks(false, true, List.of(route(null))), "order:42");
+    var validation = InboxChecks.request(checks(false, true, List.of(route(null)))).validate("order:42");
 
     assertThat(validation.validValue().isAuthorizedOnce()).isFalse();
   }
@@ -106,9 +106,9 @@ public class ValidatorTest {
   /// A rollback claims its one-time id, as a request does
   @Test
   public void oneTimeIdOfTheAuthorizerOfARollbackIsToBeClaimed() {
-    var rollback = new Checks<String, Integer, String>(ValidatorTest::parseBody, (_, body) -> Validated.valid(String.valueOf(body)), Authorizer.once((_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused")), null);
+    var rollback = new Checks<String, Integer, String>(InboxChecksTest::parseBody, (_, body) -> Validated.valid(String.valueOf(body)), Authorizer.once((_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused")), null);
 
-    var validation = Validator.validateRollback(rollback, "order:42");
+    var validation = InboxChecks.rollback(rollback).validate("order:42");
 
     assertThat(validation.validValue().oneTimeId()).isEqualTo(new OneTimeId<>("proof-1", "reused"));
   }
@@ -117,11 +117,11 @@ public class ValidatorTest {
   /// a message authorized once by it fails rather than being let through unclaimed
   @Test
   public void oneTimeIdOfAnAuthorizerWhichMayNotGiveOneFails() {
-    var checks = new Checks<String, Integer, String>(ValidatorTest::parseBody, null, (_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused"), List.of(route(null)));
-    var rollback = new Checks<String, Integer, String>(ValidatorTest::parseBody, (_, body) -> Validated.valid(String.valueOf(body)), (_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused"), null);
+    var checks = new Checks<String, Integer, String>(InboxChecksTest::parseBody, null, (_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused"), List.of(route(null)));
+    var rollback = new Checks<String, Integer, String>(InboxChecksTest::parseBody, (_, body) -> Validated.valid(String.valueOf(body)), (_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused"), null);
 
-    assertThatThrownBy(() -> Validator.validate(checks, "order:42")).isInstanceOf(IllegalStateException.class);
-    assertThatThrownBy(() -> Validator.validateRollback(rollback, "order:42")).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> InboxChecks.request(checks).validate("order:42")).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> InboxChecks.rollback(rollback).validate("order:42")).isInstanceOf(IllegalStateException.class);
   }
 
   @Test
@@ -132,9 +132,9 @@ public class ValidatorTest {
 
   @Test
   public void rollbackIsValidatedWithoutRoutes() {
-    var rollback = new Checks<String, Integer, String>(ValidatorTest::parseBody, (_, body) -> Validated.valid(String.valueOf(body)), (_, _) -> Authorization.authorized("alice"), null);
+    var rollback = new Checks<String, Integer, String>(InboxChecksTest::parseBody, (_, body) -> Validated.valid(String.valueOf(body)), (_, _) -> Authorization.authorized("alice"), null);
 
-    var validation = Validator.validateRollback(rollback, "order:42");
+    var validation = InboxChecks.rollback(rollback).validate("order:42");
 
     assertThat(validation.validValue().routedRequest().body()).isNull();
     assertThat(validation.validValue().routedRequest().messageId()).isEqualTo(new MessageId("alice", "42"));
@@ -143,9 +143,9 @@ public class ValidatorTest {
 
   @Test
   public void checksOfTheWrongKindAreRejected() {
-    assertThatThrownBy(() -> Validator.validateRollback(checks(true, false, List.of(route(null))), "order:1"))
+    assertThatThrownBy(() -> InboxChecks.rollback(checks(true, false, List.of(route(null)))).validate("order:1"))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> Validator.validate(new Checks<>(ValidatorTest::parseBody, null, null, null), "order:1"))
+    assertThatThrownBy(() -> InboxChecks.request(new Checks<>(InboxChecksTest::parseBody, null, null, null)).validate("order:1"))
         .isInstanceOf(IllegalArgumentException.class);
   }
 }

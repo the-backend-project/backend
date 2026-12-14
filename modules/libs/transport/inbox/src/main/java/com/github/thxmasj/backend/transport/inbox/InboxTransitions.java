@@ -150,7 +150,7 @@ public final class InboxTransitions<M, R, F, T> {
   private TransitionModel<?, ?> receivedTransition() {
     var validated = rejected(
         onEvent(eventTypes.requestReceived()).to(Dispatched)
-            .assemble(c -> Validator.validate(request.checks(), c.input()))
+            .assemble(c -> InboxChecks.request(request.checks()).validate(c.input()))
     );
     // Only an authorizer which says it may gives a one-time id
     if (Authorizer.authorizesOnce(request.checks().authorizer()))
@@ -246,7 +246,7 @@ public final class InboxTransitions<M, R, F, T> {
   }
 
   private Validation<Dispatch<M, ?, F>, F> rollbackValidation(M rollback) {
-    return Validator.validateRollback(request.rollback().checks(), rollback);
+    return InboxChecks.rollback(request.rollback().checks()).validate(rollback);
   }
 
   /// A request whose one-time id was claimed before is a warning for monitoring, as a client doesn't use a credential

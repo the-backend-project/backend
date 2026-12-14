@@ -1,5 +1,7 @@
 package com.github.thxmasj.backend.transport.inbox;
 
+import java.util.function.Function;
+
 /// A received message, which is invalid, refused or valid
 ///
 /// @param invalidReason why the message is invalid, or null if it isn't
@@ -27,5 +29,18 @@ record Validation<V, F>(String invalidReason, F refusal, V validValue) {
 
   boolean isRefused() {
     return refusal != null;
+  }
+
+  /// The validation of the valid value by the next check, or this one if it isn't valid
+  ///
+  /// @param check validates the valid value further
+  @SuppressWarnings("unchecked")
+  <W> Validation<W, F> then(Function<V, Validation<W, F>> check) {
+    return isInvalid() || isRefused() ? (Validation<W, F>) this : check.apply(validValue);
+  }
+
+  /// The valid value as the function maps it, or this if it isn't valid
+  <W> Validation<W, F> map(Function<V, W> mapping) {
+    return then(v -> valid(mapping.apply(v)));
   }
 }
