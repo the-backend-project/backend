@@ -47,10 +47,10 @@ tab on the page.
 
 Besides the [initial setup](https://github.com/the-backend-project/agents#initial-setup) of `agents`, start the test
 databases on the host with `bin/start-mssql.sh` and `bin/start-postgres.sh`, with Docker or Podman. They run on the
-host, not in the sandbox, because SQL Server can't run in the sandbox on Apple silicon. A script run again asks before
-it replaces the database it started earlier. The Java kit forwards ports 11433 and 15432 in the sandbox to the same
-ports on the host's `127.0.0.1`, so nothing else on the host may listen on them there, such as the port forwarding of
-another container runtime.
+host, not in the sandbox, because the SQL Server container doesn't start with the sandbox's 16K memory pages. A script
+run again asks before it replaces the database it started earlier. The Java kit forwards ports 11433 and 15432 in the
+sandbox to the same ports on the host's `127.0.0.1`, so nothing else on the host may listen on them there, such as the
+port forwarding of another container runtime.
 
 ## Creating the sandbox
 
@@ -92,10 +92,11 @@ describes, the Java kit opens these:
 - The agent can change what the host runs from the checkout: the scripts in `bin`, the files in `test` that set up the
   test databases, and the settings in `.mvn`. Read an agent's changes before you run anything from its branch.
 - The test databases run on the host, and the kit allows their ports. A superuser could reach out of the database's
-  container, e.g. with `COPY ... TO PROGRAM` in PostgreSQL, or with streaming jobs in Azure SQL Edge, and the container
-  reaches every port of the host's `localhost` through the container runtime, past the sandbox's network policy. So the
-  tests log in as `testadmin` and `testlogin`, which may only create schemas and tables in the `work` database or use
-  them, and `bin/start-mssql.sh` and `bin/start-postgres.sh` give `sa` and `postgres` a random password, used to set up
-  the database and kept only in the container's configuration on the host. This holds only while the scripts in `bin`
-  and the files in `test` are as on `main`: changed, they could give the tests' logins more rights. The scripts show
-  such changes and ask before they start a database, but an agent could change that check too, so read the changes.
+  container, e.g. with `COPY ... TO PROGRAM` in PostgreSQL, or with an external data source in SQL Server, and the
+  container reaches every port of the host's `localhost` through the container runtime, past the sandbox's network
+  policy. So the tests log in as `testadmin` and `testlogin`, which may only create schemas and tables in the `work`
+  database or use them, and `bin/start-mssql.sh` and `bin/start-postgres.sh` give `sa` and `postgres` a random password,
+  used to set up the database and kept only in the container's configuration on the host. This holds only while the
+  scripts in `bin` and the files in `test` are as on `main`: changed, they could give the tests' logins more rights. The
+  scripts show such changes and ask before they start a database, but an agent could change that check too, so read the
+  changes.

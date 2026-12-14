@@ -51,7 +51,8 @@ jobs:
         with:
           path: ~/.m2/repository
           key: ${{ steps.maven.outputs.cache-key }}
-      # The container is removed when it stops, so its log is shown while it runs
+      # The log of the database, e.g. of a failure of the tests that use it. It is shown while the container runs, as
+      # PostgreSQL's is removed when it stops.
       - name: Show the database's log
         if: failure()
         run: docker logs $CONTAINER
@@ -92,6 +93,9 @@ jobs:
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.hello-world == 'true'
     runs-on: ubuntu-latest
+    # Fails a hanging run, e.g. a database that is never set up, rather than waiting for GitHub's limit of 6 hours. The
+    # native images take 5 to 6½ minutes to build.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -136,6 +140,9 @@ jobs:
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.identity-provider == 'true'
     runs-on: ubuntu-latest
+    # Fails a hanging run, e.g. a database that is never set up, rather than waiting for GitHub's limit of 6 hours. The
+    # native images take 5 to 6½ minutes to build.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
