@@ -60,10 +60,10 @@ record AccessTokenAuthorizer<T>(
       return refused(401, scheme, "invalid_token", scheme + " token is invalid or expired", null);
     DPoPProofs.Proof proof = null;
     if (scheme == Scheme.Bearer && claims.get().isBound())
-      return refused(401, scheme, "invalid_token", "The access token is bound to a key, and must be sent with DPoP", null);
+      return wrongScheme(Scheme.DPoP, "The access token is bound to a key", "must be sent with DPoP");
     if (scheme == Scheme.DPoP) {
       if (!claims.get().isBound())
-        return refused(401, scheme, "invalid_token", "The access token is not bound to a key, and must be sent as a bearer token", null);
+        return wrongScheme(Scheme.Bearer, "The access token is not bound to a key", "must be sent as a bearer token");
       List<String> proofHeaders = request.headerValues("DPoP");
       if (proofHeaders.size() > 1)
         return refused(401, scheme, "invalid_dpop_proof", "Several DPoP headers", null);
@@ -89,6 +89,22 @@ record AccessTokenAuthorizer<T>(
         "DPoP " + proof.id(),
         new Refused(401, challenge(Scheme.DPoP, "invalid_dpop_proof", reused, null), reused)
     );
+  }
+
+  /// A valid token sent with the scheme it isn't for, refused as invalid with that scheme. If the token's own scheme is
+  /// accepted, the client is told to send it so, with the challenge of that scheme too, e.g. with the algorithms of the
+  /// proofs.
+  ///
+  /// @param tokenScheme the scheme the token is for
+  /// @param why         why the token is refused with the scheme it was sent with
+  /// @param instead     how to send it instead, if its own scheme is accepted
+  private Authorization<Refused> wrongScheme(Scheme tokenScheme, String why, String instead) {
+    Scheme sent = tokenScheme == Scheme.DPoP ? Scheme.Bearer : Scheme.DPoP;
+    if (!schemes.contains(tokenScheme))
+      return refused(401, sent, "invalid_token", why, null);
+    String description = why + ", and " + instead;
+    String challenges = challenge(sent, realm, "invalid_token", description, null) + ", " + challenge(tokenScheme, realm, null, null, null);
+    return Authorization.refused(new Refused(401, challenges, description));
   }
 
   private Authorization<Refused> refused(int statusCode, Scheme scheme, String error, String description, String scope) {

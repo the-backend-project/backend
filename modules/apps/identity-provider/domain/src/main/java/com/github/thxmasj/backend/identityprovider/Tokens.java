@@ -203,7 +203,7 @@ public interface Tokens {
       DataType.none()
   );
   /// The client redeeming a code has made a DPoP proof for it, as for a token request. Never stored.
-  EventType<Tuple2<Tuple3<CodeRequest, UUID, ZonedDateTime>, Granted>, Void> CodeRedemptionProven = EventType.of(
+  EventType<Tuple3<CodeRequest, UUID, ZonedDateTime>, Void> CodeRedemptionProven = EventType.of(
       "Code redemption proven",
       UUID.fromString("4b8f2d6a-e173-4c95-a2d8-7f0c3e9b1a54"),
       DataType.unknown(),
@@ -273,10 +273,12 @@ public interface Tokens {
                     refuse(),
                     d -> proofRequired(d.t1().t1().clientId(), d.t1().t1().assertion())
                 )
+                // The credentials are claimed before the request is checked any further, the assertion first
                 .when(d -> d.t1().t1().assertion() != null).then(
-                    claimAssertion(TokenRequestAsserted, States.Issued, d -> d.t1().t1().clientId(), d -> d.t1().t1().assertion(), clientCredentials(lifetime)),
+                    claimAssertion(TokenRequestAsserted, States.Issued, d -> d.t1().t1().clientId(), d -> d.t1().t1().assertion(), d -> d.t1().t1().proof(), tokenRequestProven(lifetime), clientCredentials(lifetime)),
                     d -> tuple(d.t1(), registration(d.t2()))
                 )
+                .when(d -> d.t1().t1().proof() != null).then(tokenRequestProven(lifetime), d -> tuple(d.t1(), registration(d.t2())))
                 .otherwise(clientCredentials(lifetime), d -> tuple(d.t1(), registration(d.t2()))),
             onEvent(CodeRedemptionRequested).to(States.UserTokensIssued)
                 .assemble(c -> tuple(c.input(), c.log().entityId(), c.timestamp()))
@@ -294,10 +296,12 @@ public interface Tokens {
                 )
                 // The client is authenticated before the code is redeemed, so a client can't use up the codes
                 // of others without its secret or private key
+                // and so are its credentials, the assertion first, so that a credential used again doesn't use up the code
                 .when(d -> d.t1().t1().assertion() != null).then(
-                    claimAssertion(CodeRedemptionAsserted, States.UserTokensIssued, d -> d.t1().clientId(), d -> d.t1().assertion(), redeem(lifetime)),
+                    claimAssertion(CodeRedemptionAsserted, States.UserTokensIssued, d -> d.t1().clientId(), d -> d.t1().assertion(), d -> d.t1().proof(), codeRedemptionProven(lifetime), redeem(lifetime)),
                     Tuple3::t1
                 )
+                .when(d -> d.t1().t1().proof() != null).then(codeRedemptionProven(lifetime), Tuple3::t1)
                 .otherwise(redeem(lifetime), Tuple3::t1)
         ),
         // The token of a client is not one of a user, which the UserInfo endpoint refuses
@@ -324,11 +328,18 @@ public interface Tokens {
             refuse(),
             d -> new Refusal(d.t1().t1().clientId(), "invalid_scope", "The requested scope exceeds the scope of the client", null, d.t1().t1().assertion() != null)
         )
-        .when(d -> d.t1().t1().proof() != null).then(
-            claimProof(TokenRequestProven, States.Issued, d -> d.t1().t1().clientId(), d -> d.t1().t1().proof(), d -> d.t1().t1().assertion() != null, tokenIssued(), d -> issue(d.t1(), d.t2(), lifetime)),
-            d -> d
-        )
         .otherwise(tokenIssued(), d -> issue(d.t1(), d.t2(), lifetime));
+  }
+
+  /// Claims the DPoP proof of a token request, before its scope is checked
+  private static TransitionModel<Tuple2<Tuple3<Request, UUID, ZonedDateTime>, Registration>, Void> tokenRequestProven(Duration lifetime) {
+    return claimProof(TokenRequestProven, States.Issued, d -> d.t1().t1().clientId(), d -> d.t1().t1().proof(), d -> d.t1().t1().assertion() != null, clientCredentials(lifetime));
+  }
+
+  /// Claims the DPoP proof of a code redemption, before the code is redeemed, so that a proof used again doesn't use up
+  /// the code
+  private static TransitionModel<Tuple3<CodeRequest, UUID, ZonedDateTime>, Void> codeRedemptionProven(Duration lifetime) {
+    return claimProof(CodeRedemptionProven, States.UserTokensIssued, d -> d.t1().clientId(), d -> d.t1().proof(), d -> d.t1().assertion() != null, redeem(lifetime));
   }
 
   private static TransitionModel<IssuedToken, IssuedToken> tokenIssued() {
@@ -342,15 +353,14 @@ public interface Tokens {
   /// before. A proof used before is a [#DPoPProofReused], answered as any other invalid proof.
   ///
   /// @param eventType the event of the request whose client made the proof, which is never stored
-  /// @param next      the transition issuing the tokens, with its input of the request
-  private static <R, N> TransitionModel<R, Void> claimProof(
+  /// @param next      the transition going on with the request
+  private static <R> TransitionModel<R, Void> claimProof(
       EventType<R, Void> eventType,
       State state,
       Function<R, String> clientId,
       Function<R, DPoPProof> proof,
       Function<R, Boolean> asserted,
-      TransitionModel<N, ?> next,
-      Function<R, N> nextInput
+      TransitionModel<R, ?> next
   ) {
     // An id of the token request, as its client assertion is, which it may have claimed before
     return onEvent(eventType).to(state)
@@ -360,7 +370,7 @@ public interface Tokens {
             refuse(DPoPProofReused),
             d -> invalidProof(clientId.apply(d.t1().t1()), asserted.apply(d.t1().t1()), "The DPoP proof was used before")
         )
-        .otherwise(next, d -> nextInput.apply(d.t1().t1()));
+        .otherwise(next, d -> d.t1().t1());
   }
 
   /// A token request with an invalid DPoP proof, which the client is told nothing about but that the proof is invalid.
@@ -382,12 +392,16 @@ public interface Tokens {
   /// authentication.
   ///
   /// @param eventType     the event of the request whose client signed its assertion, which is never stored
+  /// @param proof         the DPoP proof of the request, or null if it has none
+  /// @param proven        the transition claiming the DPoP proof of the request, if it has one
   /// @param authenticated the transition of the authenticated request
   private static <R> TransitionModel<R, Void> claimAssertion(
       EventType<R, Void> eventType,
       State state,
       Function<R, String> clientId,
       Function<R, ClientAssertion> assertion,
+      Function<R, DPoPProof> proof,
+      TransitionModel<R, ?> proven,
       TransitionModel<R, ?> authenticated
   ) {
     return onEvent(eventType).to(state)
@@ -397,6 +411,7 @@ public interface Tokens {
             refuse(ClientAssertionReused),
             d -> invalidClient(clientId.apply(d.t1().t1()), assertion.apply(d.t1().t1()), "The client assertion was used before")
         )
+        .when(d -> proof.apply(d.t1().t1()) != null).then(proven, d -> d.t1().t1())
         .otherwise(authenticated, d -> d.t1().t1());
   }
 
@@ -457,10 +472,6 @@ public interface Tokens {
         .when(d -> d.t1().t3().toEpochSecond() > granted(d.t2()).authentication().issuedAt() + Authorizations.CodeLifetime.toSeconds()).then(
             refuse(),
             d -> invalidGrant(d.t1().t1(), "The authorization code has expired")
-        )
-        .when(d -> d.t1().t1().proof() != null).then(
-            claimProof(CodeRedemptionProven, States.UserTokensIssued, d -> d.t1().t1().clientId(), d -> d.t1().t1().proof(), d -> d.t1().t1().assertion() != null, userTokensIssued(), d -> userTokens(d.t1(), d.t2(), lifetime)),
-            d -> tuple(d.t1(), granted(d.t2()))
         )
         .otherwise(userTokensIssued(), d -> userTokens(d.t1(), granted(d.t2()), lifetime));
   }

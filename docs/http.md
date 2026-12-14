@@ -186,8 +186,8 @@ with the claims `sub` and `client_id`. A refused request is answered as
 challenge `Bearer` without a bearer token, 401 and the error `invalid_token` with a token that is invalid or expired,
 403 and the error `insufficient_scope` with a token lacking a scope, and 400 and the error `invalid_request` with
 several `Authorization` headers, as a proxy in front may have checked another one than the first. An authorizer
-returns an `Authorization<Refused>`, either authorized with the subject, as `Authorization.authorized(subject)`, or refused
-with a `Refused` giving the status code, challenge and reason of the response; `Authorization.refused(reason)` refuses with 400.
+returns an `Authorization<Refused>`, either authorized with the subject, as `Authorizations.authorized(subject)`, or refused
+with a `Refused` giving the status code, challenge and reason of the response; `Authorizations.refused(reason)` refuses with 400.
 A token bound to a key by [DPoP](#dpop-bound-access-tokens) is refused as invalid, as it is only accepted with a proof.
 
 `HttpInbox.bearerToken(verify, realm, subject, scopes...)` does the same with a function verifying the token, e.g. with
@@ -236,7 +236,8 @@ token, 401 and the error `invalid_token` with a token which is invalid, expired 
 `insufficient_scope` with a token lacking a scope, and 400 and the error `invalid_request` with several `Authorization`
 headers. Several `DPoP` headers make the proof invalid. The request reusing a proof is
 rejected as `Request rejected as replayed`, of severity `Warning`. `accessToken` refuses a request without a token with
-the challenges of both schemes, a bound token sent as a bearer token, and a token which isn't bound sent with DPoP.
+the challenges of both schemes, and a bound token sent as a bearer token, or a token which isn't bound sent with
+DPoP, with the challenge of the scheme it was sent with and that of the scheme to send it with.
 
 `dpopToken(verify, proofs, realm, subject, scopes...)` and `accessToken(verify, proofs, realm, subject, scopes...)`
 verify the token by a function, as `bearerToken(verify, realm, subject, scopes...)` does, and

@@ -58,6 +58,7 @@ import com.nimbusds.oauth2.sdk.pkce.CodeChallengeMethod;
 import com.nimbusds.oauth2.sdk.pkce.CodeVerifier;
 import com.nimbusds.openid.connect.sdk.AuthenticationRequest;
 import com.nimbusds.openid.connect.sdk.Nonce;
+import com.nimbusds.oauth2.sdk.TokenResponse;
 import com.nimbusds.openid.connect.sdk.OIDCTokenResponse;
 import com.nimbusds.openid.connect.sdk.OIDCTokenResponseParser;
 import com.nimbusds.openid.connect.sdk.UserInfoRequest;
@@ -1261,7 +1262,43 @@ public class IdentityProviderTest {
     // Bound to the key, the token is refused as a bearer token
     var asBearer = userInfo(accessToken);
     assertThat(asBearer.statusCode()).isEqualTo(401);
-    assertThat(asBearer.headers().firstValue("WWW-Authenticate")).hasValueSatisfying(v -> assertThat(v).contains("error=\"invalid_token\""));
+    assertThat(asBearer.headers().firstValue("WWW-Authenticate")).hasValueSatisfying(v -> assertThat(v)
+        .contains("error=\"invalid_token\"")
+        .endsWith(", DPoP realm=\"" + issuer + "\", algs=\"RS256 PS256 ES256\""));
+  }
+
+  /// A code redemption with a proof used before is refused before the code is redeemed, so the code can be redeemed
+  /// with a new proof
+  @Test
+  public void whenCodeRedemptionHasAProofUsedBeforeThenTheCodeIsNotUsedUp() throws Exception {
+    var clientId = new ClientID("dpop-replaying-webapp");
+    var secret = new Secret(registerWebApp(clientId.getValue()));
+    upstream.signInAs(new UpstreamStub.User("upstream-ada", "ada@example.com", "Ada Lovelace"));
+    var provider = OIDCProviderMetadata.resolve(new Issuer(issuer));
+    var proofs = new DefaultDPoPProofFactory(dpopKey, JWSAlgorithm.ES256);
+    var proof = proofs.createDPoPJWT("POST", provider.getTokenEndpointURI());
+    var first = redeemWithProof(provider, clientId, secret, signIn(clientId.getValue(), "openid", null), proof);
+    assertThat(first.indicatesSuccess()).as(() -> first.toErrorResponse().getErrorObject().toString()).isTrue();
+    userCredentials.add(first.toSuccessResponse().getTokens().getAccessToken().getValue());
+    String code = signIn(clientId.getValue(), "openid", null);
+
+    var replayed = redeemWithProof(provider, clientId, secret, code, proof);
+
+    assertThat(replayed.indicatesSuccess()).isFalse();
+    assertThat(replayed.toErrorResponse().getErrorObject().getCode()).isEqualTo("invalid_dpop_proof");
+    var retried = redeemWithProof(provider, clientId, secret, code, proofs.createDPoPJWT("POST", provider.getTokenEndpointURI()));
+    assertThat(retried.indicatesSuccess()).as(() -> retried.toErrorResponse().getErrorObject().toString()).isTrue();
+    userCredentials.add(retried.toSuccessResponse().getTokens().getAccessToken().getValue());
+  }
+
+  private TokenResponse redeemWithProof(OIDCProviderMetadata provider, ClientID clientId, Secret secret, String code, SignedJWT proof) throws Exception {
+    var request = new TokenRequest.Builder(
+        provider.getTokenEndpointURI(),
+        new ClientSecretBasic(clientId, secret),
+        new AuthorizationCodeGrant(new com.nimbusds.oauth2.sdk.AuthorizationCode(code), appRedirectUri)
+    ).build().toHTTPRequest();
+    request.setDPoP(proof);
+    return OIDCTokenResponseParser.parse(request.send());
   }
 
   /// A bearer token sent with DPoP is refused, as it isn't bound to the key of the proof

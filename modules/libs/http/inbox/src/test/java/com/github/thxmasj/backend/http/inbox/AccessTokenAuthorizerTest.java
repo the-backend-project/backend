@@ -79,23 +79,36 @@ public class AccessTokenAuthorizerTest {
         .isEqualTo(new Refused(401, "DPoP " + algs, "Authorization header missing"));
   }
 
-  /// A token bound to a key is refused as a bearer token, so a stolen one can't be used without the key
+  /// A token bound to a key is refused as a bearer token, so a stolen one can't be used without the key. Where DPoP
+  /// is accepted too, the client is told to use it, with its challenge.
   @Test
   public void boundTokenIsRefusedAsBearerToken() {
-    assertThat(bearer.apply(request(Headers.of("Authorization", "Bearer " + token(thumbprint(clientKey)))), null).refusal())
+    var headers = Headers.of("Authorization", "Bearer " + token(thumbprint(clientKey)));
+    assertThat(bearer.apply(request(headers), null).refusal())
         .isEqualTo(new Refused(
             401,
-            "Bearer error=\"invalid_token\", error_description=\"The access token is bound to a key, and must be sent with DPoP\"",
+            "Bearer error=\"invalid_token\", error_description=\"The access token is bound to a key\"",
+            "The access token is bound to a key"
+        ));
+    assertThat(either.apply(request(headers), null).refusal())
+        .isEqualTo(new Refused(
+            401,
+            "Bearer error=\"invalid_token\", error_description=\"The access token is bound to a key, and must be sent with DPoP\", DPoP " + algs,
             "The access token is bound to a key, and must be sent with DPoP"
         ));
   }
 
+  /// A token not bound to a key is refused with DPoP. Where bearer tokens are accepted too, the client is told to send
+  /// it as one, with the challenge of bearer tokens.
   @Test
   public void unboundTokenIsRefusedWithDPoP() {
     String token = bearerToken();
     var headers = Headers.of("Authorization", "DPoP " + token, "DPoP", proof(clientKey, claims("POST", url, now).claim("ath", ath(token))));
     assertThat(dpop.apply(request(headers), null).refusal().challenge()).isEqualTo(
-        "DPoP " + algs + ", error=\"invalid_token\", error_description=\"The access token is not bound to a key, and must be sent as a bearer token\""
+        "DPoP " + algs + ", error=\"invalid_token\", error_description=\"The access token is not bound to a key\""
+    );
+    assertThat(either.apply(request(headers), null).refusal().challenge()).isEqualTo(
+        "DPoP " + algs + ", error=\"invalid_token\", error_description=\"The access token is not bound to a key, and must be sent as a bearer token\", Bearer"
     );
   }
 

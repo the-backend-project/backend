@@ -332,7 +332,8 @@ the base URL of its `htu`, so its `htu` is the issuer with `/token`. A client re
 `"dpop_bound_access_tokens": true` must send a proof with every token request.
 
 A proof is used once: the token request claims the thumbprint of its key and its `jti` as an id event of
-`CredentialIds`, once the client is found to be allowed the grant, as client assertions are. A token request with a
+`CredentialIds`, once the client is found to be allowed the grant, as client assertions are, and before the scope or
+the code is checked, so that a request with a proof used before doesn't use up its code. A token request with a
 proof which is invalid, of a client which must send one but didn't, or with several `DPoP` headers, is refused as a
 `Token refused` with 400 `invalid_dpop_proof` and the description `The DPoP proof is invalid`, or `The client must send
 a DPoP proof`. The event log has the reason, e.g. that the proof has expired, which the client isn't told. A proof used
@@ -493,7 +494,8 @@ several `Authorization` headers, or whose body isn't a form, is answered at once
 401 `invalid_client`, 400 `invalid_client` for a client assertion of no client, or 400 `invalid_request`, and not
 stored. A request with Basic credentials or a client assertion which is refused, e.g. for a wrong secret, an assertion
 signed with another key, a grant type it may not use or a secret in its form too, is stored as a token request refused
-with `Token refused`, or with `Client assertion reused` for an assertion used before, without its credentials, as is one
+with `Token refused`, with `Client assertion reused` for an assertion used before, or with `DPoP proof reused` for
+a DPoP proof used before, without its credentials, as is one
 with an access token which its authorizer refuses.
 
 ### Imported clients
