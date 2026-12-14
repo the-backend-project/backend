@@ -61,9 +61,15 @@ features or APIs of later releases. A newer JDK is fine for building, as the com
 version](docs/getting-started.md#java-version) for why.
 
 The tests need a database. They run on SQL Server by default, which can be started with `bin/start-mssql.sh`. Its image
-is only built for amd64: on arm64, such as a Mac with Apple silicon, it runs emulated, which needs Rosetta, e.g. in
-Docker Desktop or a Podman machine, as SQL Server doesn't run under QEMU. To run
-them on PostgreSQL, start it with `bin/start-postgres.sh` and run the build with
+is only built for amd64: on arm64, such as a Mac with Apple silicon, it runs emulated, which needs Rosetta, as SQL
+Server doesn't run under QEMU. Under QEMU the server exits at once, and the log `bin/start-mssql.sh` shows ends with
+"This container is running as user mssql". Docker Desktop and Podman machines can emulate with Rosetta too. In Rancher
+Desktop, choose VZ under Preferences → Virtual Machine → Emulation and tick "Enable Rosetta support", which restarts
+its virtual machine; `rdctl list-settings` then shows `"type": "vz"` and `"useRosetta": true`. A container shows
+which one emulates it: `docker run --rm --platform=linux/amd64 alpine grep -m1 "model name" /proc/cpuinfo` prints
+`VirtualApple` under Rosetta.
+
+To run the tests on PostgreSQL, start it with `bin/start-postgres.sh` and run the build with
 `-Ddatabase=pgsql-jdbc -pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams'`, or with
 `-Ddatabase=pgsql-r2dbc` or `-Ddatabase=pgsql-vertx` for its reactive drivers. The hello world demo runs on SQL Server
 only, and its backoffice and the doc-diagrams module depend on it, so all three are left out. The tests of the core module that
