@@ -132,14 +132,21 @@ repeats an earlier one.
 
 An authorizer may authorize a request by a credential which may be used once, e.g. a
 [DPoP proof](http.md#dpop-bound-access-tokens), with `Authorization.authorizedOnce(subject, oneTimeId, reused)`: the
-subject, the id of the credential, and the refusal of a request using it again. A valid request so authorized claims the
-id as `Authorization id claimed`, on the `MessageIds` entity of the request, before its message id. A request whose
-credential an earlier request has claimed is answered with the refusal, as `Request rejected as replayed` of severity
-`Warning`, without being dispatched. The ids share `MessageIds` with the message ids, of other types of events,
-so an id is claimed once among all the inbox requests. A retry of a deduplicated request comes with a new credential,
-which it claims, and then gets the response of the first request, as the masked headers of a request, which carry the
-credentials, aren't compared. Only requests claim the ids, so a rollback authorized so is rejected as invalid, as it
-could otherwise be replayed.
+subject, the id of the credential, and the refusal of a request using it again. Such an authorizer is an `Authorizer`
+which says so, as `HttpInbox.dpopToken` and `HttpInbox.accessToken` are, or a function made one with
+`Authorizer.once(authorizer)`. Only the inbox requests of such authorizers have the transitions which claim the ids,
+and a request authorized once by another authorizer fails, rather than being let through with its id unclaimed.
+
+A valid request so authorized claims the id as `Authorization id claimed`, on the `MessageIds` entity of the request,
+before its message id. A request whose credential an earlier request has claimed is answered with the refusal, as
+`Request rejected as replayed` of severity `Warning`, without being dispatched. The ids share `MessageIds` with the
+message ids, of other types of events, so an id is claimed once among all the inbox requests. A retry of a
+deduplicated request comes with a new credential, which it claims, and then gets the response of the first request, as
+the masked headers of a request, which carry the credentials, aren't compared.
+
+A rollback authorized so claims its id the same way, on the `MessageIds` entity of the request it rolls back, before
+it is handled, so a rollback replayed with its credential, or with that of the request, is refused, and the request
+stays as it was. A retry of a rollback with a new credential gets the response of the first rollback.
 
 ## Content routing
 

@@ -4,6 +4,7 @@ import com.github.thxmasj.backend.core.Validated;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.inbox.PresentedToken.Scheme;
 import com.github.thxmasj.backend.transport.inbox.Authorization;
+import com.github.thxmasj.backend.transport.inbox.Authorizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -32,7 +33,14 @@ record AccessTokenAuthorizer<T>(
     String realm,
     BiFunction<String, AccessTokenVerifier.AccessToken, Optional<String>> subject,
     List<String> requiredScopes
-) implements BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> {
+) implements Authorizer<HttpRequest<byte[]>, T, Refused> {
+
+  /// A token bound by DPoP is authorized once, for the `jti` of its proof
+  @Override
+  public boolean authorizesOnce() {
+    return schemes.contains(Scheme.DPoP);
+  }
+
 
   AccessTokenAuthorizer {
     if (schemes.contains(Scheme.DPoP) && proofs == null)

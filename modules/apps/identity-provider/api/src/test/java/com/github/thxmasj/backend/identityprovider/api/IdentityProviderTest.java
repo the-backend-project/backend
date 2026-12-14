@@ -1301,6 +1301,32 @@ public class IdentityProviderTest {
     return OIDCTokenResponseParser.parse(request.send());
   }
 
+  /// The token of a client is refused at the UserInfo endpoint, with the challenge of the scheme of the token: DPoP for
+  /// a token bound to a key, and Bearer for one which isn't
+  @Test
+  public void whenTokenOfAClientIsSentToUserInfoThenItIsRefusedWithTheChallengeOfItsScheme() throws Exception {
+    String secret = register("dpop-service", "openid");
+    String bound = json(dpopToken("dpop-service", secret, "grant_type=client_credentials", tokenProof(dpopKey))).get("access_token").asString();
+    String bearer = json(token("dpop-service", secret, "grant_type=client_credentials")).get("access_token").asString();
+
+    var response = send(HttpRequest.newBuilder(uri("/userinfo"))
+        .header("Authorization", "DPoP " + bound)
+        .header("DPoP", new DefaultDPoPProofFactory(dpopKey, JWSAlgorithm.ES256)
+            .createDPoPJWT("GET", uri("/userinfo"), new com.nimbusds.oauth2.sdk.token.DPoPAccessToken(bound)).serialize())
+        .GET()
+        .build());
+
+    assertThat(response.statusCode()).isEqualTo(401);
+    assertThat(response.headers().firstValue("WWW-Authenticate")).hasValue(
+        "DPoP realm=\"" + issuer + "\", algs=\"RS256 PS256 ES256\", error=\"invalid_token\", error_description=\"The access token is not one of a user\""
+    );
+    var asBearer = userInfo(bearer);
+    assertThat(asBearer.statusCode()).isEqualTo(401);
+    assertThat(asBearer.headers().firstValue("WWW-Authenticate")).hasValueSatisfying(v -> assertThat(v)
+        .startsWith("Bearer")
+        .contains("error_description=\"The access token is not one of a user\""));
+  }
+
   /// A bearer token sent with DPoP is refused, as it isn't bound to the key of the proof
   @Test
   public void whenBearerTokenIsSentWithDPoPThenRefused() throws Exception {

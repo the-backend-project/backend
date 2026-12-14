@@ -88,7 +88,7 @@ public class ValidatorTest {
 
   @Test
   public void oneTimeIdOfTheAuthorizerIsToBeClaimed() {
-    var checks = new Checks<String, Integer, String>(ValidatorTest::parseBody, null, (_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused"), List.of(route(null)));
+    var checks = new Checks<String, Integer, String>(ValidatorTest::parseBody, null, Authorizer.once((_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused")), List.of(route(null)));
 
     var validation = Validator.validate(checks, "order:42");
 
@@ -105,14 +105,27 @@ public class ValidatorTest {
     assertThat(validation.isAuthorizedOnce()).isFalse();
   }
 
-  /// Only requests claim one-time ids, so a rollback with one could be replayed
+  /// A rollback claims its one-time id, as a request does
   @Test
-  public void rollbackAuthorizedOnceIsInvalid() {
-    var rollback = new Checks<String, Integer, String>(ValidatorTest::parseBody, (_, body) -> Validated.valid(String.valueOf(body)), (_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused"), null);
+  public void oneTimeIdOfTheAuthorizerOfARollbackIsToBeClaimed() {
+    var rollback = new Checks<String, Integer, String>(ValidatorTest::parseBody, (_, body) -> Validated.valid(String.valueOf(body)), Authorizer.once((_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused")), null);
 
     var validation = Validator.validateRollback(rollback, "order:42");
 
-    assertThat(validation.isInvalid()).isTrue();
+    assertThat(validation.isAuthorizedOnce()).isTrue();
+    assertThat(validation.oneTimeId()).isEqualTo("proof-1");
+    assertThat(validation.reused()).isEqualTo("reused");
+  }
+
+  /// An inbox request whose authorizer doesn't say it may authorize once has no transition to claim a one-time id, so
+  /// a message authorized once by it fails rather than being let through unclaimed
+  @Test
+  public void oneTimeIdOfAnAuthorizerWhichMayNotGiveOneFails() {
+    var checks = new Checks<String, Integer, String>(ValidatorTest::parseBody, null, (_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused"), List.of(route(null)));
+    var rollback = new Checks<String, Integer, String>(ValidatorTest::parseBody, (_, body) -> Validated.valid(String.valueOf(body)), (_, _) -> Authorization.authorizedOnce("alice", "proof-1", "reused"), null);
+
+    assertThatThrownBy(() -> Validator.validate(checks, "order:42")).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> Validator.validateRollback(rollback, "order:42")).isInstanceOf(IllegalStateException.class);
   }
 
   @Test

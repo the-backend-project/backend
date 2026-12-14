@@ -11,6 +11,7 @@ import com.github.thxmasj.backend.core.Validated;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.transport.inbox.Authorization;
+import com.github.thxmasj.backend.transport.inbox.Authorizer;
 import com.github.thxmasj.backend.transport.inbox.ReplyEventType;
 import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
 import com.github.thxmasj.backend.http.inbox.PresentedToken.Scheme;
@@ -162,14 +163,14 @@ public interface HttpInbox {
   /// with 401 if it has no DPoP token, e.g. a bearer token, with 401 and the error `invalid_token` if the token is
   /// invalid, expired or not bound to a key, with 401 and the error `invalid_dpop_proof` if the proof is missing,
   /// invalid or used before, and with 403 and the error `insufficient_scope` if the token lacks one of the scopes.
-  static <T> BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> dpopToken(AccessTokenVerifier verifier, DPoPProofs proofs, String... requiredScopes) {
+  static <T> Authorizer<HttpRequest<byte[]>, T, Refused> dpopToken(AccessTokenVerifier verifier, DPoPProofs proofs, String... requiredScopes) {
     return dpopToken(verifier::verify, proofs, null, (_, token) -> java.util.Optional.of(token.subject()), requiredScopes);
   }
 
   /// An authorizer for requests requiring an access token bound by DPoP, as
   /// [#dpopToken(AccessTokenVerifier, DPoPProofs, String...)], with the token verified by the function, the subject
   /// chosen by the function, and the realm, if not null, in the challenge
-  static <T> BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> dpopToken(
+  static <T> Authorizer<HttpRequest<byte[]>, T, Refused> dpopToken(
       Function<String, java.util.Optional<AccessTokenVerifier.AccessToken>> verify,
       DPoPProofs proofs,
       String realm,
@@ -183,14 +184,14 @@ public interface HttpInbox {
   /// [#bearerToken(AccessTokenVerifier, String...)], or a token bound by DPoP with its proof, as
   /// [#dpopToken(AccessTokenVerifier, DPoPProofs, String...)]. A token bound to a key must be sent with DPoP, and one
   /// which isn't as a bearer token. A request without a token is refused with the challenges of both schemes.
-  static <T> BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> accessToken(AccessTokenVerifier verifier, DPoPProofs proofs, String... requiredScopes) {
+  static <T> Authorizer<HttpRequest<byte[]>, T, Refused> accessToken(AccessTokenVerifier verifier, DPoPProofs proofs, String... requiredScopes) {
     return accessToken(verifier::verify, proofs, null, (_, token) -> java.util.Optional.of(token.subject()), requiredScopes);
   }
 
   /// An authorizer for requests with an access token of either kind, as
   /// [#accessToken(AccessTokenVerifier, DPoPProofs, String...)], with the token verified by the function, the subject
   /// chosen by the function, and the realm, if not null, in the challenges
-  static <T> BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> accessToken(
+  static <T> Authorizer<HttpRequest<byte[]>, T, Refused> accessToken(
       Function<String, java.util.Optional<AccessTokenVerifier.AccessToken>> verify,
       DPoPProofs proofs,
       String realm,

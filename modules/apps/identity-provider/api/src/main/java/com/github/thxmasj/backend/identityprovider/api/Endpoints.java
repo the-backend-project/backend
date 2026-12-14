@@ -532,17 +532,13 @@ final class Endpoints {
   }
 
   /// The UserInfo response, or the refusal of a token which is not one of a user, e.g. of the client credentials grant,
-  /// with the challenge of the scheme the token was sent with
+  /// with the challenge of the scheme of the token: DPoP for a token bound to a key, which is only accepted with DPoP
   HttpResponse<byte[]> userInfoResponse(TransitionContext<Reply> c) {
     HttpResponse<byte[]> response = Inbox.reply(c);
     if (response.statusCode() == 200)
       return new HttpResponse<>(200, "OK", noStore(response.headers()), response.body());
     String description = "The access token is not one of a user";
-    boolean dpop = c.log().oneIfExists(HttpInbox.RequestAccepted)
-        .flatMap(accepted -> PresentedToken.of(accepted.t1()))
-        .map(token -> token.scheme() == PresentedToken.Scheme.DPoP)
-        .orElse(false);
-    if (!dpop)
+    if (!"DPoP".equals(c.input().tokenType()))
       return bearerError(401, "invalid_token", description, null);
     return new HttpResponse<>(401, "Unauthorized", Headers.of("WWW-Authenticate", HttpInbox.dpopChallenge(realm(), "invalid_token", description)), null);
   }

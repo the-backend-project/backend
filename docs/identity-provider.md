@@ -323,13 +323,36 @@ DPoP: eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Li4ufX0...
 grant_type=client_credentials&scope=orders%3Aread
 ```
 
-The access token gets the thumbprint of the key, [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638), as its
-`cnf.jkt`, and the response the `token_type` `DPoP`. The client sends the token with a new proof each time, as
-`Authorization: DPoP <token>`, which the services verify with `HttpInbox.dpopToken` or `HttpInbox.accessToken` (see
-[DPoP-bound access tokens](http.md#dpop-bound-access-tokens)), as the registration and UserInfo endpoints do. Both
-take a token of either kind, but one bound to a key only with DPoP. The proof is verified as there, with the issuer as
-the base URL of its `htu`, so its `htu` is the issuer with `/token`. A client registered with
-`"dpop_bound_access_tokens": true` must send a proof with every token request.
+The response has the `token_type` `DPoP`, and the access token has the thumbprint of the key,
+[RFC 7638](https://www.rfc-editor.org/rfc/rfc7638), as its `cnf.jkt`, which binds it to the key:
+
+```json
+{"access_token": "eyJ...", "token_type": "DPoP", "expires_in": 300, "scope": "orders:read"}
+```
+
+```json
+{
+  "iss": "https://idp.example.com",
+  "sub": "orders",
+  "client_id": "orders",
+  "scope": "orders:read",
+  "jti": "01a2758b-c461-7258-be65-7c5401dd252a",
+  "iat": 1797235200,
+  "exp": 1797235500,
+  "cnf": {"jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"}
+}
+```
+
+The client then sends the token as `Authorization: DPoP <token>`, with a new proof for each request. A service verifies
+the token and the proof with `HttpInbox.dpopToken`, which takes only bound tokens, or `HttpInbox.accessToken`, which
+takes either kind (see [DPoP-bound access tokens](http.md#dpop-bound-access-tokens)). The registration and UserInfo
+endpoints take either kind, but a bound token only with a proof.
+
+The identity provider verifies the proof of a token request as a service verifies the proof of a request with a token,
+except that there is no token to check the `ath` of. Its base URL is the issuer, so the `htu` of the proof is the
+issuer with `/token`, e.g. `https://idp.example.com/token`, whatever URL the identity provider sees behind a proxy.
+
+A client registered with `"dpop_bound_access_tokens": true` must send a proof with every token request.
 
 A proof is used once: the token request claims the thumbprint of its key and its `jti` as an id event of
 `CredentialIds`, once the client is found to be allowed the grant, as client assertions are, and before the scope or

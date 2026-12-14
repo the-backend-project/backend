@@ -22,6 +22,7 @@ import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.Masking;
 import com.github.thxmasj.backend.http.inbox.Form;
+import com.github.thxmasj.backend.transport.inbox.Authorizer;
 import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
@@ -150,7 +151,7 @@ public interface Inbox {
     return HttpInboxRequest
         .matching(m -> m.method() == Method.POST && m.uri().getPath().equals("/clients"))
         .contentParser(endpoints::registration)
-        .authorizer(endpoints::registrationAuthorization)
+        .authorizer(Authorizer.once(endpoints::registrationAuthorization))
         .masking(Masking.responseBody())
         .process(Clients.RegistrationRequested, Clients.ClientRegistration, r -> r.body().registeredBy(r.authorizedSubject()), newEntity())
         .response(ReplyCreated, Endpoints::registered)
@@ -187,7 +188,7 @@ public interface Inbox {
     return HttpInboxRequest
         .matching(m -> m.method() == Method.GET && m.uri().getPath().equals("/userinfo"))
         .contentParser(Endpoints::tokenId)
-        .authorizer(endpoints::userInfoAuthorization)
+        .authorizer(Authorizer.once(endpoints::userInfoAuthorization))
         .process(Tokens.UserInfoRequested, tokenRequest, (_, tokenId) -> HttpInboxRequest.entityId(tokenId))
         .response(ReplyCreated, endpoints::userInfoResponse)
         .build("UserInfoHttpRequest", UUID.fromString("1d6e8f3a-9b2c-4c7d-a5e0-3f8b6d1c9e24"));

@@ -34,6 +34,7 @@ public record InboxEventTypes<M, R, F>(
     EventType<String, R> requestRejectedAsInvalid,
     EventType<F, R> requestRejectedAsUnauthorized,
     EventType<?, Void> requestAuthorizedOnce,
+    EventType<?, Void> rollbackRequestAuthorizedOnce,
     EventType<F, R> requestRejectedAsReplayed,
     EventType<R, R> responseCreated,
     EventType<String, Void> requestRejectedAsUnroutable,
@@ -152,6 +153,14 @@ public record InboxEventTypes<M, R, F>(
         EventType.of(
             "Request authorized once",
             UUID.fromString("b8f1d3a6-7c2e-4a59-b4d0-1e6a9c3f7b25"),
+            DataType.unknown(),
+            DataType.none()
+        ),
+        // A rollback authorized by a credential which may be used once, whose id is claimed before the rollback is
+        // handled, as for a request. It is never stored.
+        EventType.of(
+            "Rollback request authorized once",
+            UUID.fromString("7e3a9c51-2f84-4d6b-9a17-c5e0b8d4f236"),
             DataType.unknown(),
             DataType.none()
         ),

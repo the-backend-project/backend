@@ -14,11 +14,12 @@ import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 
 /// The transitions of an inbox request reject a message as unauthorized only if the request has an authorizer, which
-/// is the only way a message can be refused
+/// is the only way a message can be refused, and claim one-time ids only if the authorizer may give them
 public class InboxTransitionsTest {
 
   private static final InboxEventTypes<String, String, String> EVENT_TYPES =
@@ -55,24 +56,27 @@ public class InboxTransitionsTest {
   private static final InboxRequest ORDERS = new Request("Orders", UUID.randomUUID());
 
   private static Checks<String, String, String> checks(boolean authorize, List<Route<String, String>> routes) {
-    return new Checks<>(
-        Validated::valid,
-        (_, body) -> Validated.valid(body),
-        authorize ? (_, _) -> Authorization.authorized("alice") : null,
-        routes
-    );
+    return checks(authorize ? (_, _) -> Authorization.authorized("alice") : null, routes);
+  }
+
+  private static Checks<String, String, String> checks(BiFunction<String, String, Authorization<String>> authorizer, List<Route<String, String>> routes) {
+    return new Checks<>(Validated::valid, (_, body) -> Validated.valid(body), authorizer, routes);
   }
 
   private static Map<State, List<TransitionModel<?, ?>>> transitions(boolean authorize) {
+    return transitions(authorize ? (_, _) -> Authorization.authorized("alice") : null);
+  }
+
+  private static Map<State, List<TransitionModel<?, ?>>> transitions(BiFunction<String, String, Authorization<String>> authorizer) {
     return InboxTransitions.of(
         new RequestDefinition<>(
             ORDERS,
             m -> m.startsWith("order:"),
-            checks(authorize, List.of(new Route<>(null, (_, _) -> Validated.<EntitySelector>valid(null)))),
+            checks(authorizer, List.of(new Route<>(null, (_, _) -> Validated.<EntitySelector>valid(null)))),
             List.of(new InboxProcess<>(null, ORDER_PLACED, ORDERS, RoutedRequest::body)),
             UnaryOperator.identity(),
             List.of(),
-            new InboxRollback<>(m -> m.startsWith("undo:"), checks(authorize, null), UnaryOperator.identity()),
+            new InboxRollback<>(m -> m.startsWith("undo:"), checks(authorizer, null), UnaryOperator.identity()),
             UnaryOperator.identity(),
             UnaryOperator.identity(),
             _ -> false
@@ -105,5 +109,25 @@ public class InboxTransitionsTest {
         .hasSize(2)
         .allSatisfy(choices -> assertThat(choices)
             .contains(EVENT_TYPES.requestRejectedAsInvalid(), EVENT_TYPES.requestRejectedAsUnauthorized()));
+  }
+
+  /// An authorizer which doesn't say it may authorize once, e.g. of bearer tokens, gives no transitions claiming
+  /// one-time ids
+  @Test
+  public void withAuthorizerWhichMayNotAuthorizeOnceNoOneTimeIdIsClaimed() {
+    assertThat(choices(transitions(true)))
+        .hasSize(2)
+        .allSatisfy(choices -> assertThat(choices)
+            .doesNotContain(EVENT_TYPES.requestAuthorizedOnce(), EVENT_TYPES.rollbackRequestAuthorizedOnce()));
+  }
+
+  /// An authorizer which may authorize once gives a request and a rollback the transitions claiming its one-time ids
+  @Test
+  public void withAuthorizerWhichMayAuthorizeOnceOneTimeIdsAreClaimed() {
+    var choices = choices(transitions(Authorizer.once((_, _) -> Authorization.authorizedOnce("alice", "proof", "reused"))));
+
+    assertThat(choices).hasSize(2);
+    assertThat(choices.getFirst()).contains(EVENT_TYPES.requestAuthorizedOnce(), EVENT_TYPES.requestRejectedAsUnauthorized());
+    assertThat(choices.getLast()).contains(EVENT_TYPES.rollbackRequestAuthorizedOnce());
   }
 }

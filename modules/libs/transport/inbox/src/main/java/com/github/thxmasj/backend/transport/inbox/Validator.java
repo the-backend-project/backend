@@ -24,7 +24,7 @@ final class Validator {
     Validated<String> messageIdValue = checks.deduplicateOn() != null ? checks.deduplicateOn().apply(message, content) : null;
     if (messageIdValue != null && messageIdValue.isInvalid())
       return Validation.invalid("Unable to parse message id: " + messageIdValue.invalidReason());
-    Authorization<F> authorization = checks.authorizer() != null ? checks.authorizer().apply(message, content) : null;
+    Authorization<F> authorization = authorize(checks, message, content);
     if (authorization != null && authorization.isRefused())
       return Validation.refused(authorization.refusal());
     int processIndex = process(checks.routes(), content);
@@ -67,12 +67,9 @@ final class Validator {
     Validated<String> messageIdValue = checks.deduplicateOn().apply(message, content);
     if (messageIdValue.isInvalid())
       return Validation.invalid("Unable to parse message id: " + messageIdValue.invalidReason());
-    Authorization<F> authorization = checks.authorizer() != null ? checks.authorizer().apply(message, content) : null;
+    Authorization<F> authorization = authorize(checks, message, content);
     if (authorization != null && authorization.isRefused())
       return Validation.refused(authorization.refusal());
-    // Only requests claim one-time ids, so a rollback authorized by a credential to be used once could be replayed
-    if (oneTimeId(authorization) != null)
-      return Validation.invalid("A rollback can't be authorized by a credential which may be used once");
     String subject = authorization != null ? authorization.subject() : null;
     return new Validation<>(
         null,
@@ -85,9 +82,22 @@ final class Validator {
             null
         ),
         -1,
-        null,
-        null
+        oneTimeId(authorization),
+        reused(authorization)
     );
+  }
+
+  /// The authorization of the message by the authorizer of the checks, or null if they have none
+  ///
+  /// @throws IllegalStateException if the authorizer authorizes the message once, but doesn't say it may, so the inbox
+  ///                               has no transition to claim the one-time id
+  private static <M, T, F> Authorization<F> authorize(Checks<M, T, F> checks, M message, T content) {
+    if (checks.authorizer() == null)
+      return null;
+    Authorization<F> authorization = checks.authorizer().apply(message, content);
+    if (oneTimeId(authorization) != null && !Authorizer.authorizesOnce(checks.authorizer()))
+      throw new IllegalStateException("The authorizer authorized a message once, but isn't an Authorizer which may, so the one-time id can't be claimed");
+    return authorization;
   }
 
   private static String oneTimeId(Authorization<?> authorization) {

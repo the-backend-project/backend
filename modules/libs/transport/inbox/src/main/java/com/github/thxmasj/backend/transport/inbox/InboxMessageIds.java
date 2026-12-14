@@ -7,8 +7,8 @@ import java.util.UUID;
 
 /// The ids an inbox claims for a message, so that a message is dispatched once, whatever transport it is received
 /// with. A message with a message id claims it before it is dispatched, and a rollback claims the id of the message it
-/// rolls back. A message authorized by a credential which may be used once, see [Authorization#authorizedOnce], claims
-/// the one-time id of the credential before that, so that the credential is used once, whatever instance of the
+/// rolls back. A message or rollback authorized by a credential which may be used once, see
+/// [Authorization#authorizedOnce], claims the one-time id of the credential before that, so that the credential is used once, whatever instance of the
 /// application receives it. The ids of a message are the events of an entity of [#MessageIds] with the entity id of the
 /// message's inbox request, found by the id. They are shared by every inbox and transport of a state machine, so the
 /// ids of messages without an authorizer, which have no subject to tell them apart, and the one-time ids must be unique

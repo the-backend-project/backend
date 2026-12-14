@@ -47,8 +47,9 @@ public sealed interface Authorization<F> {
   /// claims the one-time id before it dispatches the message, also across the instances of the application, and refuses
   /// the message with the refusal if the id was claimed before (see [InboxMessageIds]). The ids are shared by every
   /// inbox request and transport of a state machine, so they must be unique across them, e.g. the `jti` of a proof with
-  /// the key it is signed with.
-  /// Only requests claim them: a rollback authorized this way is rejected as invalid, as it could be replayed.
+  /// the key it is signed with. Rollbacks claim them too. Only an [Authorizer] which says it may
+  /// ([Authorizer#authorizesOnce()]) can authorize a message this way, as only its inbox requests have the transitions
+  /// claiming the ids.
   ///
   /// @param oneTimeId the id of the credential
   /// @param reused    the refusal of a message whose credential was used before

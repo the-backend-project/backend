@@ -38,7 +38,8 @@ import reactor.core.publisher.Mono;
 /// A message is `reply:<id>`, whose order the application places and replies to, or `silent:<id>`, whose order it holds
 /// without replying. The message is its own message id. A reply is the kind of reply and its detail, e.g.
 /// `Accepted:Placed`. A message is rolled back with `undo:<message>`. A message `once:<credential>:<id>` of a third
-/// inbox is authorized by a credential which may be used once, and deduplicated by the id.
+/// inbox is authorized by a credential which may be used once, and deduplicated by the id, and rolled back with
+/// `onceundo:<credential>:<id>`, authorized the same way.
 public class StringInboxTest {
 
   private enum OrderState implements State {Placed, Held}
@@ -96,17 +97,19 @@ public class StringInboxTest {
                 Validated::valid,
                 // The order is its message id, so a retry with another credential gets the first reply
                 (message, _) -> Validated.valid(message.split(":")[2]),
-                (message, _) -> {
-                  String credential = message.split(":")[1];
-                  return Authorization.authorizedOnce("alice", credential, "Reused " + credential);
-                },
+                onceAuthorizer,
                 List.of(new Route<>(null, StringInboxTest::newOrder))
             ),
             List.of(new InboxProcess<>(null, OrderPlaced, orders, RoutedRequest::body)),
             // A retry is compared without its credential, as a transport masks credentials, e.g. HTTP the DPoP header
             m -> "once:" + m.split(":")[2],
             List.of(),
-            null,
+            // A rollback onceundo:<credential>:<id> is authorized once too
+            new InboxRollback<>(
+                m -> m.startsWith("onceundo:"),
+                new Checks<>(Validated::valid, (message, _) -> Validated.valid(message.split(":")[2]), onceAuthorizer, null),
+                m -> "onceundo:" + m.split(":")[2]
+            ),
             UnaryOperator.identity(),
             UnaryOperator.identity(),
             _ -> false
@@ -154,6 +157,12 @@ public class StringInboxTest {
       return transitions;
     }
   }
+
+  /// Authorizes a `once:` or `onceundo:` message by its credential, which may be used once
+  private static final Authorizer<String, String, String> onceAuthorizer = Authorizer.once((message, _) -> {
+    String credential = message.split(":")[1];
+    return Authorization.authorizedOnce("alice", credential, "Reused " + credential);
+  });
 
   private static Validated<EntitySelector> newOrder(String message, String body) {
     return Validated.valid(newEntity());
@@ -288,6 +297,22 @@ public class StringInboxTest {
     assertThat(receive(onceRouting, "once:" + credential + ":" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
     assertThat(receive(onceRouting, "once:" + credential + ":" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Refused:Reused " + credential);
     assertThat(receive(onceRouting, "once:" + UUID.randomUUID() + ":" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+  }
+
+  /// A rollback claims the credential it is authorized by, as a request does: it is refused when replayed, also with
+  /// the credential of the request, while a retry with another credential gets the reply of the first rollback
+  @Test
+  public void rollbackAuthorizedOnceIsRefusedWhenReplayed() {
+    String order = UUID.randomUUID().toString();
+    String requestCredential = UUID.randomUUID().toString();
+    String rollbackCredential = UUID.randomUUID().toString();
+    assertThat(receive(onceRouting, "once:" + requestCredential + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+    assertThat(receive(onceRouting, "onceundo:" + requestCredential + ":" + order, Duration.ofSeconds(10))).isEqualTo("Refused:Reused " + requestCredential);
+
+    assertThat(receive(onceRouting, "onceundo:" + rollbackCredential + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Rolled back");
+
+    assertThat(receive(onceRouting, "onceundo:" + rollbackCredential + ":" + order, Duration.ofSeconds(10))).isEqualTo("Refused:Reused " + rollbackCredential);
+    assertThat(receive(onceRouting, "onceundo:" + UUID.randomUUID() + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Rolled back");
   }
 
   /// A retry has a credential of its own, whose id is claimed as well as the message id of the retry

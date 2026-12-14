@@ -307,7 +307,9 @@ public interface Tokens {
         // The token of a client is not one of a user, which the UserInfo endpoint refuses
         States.Issued, List.of(
             onEvent(UserInfoRequested).toSelf()
-                .trigger(Replies.ReplyCreated).with(_ -> Reply.error(401, "invalid_token", "The access token is not one of a user")).on(Request).identifiedBy(entityIdFromSession())
+                .assemble((_, log) -> log.one(TokenIssued))
+                // Refused with the scheme of the token, as a token bound to a key is only accepted with DPoP
+                .trigger(Replies.ReplyCreated).with(d -> Reply.tokenError(401, "invalid_token", "The access token is not one of a user", d.jkt() != null ? "DPoP" : "Bearer")).on(Request).identifiedBy(entityIdFromSession())
                 .output()
         ),
         States.UserTokensIssued, List.of(

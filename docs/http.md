@@ -226,8 +226,8 @@ for the request: its `htm` is the method, its `htu` the base URL with the path o
 fragment, and its `ath` the hash of the access token. The `htu` is compared with the configured base URL rather than
 the URL the server sees, which a proxy in front may have changed. The key must be the one the token is bound to. A
 proof is used once: its `jti` is claimed, as [a credential used once](inbox.md#credentials-used-once), before the
-request is dispatched, so that a request replayed with it, on any instance, is refused. Server-provided nonces are not
-supported.
+request is dispatched, or a rollback handled, so that a request replayed with it, on any instance, is refused.
+Server-provided nonces are not supported.
 
 A refused request is answered as [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449#section-7.1) says, with the
 challenge `DPoP` and the algorithms the proofs may have, as in `DPoP algs="RS256 PS256 ES256"`: 401 without a DPoP
@@ -240,7 +240,9 @@ the challenges of both schemes, and a bound token sent as a bearer token, or a t
 DPoP, with the challenge of the scheme it was sent with and that of the scheme to send it with.
 
 `dpopToken(verify, proofs, realm, subject, scopes...)` and `accessToken(verify, proofs, realm, subject, scopes...)`
-verify the token by a function, as `bearerToken(verify, realm, subject, scopes...)` does, and
+verify the token by a function, as `bearerToken(verify, realm, subject, scopes...)` does. An authorizer of an inbox
+request which calls one of them, rather than being one, e.g. to authorize for the content too, is made an authorizer
+which may authorize once with `Authorizer.once(authorizer)`, as the inbox only claims the proofs of such authorizers.
 `HttpInbox.dpopChallenge(realm, error, description)` gives the challenge of a refusal made otherwise. `PresentedToken.of(request)`
 gives the scheme and the token of the `Authorization` header of a request, if it has one with a token, for a transition
 reading the token itself. `DPoPProofs.verify(proof, request, accessToken)` verifies a proof without claiming it, e.g.
