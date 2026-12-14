@@ -32,6 +32,11 @@
             <goals>
               <goal>test-jar</goal>
             </goals>
+            <!-- Made, empty, also with -Dmaven.test.skip=true, which the images of the apps are built with: the other
+                 modules' test dependency on it is resolved even when their tests are neither compiled nor run -->
+            <configuration>
+              <skip>false</skip>
+            </configuration>
           </execution>
         </executions>
       </plugin>
@@ -80,10 +85,6 @@
       <groupId>org.assertj</groupId>
       <artifactId>assertj-core</artifactId>
       <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>jakarta.validation</groupId>
-      <artifactId>jakarta.validation-api</artifactId>
     </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>

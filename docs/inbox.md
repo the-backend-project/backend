@@ -46,6 +46,13 @@ HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest
 | `masking`         | No       | What of the requests and responses is masked in the event log, besides the credentials every request masks, see [masking](#masking) |
 | `notStored`       | No       | Neither the requests nor their routing are stored, see [requests not stored](#requests-not-stored). Not with `deduplicateOn` |
 
+`HttpInbox.jsonParser(type)` parses JSON content strictly, failing on unknown properties. If the application has
+Hibernate Validator on its classpath, it also checks the content against its Bean Validation constraints, such as
+`@NotBlank`, and rejects content that breaks them. The HTTP modules don't depend on Hibernate Validator, which every
+application that parses JSON content would otherwise compile into its native image, so an application that wants the
+checks adds it itself.
+`JsonResponseValidator.json(type)` does the same for the responses of the [outbox](outbox.md).
+
 `HttpInbox.of(requests)` creates the inbox of the requests. Its `entityTypes()` are the inbox's own, the inbox
 requests, `RequestRouting`, `MessageIds` and `RequestIndex`, to create the state machine with. The state machine also runs the
 entity types their transitions trigger events on, i.e. the entity types of the application the requests are processed

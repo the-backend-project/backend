@@ -31,6 +31,9 @@ public class JsonResponseValidator<T> implements Function<HttpResponse<byte[]>, 
     return invalid("Invalid status code: " + response.statusCode());
   }
 
+  /// Accepts the responses with a status code of 200, 201, 202 or 204 and parses their JSON content of the type,
+  /// checking it against its Bean Validation constraints if Hibernate Validator is on the classpath. The HTTP modules
+  /// don't depend on Hibernate Validator: an application that wants the checks adds it.
   public static <T> JsonResponseValidator<T> json(Class<T> contentType) {
     return new JsonResponseValidator<>(new int[]{200, 201, 202, 204}, contentType, true);
   }

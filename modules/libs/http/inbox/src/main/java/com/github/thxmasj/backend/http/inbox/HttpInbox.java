@@ -116,10 +116,15 @@ public interface HttpInbox {
   /// types of either runs both.
   HttpInbox correlationIdHeader(String correlationIdHeader);
 
+  /// Parses JSON content of the type, and checks it against its Bean Validation constraints if Hibernate Validator is
+  /// on the classpath. The HTTP modules don't depend on Hibernate Validator: an application that wants the checks adds
+  /// it.
   static <T> Function<HttpRequest<byte[]>, Validated<T>> jsonParser(Class<T> contentType) {
     return new JsonRequestValidator<>(contentType, true);
   }
 
+  /// Parses JSON content of the type, and, if `validate` is true and Hibernate Validator is on the classpath, checks it
+  /// against its Bean Validation constraints.
   static <T> Function<HttpRequest<byte[]>, Validated<T>> jsonParser(Class<T> contentType, boolean validate) {
     return new JsonRequestValidator<>(contentType, validate);
   }
