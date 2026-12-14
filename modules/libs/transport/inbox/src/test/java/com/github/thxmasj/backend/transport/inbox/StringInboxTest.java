@@ -37,7 +37,9 @@ import reactor.core.publisher.Mono;
 ///
 /// A message is `reply:<id>`, whose order the application places and replies to, or `silent:<id>`, whose order it holds
 /// without replying. The message is its own message id. A reply is the kind of reply and its detail, e.g.
-/// `Accepted:Placed`. A message is rolled back with `undo:<message>`.
+/// `Accepted:Placed`. A message is rolled back with `undo:<message>`. A message `once:<credential>:<id>` of a third
+/// inbox is authorized by a credential which may be used once, and deduplicated by the id, and rolled back with
+/// `onceundo:<credential>:<id>`, authorized the same way.
 public class StringInboxTest {
 
   private enum OrderState implements State {Placed, Held}
@@ -71,15 +73,47 @@ public class StringInboxTest {
     private final String name;
     private final UUID id;
     private final EntityType orders;
+    /// Whether the requests are `once:` messages, authorized by a credential which may be used once
+    private final boolean once;
     private Map<State, List<TransitionModel<?, ?>>> transitions;
 
     private OrderRequest(String name, UUID id, EntityType orders) {
+      this(name, id, orders, false);
+    }
+
+    private OrderRequest(String name, UUID id, EntityType orders, boolean once) {
       this.name = name;
       this.id = id;
       this.orders = orders;
+      this.once = once;
     }
 
     RequestDefinition<String, String, String, String> definition() {
+      if (once)
+        return new RequestDefinition<>(
+            this,
+            m -> m.startsWith("once:"),
+            new Checks<>(
+                Validated::valid,
+                // The order is its message id, so a retry with another credential gets the first reply
+                (message, _) -> Validated.valid(message.split(":")[2]),
+                onceAuthorizer,
+                List.of(new Route<>(null, StringInboxTest::newOrder))
+            ),
+            List.of(new InboxProcess<>(null, OrderPlaced, orders, RoutedRequest::body)),
+            // A retry is compared without its credential, as a transport masks credentials, e.g. HTTP the DPoP header
+            m -> "once:" + m.split(":")[2],
+            List.of(),
+            // A rollback onceundo:<credential>:<id> is authorized once too
+            new InboxRollback<>(
+                m -> m.startsWith("onceundo:"),
+                new Checks<>(Validated::valid, (message, _) -> Validated.valid(message.split(":")[2]), onceAuthorizer, null),
+                m -> "onceundo:" + m.split(":")[2]
+            ),
+            UnaryOperator.identity(),
+            UnaryOperator.identity(),
+            _ -> false
+        );
       return new RequestDefinition<>(
           this,
           m -> m.startsWith("reply:") || m.startsWith("silent:"),
@@ -124,6 +158,19 @@ public class StringInboxTest {
     }
   }
 
+  /// Authorizes a `once:` or `onceundo:` message by its credential, which may be used once
+  /// How often each message with an expiring credential has been checked
+  private static final Map<String, Integer> checks = new java.util.concurrent.ConcurrentHashMap<>();
+
+  /// A credential `expiring<n>-<id>` is refused once it has been checked more than n times, as a DPoP proof is when it
+  /// gets too old between two checks
+  private static final Authorizer<String, String, String> onceAuthorizer = Authorizer.once((message, _) -> {
+    String credential = message.split(":")[1];
+    if (credential.startsWith("expiring") && checks.merge(message, 1, Integer::sum) > Integer.parseInt(credential.substring("expiring".length(), credential.indexOf('-'))))
+      return Authorization.refused("Expired " + credential);
+    return Authorization.authorizedOnce("alice", credential, "Reused " + credential);
+  });
+
   private static Validated<EntitySelector> newOrder(String message, String body) {
     return Validated.valid(newEntity());
   }
@@ -138,6 +185,7 @@ public class StringInboxTest {
   private final OrderRequest request;
   private final InboxRouting<String, String, String> routing;
   private final InboxRouting<String, String, String> otherRouting;
+  private final InboxRouting<String, String, String> onceRouting;
   private final StateMachine machine;
 
   /// Two inboxes of the transport in one state machine, each with a routing of its own
@@ -157,11 +205,24 @@ public class StringInboxTest {
     var otherRequest = new OrderRequest("OtherOrderRequest", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e11"), orders);
     routing = new InboxRouting<>("StringRouting", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e30"), List.of(request.definition()), TRANSPORT);
     otherRouting = new InboxRouting<>("OtherStringRouting", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e31"), List.of(otherRequest.definition()), TRANSPORT);
+    var onceRequest = new OrderRequest("OnceOrderRequest", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e12"), orders, true);
+    onceRouting = new InboxRouting<>("OnceStringRouting", UUID.fromString("0b0f3c1e-5d0a-4c55-9a43-1f6b1a2c7e32"), List.of(onceRequest.definition()), TRANSPORT);
     routing.checkReplies();
     otherRouting.checkReplies();
+    onceRouting.checkReplies();
     machine = Init.stateMachine(
         UUID.randomUUID().toString(),
-        List.of(routing, otherRouting, request, otherRequest, InboxMessageIds.MessageIds, InboxIndex.Index, orders)
+        List.of(
+            routing,
+            otherRouting,
+            onceRouting,
+            request,
+            otherRequest,
+            onceRequest,
+            InboxMessageIds.MessageIds,
+            InboxIndex.Index,
+            orders
+        )
     );
   }
 
@@ -233,6 +294,60 @@ public class StringInboxTest {
   public void eachInboxRepliesToItsOwnMessages() {
     assertThat(receive(routing, "reply:" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
     assertThat(receive(otherRouting, "reply:" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+  }
+
+  /// A credential which may be used once is refused the second time, with the refusal of its authorizer, also for
+  /// another message, while another credential is accepted
+  @Test
+  public void credentialUsedOnceIsRefusedTheSecondTime() {
+    String credential = UUID.randomUUID().toString();
+    assertThat(receive(onceRouting, "once:" + credential + ":" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+    assertThat(receive(onceRouting, "once:" + credential + ":" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Refused:Reused " + credential);
+    assertThat(receive(onceRouting, "once:" + UUID.randomUUID() + ":" + UUID.randomUUID(), Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+  }
+
+  /// A rollback claims the credential it is authorized by, as a request does: it is refused when replayed, also with
+  /// the credential of the request, while a retry with another credential gets the reply of the first rollback
+  @Test
+  public void rollbackAuthorizedOnceIsRefusedWhenReplayed() {
+    String order = UUID.randomUUID().toString();
+    String requestCredential = UUID.randomUUID().toString();
+    String rollbackCredential = UUID.randomUUID().toString();
+    assertThat(receive(onceRouting, "once:" + requestCredential + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+    assertThat(receive(onceRouting, "onceundo:" + requestCredential + ":" + order, Duration.ofSeconds(10))).isEqualTo("Refused:Reused " + requestCredential);
+
+    assertThat(receive(onceRouting, "onceundo:" + rollbackCredential + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Rolled back");
+
+    assertThat(receive(onceRouting, "onceundo:" + rollbackCredential + ":" + order, Duration.ofSeconds(10))).isEqualTo("Refused:Reused " + rollbackCredential);
+    assertThat(receive(onceRouting, "onceundo:" + UUID.randomUUID() + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Rolled back");
+  }
+
+  /// A rollback is checked by its authorizer when it is routed, and once more by the entity of the request it rolls
+  /// back. One refused by then, e.g. as its DPoP proof has expired since it was routed, is answered with the refusal,
+  /// and the request stays as it was, so it can be rolled back with a new credential.
+  @Test
+  public void rollbackRefusedByTheEntityOfTheRequestDoesNotRollBack() {
+    // A rollback which is never refused, to count the checks of a rollback
+    String counted = UUID.randomUUID().toString();
+    assertThat(receive(onceRouting, "once:" + UUID.randomUUID() + ":" + counted, Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+    String countedRollback = "onceundo:expiring1000-" + UUID.randomUUID() + ":" + counted;
+    assertThat(receive(onceRouting, countedRollback, Duration.ofSeconds(10))).isEqualTo("Accepted:Rolled back");
+    int routingChecks = checks.get(countedRollback) - 1;
+    String order = UUID.randomUUID().toString();
+    assertThat(receive(onceRouting, "once:" + UUID.randomUUID() + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+    String credential = "expiring" + routingChecks + "-" + UUID.randomUUID();
+
+    assertThat(receive(onceRouting, "onceundo:" + credential + ":" + order, Duration.ofSeconds(10))).isEqualTo("Refused:Expired " + credential);
+
+    assertThat(receive(onceRouting, "onceundo:" + UUID.randomUUID() + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Rolled back");
+  }
+
+  /// A retry has a credential of its own, whose id is claimed as well as the message id of the retry
+  @Test
+  public void retryWithAnotherCredentialGetsTheFirstReply() {
+    String order = UUID.randomUUID().toString();
+    assertThat(receive(onceRouting, "once:" + UUID.randomUUID() + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+    assertThat(receive(onceRouting, "once:" + UUID.randomUUID() + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
   }
 
   @Test

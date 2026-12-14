@@ -141,7 +141,7 @@ The replies of the inbox are HTTP responses, with the status code of each kind o
 ### Masking in an inbox
 
 Every inbox request masks the values of the headers which carry credentials (`Masking.CREDENTIALS`): `Authorization`,
-`Proxy-Authorization` and `Cookie` of the requests it stores, and `Set-Cookie` of the responses. `masking` adds what
+`Proxy-Authorization`, `DPoP` and `Cookie` of the requests it stores, and `Set-Cookie` of the responses. `masking` adds what
 else is [masked](inbox.md#masking), of requests and of responses apart: of a request, other headers
 (`requestHeaders`), query parameters, and the fields of an `application/x-www-form-urlencoded` body, and of a
 response, other headers (`responseHeaders`) or the whole body:
@@ -188,6 +188,7 @@ challenge `Bearer` without a bearer token, 401 and the error `invalid_token` wit
 several `Authorization` headers, as a proxy in front may have checked another one than the first. An authorizer
 returns an `Authorization<Refused>`, either authorized with the subject, as `Authorizations.authorized(subject)`, or refused
 with a `Refused` giving the status code, challenge and reason of the response; `Authorizations.refused(reason)` refuses with 400.
+A token bound to a key by [DPoP](#dpop-bound-access-tokens) is refused as invalid, as it is only accepted with a proof.
 
 `HttpInbox.bearerToken(verify, realm, subject, scopes...)` does the same with a function verifying the token, e.g. with
 the keys of an issuer the application is itself, a realm for the challenge, and the subject the request is authorized
@@ -204,6 +205,64 @@ again which are not valid, e.g. none, are not used, and the keys fetched before 
 with a new key may be refused, an issuer should publish a new key before signing with it, as the
 [identity provider](identity-provider.md#running) is rotated. A verifier created with a JWK set,
 `new AccessTokenVerifier(jwkSet, issuer, audience, clock)`, only knows those keys.
+
+### DPoP-bound access tokens
+
+An access token bound to a key of the client by [DPoP](https://www.rfc-editor.org/rfc/rfc9449) is of no use to
+whoever steals it without the key: the client sends it as `Authorization: DPoP <token>`, with a proof in the `DPoP`
+header, a JWT signed with the key for that request alone. The token has the thumbprint of the key as its `cnf.jkt`.
+`HttpInbox.dpopToken(verifier, proofs, scopes...)` takes only such tokens, and `HttpInbox.accessToken(verifier,
+proofs, scopes...)` takes either kind, for an API whose clients don't all use DPoP. `DPoPProofs` verifies the proofs,
+given the URL the clients call the server at:
+
+```java
+var proofs = new DPoPProofs(URI.create("https://payments.example.com"), Clock.systemUTC());
+
+HttpInboxRequest<Payment> PayInvoice = HttpInboxRequest
+    .matching(m -> m.method() == Method.PUT && m.uri().getPath().startsWith("/payments/"))
+    .contentParser(HttpInbox.jsonParser(Payment.class))
+    .deduplicateOn(parseMessageId("PUT /payments/(.*)", 1))
+    .authorizer(HttpInbox.dpopToken(verifier, proofs, "payments"))
+    .process(PaymentRequested, Payments, RoutedRequest::body, newEntity())
+    .build("PayInvoice", UUID.fromString("..."));
+```
+
+A valid request authorized so is `Request authorized once`, which claims its proof before its message id is claimed,
+and is `Request rejected as replayed` if the proof was used before. A request authorized by a bearer token has neither,
+as the diagram of [PlaceOrder](inbox.md) shows:
+
+<object data="../images/com.github.thxmasj.backend.http.inbox.PayInvoice.svg" type="image/svg+xml"></object>
+
+[Open the PayInvoice diagram in full size](images/com.github.thxmasj.backend.http.inbox.PayInvoice.svg)
+
+A proof is valid if it has the type `dpop+jwt`, is signed with RS256, PS256 or ES256 by the public key in its header,
+an RSA key of 2048 to 4096 bits or an EC key of P-256, is issued within the last 60 seconds, give or take 10, and is
+for the request: its `htm` is the method, its `htu` the base URL with the path of the request, without query and
+fragment and compared after the normalization of [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986#section-6.2.2),
+e.g. `%7e` is `~` and `/a/./b` is `/a/b`, and its `ath` the hash of the access token. The `htu` is compared with the configured base URL rather than
+the URL the server sees, which a proxy in front may have changed. The key must be the one the token is bound to. A
+proof is used once: its `jti` is claimed, as [a credential used once](inbox.md#credentials-used-once), before the
+request is dispatched, or a rollback handled, so that a request replayed with it, on any instance, is refused.
+Server-provided nonces are not supported.
+
+A refused request is answered as [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449#section-7.1) says, with the
+challenge `DPoP` and the algorithms the proofs may have, as in `DPoP algs="RS256 PS256 ES256"`: 401 without a DPoP
+token, 401 and the error `invalid_token` with a token which is invalid, expired or not bound to a key, 401 and the error
+`invalid_dpop_proof` with a proof which is missing, invalid, of another key or used before, 403 and the error
+`insufficient_scope` with a token lacking a scope, and 400 and the error `invalid_request` with several `Authorization`
+headers. Several `DPoP` headers make the proof invalid. The request reusing a proof is
+rejected as `Request rejected as replayed`, of severity `Warning`. `accessToken` refuses a request without a token with
+the challenges of both schemes, and a bound token sent as a bearer token, or a token which isn't bound sent with
+DPoP, with the challenge of the scheme it was sent with and that of the scheme to send it with.
+
+`dpopToken(verify, proofs, realm, subject, scopes...)` and `accessToken(verify, proofs, realm, subject, scopes...)`
+verify the token by a function, as `bearerToken(verify, realm, subject, scopes...)` does. An authorizer of an inbox
+request which calls one of them, rather than being one, e.g. to authorize for the content too, is made an authorizer
+which may authorize once with `Authorizer.once(authorizer)`, as the inbox only claims the proofs of such authorizers.
+`HttpInbox.dpopChallenge(realm, error, description)` gives the challenge of a refusal made otherwise. `PresentedToken.of(request)`
+gives the scheme and the token of the `Authorization` header of a request, if it has one with a token, for a transition
+reading the token itself. `DPoPProofs.verify(proof, request, accessToken)` verifies a proof without claiming it, e.g.
+at a token endpoint, which binds the tokens it issues to the key of the proof and claims the `jti` itself.
 
 ### Signing users in with OpenID Connect
 

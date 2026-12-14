@@ -268,7 +268,11 @@ public class HttpInboxTest {
       LampSwitchedOn = EventType.of("Lamp switched on", UUID.fromString("5e9a8a9d-6a21-41cf-82dc-857fe1e4c4e0")),
       LampSwitchedOff = EventType.of("Lamp switched off", UUID.fromString("8e1483c8-b649-43b8-b352-5094a94c0dad"));
 
+  /// The key of the issuer of the access tokens, and the key of a client the tokens are bound to by DPoP
+  static final com.nimbusds.jose.jwk.RSAKey issuerKey = issuerKey();
+  static final com.nimbusds.jose.jwk.ECKey clientKey = TestProofs.ecKey();
   static AccessTokenVerifier verifier = verifier();
+  static DPoPProofs proofs = new DPoPProofs(URI.create("https://lamps.example.com"), Clock.systemUTC());
 
   private static HttpInboxRequest.Builder<byte[]> withBody(String requestLinePattern) {
     return HttpInboxRequest.matching(m -> m.requestLine().matches(requestLinePattern)).contentParser(m -> valid(m.body()));
@@ -367,6 +371,10 @@ public class HttpInboxTest {
           .authorizer(HttpInbox.bearerToken(verifier, "payments"))
           .process(InternalProcessingRequested, Lamp, newEntity())
           .build("ProtectedRequest", UUID.fromString("0b6f3c1e-8a4d-4f27-9c5e-2d7a1b3e6f84")),
+      withBody("PUT .*/dpop-protected/.*")
+          .authorizer(HttpInbox.dpopToken(verifier, proofs, "payments"))
+          .process(InternalProcessingRequested, Lamp, newEntity())
+          .build("DPoPProtectedRequest", UUID.fromString("9c4e2a7b-1d5f-4e83-b6a0-3f8d7c2e5b91")),
       withBody("PUT .*/zero/.*")
           .process(ZeroProcessingRequested, Lamp, _ -> new Zero("Hey!"), parseEntityId("PUT .*/zero/(.*)", 1))
           .build("ZeroRequest", UUID.fromString("7e2c5175-a65d-4795-a285-b0d75e704f5a")),
@@ -1247,6 +1255,72 @@ public class HttpInboxTest {
     );
   }
 
+  private HttpResponse<byte[]> onDPoPRequest(String path, String scheme, String token, String proof) throws IOException {
+    var headers = Headers.builder().add("Authorization", scheme + " " + token);
+    if (proof != null)
+      headers.add("DPoP", proof);
+    return HttpMessageParser.parseResponse(onRequest(inbox.trigger(), new HttpRequest<>(PUT, URI.create(path), headers.build(), "Hello!".getBytes())).data());
+  }
+
+  private static String proof(String path, String token) {
+    var claims = TestProofs.claims("PUT", "https://lamps.example.com" + path, java.time.Instant.now()).claim("ath", TestProofs.ath(token));
+    return TestProofs.proof(clientKey, claims);
+  }
+
+  @Test
+  public void whenDPoPTokenWithProofThenAuthorized() throws IOException {
+    String path = "/dpop-protected/" + UUID.randomUUID();
+    String token = accessToken(true);
+    assertEquals(201, onDPoPRequest(path, "DPoP", token, proof(path, token)).statusCode());
+  }
+
+  /// The jti of a proof is claimed by the inbox, so the same proof is refused the second time, on any instance
+  @Test
+  public void whenDPoPProofIsReplayedThenUnauthorizedWithInvalidDPoPProof() throws IOException {
+    String path = "/dpop-protected/" + UUID.randomUUID();
+    String token = accessToken(true);
+    String proof = proof(path, token);
+    assertEquals(201, onDPoPRequest(path, "DPoP", token, proof).statusCode());
+    HttpResponse<byte[]> replayed = onDPoPRequest(path, "DPoP", token, proof);
+    assertEquals(401, replayed.statusCode());
+    assertEquals(
+        "DPoP algs=\"RS256 PS256 ES256\", error=\"invalid_dpop_proof\", error_description=\"The DPoP proof was used before\"",
+        replayed.headerValue("WWW-Authenticate")
+    );
+    // Another proof of the same key is accepted
+    assertEquals(201, onDPoPRequest(path, "DPoP", token, proof(path, token)).statusCode());
+  }
+
+  @Test
+  public void replayedRequestIsRejectedAsReplayedWithSeverityWarning() {
+    TransitionModel<?, ?> rejection = requests.stream().filter(r -> r.name().equals("DPoPProtectedRequest")).findFirst().orElseThrow()
+        .transitions().get(com.github.thxmasj.backend.core.EntityType.Begin).getFirst()
+        .filters().stream()
+        .map(filter -> filter.alternative().model())
+        .filter(model -> model.eventType() == HttpInbox.RequestAuthorizedOnce)
+        .findFirst().orElseThrow()
+        .filters().stream()
+        .map(filter -> filter.alternative().model())
+        .filter(model -> model.eventType() == HttpInbox.RequestRejectedAsReplayed)
+        .findFirst().orElseThrow();
+    assertEquals(Severity.Warning, rejection.severity());
+  }
+
+  @Test
+  public void whenBearerTokenWhereDPoPIsRequiredThenUnauthorized() throws IOException {
+    String path = "/dpop-protected/" + UUID.randomUUID();
+    HttpResponse<byte[]> response = onDPoPRequest(path, "Bearer", accessToken(false), null);
+    assertEquals(401, response.statusCode());
+    assertEquals("DPoP algs=\"RS256 PS256 ES256\"", response.headerValue("WWW-Authenticate"));
+  }
+
+  @Test
+  public void whenDPoPBoundTokenAsBearerTokenThenUnauthorizedWithInvalidToken() throws IOException {
+    HttpResponse<byte[]> response = onDPoPRequest("/protected/" + UUID.randomUUID(), "Bearer", accessToken(true), null);
+    assertEquals(401, response.statusCode());
+    assertThat(response.headerValue("WWW-Authenticate")).startsWith("Bearer error=\"invalid_token\"");
+  }
+
   @Test
   public void whenUnknownIdThenBadRequest() throws IOException {
     String messageId = UUID.randomUUID().toString();
@@ -1772,16 +1846,42 @@ public class HttpInboxTest {
   }
 
   private static AccessTokenVerifier verifier() {
+    return new AccessTokenVerifier(
+        new JWKSet(issuerKey).toPublicJWKSet().toString(),
+        URI.create("https://idp.example.com"),
+        null,
+        Clock.systemUTC()
+    );
+  }
+
+  private static com.nimbusds.jose.jwk.RSAKey issuerKey() {
     try {
-      return new AccessTokenVerifier(
-          new JWKSet(new RSAKeyGenerator(2048).keyID("test").generate()).toPublicJWKSet().toString(),
-          URI.create("https://idp.example.com"),
-          null,
-          Clock.systemUTC()
-      );
+      return new RSAKeyGenerator(2048).keyID("test").generate();
     } catch (JOSEException e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  /// An access token with the scope `payments`, bound to the key of the client if `bound`
+  private static String accessToken(boolean bound) {
+    var claims = new com.nimbusds.jwt.JWTClaimsSet.Builder()
+        .issuer("https://idp.example.com")
+        .subject("https://wallet.example.com")
+        .claim("client_id", "wallet")
+        .claim("scope", "payments")
+        .expirationTime(new java.util.Date(System.currentTimeMillis() + 60_000));
+    if (bound)
+      claims.claim("cnf", Map.of("jkt", TestProofs.thumbprint(clientKey)));
+    var jwt = new com.nimbusds.jwt.SignedJWT(
+        new com.nimbusds.jose.JWSHeader.Builder(com.nimbusds.jose.JWSAlgorithm.RS256).type(new com.nimbusds.jose.JOSEObjectType("at+jwt")).keyID("test").build(),
+        claims.build()
+    );
+    try {
+      jwt.sign(new com.nimbusds.jose.crypto.RSASSASigner(issuerKey));
+    } catch (JOSEException e) {
+      throw new IllegalStateException(e);
+    }
+    return jwt.serialize();
   }
 
   private <T> byte[] asJson(T value) {

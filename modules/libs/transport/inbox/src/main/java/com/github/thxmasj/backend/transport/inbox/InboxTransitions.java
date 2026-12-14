@@ -9,6 +9,7 @@ import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.o
 import static com.github.thxmasj.backend.core.Tuples.tuple;
 import static com.github.thxmasj.backend.transport.inbox.InboxIndex.Index;
 import static com.github.thxmasj.backend.transport.inbox.InboxIndex.ProcessReferenced;
+import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.AuthorizationIdClaimed;
 import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.MessageIdClaimed;
 import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.MessageIds;
 import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.RollbackMessageIdClaimed;
@@ -33,6 +34,7 @@ import com.github.thxmasj.backend.core.TransitionModel;
 import com.github.thxmasj.backend.core.TransitionModelBuilder;
 import com.github.thxmasj.backend.core.TransitionModelBuilder.Choices;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
+import com.github.thxmasj.backend.core.Tuples.Tuple3;
 import com.github.thxmasj.backend.core.internal.EntityTypes;
 import com.github.thxmasj.backend.transport.inbox.Replies.Kind;
 import java.nio.charset.StandardCharsets;
@@ -43,6 +45,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 /// The transitions of an inbox request, whatever transport receives its requests. A request is validated, claims its
@@ -93,9 +96,9 @@ public final class InboxTransitions<M, R, F, T> {
             .output(Tuple2::t1).masked(replyWithReferenceMask())
     ));
     if (rollback)
-      dispatched.add(rollbackTransition(RejectedRollbackFromDispatched));
+      dispatched.add(rollbackOfRequest(rollbackTransition(RejectedRollbackFromDispatched), Dispatched));
     transitions.put(Dispatched, dispatched);
-    transitions.put(Completed, rollback ? List.of(rollbackTransition(RejectedRollbackFromCompleted)) : List.of());
+    transitions.put(Completed, rollback ? List.of(rollbackOfRequest(rollbackTransition(RejectedRollbackFromCompleted), Completed)) : List.of());
     transitions.put(Rejected, List.of(
         completed(eventTypes.requestCompleted(), Completed, Kind.Rejected),
         onEvent(eventTypes.rejectedRequestCompleted()).to(Completed)
@@ -115,7 +118,7 @@ public final class InboxTransitions<M, R, F, T> {
       transitions.put(RejectedRollbackFromDispatched, List.of(
           completed(eventTypes.rollbackRequestCompleted(), Dispatched, Kind.Rejected)
       ));
-      transitions.put(RolledBack, List.of(repeatedRollbackTransition()));
+      transitions.put(RolledBack, List.of(rollbackOfRequest(repeatedRollbackTransition(), RolledBack)));
     }
     return Map.copyOf(transitions);
   }
@@ -140,29 +143,49 @@ public final class InboxTransitions<M, R, F, T> {
         .output(Tuple2::t1).masked(request.maskReply());
   }
 
-  /// A received request is validated, and dispatched to the application if it is valid. A request with a message id
-  /// claims it first, so that a retry is recognised, while a request of an inbox request without a message id is not
-  /// deduplicated, and is dispatched as it is.
+  /// A received request is validated, and dispatched to the application if it is valid. A request authorized by a
+  /// credential which may be used once claims its id first, and is refused if it was claimed before. A request with a
+  /// message id then claims it, so that a retry is recognised, while a request of an inbox request without a message id
+  /// is not deduplicated, and is dispatched as it is.
   private TransitionModel<?, ?> receivedTransition() {
     var validated = rejected(
         onEvent(eventTypes.requestReceived()).to(Dispatched)
-            .assemble(c -> Validator.validate(request.checks(), c.input()))
+            .assemble(c -> InboxChecks.request(request.checks()).validate(c.input()))
     );
+    // Only an authorizer which says it may gives a one-time id
+    if (Authorizer.authorizesOnce(request.checks().authorizer()))
+      validated = validated.when(v -> v.validValue().isAuthorizedOnce()).then(oneTimeIdClaimTransition(), Validation::validValue);
     if (request.deduplicated())
-      return validated.otherwise(dispatchChoiceTransition(), Validation::dispatch);
+      return validated.otherwise(dispatchChoiceTransition(), Validation::validValue);
     return request.processes().size() == 1 ?
-        validated.otherwise(dispatchTransition(0), Validation::routedRequest) :
-        validated.otherwise(contentChoiceTransition(), Validation::dispatch);
+        validated.otherwise(dispatchTransition(0), v -> v.validValue().routedRequest()) :
+        validated.otherwise(contentChoiceTransition(), Validation::validValue);
   }
 
   /// A message that isn't valid is rejected as invalid, and one the authorizer refuses as unauthorized. Without an
   /// authorizer a message can't be refused, so there is no transition for that. A rollback has an authorizer if and
   /// only if its request has one.
-  private <I, B, O> Choices<I, Validation<M, B, F>, O> rejected(TransitionModelBuilder<I, Validation<M, B, F>, O> validated) {
+  private <I, V, O> Choices<I, Validation<V, F>, O> rejected(TransitionModelBuilder<I, Validation<V, F>, O> validated) {
     var rejected = validated.when(Validation::isInvalid).then(rejectedAsInvalid(), Validation::invalidReason);
     return request.checks().authorizer() == null ?
         rejected :
         rejected.when(Validation::isRefused).then(rejectedAsUnauthorized(), Validation::refusal);
+  }
+
+  /// Claims the one-time id of the credential the request is authorized by, and goes on with the request unless the id
+  /// was claimed before, e.g. by a replay of the request
+  private TransitionModel<Dispatch<M, T, F>, Void> oneTimeIdClaimTransition() {
+    // An id of the request, as its message id is, which it claims next if it has one
+    var claimed = onEvent(this.<Dispatch<M, T, F>>requestAuthorizedOnce()).to(Dispatched)
+        .assemble(c -> tuple(c.input(), c.entityId()))
+        .trigger(AuthorizationIdClaimed).with(d -> d.t1().oneTimeId().id()).on(MessageIds).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
+        .when(d -> d.t2().isIdExists()).then(rejectedAsReplayed(Completed), d -> d.t1().t1().oneTimeId().reused());
+    // On as a request without a one-time id
+    if (request.deduplicated())
+      return claimed.otherwise(dispatchChoiceTransition(), d -> d.t1().t1());
+    return request.processes().size() == 1 ?
+        claimed.otherwise(dispatchTransition(0), d -> d.t1().t1().routedRequest()) :
+        claimed.otherwise(contentChoiceTransition(), d -> d.t1().t1());
   }
 
   private TransitionModel<String, R> rejectedAsInvalid() {
@@ -173,10 +196,78 @@ public final class InboxTransitions<M, R, F, T> {
   }
 
   private TransitionModel<F, R> rejectedAsUnauthorized() {
-    return onEvent(eventTypes.requestRejectedAsUnauthorized()).to(Completed)
+    return rejectedAsUnauthorized(Completed);
+  }
+
+  /// @param to the state of the entity after the refusal
+  private TransitionModel<F, R> rejectedAsUnauthorized(State to) {
+    return onEvent(eventTypes.requestRejectedAsUnauthorized()).to(to)
         .assemble(c -> replies.refused(c.input(), c.correlationId(), c.timestamp()))
         .trigger(eventTypes.responseCreated()).with(d -> d).on(InboxRouting.Group).identifiedBy(entityIdFromSession())
         .output(Tuple2::t1).masked(request.maskReply());
+  }
+
+  /// Whether the rollback's authorizer may authorize it by a credential which may be used once
+  private boolean rollbackAuthorizedOnce() {
+    return Authorizer.authorizesOnce(request.rollback().checks().authorizer());
+  }
+
+  /// The transition of a rollback received by the entity of the request it rolls back, which validates it once, and
+  /// hands the validated rollback on. The routing routes a rollback here only if it found it valid and authorized,
+  /// but its authorizer may refuse it now, e.g. as a DPoP proof has expired since: it is answered with the refusal,
+  /// and the entity stays in its state. If the authorizer may authorize the rollback once, the rollback claims its
+  /// one-time id first, as a request does, and is refused as replayed if it was claimed before.
+  ///
+  /// @param validated the transition of the validated rollback, on [InboxEventTypes#rollbackRequestValidated()]
+  /// @param state     the state of the entity, which a refused rollback leaves it in
+  private TransitionModel<?, ?> rollbackOfRequest(TransitionModel<RoutedRequest<M, ?>, ?> validated, State state) {
+    var received = onEvent(eventTypes.rollbackRequestReceived()).to(RollingBack)
+        .assemble(c -> rollbackValidation(c.input()));
+    if (request.rollback().checks().authorizer() == null)
+      return received.otherwise(validated, v -> v.validValue().routedRequest());
+    var checked = received.when(Validation::isRefused).then(rejectedAsUnauthorized(state), Validation::refusal);
+    if (rollbackAuthorizedOnce())
+      checked = checked.when(v -> v.validValue().isAuthorizedOnce()).then(rollbackClaim(validated, Dispatch::routedRequest, state), Validation::validValue);
+    return checked.otherwise(validated, v -> v.validValue().routedRequest());
+  }
+
+  /// Claims the one-time id of the credential a rollback is authorized by, and goes on with the rollback unless the id
+  /// was claimed before
+  ///
+  /// @param next      the transition of the rollback, of the validation
+  /// @param nextInput the input of the next transition
+  /// @param replayed  the state of the entity after a rollback refused as replayed
+  private <N> TransitionModel<Dispatch<M, ?, F>, Void> rollbackClaim(TransitionModel<N, ?> next, Function<Dispatch<M, ?, F>, N> nextInput, State replayed) {
+    return onEvent(this.<Dispatch<M, ?, F>>rollbackRequestAuthorizedOnce()).to(RollingBack)
+        .assemble(c -> tuple(c.input(), c.entityId()))
+        .trigger(AuthorizationIdClaimed).with(d -> d.t1().oneTimeId().id()).on(MessageIds).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
+        .when(d -> d.t2().isIdExists()).then(rejectedAsReplayed(replayed), d -> d.t1().t1().oneTimeId().reused())
+        .otherwise(next, d -> nextInput.apply(d.t1().t1()));
+  }
+
+  private Validation<Dispatch<M, ?, F>, F> rollbackValidation(M rollback) {
+    return InboxChecks.rollback(request.rollback().checks()).validate(rollback);
+  }
+
+  /// A request whose one-time id was claimed before is a warning for monitoring, as a client doesn't use a credential
+  /// twice, and is answered with the refusal its authorizer gave
+  ///
+  /// @param to the state of the entity after the refusal
+  private TransitionModel<F, R> rejectedAsReplayed(State to) {
+    return onEvent(eventTypes.requestRejectedAsReplayed()).to(to).severity(Severity.Warning)
+        .assemble(c -> replies.refused(c.input(), c.correlationId(), c.timestamp()))
+        .trigger(eventTypes.responseCreated()).with(d -> d).on(InboxRouting.Group).identifiedBy(entityIdFromSession())
+        .output(Tuple2::t1).masked(request.maskReply());
+  }
+
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  private <D> EventType<D, Void> requestAuthorizedOnce() {
+    return (EventType) eventTypes.requestAuthorizedOnce();
+  }
+
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  private <D> EventType<D, Void> rollbackRequestAuthorizedOnce() {
+    return (EventType) eventTypes.rollbackRequestAuthorizedOnce();
   }
 
   @SuppressWarnings({"unchecked", "rawtypes"})
@@ -235,14 +326,14 @@ public final class InboxTransitions<M, R, F, T> {
   }
 
   /// Dispatches the request to the process chosen by its content, of several processes
-  private TransitionModel<Dispatch<M, T>, Void> contentChoiceTransition() {
+  private TransitionModel<Dispatch<M, T, F>, Void> contentChoiceTransition() {
     int last = request.processes().size() - 1;
-    var choices = new ArrayList<GuardedTransition<Dispatch<M, T>, RoutedRequest<M, T>, ?>>();
+    var choices = new ArrayList<GuardedTransition<Dispatch<M, T, F>, RoutedRequest<M, T>, ?>>();
     for (int i = 0; i < last; i++) {
       int process = i;
       choices.add(new GuardedTransition<>(d -> d.process() == process, dispatchTransition(process), Dispatch::routedRequest));
     }
-    return onEvent(this.<Dispatch<M, T>>requestDispatched()).to(Dispatched)
+    return onEvent(this.<Dispatch<M, T, F>>requestDispatched()).to(Dispatched)
         .assembleInput()
         .choice(choices)
         .otherwise(dispatchTransition(last), Dispatch::routedRequest);
@@ -263,8 +354,8 @@ public final class InboxTransitions<M, R, F, T> {
   }
 
   /// Claims the message id of the request, and dispatches it unless the id is taken by an earlier request
-  private TransitionModel<Dispatch<M, T>, Void> dispatchChoiceTransition() {
-    var claimed = onEvent(this.<Dispatch<M, T>>requestValidated()).to(Dispatched)
+  private TransitionModel<Dispatch<M, T, F>, Void> dispatchChoiceTransition() {
+    var claimed = onEvent(this.<Dispatch<M, T, F>>requestValidated()).to(Dispatched)
         .assemble(c -> tuple(c.input(), c.entityId()))
         .trigger(MessageIdClaimed).with(d -> d.t1().routedRequest().messageId()).on(MessageIds).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
         .when(d -> d.t2().isIdExists() && d.t2().idExists().log().oneIfExists(eventTypes.rollbackRequestAccepted()).isPresent()).then(
@@ -381,27 +472,33 @@ public final class InboxTransitions<M, R, F, T> {
   }
 
   /// A rollback of a request not received: the message id is claimed so that a later request with it is rejected
-  private TransitionModel<?, ?> rollbackReceivedTransition() {
-    return rejected(
+  private TransitionModel<M, ?> rollbackReceivedTransition() {
+    var validated = rejected(
         onEvent(eventTypes.rollbackRequestReceived()).to(RollingBack)
-            .assemble(c -> Validator.validateRollback(request.rollback().checks(), c.input()))
-    ).otherwise(
-        onEvent(eventTypes.rollbackRequestAccepted()).to(RollingBack)
+            .assemble(c -> rollbackValidation(c.input()))
+    );
+    var accepted = nothingToRollBack();
+    if (rollbackAuthorizedOnce())
+      validated = validated.when(v -> v.validValue().isAuthorizedOnce()).then(rollbackClaim(accepted, v -> tuple("Nothing to roll back", v.routedRequest(), null), Completed), Validation::validValue);
+    return validated.otherwise(accepted, v -> tuple("Nothing to roll back", v.validValue().routedRequest(), null)); // TODO: EventReference is null
+  }
+
+  /// A rollback of a request not received is accepted, with nothing to roll back
+  private TransitionModel<Tuple3<String, RoutedRequest<M, ?>, EventReference>, M> nothingToRollBack() {
+    return onEvent(eventTypes.rollbackRequestAccepted()).to(RollingBack)
             .assemble(c -> tuple(c.input(), c.entityId()))
             .trigger(MessageIdClaimed).with(d -> d.t1().t2().messageId()).on(MessageIds).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
             .trigger(eventTypes.rollbackRequestCompleted())
             .with(d -> tuple(d.t1().t1().t1(), d.t1().t1().t3()))
             .on(request.entityType())
             .identifiedBy(entityIdFromSession())
-            .output(d -> d.t1().t1().t1().t2().message()).masked(request.maskMessage()),
-        v -> tuple("Nothing to roll back", v.routedRequest(), null) // TODO: EventReference is null
-    );
+            .output(d -> d.t1().t1().t1().t2().message()).masked(request.maskMessage());
   }
 
   /// A rollback of a dispatched or completed request rolls back the events the request caused on the application
-  private TransitionModel<?, ?> rollbackTransition(State rejectedState) {
-    return onEvent(eventTypes.rollbackRequestReceived()).to(RollingBack)
-        .assemble((input, log) -> tuple(Validator.validateRollback(request.rollback().checks(), input).routedRequest(), log.entityId(), log.one(eventTypes.requestAccepted()).t2()))
+  private TransitionModel<RoutedRequest<M, ?>, ?> rollbackTransition(State rejectedState) {
+    return onEvent(eventTypes.rollbackRequestValidated()).to(RollingBack)
+        .assemble((input, log) -> tuple(input, log.entityId(), log.one(eventTypes.requestAccepted()).t2()))
         .trigger(EventsRolledBack).with(d -> new Data(d.t3().eventNumber() - 1, transport.rollbackReason())).on(request.processes().getFirst().entityType()).identifiedBy(d -> entityId(d.t3().entityId()))
         .when(d -> d.t2().isRejected()).then(
             onEvent(eventTypes.requestRejected()).to(rejectedState)
@@ -435,10 +532,10 @@ public final class InboxTransitions<M, R, F, T> {
 
   /// A rollback repeated after the request is rolled back, or found to have nothing to roll back, gets the reply of the
   /// first one
-  private TransitionModel<?, ?> repeatedRollbackTransition() {
-    return onEvent(eventTypes.rollbackRequestReceived()).to(RollingBack)
+  private TransitionModel<RoutedRequest<M, ?>, ?> repeatedRollbackTransition() {
+    return onEvent(eventTypes.rollbackRequestValidated()).to(RollingBack)
         .assemble(c -> tuple(
-            Validator.validateRollback(request.rollback().checks(), c.input()).routedRequest(),
+            c.input(),
             c.log().one(eventTypes.rollbackRequestAccepted()),
             c.log().one(eventTypes.rollbackRequestCompleted()),
             c.log().entityId()

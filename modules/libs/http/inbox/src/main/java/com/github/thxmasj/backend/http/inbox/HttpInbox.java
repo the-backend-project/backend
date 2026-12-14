@@ -11,9 +11,12 @@ import com.github.thxmasj.backend.core.Validated;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.transport.inbox.Authorization;
+import com.github.thxmasj.backend.transport.inbox.Authorizer;
 import com.github.thxmasj.backend.transport.inbox.ReplyEventType;
 import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
+import com.github.thxmasj.backend.http.inbox.PresentedToken.Scheme;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -66,6 +69,11 @@ public interface HttpInbox {
   /// The request's body, message id or entity id is invalid
   EventType<String, HttpResponse<byte[]>> RequestRejectedAsInvalid = HttpInboxEventTypes.INSTANCE.requestRejectedAsInvalid();
   EventType<Refused, HttpResponse<byte[]>> RequestRejectedAsUnauthorized = HttpInboxEventTypes.INSTANCE.requestRejectedAsUnauthorized();
+  /// A valid request authorized by a credential which may be used once, e.g. a DPoP proof, whose id is claimed before
+  /// it is dispatched. It is never stored, as one of the outcomes of the claim always is.
+  EventType<?, Void> RequestAuthorizedOnce = HttpInboxEventTypes.INSTANCE.requestAuthorizedOnce();
+  /// The credential the request is authorized by, e.g. a DPoP proof, was used before, so it may have been stolen
+  EventType<Refused, HttpResponse<byte[]>> RequestRejectedAsReplayed = HttpInboxEventTypes.INSTANCE.requestRejectedAsReplayed();
   EventType<HttpResponse<byte[]>, HttpResponse<byte[]>> ResponseCreated = HttpInboxEventTypes.INSTANCE.responseCreated();
   EventType<String, HttpResponse<byte[]>> BadRequestResponseCreated = HttpInboxEventTypes.INSTANCE.badRequestResponseCreated();
 
@@ -119,7 +127,9 @@ public interface HttpInbox {
   /// An authorizer for requests requiring a bearer token, RFC 6750, verified by the verifier and with the given scopes.
   /// The authorized subject is the `sub` of the token. A request is refused as section 3 of RFC 6750 says: with 401
   /// and the challenge `Bearer` if it has no bearer token, with 401 and the error `invalid_token` if the token is
-  /// invalid or expired, and with 403 and the error `insufficient_scope` if the token lacks one of the scopes.
+  /// invalid or expired, or bound to a key by DPoP, which is only accepted with a proof (see
+  /// [#dpopToken(AccessTokenVerifier, DPoPProofs, String...)]), and with 403 and the error `insufficient_scope` if the
+  /// token lacks one of the scopes.
   static <T> BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> bearerToken(AccessTokenVerifier verifier, String... requiredScopes) {
     return bearerToken(verifier::verify, null, (_, token) -> java.util.Optional.of(token.subject()), requiredScopes);
   }
@@ -138,32 +148,57 @@ public interface HttpInbox {
       BiFunction<String, AccessTokenVerifier.AccessToken, java.util.Optional<String>> subject,
       String... requiredScopes
   ) {
-    return (request, _) -> {
-      List<String> authorizations = request.headerValues("Authorization");
-      if (authorizations.isEmpty())
-        return Authorization.refused(new Refused(401, bearerChallenge(realm, null, null, null), "Authorization header missing"));
-      // A request with several Authorization headers is malformed (RFC 6750 section 3.1), and a proxy in front may
-      // have checked another one than the first
-      if (authorizations.size() > 1)
-        return bearerRefusal(400, realm, "invalid_request", "Several Authorization headers", null);
-      String authorization = authorizations.getFirst();
-      if (!authorization.regionMatches(true, 0, "Bearer ", 0, 7))
-        return Authorization.refused(new Refused(401, bearerChallenge(realm, null, null, null), "Authorization token is not of type Bearer"));
-      String token = authorization.substring(7).trim();
-      var claims = verify.apply(token);
-      var authorized = claims.flatMap(c -> subject.apply(token, c));
-      if (authorized.isEmpty())
-        return bearerRefusal(401, realm, "invalid_token", "Bearer token is invalid or expired", null);
-      for (String requiredScope : requiredScopes) {
-        if (!claims.get().scopes().contains(requiredScope))
-          return bearerRefusal(403, realm, "insufficient_scope", "Bearer token lacks the scope " + requiredScope, String.join(" ", requiredScopes));
-      }
-      return Authorizations.authorized(authorized.get());
-    };
+    return new AccessTokenAuthorizer<>(Set.of(Scheme.Bearer), null, verify, realm, subject, List.of(requiredScopes));
   }
 
-  private static Authorization<Refused> bearerRefusal(int statusCode, String realm, String error, String description, String scope) {
-    return Authorization.refused(new Refused(statusCode, bearerChallenge(realm, error, description, scope), description));
+  /// An authorizer for requests requiring an access token bound to a key of the client by DPoP, RFC 9449: sent as
+  /// `Authorization: DPoP <token>`, with a proof made with the key in the `DPoP` header. The token is verified by the
+  /// verifier and must have the given scopes and a `cnf.jkt`, and the proof is verified by the proofs (see
+  /// [DPoPProofs]): for the method and URL of the request, with the hash of the token, and signed with the key the token
+  /// is bound to. The `jti` of the proof is claimed before the request is dispatched, so a proof used again, on any
+  /// instance, is refused (see [com.github.thxmasj.backend.transport.inbox.Authorization#authorizedOnce]). The
+  /// authorized subject is the `sub` of the token.
+  ///
+  /// A request is refused as section 7.1 of RFC 9449 says, with the challenge `DPoP` and the algorithms of the proofs:
+  /// with 401 if it has no DPoP token, e.g. a bearer token, with 401 and the error `invalid_token` if the token is
+  /// invalid, expired or not bound to a key, with 401 and the error `invalid_dpop_proof` if the proof is missing,
+  /// invalid or used before, and with 403 and the error `insufficient_scope` if the token lacks one of the scopes.
+  static <T> Authorizer<HttpRequest<byte[]>, T, Refused> dpopToken(AccessTokenVerifier verifier, DPoPProofs proofs, String... requiredScopes) {
+    return dpopToken(verifier::verify, proofs, null, (_, token) -> java.util.Optional.of(token.subject()), requiredScopes);
+  }
+
+  /// An authorizer for requests requiring an access token bound by DPoP, as
+  /// [#dpopToken(AccessTokenVerifier, DPoPProofs, String...)], with the token verified by the function, the subject
+  /// chosen by the function, and the realm, if not null, in the challenge
+  static <T> Authorizer<HttpRequest<byte[]>, T, Refused> dpopToken(
+      Function<String, java.util.Optional<AccessTokenVerifier.AccessToken>> verify,
+      DPoPProofs proofs,
+      String realm,
+      BiFunction<String, AccessTokenVerifier.AccessToken, java.util.Optional<String>> subject,
+      String... requiredScopes
+  ) {
+    return new AccessTokenAuthorizer<>(Set.of(Scheme.DPoP), java.util.Objects.requireNonNull(proofs, "proofs"), verify, realm, subject, List.of(requiredScopes));
+  }
+
+  /// An authorizer for requests with an access token of either kind: a bearer token, as
+  /// [#bearerToken(AccessTokenVerifier, String...)], or a token bound by DPoP with its proof, as
+  /// [#dpopToken(AccessTokenVerifier, DPoPProofs, String...)]. A token bound to a key must be sent with DPoP, and one
+  /// which isn't as a bearer token. A request without a token is refused with the challenges of both schemes.
+  static <T> Authorizer<HttpRequest<byte[]>, T, Refused> accessToken(AccessTokenVerifier verifier, DPoPProofs proofs, String... requiredScopes) {
+    return accessToken(verifier::verify, proofs, null, (_, token) -> java.util.Optional.of(token.subject()), requiredScopes);
+  }
+
+  /// An authorizer for requests with an access token of either kind, as
+  /// [#accessToken(AccessTokenVerifier, DPoPProofs, String...)], with the token verified by the function, the subject
+  /// chosen by the function, and the realm, if not null, in the challenges
+  static <T> Authorizer<HttpRequest<byte[]>, T, Refused> accessToken(
+      Function<String, java.util.Optional<AccessTokenVerifier.AccessToken>> verify,
+      DPoPProofs proofs,
+      String realm,
+      BiFunction<String, AccessTokenVerifier.AccessToken, java.util.Optional<String>> subject,
+      String... requiredScopes
+  ) {
+    return new AccessTokenAuthorizer<>(Set.of(Scheme.Bearer, Scheme.DPoP), java.util.Objects.requireNonNull(proofs, "proofs"), verify, realm, subject, List.of(requiredScopes));
   }
 
   /// The challenge of RFC 6750 section 3, of a `WWW-Authenticate` header
@@ -173,18 +208,16 @@ public interface HttpInbox {
   /// @param description the description of the error
   /// @param scope       the scope required, for `insufficient_scope`, or null
   static String bearerChallenge(String realm, String error, String description, String scope) {
-    var parameters = new java.util.ArrayList<String>();
-    if (realm != null)
-      parameters.add("realm=\"" + realm + "\"");
-    if (error != null) {
-      parameters.add("error=\"" + error + "\"");
-      parameters.add("error_description=\"" + description + "\"");
-    }
-    if (scope != null)
-      parameters.add("scope=\"" + scope + "\"");
-    return parameters.isEmpty() ? "Bearer" : "Bearer " + String.join(", ", parameters);
+    return AccessTokenAuthorizer.challenge(Scheme.Bearer, realm, error, description, scope);
   }
 
-
+  /// The challenge of RFC 9449 section 7.1, of a `WWW-Authenticate` header, with the algorithms of [DPoPProofs]
+  ///
+  /// @param realm       the realm, or null for none
+  /// @param error       the error, e.g. `invalid_dpop_proof`, or null for a request without a token
+  /// @param description the description of the error
+  static String dpopChallenge(String realm, String error, String description) {
+    return AccessTokenAuthorizer.challenge(Scheme.DPoP, realm, error, description, null);
+  }
 
 }

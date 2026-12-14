@@ -33,6 +33,10 @@ public record InboxEventTypes<M, R, F>(
     EventType<R, R> rejectedRequestCompleted,
     EventType<String, R> requestRejectedAsInvalid,
     EventType<F, R> requestRejectedAsUnauthorized,
+    EventType<?, Void> requestAuthorizedOnce,
+    EventType<?, Void> rollbackRequestAuthorizedOnce,
+    EventType<RoutedRequest<M, ?>, Void> rollbackRequestValidated,
+    EventType<F, R> requestRejectedAsReplayed,
     EventType<R, R> responseCreated,
     EventType<String, Void> requestRejectedAsUnroutable,
     EventType<String, R> badRequestResponseCreated
@@ -142,6 +146,38 @@ public record InboxEventTypes<M, R, F>(
         EventType.of(
             "Request rejected as unauthorized",
             UUID.fromString("3a204b0b-2740-4b61-bdfa-4149c819be04"),
+            refusalType,
+            replyType
+        ),
+        // A message authorized by a credential which may be used once, whose id is claimed before it is dispatched. It
+        // is never stored, as one of the outcomes of the claim always is.
+        EventType.of(
+            "Request authorized once",
+            UUID.fromString("b8f1d3a6-7c2e-4a59-b4d0-1e6a9c3f7b25"),
+            DataType.unknown(),
+            DataType.none()
+        ),
+        // A rollback authorized by a credential which may be used once, whose id is claimed before the rollback is
+        // handled, as for a request. It is never stored.
+        EventType.of(
+            "Rollback request authorized once",
+            UUID.fromString("7e3a9c51-2f84-4d6b-9a17-c5e0b8d4f236"),
+            DataType.unknown(),
+            DataType.none()
+        ),
+        // A rollback found valid and authorized by the entity of the request it rolls back, which is handled without
+        // being validated again. It is never stored, as one of the outcomes of the rollback always is.
+        EventType.of(
+            "Rollback request validated",
+            UUID.fromString("3b6f2d8e-9a41-4c57-b8e3-6d0c4a9f1e72"),
+            DataType.unknown(),
+            DataType.none()
+        ),
+        // The credential the message is authorized by was used before, by this message or another, which its client
+        // doesn't do, so it may have been stolen
+        EventType.of(
+            "Request rejected as replayed",
+            UUID.fromString("4c7a2e91-d6b3-4f08-a5e2-9b1d7f3c6a84"),
             refusalType,
             replyType
         ),

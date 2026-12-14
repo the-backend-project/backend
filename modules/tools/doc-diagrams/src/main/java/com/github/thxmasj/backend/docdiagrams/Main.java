@@ -73,6 +73,7 @@ public class Main {
     stateDiagram(name + ".PlaceOrder", placeOrder, DocExamples.class);
     var enrolmentResult = DocExamples.EnrolmentResultReceived;
     stateDiagram(name + ".EnrolmentResultReceived", enrolmentResult, DocExamples.class);
+    stateDiagram(name + ".PayInvoice", DocExamples.PayInvoice, DocExamples.class);
     var withRollback = DocExamples.PlaceOrderWithRollback;
     stateDiagram(name + ".PlaceOrderWithRollback", withRollback, DocExamples.class);
     stateDiagram(name + ".RequestRouting", HttpInbox.of(List.of(withRollback)).requestRouting(), InboxRouting.class);

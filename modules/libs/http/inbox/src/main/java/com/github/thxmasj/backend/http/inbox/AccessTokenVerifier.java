@@ -37,7 +37,15 @@ public final class AccessTokenVerifier {
   /// @param subject  the `sub` claim
   /// @param clientId the `client_id` claim
   /// @param scopes   the scopes of the `scope` claim
-  public record AccessToken(String subject, String clientId, List<String> scopes) {}
+  /// @param jkt      the JWK SHA-256 thumbprint of the key the token is bound to by DPoP, its `cnf.jkt` of RFC 9449
+  ///                 section 6.1, or null for a bearer token
+  public record AccessToken(String subject, String clientId, List<String> scopes, String jkt) {
+
+    /// Whether the token is bound to a key, so that it is only accepted with a DPoP proof made with the key
+    public boolean isBound() {
+      return jkt != null;
+    }
+  }
 
   /// @param jwkSet   the JWK set of the issuer, e.g. as served from its `jwks_uri`. Private keys are only used for
   ///                 their public parts.
@@ -93,7 +101,8 @@ public final class AccessTokenVerifier {
   }
 
   /// The claims of the token if it is valid: signed by a key of the issuer, issued by the issuer, for the audience if
-  /// one is required, not expired, and with a subject and a client id.
+  /// one is required, not expired, and with a subject and a client id. A token with a `cnf` claim is valid only if it
+  /// has a `jkt`, a string, as a token bound to a key in a way not known here can't be told apart from a bearer token.
   public Optional<AccessToken> verify(String token) {
     try {
       SignedJWT jwt = SignedJWT.parse(token);
@@ -113,8 +122,15 @@ public final class AccessTokenVerifier {
           || claims.getSubject() == null
           || claims.getStringClaim("client_id") == null)
         return Optional.empty();
+      String jkt = null;
+      if (claims.getClaim("cnf") != null) {
+        var confirmation = claims.getJSONObjectClaim("cnf");
+        if (confirmation == null || !(confirmation.get("jkt") instanceof String thumbprint) || thumbprint.isEmpty())
+          return Optional.empty();
+        jkt = thumbprint;
+      }
       String scope = claims.getStringClaim("scope");
-      return Optional.of(new AccessToken(claims.getSubject(), claims.getStringClaim("client_id"), scopes(scope)));
+      return Optional.of(new AccessToken(claims.getSubject(), claims.getStringClaim("client_id"), scopes(scope), jkt));
     } catch (ParseException | JOSEException e) {
       return Optional.empty();
     }
