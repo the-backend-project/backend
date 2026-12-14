@@ -159,8 +159,15 @@ public class StringInboxTest {
   }
 
   /// Authorizes a `once:` or `onceundo:` message by its credential, which may be used once
+  /// How often each message with an expiring credential has been checked
+  private static final Map<String, Integer> checks = new java.util.concurrent.ConcurrentHashMap<>();
+
+  /// A credential `expiring<n>-<id>` is refused once it has been checked more than n times, as a DPoP proof is when it
+  /// gets too old between two checks
   private static final Authorizer<String, String, String> onceAuthorizer = Authorizer.once((message, _) -> {
     String credential = message.split(":")[1];
+    if (credential.startsWith("expiring") && checks.merge(message, 1, Integer::sum) > Integer.parseInt(credential.substring("expiring".length(), credential.indexOf('-'))))
+      return Authorization.refused("Expired " + credential);
     return Authorization.authorizedOnce("alice", credential, "Reused " + credential);
   });
 
@@ -312,6 +319,26 @@ public class StringInboxTest {
     assertThat(receive(onceRouting, "onceundo:" + rollbackCredential + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Rolled back");
 
     assertThat(receive(onceRouting, "onceundo:" + rollbackCredential + ":" + order, Duration.ofSeconds(10))).isEqualTo("Refused:Reused " + rollbackCredential);
+    assertThat(receive(onceRouting, "onceundo:" + UUID.randomUUID() + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Rolled back");
+  }
+
+  /// A rollback is checked by its authorizer when it is routed, and once more by the entity of the request it rolls
+  /// back. One refused by then, e.g. as its DPoP proof has expired since it was routed, is answered with the refusal,
+  /// and the request stays as it was, so it can be rolled back with a new credential.
+  @Test
+  public void rollbackRefusedByTheEntityOfTheRequestDoesNotRollBack() {
+    // A rollback which is never refused, to count the checks of a rollback
+    String counted = UUID.randomUUID().toString();
+    assertThat(receive(onceRouting, "once:" + UUID.randomUUID() + ":" + counted, Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+    String countedRollback = "onceundo:expiring1000-" + UUID.randomUUID() + ":" + counted;
+    assertThat(receive(onceRouting, countedRollback, Duration.ofSeconds(10))).isEqualTo("Accepted:Rolled back");
+    int routingChecks = checks.get(countedRollback) - 1;
+    String order = UUID.randomUUID().toString();
+    assertThat(receive(onceRouting, "once:" + UUID.randomUUID() + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Placed");
+    String credential = "expiring" + routingChecks + "-" + UUID.randomUUID();
+
+    assertThat(receive(onceRouting, "onceundo:" + credential + ":" + order, Duration.ofSeconds(10))).isEqualTo("Refused:Expired " + credential);
+
     assertThat(receive(onceRouting, "onceundo:" + UUID.randomUUID() + ":" + order, Duration.ofSeconds(10))).isEqualTo("Accepted:Rolled back");
   }
 

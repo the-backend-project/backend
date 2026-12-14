@@ -61,6 +61,15 @@ public class DPoPProofsTest {
         .isEqualTo("The typ of the DPoP proof is not dpop+jwt");
   }
 
+  /// A media type without a `/` is the same as with `application/` in front, and media types ignore case, RFC 7515
+  /// section 4.1.9
+  @Test
+  public void proofOfTheTypeWithApplicationOrInAnotherCaseIsValid() {
+    assertThat(verify(proof(key, claims("POST", url, now), h -> h.type(new JOSEObjectType("application/dpop+jwt")))).isValid()).isTrue();
+    assertThat(verify(proof(key, claims("POST", url, now), h -> h.type(new JOSEObjectType("DPoP+JWT")))).isValid()).isTrue();
+    assertThat(verify(proof(key, claims("POST", url, now), h -> h.type(new JOSEObjectType("application/jwt")))).isInvalid()).isTrue();
+  }
+
   @Test
   public void proofOfAnotherAlgorithmIsInvalid() throws JOSEException {
     var jwt = new SignedJWT(
@@ -138,6 +147,23 @@ public class DPoPProofsTest {
   public void urlIsComparedWithoutQueryAndFragmentAndNormalized() {
     assertThat(verify(proof(key, claims("POST", url + "?page=3#top", now))).isValid()).isTrue();
     assertThat(verify(proof(key, claims("POST", "HTTPS://API.example.com:443/orders/1", now))).isValid()).isTrue();
+    // The path is normalized too: unreserved characters decoded, and dot segments removed
+    assertThat(verify(proof(key, claims("POST", "https://api.example.com/%6Frders/1", now))).isValid()).isTrue();
+    assertThat(verify(proof(key, claims("POST", "https://api.example.com/orders/./1", now))).isValid()).isTrue();
+    assertThat(verify(proof(key, claims("POST", "https://api.example.com/items/../orders/1", now))).isValid()).isTrue();
+  }
+
+  /// RFC 3986 section 6.2.2: percent-encodings in upper case, unreserved characters decoded, dot segments removed
+  @Test
+  public void pathIsNormalized() {
+    assertThat(DPoPProofs.normalizedPath("/items/a%2fb")).isEqualTo("/items/a%2Fb");
+    assertThat(DPoPProofs.normalizedPath("/items/%7Ealice")).isEqualTo("/items/~alice");
+    assertThat(DPoPProofs.normalizedPath("/items/%41%2D%5f")).isEqualTo("/items/A-_");
+    assertThat(DPoPProofs.normalizedPath("/a/b/c/./../../g")).isEqualTo("/a/g");
+    assertThat(DPoPProofs.normalizedPath("/../a")).isEqualTo("/a");
+    assertThat(DPoPProofs.normalizedPath("/a/b/..")).isEqualTo("/a/");
+    assertThat(DPoPProofs.normalizedPath("/a/%2E%2E/b")).isEqualTo("/b");
+    assertThat(DPoPProofs.normalizedPath("/a%")).isEqualTo("/a%");
   }
 
   /// The URL the client calls is the base URL with the path of the request, which is the same behind a proxy

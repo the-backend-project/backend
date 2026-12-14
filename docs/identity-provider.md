@@ -125,7 +125,8 @@ an unknown client or redirect URI, and a failed sign-in with the upstream provid
 
 The client id of a refused token request is the one the request claims, by its Basic credentials or the `iss` of its
 client assertion, which isn't authenticated if the request is refused: a refusal for a wrong secret, an invalid client
-assertion, or a form which is invalid before the client is authenticated, e.g. without `grant_type`, may have been sent
+assertion, an invalid DPoP proof (see [Gaps](#gaps)), or a form which is invalid before the client is authenticated,
+e.g. without `grant_type`, may have been sent
 by anyone who knows the client id. It tells which client a request claimed to be, e.g. the target of attempts to guess
 its secret, not that the client sent it. Only a token issued, or a refusal after the client was authenticated, e.g.
 `invalid_scope`, is of the client itself.
@@ -670,6 +671,10 @@ and a stub upstream provider.
   accepted, by whoever runs code on the client for a moment. Nonces are
   [#526](https://github.com/the-backend-project/backend/issues/526).
 - The thumbprints and `jti`s of DPoP proofs are kept for good, as those of client assertions are.
+- An invalid DPoP proof is refused before the client is authenticated, so anyone who knows a client id can make
+  `Token refused` warnings with `invalid_dpop_proof` reasons for it, as if the client sent invalid proofs. Refusing it
+  after the client is authenticated, as a missing proof is, is
+  [#528](https://github.com/the-backend-project/backend/issues/528).
 - Tokens can't be revoked, which keeps their lifetime short. A code redeemed twice does not revoke the tokens issued
   for it, as [RFC 6749 section 4.1.2](https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2) suggests.
 - Signing users in has no refresh tokens, no session (so `prompt=none` always fails with `login_required`), and no

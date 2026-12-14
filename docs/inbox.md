@@ -146,7 +146,10 @@ the masked headers of a request, which carry the credentials, aren't compared.
 
 A rollback authorized so claims its id the same way, on the `MessageIds` entity of the request it rolls back, before
 it is handled, so a rollback replayed with its credential, or with that of the request, is refused, and the request
-stays as it was. A retry of a rollback with a new credential gets the response of the first rollback.
+stays as it was. A retry of a rollback with a new credential gets the response of the first rollback. The routing
+authorizes a rollback to find the request it rolls back, and the entity of the request authorizes it once more, before
+the claim: a rollback refused by then, e.g. as its DPoP proof has expired since it was routed, is answered with the
+refusal, and the request stays as it was.
 
 ## Content routing
 

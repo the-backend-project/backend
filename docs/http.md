@@ -238,7 +238,8 @@ as the diagram of [PlaceOrder](inbox.md) shows:
 A proof is valid if it has the type `dpop+jwt`, is signed with RS256, PS256 or ES256 by the public key in its header,
 an RSA key of 2048 to 4096 bits or an EC key of P-256, is issued within the last 60 seconds, give or take 10, and is
 for the request: its `htm` is the method, its `htu` the base URL with the path of the request, without query and
-fragment, and its `ath` the hash of the access token. The `htu` is compared with the configured base URL rather than
+fragment and compared after the normalization of [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986#section-6.2.2),
+e.g. `%7e` is `~` and `/a/./b` is `/a/b`, and its `ath` the hash of the access token. The `htu` is compared with the configured base URL rather than
 the URL the server sees, which a proxy in front may have changed. The key must be the one the token is bound to. A
 proof is used once: its `jti` is claimed, as [a credential used once](inbox.md#credentials-used-once), before the
 request is dispatched, or a rollback handled, so that a request replayed with it, on any instance, is refused.

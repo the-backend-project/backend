@@ -107,7 +107,7 @@ public final class DPoPProofs {
       return Validated.invalid("The DPoP proof is not a signed JWT");
     }
     var header = jwt.getHeader();
-    if (header.getType() == null || !Type.equalsIgnoreCase(header.getType().getType()))
+    if (header.getType() == null || !isType(header.getType().getType()))
       return Validated.invalid("The typ of the DPoP proof is not " + Type);
     JWSAlgorithm algorithm = header.getAlgorithm();
     if (algorithm == null || !algorithms.contains(algorithm.getName()))
@@ -180,6 +180,15 @@ public final class DPoPProofs {
     return key instanceof RSAKey rsa ? new RSASSAVerifier(rsa) : new ECDSAVerifier((ECKey) key);
   }
 
+  /// Whether the `typ` is that of a DPoP proof, ignoring case. A media type without a `/` is the same as with
+  /// `application/` in front, RFC 7515 section 4.1.9, so `application/dpop+jwt` is one too.
+  private static boolean isType(String type) {
+    if (type == null)
+      return false;
+    String lower = type.toLowerCase(Locale.ROOT);
+    return lower.equals(Type) || lower.equals("application/" + Type);
+  }
+
   /// The `htu` of a proof for the request, normalized: the base URL with the path of the request
   private String htu(HttpRequest<?> request) {
     String path = request.uri().getRawPath() != null ? request.uri().getRawPath() : "";
@@ -191,7 +200,7 @@ public final class DPoPProofs {
 
   /// The URL without query and fragment, and normalized as RFC 3986 section 6.2.2 and 6.2.3 say for the comparison of
   /// RFC 9449 section 4.3: the scheme and the host in lower case, without the default port of the scheme, and with the
-  /// path `/` if it has none. Its path is compared as it is, percent-encoded.
+  /// path `/` if it has none. The path is normalized too (see [#normalizedPath(String)]).
   ///
   /// @return the normalized URL, or an empty string if it isn't an absolute http or https URL
   private static String normalized(String url) {
@@ -208,8 +217,59 @@ public final class DPoPProofs {
       return "";
     int port = uri.getPort();
     boolean defaultPort = port == -1 || scheme.equals("http") && port == 80 || scheme.equals("https") && port == 443;
-    String path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : uri.getRawPath();
+    String path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : normalizedPath(uri.getRawPath());
     return scheme + "://" + uri.getHost().toLowerCase(Locale.ROOT) + (defaultPort ? "" : ":" + port) + path;
+  }
+
+  /// The path normalized as RFC 3986 section 6.2.2 says: the hexadecimal digits of its percent-encodings in upper case,
+  /// the unreserved characters which are percent-encoded decoded, e.g. `%7E` to `~`, and the dot segments removed, as
+  /// section 5.2.4 says
+  static String normalizedPath(String path) {
+    var encoded = new StringBuilder(path.length());
+    for (int i = 0; i < path.length(); i++) {
+      char c = path.charAt(i);
+      if (c == '%' && i + 2 < path.length() && hex(path.charAt(i + 1)) >= 0 && hex(path.charAt(i + 2)) >= 0) {
+        char decoded = (char) (hex(path.charAt(i + 1)) * 16 + hex(path.charAt(i + 2)));
+        if (isUnreserved(decoded))
+          encoded.append(decoded);
+        else
+          encoded.append('%').append(Character.toUpperCase(path.charAt(i + 1))).append(Character.toUpperCase(path.charAt(i + 2)));
+        i += 2;
+      } else {
+        encoded.append(c);
+      }
+    }
+    return removeDotSegments(encoded.toString());
+  }
+
+  private static int hex(char c) {
+    return Character.digit(c, 16);
+  }
+
+  /// Whether the character is unreserved, RFC 3986 section 2.3, which percent-encoding it doesn't change
+  private static boolean isUnreserved(char c) {
+    return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~';
+  }
+
+  /// The path without the dot segments `.` and `..`, RFC 3986 section 5.2.4, of a path which begins with `/`
+  private static String removeDotSegments(String path) {
+    var output = new java.util.ArrayDeque<String>();
+    String[] segments = path.split("/", -1);
+    // The first segment is the empty one before the leading /
+    for (int i = 1; i < segments.length; i++) {
+      String segment = segments[i];
+      boolean last = i == segments.length - 1;
+      if (segment.equals(".") || segment.equals("..")) {
+        if (segment.equals("..") && !output.isEmpty())
+          output.removeLast();
+        // A path ending in a dot segment ends with /
+        if (last)
+          output.addLast("");
+      } else {
+        output.addLast(segment);
+      }
+    }
+    return "/" + String.join("/", output);
   }
 
   /// The `ath` of an access token, the base64url-encoded SHA-256 hash of its ASCII encoding, RFC 9449 section 4.2
