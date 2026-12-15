@@ -1,6 +1,6 @@
 # Scaling
 
-The transaction server scales horizontally, because its instances are stateless, and vertically, because its code is
+The Backend scales horizontally, because its instances are stateless, and vertically, because its code is
 reactive. An application handles more load by running more instances, and each instance handles many requests at
 once with few threads.
 
@@ -78,7 +78,7 @@ numbers, so many concurrent events on one entity lead to retries.
 
 ## Vertically: reactive code
 
-The transaction server is built on [Reactor](https://projectreactor.io) from end to end. The [HTTP inboxes](http.md#the-http-server)
+The Backend is built on [Reactor](https://projectreactor.io) from end to end. The [HTTP inboxes](http.md#the-http-server)
 and [outboxes](http.md#clients) use Reactor Netty, and the processing of an event is a chain of non-blocking steps.
 No thread waits for the database or for another system: while a request is waiting, its thread is handling other
 requests. An instance therefore handles many concurrent requests on a few event loop threads, and adding CPU cores

@@ -1,4 +1,4 @@
-# The Integratable Transaction Server
+# The Backend
 
 An event-sourcing library for Java. You model your domain as state machines in plain Java, following domain-driven
 design. The library appends the events to an immutable event log, which secrets are masked in or kept out of, takes
