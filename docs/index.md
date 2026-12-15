@@ -4,7 +4,7 @@ hide:
   - toc
 ---
 
-# The Integratable Transaction Server
+# The Backend
 
 <p class="tagline">A Java library for event-sourced backends: model your domain as state machines, and let the
 library take care of the transactions, the integrations and the event log.</p>

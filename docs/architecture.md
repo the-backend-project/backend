@@ -1,6 +1,6 @@
 # Architecture
 
-The transaction server uses [entity types](entities.md) to handle events. Each entity type defines a finite state
+The Backend uses [entity types](entities.md) to handle events. Each entity type defines a finite state
 machine: the states its entities can be in, and the transitions between them on types of events. The events of an
 entity are stored in its event log in a database, and its current state is the state its events lead to.
 
@@ -17,10 +17,10 @@ database, such as sending an HTTP request, are run after the transaction is comm
 as a new event, again in a transaction of its own. The transactions an event leads to this way are a session, see
 [Transitions, transactions and sessions](sessions.md).
 
-The transaction server receives requests through [HTTP inboxes](inbox.md) and sends requests to other systems
+The Backend receives requests through [HTTP inboxes](inbox.md) and sends requests to other systems
 through [HTTP outboxes](outbox.md). They are entity types too, and every request received or sent is an entity
 with a state and an event log of its own. It is stored in the same database and the same transactions as the entities
-it is received for or sent by, and the transaction server doesn't treat a request any differently from a payment or an
+it is received for or sent by, and the Backend doesn't treat a request any differently from a payment or an
 order.
 
 Everything is reactive, built on [Reactor](https://projectreactor.io), and no state is kept in memory between
@@ -33,7 +33,7 @@ on.
 ```mermaid
 flowchart LR
     client([Clients]) -- HTTP --> inbox
-    subgraph sm [Transaction server]
+    subgraph sm [The Backend]
         direction LR
         inbox[Inbox entities] --> app[Application entities]
         app --> outbox[Outbox entities]
