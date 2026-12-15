@@ -36,28 +36,22 @@ adds the JDK and Maven to the agent's image, Graphviz, and the headless Chromium
 [Playwright](https://playwright.dev/python/) in `/opt/playwright`, with which `bin/render-diagram.sh` renders the
 diagrams of the docs, Mermaid and Graphviz, to PNG files for the agent to look at. It imports the CA of the sandbox's
 proxy into Java's trust store, and allows the hosts that building and testing `backend` needs: Maven Central, PyPI (for
-the docs), unpkg.com (for Mermaid, which the docs load from there) and the test databases on the host. While the sandbox
-is installed, it allows PyPI and Playwright's CDN as well. It goes with the base kit of `agents`, which allows GitHub
-and the package sources that its install hooks use.
+the docs), unpkg.com (for Mermaid, which the docs load from there) and the registries of the test databases' images,
+Docker Hub and Microsoft's. While the sandbox is installed, it allows PyPI and Playwright's CDN as well. It goes with the
+base kit of `agents`, which allows GitHub and the package sources that its install hooks use.
 
 Where the steps differ between the agents, they are in a tab for each. Choosing a tab chooses that agent in every
 tab on the page.
 
-## Initial setup
-
-Besides the [initial setup](https://github.com/the-backend-project/agents#initial-setup) of `agents`, start the test
-databases on the host with `bin/start-mssql.sh` and `bin/start-postgres.sh`, with Docker or Podman. They run on the
-host, not in the sandbox, because the SQL Server container doesn't start with the sandbox's 16K memory pages. A script
-run again asks before it replaces the database it started earlier. The Java kit forwards ports 11433 and 15432 in the
-sandbox to the same ports on the host's `127.0.0.1`, so nothing else on the host may listen on them there, such as the
-port forwarding of another container runtime.
-
 ## Creating the sandbox
 
-Create the sandbox with the base kit and the Java kit, as
+Do the [initial setup](https://github.com/the-backend-project/agents#initial-setup) of `agents` first. Then create the
+sandbox with the base kit and the Java kit, as
 [Creating the sandbox](https://github.com/the-backend-project/agents#creating-the-sandbox) in `agents` describes, which
-also says what the sandbox mounts and how to add an editor's ACP server, IntelliJ's tools or the web. For the agents'
-terminal UIs:
+also says what the sandbox mounts and how to add an editor's ACP server, IntelliJ's tools or the web. Add
+`--page-size 4k`, which needs sbx 0.55 or later: SQL Server's container doesn't start with the 16K memory pages that a
+sandbox on Apple silicon has otherwise (see [The test databases](#the-test-databases)). The page size is chosen when
+the sandbox is created, so a sandbox created without it has to be created again. For the agents' terminal UIs:
 
 ```shell
 repos=~/repos              # the main checkouts and their worktrees
@@ -69,18 +63,26 @@ mkdir -p "$repos"
 === "Claude Code"
 
     ```shell
-    sbx create --name backend-claude --kit "$base" --kit "$java" claude "$repos"
+    sbx create --name backend-claude --page-size 4k --kit "$base" --kit "$java" claude "$repos"
     ```
 
 === "Mistral Vibe"
 
     ```shell
-    sbx create --name backend-vibe --kit "$base" --kit "$java" sbx/vibe "$repos"
+    sbx create --name backend-vibe --page-size 4k --kit "$base" --kit "$java" sbx/vibe "$repos"
     ```
 
 Then [set it up](https://github.com/the-backend-project/agents#setting-up-the-sandboxes), with the agent's GitHub token,
 access to its model and its git user. `sbx rm` also removes the Maven repository that the sandbox keeps in its own
 `~/.m2`, so a sandbox created again starts with an empty one.
+
+## The test databases
+
+The agent starts the test databases itself, in the sandbox's own Docker, with `bin/start-mssql.sh` and
+`bin/start-postgres.sh`, as on a developer's machine. They publish ports 11433 and 15432 on the sandbox's `localhost`,
+where the tests connect to them, and nothing runs on the host for them. The images share the sandbox's Docker disk,
+which is under 10 GB, with the images and build cache of everything else the agent runs there. When it runs full,
+`docker system prune` in the sandbox removes those that nothing uses.
 
 ## What the Java kit opens
 
@@ -91,12 +93,9 @@ describes, the Java kit opens these:
 
 - The agent can change what the host runs from the checkout: the scripts in `bin`, the files in `test` that set up the
   test databases, and the settings in `.mvn`. Read an agent's changes before you run anything from its branch.
-- The test databases run on the host, and the kit allows their ports. A superuser could reach out of the database's
-  container, e.g. with `COPY ... TO PROGRAM` in PostgreSQL, or with an external data source in SQL Server, and the
-  container reaches every port of the host's `localhost` through the container runtime, past the sandbox's network
-  policy. So the tests log in as `testadmin` and `testlogin`, which may only create schemas and tables in the `work`
-  database or use them, and `bin/start-mssql.sh` and `bin/start-postgres.sh` give `sa` and `postgres` a random password,
-  used to set up the database and kept only in the container's configuration on the host. This holds only while the
-  scripts in `bin` and the files in `test` are as on `main`: changed, they could give the tests' logins more rights. The
-  scripts show such changes and ask before they start a database, but an agent could change that check too, so read the
-  changes.
+- The kit allows the registries of the test databases' images, so an agent can pull any image from them and run it in
+  the sandbox's Docker. The test databases run there too: a superuser who reaches out of a database's container, e.g.
+  with `COPY ... TO PROGRAM` in PostgreSQL, or with an external data source in SQL Server, is in the sandbox, behind its
+  network policy, not on the host. The tests still log in as `testadmin` and `testlogin`, which may only create schemas
+  and tables in the `work` database or use them, and `bin/start-mssql.sh` and `bin/start-postgres.sh` give `sa` and
+  `postgres` a random password, as they do on a developer's machine.

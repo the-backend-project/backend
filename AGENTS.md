@@ -18,8 +18,9 @@ user-level instructions or memory.
   `-Ddatabase=pgsql-jdbc`, `pgsql-r2dbc` or `pgsql-vertx` and
   `-pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams'`. Check whether the port already answers before
   starting a database. In a Docker sandbox, where `HTTPS_PROXY` points to `gateway.docker.internal`, the databases run
-  on the host (see [Working with coding agents](docs/coding-agents.md#initial-setup)): don't start
-  one, ask the user to if the tests can't connect. The tests of the core module that need a database are run by
+  in the sandbox's own Docker (see [Working with coding agents](docs/coding-agents.md#the-test-databases)): start
+  them there with the scripts. If SQL Server exits at once, the sandbox wasn't created with 4K pages: test with
+  PostgreSQL and tell the user. The tests of the core module that need a database are run by
   core-database-tests, in parallel.
 - After adding or upgrading a dependency or plugin, record the checksums as described in
   [Dependency checksums](CONTRIBUTING.md#dependency-checksums), with the Maven version CI uses as well as the local one
