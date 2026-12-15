@@ -2,15 +2,21 @@ package com.github.thxmasj.backend.http.inbox;
 
 import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.EntityType;
+import com.github.thxmasj.backend.core.EntityTypeGroup;
+import com.github.thxmasj.backend.core.EventTrigger;
+import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.TransitionModel;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.inbox.HttpServer.Filter;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import reactor.core.publisher.Mono;
@@ -35,8 +41,8 @@ final class InboxExchange {
 
   /// @throws NullPointerException if the response timeout is null
   /// @throws IllegalArgumentException if the response timeout is negative, the state machine doesn't run the request
-  ///                                  routing of the inbox, or an entity type which isn't stored, which the inbox's
-  ///                                  requests reach, has an action which may take as long as the response timeout
+  ///                                  routing of the inbox, or an entity type which isn't stored has an action, taken
+  ///                                  in the session of a request, which may take as long as the response timeout
   InboxExchange(StateMachine stateMachine, HttpInbox inbox, Duration responseTimeout) {
     this(stateMachine, inbox, responseTimeout, List.of());
   }
@@ -63,34 +69,76 @@ final class InboxExchange {
     this.chain = chain;
   }
 
-  /// Refuses an action of an entity type which isn't stored, e.g. an outbox request which isn't stored, that the
-  /// requests of the inbox reach and which may take as long as the response timeout. Its outcome comes in the session
-  /// of the request, so it must come before the response timeout passes, or the request is answered with 504 Gateway
-  /// Timeout before the application can answer it better, e.g. with 502 Bad Gateway.
+  /// Refuses an action of an entity type which isn't stored, e.g. an outbox request which isn't stored, that is taken
+  /// in the session of a request and may take as long as the response timeout. Its outcome comes in the session of the
+  /// request, so it must come before the response timeout passes, or the request is answered with 504 Gateway Timeout
+  /// before the application can answer it better, e.g. with 502 Bad Gateway.
+  ///
+  /// The session is followed from the event triggered on the request routing: the transitions taken on an event, in
+  /// any state, with all the transitions they may choose, and the events they trigger at once, on a group on the types
+  /// it includes. Delayed and conditional triggers fire in sessions of their own, so they are not followed. The outcome
+  /// of an action is processed in the session, so all the transitions of the entity type taking the action are
+  /// followed, as its outcomes are only known when it runs.
   private static void requireActionsWithinResponseTimeout(HttpInbox inbox, Duration responseTimeout) {
-    for (EntityType entityType : EntityType.reachable(inbox.entityTypes())) {
-      if (!(entityType instanceof EntityType.NotStored))
+    // The entity types a group triggered on stands for
+    List<EntityType> reachable = EntityType.reachable(inbox.entityTypes());
+    var visited = new HashSet<List<UUID>>();
+    var toVisit = new ArrayDeque<SessionEvent>();
+    toVisit.add(new SessionEvent(inbox.requestRouting(), inbox.trigger().eventType()));
+    while (!toVisit.isEmpty()) {
+      SessionEvent event = toVisit.removeFirst();
+      if (event.entityType() instanceof EntityTypeGroup group) {
+        for (EntityType included : reachable)
+          if (group.includes(included))
+            toVisit.addLast(new SessionEvent(included, event.eventType()));
         continue;
-      for (List<TransitionModel<?, ?>> transitions : entityType.transitions().values())
-        for (TransitionModel<?, ?> transition : transitions)
-          for (Action<?> action : actions(transition))
-            if (action.timeout().compareTo(responseTimeout) >= 0)
-              throw new IllegalArgumentException(
-                  "The action " + action.name() + " of " + entityType.name() + ", which isn't stored, has the " +
-                  "timeout " + action.timeout() + ", which isn't shorter than the response timeout " +
-                  responseTimeout + ", so the request would be answered with 504 Gateway Timeout before its outcome " +
-                  "comes. Give it a shorter timeout, e.g. the inflight timeout of an outbox request, or a longer " +
-                  "response timeout."
-              );
+      }
+      if (!visited.add(List.of(event.entityType().id(), event.eventType().id())))
+        continue;
+      var taken = event.entityType().transitions().values().stream()
+          .flatMap(List::stream)
+          .filter(transition -> transition.eventType().id().equals(event.eventType().id()))
+          .toList();
+      for (TransitionModel<?, ?> transition : taken) {
+        List<Action<?>> actions = new ArrayList<>();
+        List<EventTrigger<?, ?, ?>> triggers = new ArrayList<>();
+        collect(transition, actions, triggers);
+        for (Action<?> action : actions) {
+          if (event.entityType() instanceof EntityType.NotStored && action.timeout().compareTo(responseTimeout) >= 0)
+            throw new IllegalArgumentException(
+                "The action " + action.name() + " of " + event.entityType().name() + ", which isn't stored, is taken " +
+                "in the session of a request with the timeout " + action.timeout() + ", which isn't shorter than " +
+                "the response timeout " + responseTimeout + ", so the request would be answered with 504 Gateway " +
+                "Timeout before its outcome comes. Give it a shorter timeout, e.g. the inflight timeout of an outbox " +
+                "request, or a longer response timeout."
+            );
+          // Its outcome, an event on the same entity, is processed in the session
+          event.entityType().transitions().values().stream()
+              .flatMap(List::stream)
+              .forEach(outcome -> toVisit.addLast(new SessionEvent(event.entityType(), outcome.eventType())));
+        }
+        for (EventTrigger<?, ?, ?> trigger : triggers)
+          toVisit.addLast(new SessionEvent(
+              trigger.entityType() != null ? trigger.entityType() : event.entityType(),
+              trigger.eventType()
+          ));
+      }
     }
   }
 
-  /// The actions of the transition and of the transitions it may choose
-  private static List<Action<?>> actions(TransitionModel<?, ?> transition) {
-    var actions = new ArrayList<Action<?>>(transition.actions());
+  /// An event type triggered on an entity type in the session of a request
+  private record SessionEvent(EntityType entityType, EventType<?, ?> eventType) {}
+
+  /// The actions and the triggers which fire at once of the transition and of the transitions it may choose. A
+  /// conditional trigger waits for its condition, and a delayed one isn't among the triggers. The triggers of a
+  /// reversal are left out, as it is taken on a later rollback.
+  private static void collect(TransitionModel<?, ?> transition, List<Action<?>> actions, List<EventTrigger<?, ?, ?>> triggers) {
+    actions.addAll(transition.actions());
+    for (var trigger : transition.triggers())
+      if (!(trigger instanceof EventTrigger.Conditional<?, ?, ?>))
+        triggers.add(trigger);
     for (var filter : transition.filters())
-      actions.addAll(actions(filter.alternative().model()));
-    return actions;
+      collect(filter.alternative().model(), actions, triggers);
   }
 
   /// @throws NullPointerException if the filter is null

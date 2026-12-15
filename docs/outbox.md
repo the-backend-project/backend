@@ -388,8 +388,10 @@ A request not stored suits the process of an inbox request, e.g. one which is [n
 either, which responds from the callbacks in the session of the request. Its inflight timeout must then be shorter than
 the response timeout of the inbox's listener, e.g. of `NettyHttpServer`, or the listener answers 504 Gateway Timeout
 before `onMissingResponse` can give a better answer, e.g. 502 Bad Gateway. The listener checks it when it is created:
-it refuses an action of an entity type not stored, which the inbox requests reach, whose timeout isn't shorter than its
-response timeout.
+it refuses an action of an entity type not stored, taken in the session of a request, whose timeout isn't shorter than
+its response timeout. It follows the session from the request through the events triggered at once and the outcomes
+of actions, but not through delayed and conditional triggers, which fire in sessions of their own, so a request not
+stored which a process dispatches later, e.g. on a delayed trigger, may take longer.
 
 ## Dispatching a request
 

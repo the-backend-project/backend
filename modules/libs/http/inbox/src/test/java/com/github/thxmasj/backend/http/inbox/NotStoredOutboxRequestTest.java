@@ -188,6 +188,67 @@ public class NotStoredOutboxRequestTest {
     assertNothingIsStored();
   }
 
+  static final EventType<Void, Void> OrderPlaced = EventType.of("Order placed", UUID.fromString("2f8c4a1e-7b3d-4e95-a6c0-d1e9b5f3a748"));
+  static final EventType<Void, Void> OrderDue = EventType.of("Order due", UUID.fromString("a6d2e8f4-0c7b-4a19-b3e5-f9c1d7a2b864"));
+  static final EventType<Void, Void> OrderChecked = EventType.of("Order checked", UUID.fromString("d1b7f3a9-4e2c-4d80-9a6f-c5e3b1d8f027"));
+
+  /// A stored order, which checks itself later, by a delayed trigger, with a slow request which isn't stored
+  static final EntityType Order = EntityType.of("Order", UUID.fromString("6c0e4a8d-2b9f-4f71-8d35-b7a1e9c3f560"), NotStoredOutboxRequestTest::orderTransitions);
+
+  private static Map<State, List<TransitionModel<?, ?>>> orderTransitions() {
+    return Map.of(
+      Begin, List.of(
+          onEvent(OrderPlaced).to(States.Fetching)
+              .assembleInput()
+              .trigger(OrderDue).after(_ -> Duration.ofHours(1))
+              .output()
+      ),
+      States.Fetching, List.of(
+          onEvent(OrderDue).toSelf()
+              .assembleInput()
+              .trigger(CheckOrder.requestDispatched()).with(_ -> HttpRequest.<Void>create(GET, URI.create("http://localhost:1/check")))
+              .on(CheckOrder).identifiedBy(newEntityId())
+              .output(),
+          onEvent(OrderChecked).to(States.Shown).output()
+      ),
+      States.Shown, List.of()
+    );
+  }
+
+  static final AtMostOnce.NotStored<HttpRequest<Void>> CheckOrder = HttpOutbox.atMostOnce()
+      .requestPayloadType(DataType.none())
+      .responsePayloadType(DataType.none())
+      .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
+      .inflightTimeout(Duration.ofMinutes(1))
+      .processType(Order)
+      .onNotSent(OrderChecked)
+      .onMissingResponse(OrderChecked)
+      .onInvalidResponseRejection(OrderChecked)
+      .onInvalidResponseUnknown(OrderChecked)
+      .contentParser(_ -> valid(null))
+      .onSuccess(OrderChecked)
+      .onFailure(OrderChecked)
+      .isAccepted(r -> r.statusCode() == 200)
+      .isRejected(r -> r.statusCode() >= 400)
+      .isRejectedByInvalidResponse(r -> r.t1().statusCode() >= 400)
+      .notStored()
+      .build("CheckOrder", UUID.fromString("f3a9c5e1-8d4b-4c27-b0f6-e2d8a4c6b193"));
+
+  /// The slow request is dispatched in a session of its own, by the delayed trigger, so the response timeout of the
+  /// listener plays no part in it
+  @Test
+  public void aSlowRequestNotStoredDispatchedInASessionOfItsOwnIsNotRefused() {
+    var orders = HttpInbox.of(List.of(HttpInboxRequest
+        .matching(m -> m.requestLine().matches("POST .*/orders"))
+        .noContent()
+        .notStored()
+        .process(OrderPlaced, Order, newEntity())
+        .build("PlaceOrder", UUID.fromString("8e4b0d6f-3a1c-4b58-9f27-c6d2e0a8f415"))));
+    var machine = Init.stateMachine(UUID.randomUUID().toString(), orders.entityTypes());
+    assertThat(EntityType.reachable(orders.entityTypes())).contains(CheckOrder);
+    new NettyHttpServer(machine, orders, Duration.ofSeconds(5));
+  }
+
   @Test
   public void aListenerWhoseResponseTimeoutIsntLongerThanTheInflightTimeoutIsRefused() {
     assertThatThrownBy(() -> new NettyHttpServer(stateMachine, inbox, Duration.ofMillis(500)))
