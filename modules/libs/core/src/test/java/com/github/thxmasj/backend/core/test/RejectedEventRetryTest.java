@@ -821,7 +821,8 @@ public class RejectedEventRetryTest {
     String correlationId = UUID.randomUUID().toString();
     Stored opened = new Stored(correlationId, Opened.name());
     Reads reads = new Reads();
-    // The outcome of the keeper's action is held until it is released
+    // The outcome of the keeper's action is held until it is released, once it has been calculated
+    CompletableFuture<Void> calculated = new CompletableFuture<>();
     CompletableFuture<Void> released = new CompletableFuture<>();
     StateMachine machine = Init.stateMachine(
         UUID.randomUUID().toString(),
@@ -829,13 +830,23 @@ public class RejectedEventRetryTest {
         reads.counting(Init.client()),
         Clock.systemUTC(),
         opened,
-        keys -> keys.contains(correlationId + "-" + KeeperAnswered.id()) ? Mono.fromFuture(released) : Mono.empty()
+        keys -> {
+          if (!keys.contains(correlationId + "-" + KeeperAnswered.id()))
+            return Mono.empty();
+          calculated.complete(null);
+          return Mono.fromFuture(released);
+        }
     );
     UUID gateId = machine.onEvent(trigger(Installed, Gate)).blockFirst(Duration.ofSeconds(20)).entityId();
     machine.onEvent(trigger(KeeperCalled, Gate, gateId).withCorrelationId(correlationId)).blockFirst(Duration.ofSeconds(20));
+    // The keeper's outcome triggers Opened on the gate, so its calculation reads the gate's log, which is stored, and
+    // therefore read from the database by a later transaction of the session. It runs once KeeperCalled is stored, so
+    // the reads are counted from when it has been calculated, after which only the visitor reads the gate's log.
+    calculated.orTimeout(20, TimeUnit.SECONDS).join();
     int readsBefore = reads.of(gateId);
     // The first read for the visitor finds the gate opening, so the event is rejected. The second one, the first
-    // retry, releases the outcome of the keeper's action, and reads the log once the gate is opened.
+    // retry, releases the outcome of the keeper's action, which stores Opened without reading the gate's log again,
+    // and reads the log once the gate is opened.
     reads.onRead().put(gateId, count -> {
       if (count == readsBefore + 2) {
         released.complete(null);
@@ -847,7 +858,7 @@ public class RejectedEventRetryTest {
       Event<?> arrived = machine.onEvent(trigger(Arrived, Visitor), gateId).blockFirst(Duration.ofSeconds(20));
 
       assertEquals(gateId, arrived.getUnmarshalledData());
-      // Read twice for the visitor. The keeper's outcome takes the gate's log from its session, which called the keeper.
+      // Read twice for the visitor
       assertEquals(readsBefore + 2, reads.of(gateId));
     } finally {
       released.complete(null);
