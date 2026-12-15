@@ -1,6 +1,7 @@
-# The images of the apps are built from the poms and the main sources of the modules they depend on only, so that a
-# change to anything else, such as the documentation or a test, doesn't build them again. Maven reads the poms of all
-# modules, so those stay.
+# The images of the apps are built from the poms and the main sources of the libraries and apps only, so that a change to
+# anything else, such as the documentation or a test, doesn't build them again. Every image gets the main sources of all
+# the libraries and apps, so a change to any of them builds every image again. Maven reads the poms of all modules, so
+# those stay.
 **
 
 !pom.xml

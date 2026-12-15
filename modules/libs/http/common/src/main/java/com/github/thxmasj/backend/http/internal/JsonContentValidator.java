@@ -15,9 +15,8 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
 
-/// Parses JSON content, and checks it against its Bean Validation constraints if asked to and Hibernate Validator is on
-/// the classpath. Hibernate Validator is an optional dependency, as it adds to the native compilation of an application
-/// that parses JSON content.
+/// Parses JSON content, and checks it against its Bean Validation constraints if asked to. The checks take Hibernate
+/// Validator, an optional dependency, as it adds to the native compilation of an application that parses JSON content.
 public final class JsonContentValidator<T> implements Function<byte[], Validated<T>> {
 
   private final Class<T> contentType;
@@ -29,11 +28,17 @@ public final class JsonContentValidator<T> implements Function<byte[], Validated
       .changeDefaultPropertyInclusion(incl -> incl.withValueInclusion(Include.NON_NULL).withContentInclusion(Include.NON_NULL))
       .build();
 
-  private static final boolean beanValidationAvailable = isPresent("org.hibernate.validator.HibernateValidator");
+  private static final boolean beanValidationAvailable = hibernateValidatorPresent();
 
+  /// @throws IllegalStateException if `validate` is true, but Hibernate Validator is missing
   public JsonContentValidator(Class<T> contentType, boolean validate) {
+    if (validate && !beanValidationAvailable)
+      throw new IllegalStateException(
+          "Checking the constraints of " + contentType.getName() + " takes Hibernate Validator"
+              + " (org.hibernate.validator:hibernate-validator), which is missing. Add it to the application, and"
+              + " requires org.hibernate.validator to its module-info if it has one");
     this.contentType = contentType;
-    this.validate = validate && beanValidationAvailable;
+    this.validate = validate;
   }
 
   @Override
@@ -51,10 +56,10 @@ public final class JsonContentValidator<T> implements Function<byte[], Validated
     }
   }
 
-  private static boolean isPresent(String className) {
+  private static boolean hibernateValidatorPresent() {
     try {
       // With a constant name, native-image resolves the class at build time
-      Class.forName(className);
+      Class.forName("org.hibernate.validator.HibernateValidator");
       return true;
     } catch (ClassNotFoundException | LinkageError e) {
       return false;

@@ -219,8 +219,9 @@
                 <version>2.23</version>
             </dependency>
             <dependency>
-                <!-- Without HTTP/3 (QUIC) and the macOS DNS resolver, which the HTTP inbox and outbox don't use and which
-                     every native image would otherwise analyze. reactor-netty checks for HTTP/3 before using it. -->
+                <!-- Without HTTP/3 and QUIC, which the HTTP inbox and outbox don't use, and whose native libraries for every
+                     platform would otherwise be embedded in every native image. reactor-netty checks for HTTP/3 before
+                     using it. -->
                 <groupId>io.projectreactor.netty</groupId>
                 <artifactId>reactor-netty</artifactId>
                 <version>1.4.0</version>
@@ -236,14 +237,6 @@
                     <exclusion>
                         <groupId>io.netty</groupId>
                         <artifactId>netty-codec-native-quic</artifactId>
-                    </exclusion>
-                    <exclusion>
-                        <groupId>io.netty</groupId>
-                        <artifactId>netty-resolver-dns-native-macos</artifactId>
-                    </exclusion>
-                    <exclusion>
-                        <groupId>io.netty</groupId>
-                        <artifactId>netty-resolver-dns-classes-macos</artifactId>
                     </exclusion>
                 </exclusions>
             </dependency>

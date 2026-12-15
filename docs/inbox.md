@@ -46,12 +46,17 @@ HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest
 | `masking`         | No       | What of the requests and responses is masked in the event log, besides the credentials every request masks, see [masking](#masking) |
 | `notStored`       | No       | Neither the requests nor their routing are stored, see [requests not stored](#requests-not-stored). Not with `deduplicateOn` |
 
-`HttpInbox.jsonParser(type)` parses JSON content strictly, failing on unknown properties. If the application has
-Hibernate Validator on its classpath, it also checks the content against its Bean Validation constraints, such as
-`@NotBlank`, and rejects content that breaks them. The HTTP modules don't depend on Hibernate Validator, which every
-application that parses JSON content would otherwise compile into its native image, so an application that wants the
-checks adds it itself.
-`JsonResponseValidator.json(type)` does the same for the responses of the [outbox](outbox.md).
+`HttpInbox.jsonParser(type)` parses JSON content strictly, failing on unknown properties. `HttpInbox.jsonParser(type,
+true)` also checks the content against its Bean Validation constraints, such as `@NotBlank`, and rejects content that
+breaks them. Classes generated from an OpenAPI description, e.g. by OpenAPI Generator with `useBeanValidation`, express
+the description's constraints so. The checks take Hibernate Validator, which the HTTP modules don't depend on, as every
+application that parses JSON content would otherwise compile it into its native image. An application that checks
+constraints adds `org.hibernate.validator:hibernate-validator`, and `requires org.hibernate.validator` to its
+`module-info.java` if it has one. Without it, `jsonParser(type, true)` fails when the inbox requests are created, so the
+constraints are never ignored unnoticed. Hibernate Validator reads the constraints by reflection, so a native image
+needs reachability metadata for the constrained classes, as for Jackson, and may need some for Hibernate Validator; see
+[reachability metadata](hello-world.md#reachability-metadata) for how to check it. The responses of the [outbox](outbox.md) are parsed alike by `JsonResponseValidator`,
+which checks constraints if created with `validate` true.
 
 `HttpInbox.of(requests)` creates the inbox of the requests. Its `entityTypes()` are the inbox's own, the inbox
 requests, `RequestRouting`, `MessageIds` and `RequestIndex`, to create the state machine with. The state machine also runs the
