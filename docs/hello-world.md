@@ -79,7 +79,9 @@ through a build argument:
 docker build -f modules/apps/hello-world/api/Dockerfile -t hello-world-api --build-arg NATIVE_IMAGE_OPTS=-Ob .
 ```
 
-To run the demo in Azure, see [Deploying to Azure Functions](azure-functions.md).
+To run the demo in Azure, see
+[deploy-azure](https://github.com/the-backend-project/deploy-azure#deploying-the-hello-world-demo), which deploys it as
+[Deploying the applications](deployment.md) describes.
 
 The API without native compilation is an ordinary Maven module, `hello-world-api`. `HelloWorldTest` runs it against the test database
 the build uses (see `bin/start-mssql.sh`).

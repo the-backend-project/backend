@@ -72,7 +72,7 @@ it has none, or one longer than the 36 characters the event log stores, which wo
 
 ### Records delivered by the Functions host
 
-On [Azure Functions](azure-functions.md), an app scales to zero, and a consumer polling Kafka stops with it. There the
+On [Azure Functions](deployment.md), an app scales to zero, and a consumer polling Kafka stops with it. There the
 Functions host consumes the records, with its Kafka or Event Hubs trigger, and passes them to the application. The Kafka
 inbox doesn't take records delivered that way yet: see [#504](https://github.com/the-backend-project/backend/issues/504).
 

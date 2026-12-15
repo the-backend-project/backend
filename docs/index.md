@@ -69,7 +69,7 @@ domain logic, and the state diagrams generated from it can be read by the domain
     ---
 
     Apps compile to native executables that boot in tens of milliseconds, and can
-    [scale to zero on Azure Functions](azure-functions.md).
+    [scale to zero on Azure Functions](deployment.md).
 
 </div>
 
