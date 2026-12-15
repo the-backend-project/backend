@@ -1,6 +1,9 @@
 package com.github.thxmasj.backend.http.inbox;
 
+import com.github.thxmasj.backend.core.Action;
+import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.StateMachine;
+import com.github.thxmasj.backend.core.TransitionModel;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.inbox.HttpServer.Filter;
@@ -31,8 +34,9 @@ final class InboxExchange {
   private final Function<HttpRequest<byte[]>, Mono<HttpResponse<byte[]>>> chain;
 
   /// @throws NullPointerException if the response timeout is null
-  /// @throws IllegalArgumentException if the response timeout is negative, or the state machine doesn't run the
-  ///                                  request routing of the inbox
+  /// @throws IllegalArgumentException if the response timeout is negative, the state machine doesn't run the request
+  ///                                  routing of the inbox, or an entity type which isn't stored, which the inbox's
+  ///                                  requests reach, has an action which may take as long as the response timeout
   InboxExchange(StateMachine stateMachine, HttpInbox inbox, Duration responseTimeout) {
     this(stateMachine, inbox, responseTimeout, List.of());
   }
@@ -49,6 +53,7 @@ final class InboxExchange {
     this.stateMachine = stateMachine;
     this.inbox = inbox;
     this.responseTimeout = responseTimeout.compareTo(MAX_RESPONSE_TIMEOUT) < 0 ? responseTimeout : MAX_RESPONSE_TIMEOUT;
+    requireActionsWithinResponseTimeout(inbox, this.responseTimeout);
     this.filters = List.copyOf(filters);
     Function<HttpRequest<byte[]>, Mono<HttpResponse<byte[]>>> chain = this::exchange;
     for (Filter filter : this.filters.reversed()) {
@@ -56,6 +61,36 @@ final class InboxExchange {
       chain = r -> filter.filter(r, next);
     }
     this.chain = chain;
+  }
+
+  /// Refuses an action of an entity type which isn't stored, e.g. an outbox request which isn't stored, that the
+  /// requests of the inbox reach and which may take as long as the response timeout. Its outcome comes in the session
+  /// of the request, so it must come before the response timeout passes, or the request is answered with 504 Gateway
+  /// Timeout before the application can answer it better, e.g. with 502 Bad Gateway.
+  private static void requireActionsWithinResponseTimeout(HttpInbox inbox, Duration responseTimeout) {
+    for (EntityType entityType : EntityType.reachable(inbox.entityTypes())) {
+      if (!(entityType instanceof EntityType.NotStored))
+        continue;
+      for (List<TransitionModel<?, ?>> transitions : entityType.transitions().values())
+        for (TransitionModel<?, ?> transition : transitions)
+          for (Action<?> action : actions(transition))
+            if (action.timeout().compareTo(responseTimeout) >= 0)
+              throw new IllegalArgumentException(
+                  "The action " + action.name() + " of " + entityType.name() + ", which isn't stored, has the " +
+                  "timeout " + action.timeout() + ", which isn't shorter than the response timeout " +
+                  responseTimeout + ", so the request would be answered with 504 Gateway Timeout before its outcome " +
+                  "comes. Give it a shorter timeout, e.g. the inflight timeout of an outbox request, or a longer " +
+                  "response timeout."
+              );
+    }
+  }
+
+  /// The actions of the transition and of the transitions it may choose
+  private static List<Action<?>> actions(TransitionModel<?, ?> transition) {
+    var actions = new ArrayList<Action<?>>(transition.actions());
+    for (var filter : transition.filters())
+      actions.addAll(actions(filter.alternative().model()));
+    return actions;
   }
 
   /// @throws NullPointerException if the filter is null

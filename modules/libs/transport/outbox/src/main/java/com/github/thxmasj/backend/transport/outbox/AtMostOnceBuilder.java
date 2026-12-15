@@ -42,6 +42,7 @@ public final class AtMostOnceBuilder<M, W, V> {
   private Predicate<V> isRejected;
   private Predicate<Tuple2<W, String>> isRejectedByInvalidReply;
   private AtMostOnce.Masking<M, W, V> masking = AtMostOnce.Masking.none();
+  private boolean masked;
 
   private AtMostOnceBuilder(
       Transport<M, W> transport,
@@ -129,7 +130,7 @@ public final class AtMostOnceBuilder<M, W, V> {
   }
 
   /// Makes a valid reply of a reply to the message, or tells why it isn't valid. The message is read from the event
-  /// log, masked as [#masking] makes it.
+  /// log, masked as [#masking] makes it, or, for a request which isn't stored, from the session, as it was sent.
   public AtMostOnceBuilder<M, W, V> replyParser(BiFunction<M, W, Validated<V>> replyParser) {
     this.replyParser = requireNonNull(replyParser);
     return this;
@@ -162,7 +163,38 @@ public final class AtMostOnceBuilder<M, W, V> {
       UnaryOperator<V> validReply
   ) {
     this.masking = new AtMostOnce.Masking<>(requireNonNull(message), requireNonNull(reply), requireNonNull(validReply));
+    this.masked = true;
     return this;
+  }
+
+  /// A builder of outbox requests which aren't stored, see [AtMostOnce.NotStored], with the settings given so far.
+  /// Requests which aren't stored suit those which only read, e.g. what a page is rendered from: neither the request
+  /// nor its reply is written to the event log.
+  public NotStoredBuilder<M, W, V> notStored() {
+    return new NotStoredBuilder<>(this);
+  }
+
+  /// Builds outbox requests which aren't stored, see [AtMostOnceBuilder#notStored()]. They can't be rolled back, as a
+  /// rollback finds the request it rolls back in the event log, so there are no rollback outboxes to give.
+  public static final class NotStoredBuilder<M, W, V> {
+
+    private final AtMostOnceBuilder<M, W, V> builder;
+
+    private NotStoredBuilder(AtMostOnceBuilder<M, W, V> builder) {
+      this.builder = builder;
+    }
+
+    /// An outbox request which isn't stored
+    ///
+    /// @throws NullPointerException     if a setting without a default wasn't given
+    /// @throws IllegalArgumentException if [AtMostOnceBuilder#masking] was given, as nothing is stored to mask
+    public AtMostOnce.NotStored<M> build(String name, UUID id) {
+      if (builder.masked)
+        throw new IllegalArgumentException(
+            "The outbox request " + name + " isn't stored, so it has nothing to mask. Leave out masking."
+        );
+      return new AtMostOnce.NotStored<>(requireNonNull(name, "name"), requireNonNull(id, "id"), builder.shape());
+    }
   }
 
   /// An outbox request which can't be rolled back
@@ -183,6 +215,16 @@ public final class AtMostOnceBuilder<M, W, V> {
       AtLeastOnce<RM> rollbackOnAcceptedOutbox,
       AtLeastOnce<RM> rollbackOnUnknownOutbox
   ) {
+    return new AtMostOnce<>(
+        requireNonNull(name, "name"),
+        requireNonNull(id, "id"),
+        shape(),
+        _ -> rollbackOnAcceptedOutbox,
+        _ -> rollbackOnUnknownOutbox
+    );
+  }
+
+  private AtMostOnce.Shape<?, ?, ?, ?, ?, ?, ?, M, W, V> shape() {
     var callbacks = new AtMostOnce.Callbacks<>(
         onNotSent,
         onNoReply,
@@ -198,7 +240,7 @@ public final class AtMostOnceBuilder<M, W, V> {
         requireNonNull(isRejected, "isRejected"),
         requireNonNull(isRejectedByInvalidReply, "isRejectedByInvalidReply")
     );
-    var shape = new AtMostOnce.Shape<>(
+    return new AtMostOnce.Shape<>(
         messageType,
         new SendAction<>(transport, replyType, inflightTimeout),
         processType,
@@ -206,13 +248,6 @@ public final class AtMostOnceBuilder<M, W, V> {
         rules,
         masking,
         AtMostOnce.Shape.ShapeEventTypes.of(messageType, replyType, validReplyType)
-    );
-    return new AtMostOnce<>(
-        requireNonNull(name, "name"),
-        requireNonNull(id, "id"),
-        shape,
-        _ -> rollbackOnAcceptedOutbox,
-        _ -> rollbackOnUnknownOutbox
     );
   }
 

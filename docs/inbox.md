@@ -367,7 +367,10 @@ A request not stored is found by the transactions of its [session](sessions.md#s
 - it can't be deduplicated, as a retry is recognised by the first request stored, so `deduplicateOn` is refused, and
   without it there is no `rollback`;
 - the application must respond in the session of the request, e.g. by the callback of an outbox request, but not by a
-  delayed or conditional trigger, which fires in a session of its own;
+  delayed or conditional trigger, which fires in a session of its own. An `AtMostOnce` request which is
+  [not stored](outbox.md#requests-not-stored) either, e.g. one fetching what a page is rendered from, keeps the whole
+  session out of the event log, if its inflight timeout is shorter than the response timeout of the listener (see
+  [Timeouts of the inbox and the outbox](outbox.md#timeouts-of-the-inbox-and-the-outbox));
 - it is not indexed by the entity of the application, as the [requests of an entity](#the-requests-of-an-entity) are.
 
 The events of a request not stored are still told the listener, and the [monitoring](monitoring.md#the-lines) writes
@@ -394,7 +397,8 @@ without credentials is answered before it reaches the inbox request.
 ## State diagrams
 
 `RequestRouting` routes a request to the inbox request matching it. The diagram is of an inbox with one inbox request,
-`PlaceOrder`, which can be rolled back:
+`PlaceOrder`, which can be rolled back. A `RequestRouting` entity is of the session only, so its events are named in
+italics, as [events not stored](diagrams.md#state-diagrams-of-entity-types) are:
 
 <object data="../images/com.github.thxmasj.backend.http.inbox.RequestRouting.svg" type="image/svg+xml"></object>
 

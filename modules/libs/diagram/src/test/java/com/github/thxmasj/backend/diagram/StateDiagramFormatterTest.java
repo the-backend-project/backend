@@ -198,6 +198,17 @@ class StateDiagramFormatterTest {
     assertThat(svg).containsPattern("<text [^>]*font-style=\"italic\"[^>]*>Viewed</text>");
   }
 
+  /// None of the events of an entity type which isn't stored are stored, whatever their types
+  @Test
+  void eventOfAnEntityTypeNotStoredIsNamedInItalics() {
+    Map<State, List<TransitionModel<?, ?>>> transitions = Map.of(
+        Begin, List.of(onEvent(Requested).to(States.Accepted).output()),
+        States.Accepted, List.of()
+    );
+    var formatter = new StateDiagramFormatter(EntityType.notStored("Request", UUID.fromString("4b8e2d6a-1c9f-4a73-b5e0-d3a7c1f9e286"), () -> transitions));
+    assertThat(formatter.format()).contains(": <i>Requested</i>\n");
+  }
+
   @Test
   void eventNameIsColouredAfterTheSeverityOfItsTransition(@TempDir Path directory) throws IOException {
     Map<State, List<TransitionModel<?, ?>>> transitions = Map.of(

@@ -338,6 +338,7 @@ into the bytes sent, an `HttpRequest<byte[]>`, and the callbacks get the respons
 | `onInvalidResponseRejection`           | `onInvalidReplyRejection`          |
 | `onInvalidResponseUnknown`             | `onInvalidReplyUnknown`            |
 | `rollbackOnAcceptedOutbox`, `rollbackOnUnknownOutbox` | The rollback outboxes of `build` |
+| `notStored()`, after `isRejectedByInvalidResponse` | `notStored()`, for a request [not stored](outbox.md#requests-not-stored) |
 
 The [AtLeastOnce example](outbox.md#example) and the [AtMostOnce example](outbox.md#example_1) of the outbox are HTTP
 outboxes.
@@ -427,10 +428,10 @@ access tokens.
 
 ### Masking in an outbox
 
-Every `AtMostOnce` request of HTTP masks the headers which carry credentials (`Masking.CREDENTIALS`), e.g. its
-`Authorization`, and `masking(...)`, after `isRejectedByInvalidResponse`, adds what else is
-[masked](outbox.md#masking), as an [inbox](#masking-in-an-inbox) does, e.g. the form fields of a token request and the
-body of its response:
+Every `AtMostOnce` request of HTTP which is stored masks the headers which carry credentials
+(`Masking.CREDENTIALS`), e.g. its `Authorization`, and `masking(...)`, after `isRejectedByInvalidResponse`, adds what
+else is [masked](outbox.md#masking), as an [inbox](#masking-in-an-inbox) does, e.g. the form fields of a token request
+and the body of its response:
 
 ```java
 HttpOutbox.atMostOnce()

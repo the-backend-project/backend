@@ -181,6 +181,12 @@ public final class HttpAtMostOnceBuilder {
     /// create what is masked itself, e.g. take a new access token rather than copy the request's `Authorization`.
     RollbackOnAcceptedOutboxStep<RQ> masking(Masking masking);
 
+    /// Requests which aren't stored, see [AtMostOnce.NotStored]: neither the request nor its response is written to
+    /// the event log, e.g. for a request which only reads what a page is rendered from. They can't be rolled back, and
+    /// have nothing to mask: [#masking] given before is refused by `build`. The content parser parses the response in
+    /// the session, with the request as it was sent.
+    NotStoredBuildStep<RQ> notStored();
+
     <RRQ> RollbackOnUnknownOutboxStep<RQ, RRQ> rollbackOnAcceptedOutbox(AtLeastOnce<HttpRequest<RRQ>> rollbackOnAcceptedOutbox);
 
     <RRQ> BuildStep<RQ, HttpRequest<RRQ>> rollbackOnUnknownOutbox(AtLeastOnce<HttpRequest<RRQ>> rollbackOnUnknownOutbox);
@@ -197,6 +203,12 @@ public final class HttpAtMostOnceBuilder {
   public interface BuildStep<RQ, RM> {
 
     AtMostOnce<HttpRequest<RQ>, RM> build(String name, UUID id);
+  }
+
+  public interface NotStoredBuildStep<RQ> {
+
+    /// @throws IllegalArgumentException if masking was given, as nothing is stored to mask
+    AtMostOnce.NotStored<HttpRequest<RQ>> build(String name, UUID id);
   }
 
   private static final class WithNothing implements RequestPayloadTypeStep {
@@ -377,6 +389,7 @@ public final class HttpAtMostOnceBuilder {
     private Predicate<HttpResponse<RS>> isRejected;
     private Predicate<Tuple2<HttpResponse<byte[]>, String>> isRejectedByInvalidResponse;
     private Masking masking = Masking.NONE;
+    private boolean masked;
 
     private WithContentParser(
         DataType<RQ> requestPayloadType,
@@ -471,7 +484,18 @@ public final class HttpAtMostOnceBuilder {
         AtLeastOnce<RM> rollbackOnUnknownOutbox
     ) {
       Masking stored = Masking.CREDENTIALS.and(masking);
-      var builder = AtMostOnceBuilder.of(
+      var builder = builder()
+          .masking(
+              request -> HttpReplies.maskedRequest(stored, requestPayloadType, request),
+              stored::mask,
+              response -> HttpReplies.maskedResponse(stored, responsePayloadType, response)
+          );
+      return (name, id) -> builder.build(name, id, rollbackOnAcceptedOutbox, rollbackOnUnknownOutbox);
+    }
+
+    /// The builder of the transport-outbox with the settings given, but no masking
+    private AtMostOnceBuilder<HttpRequest<RQ>, HttpResponse<byte[]>, HttpResponse<RS>> builder() {
+      return AtMostOnceBuilder.of(
               new HttpTransport<>(forwarder, requestPayloadType),
               HttpDataType.forRequest(requestPayloadType),
               HttpDataType.forResponse(),
@@ -489,18 +513,24 @@ public final class HttpAtMostOnceBuilder {
           .replyParser(HttpReplies.replyParser(contentParser, requestAwareContentParser))
           .isAccepted(isAccepted)
           .isRejected(isRejected)
-          .isRejectedByInvalidReply(isRejectedByInvalidResponse)
-          .masking(
-              request -> HttpReplies.maskedRequest(stored, requestPayloadType, request),
-              stored::mask,
-              response -> HttpReplies.maskedResponse(stored, responsePayloadType, response)
+          .isRejectedByInvalidReply(isRejectedByInvalidResponse);
+    }
+
+    @Override
+    public NotStoredBuildStep<RQ> notStored() {
+      return (name, id) -> {
+        if (masked)
+          throw new IllegalArgumentException(
+              "The outbox request " + name + " isn't stored, so it has nothing to mask. Leave out masking."
           );
-      return (name, id) -> builder.build(name, id, rollbackOnAcceptedOutbox, rollbackOnUnknownOutbox);
+        return builder().notStored().build(name, id);
+      };
     }
 
     @Override
     public RollbackOnAcceptedOutboxStep<RQ> masking(Masking masking) {
       this.masking = this.masking.and(Objects.requireNonNull(masking));
+      this.masked = true;
       return this;
     }
 
