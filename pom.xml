@@ -219,9 +219,26 @@
                 <version>2.23</version>
             </dependency>
             <dependency>
+                <!-- Without HTTP/3 and QUIC, which the HTTP inbox and outbox don't use, and whose native libraries for every
+                     platform would otherwise be embedded in every native image. reactor-netty checks for HTTP/3 before
+                     using it. -->
                 <groupId>io.projectreactor.netty</groupId>
                 <artifactId>reactor-netty</artifactId>
                 <version>1.4.0</version>
+                <exclusions>
+                    <exclusion>
+                        <groupId>io.netty</groupId>
+                        <artifactId>netty-codec-http3</artifactId>
+                    </exclusion>
+                    <exclusion>
+                        <groupId>io.netty</groupId>
+                        <artifactId>netty-codec-classes-quic</artifactId>
+                    </exclusion>
+                    <exclusion>
+                        <groupId>io.netty</groupId>
+                        <artifactId>netty-codec-native-quic</artifactId>
+                    </exclusion>
+                </exclusions>
             </dependency>
             <dependency>
                 <!-- One version of Netty for everything, the latest, rather than also the older one that reactor-netty and Vert.x declare -->

@@ -29,6 +29,7 @@
         <artifactId>maven-jar-plugin</artifactId>
         <executions>
           <execution>
+            <id>test-jar</id>
             <goals>
               <goal>test-jar</goal>
             </goals>
@@ -82,10 +83,6 @@
       <scope>test</scope>
     </dependency>
     <dependency>
-      <groupId>jakarta.validation</groupId>
-      <artifactId>jakarta.validation-api</artifactId>
-    </dependency>
-    <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
       <scope>test</scope>
@@ -95,5 +92,29 @@
       <artifactId>HikariCP</artifactId>
     </dependency>
   </dependencies>
+
+  <profiles>
+    <profile>
+      <!-- The images of the apps are built with -P image and -Dmaven.test.skip=true, which skips the test-jar too. The
+           other modules' test dependency on it is resolved even when their tests are neither compiled nor run, so it is
+           made then, empty. Only then, so that an empty test-jar isn't installed in place of the real one otherwise. -->
+      <id>image</id>
+      <build>
+        <plugins>
+          <plugin>
+            <artifactId>maven-jar-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>test-jar</id>
+                <configuration>
+                  <skip>false</skip>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 
 </project>

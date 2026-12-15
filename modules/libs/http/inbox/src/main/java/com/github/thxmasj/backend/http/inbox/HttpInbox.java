@@ -116,10 +116,17 @@ public interface HttpInbox {
   /// types of either runs both.
   HttpInbox correlationIdHeader(String correlationIdHeader);
 
+  /// Parses JSON content of the type, without checking its Bean Validation constraints, see
+  /// [#jsonParser(Class, boolean)].
   static <T> Function<HttpRequest<byte[]>, Validated<T>> jsonParser(Class<T> contentType) {
-    return new JsonRequestValidator<>(contentType, true);
+    return new JsonRequestValidator<>(contentType, false);
   }
 
+  /// Parses JSON content of the type, and, if `validate` is true, checks it against its Bean Validation constraints,
+  /// such as those of classes generated from an OpenAPI description. The checks take Hibernate Validator, which the
+  /// HTTP modules don't depend on: the application adds it, and `requires org.hibernate.validator` if it is modular.
+  ///
+  /// @throws IllegalStateException if `validate` is true, but Hibernate Validator is missing
   static <T> Function<HttpRequest<byte[]>, Validated<T>> jsonParser(Class<T> contentType, boolean validate) {
     return new JsonRequestValidator<>(contentType, validate);
   }

@@ -7,7 +7,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import com.github.thxmasj.backend.core.EntityType;
-import jakarta.validation.constraints.NotBlank;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -29,9 +28,9 @@ public interface DatabaseClient extends AutoCloseable {
 
   /// @param authentication how to authenticate, or null for [Authentication#SqlPassword]
   record Config(
-      @NotBlank String host,
+      String host,
       int port,
-      @NotBlank String name,
+      String name,
       String user,
       String password,
       boolean trustServerCertificate,

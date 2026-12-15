@@ -6,7 +6,6 @@ module com.github.thxmasj.backend.core {
   requires transitive reactor.core;
   requires com.zaxxer.hikari;
   requires static jakarta.annotation;
-  requires jakarta.validation;
 
   // The API of applications
   exports com.github.thxmasj.backend.core;

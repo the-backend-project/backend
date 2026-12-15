@@ -69,8 +69,11 @@ export BACKOFFICE_CLAIM=roles BACKOFFICE_CLAIM_VALUES=backoffice
 docker compose --profile backoffice up --build
 ```
 
-Native compilation takes a few minutes. For a quicker build of a less optimized image, as in CI, pass options to
-`native-image` through a build argument:
+Native compilation takes a few minutes. A change to the documentation or the tests doesn't build the image again:
+`.dockerignore` leaves out everything but the poms and the main sources of the libraries and apps, and the tests aren't
+compiled. A change to a pom or to the main sources of any library or app does, also of one the image isn't built from,
+such as the other app. For a quicker build of a less optimized image, as in CI, pass options to `native-image`
+through a build argument:
 
 ```shell
 docker build -f modules/apps/hello-world/api/Dockerfile -t hello-world-api --build-arg NATIVE_IMAGE_OPTS=-Ob .
@@ -162,10 +165,15 @@ work around.
   `CleartextHttp2ServerUpgradeHandler`, used by the reactor-netty HTTP server, holds a direct buffer, which fails the
   build with GraalVM 25. The HTTP inbox therefore initializes that class at run time. Whether a later Netty version
   makes the setting unnecessary should be checked on each Netty upgrade.
-- **Runtime dependencies the server does not use.** The HTTP modules depend on Hibernate Validator, and reactor-netty
-  brings QUIC and macOS DNS support. They end up on the runtime classpath of every application, lengthening native
-  compilation. They could be optional, the way diagram generation is kept in the separate `diagram`
-  module.
+- **Runtime dependencies the server does not use.** reactor-netty brings HTTP/3 with QUIC, and the HTTP modules
+  depended on Hibernate Validator, putting them on the runtime classpath of every application. The HTTP modules leave
+  out the HTTP/3 and QUIC modules of reactor-netty, which checks for HTTP/3 before using it, and Hibernate Validator is
+  optional: an application that checks JSON content against Bean Validation constraints adds it (see
+  [inbox requests](inbox.md)). As native compilation analyzes only what is reachable, this shortened it little: the
+  demo doesn't parse JSON content, so Hibernate Validator wasn't reachable, and the analysis found about 60 fewer
+  reachable types, of some 13,500. The image shrank from 82 to 50 MiB, though, as the native QUIC libraries of every
+  platform were embedded in it. reactor-netty's macOS DNS resolver stays, as applications run on macOS during
+  development need it to resolve names as the system does, and its native library isn't embedded in the images.
 - **No fully static executable on arm64.** Fully static executables require musl, which the GraalVM builder images only
   support on amd64. The demo links glibc dynamically and copies it into the image, which works on both architectures.
 

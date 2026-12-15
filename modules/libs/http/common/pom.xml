@@ -22,8 +22,11 @@
       <version>${project.version}</version>
     </dependency>
     <dependency>
+      <!-- Optional: JSON content is checked against Bean Validation constraints only if the application adds Hibernate
+           Validator, which otherwise every application that parses JSON content would compile into its native image -->
       <groupId>org.hibernate.validator</groupId>
       <artifactId>hibernate-validator</artifactId>
+      <optional>true</optional>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>

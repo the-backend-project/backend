@@ -2,8 +2,8 @@
 @SuppressWarnings("module")
 module com.github.thxmasj.backend.http {
   requires transitive com.github.thxmasj.backend.core;
-  requires jakarta.validation;
-  requires org.hibernate.validator;
+  requires static jakarta.validation;
+  requires static org.hibernate.validator;
 
   exports com.github.thxmasj.backend.http;
 

@@ -1,4 +1,14 @@
-.git
-.idea
-**/target
-site
+# The images of the apps are built from the poms and the main sources of the libraries and apps only, so that a change to
+# anything else, such as the documentation or a test, doesn't build them again. Every image gets the main sources of all
+# the libraries and apps, so a change to any of them builds every image again. Maven reads the poms of all modules, so
+# those stay.
+**
+
+!pom.xml
+!.mvn
+!modules/**/pom.xml
+!modules/apps/**/src/main
+!modules/libs/**/src/main
+
+# Not built for the apps
+modules/libs/test-api/src

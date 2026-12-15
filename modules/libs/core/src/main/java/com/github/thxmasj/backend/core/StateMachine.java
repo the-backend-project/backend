@@ -62,7 +62,6 @@ import com.github.thxmasj.backend.core.internal.database.TriggerFiredElsewhere;
 import com.github.thxmasj.backend.core.internal.database.Storage;
 import com.github.thxmasj.backend.core.internal.database.StorageProvider;
 import jakarta.annotation.Nullable;
-import jakarta.validation.constraints.NotNull;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZonedDateTime;
@@ -835,7 +834,7 @@ public class StateMachine implements AutoCloseable {
   /// entity takes: it fires unless another event is stored first. The event of the transition, or of the one it
   /// chooses, is the first one accepted on the entity after the delayed trigger, as the events it triggers on its own
   /// entity are calculated after it.
-  private List<Change> changes(@NotNull TransitionStep<?> tail) {
+  private List<Change> changes(TransitionStep<?> tail) {
     ArrayList<Change> changes = new ArrayList<>();
     var nextEvents = new HashMap<EntityKey, Event<?>>();
     for (var c = tail; c != null; c = c.previous()) {
@@ -883,7 +882,7 @@ public class StateMachine implements AutoCloseable {
     return EventTypes.stored(event.type()) ? asRead.withEvent(event.asStored()) : asRead;
   }
 
-  private List<ActionTrigger<?>> actionTriggers(@NotNull TransitionStep<?> tail) {
+  private List<ActionTrigger<?>> actionTriggers(TransitionStep<?> tail) {
     ArrayList<ActionTrigger<?>> actionTriggers = new ArrayList<>();
     OutputStep<?> lastOutput = null;
     for (var c = tail; c != null; c = c.previous()) {
@@ -1025,14 +1024,14 @@ public class StateMachine implements AutoCloseable {
         .orElse(null);
   }
 
-  private ProcessResult<?> finalResult(@NotNull TransitionStep<? extends ProcessResult<?>> tail) {
+  private ProcessResult<?> finalResult(TransitionStep<? extends ProcessResult<?>> tail) {
     for (TransitionStep<?> current = tail; current != null; current = current.previous()) {
       if (current instanceof RejectedStep<?> p && !p.stepOutput().isHandled()) return p.stepOutput();
     }
     return tail.stepOutput();
   }
 
-  private Mono<TransitionStep<? extends ProcessResult<?>>> calculatePendingChanges(@NotNull TransitionStep<? extends ProcessResult<?>> tail) {
+  private Mono<TransitionStep<? extends ProcessResult<?>>> calculatePendingChanges(TransitionStep<? extends ProcessResult<?>> tail) {
     List<PendingStep<?, ?, ?>> pendingChanges = new ArrayList<>();
     for (TransitionStep<?> current = tail; current != null; current = current.previous()) {
       if (current instanceof PendingStep<?, ?, ?> p) pendingChanges.add(p);
