@@ -57,6 +57,23 @@ jobs:
         if: failure()
         run: docker logs $CONTAINER
 
+  # The check that the ruleset of main requires for the build, as the matrix reports one check per database when it runs
+  # and a single one when it is skipped. It passes if the build succeeded on every database, or was skipped for a pull
+  # request that changes documentation only, and fails otherwise, also when finding out what changed failed, which skips
+  # the build too.
+  verified:
+    needs: [ changes, build ]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that the build succeeded or wasn't needed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "changes: $CHANGES, build: $BUILD"
+          [[ $CHANGES == success && $BUILD =~ ^(success|skipped)$ ]]
+
   # Finds out which jobs the pull request affects. Changes to documentation only (docs/, Markdown files, the Zensical
   # configuration) skip the Maven builds. Both apps and their backoffices are built from the same modules, so only changes
   # to modules they do not depend on (documentation, templates, doc-diagrams, test-api, deploy) or to the other app and
