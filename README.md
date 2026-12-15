@@ -81,8 +81,9 @@ Each has a [backoffice](modules/libs/backoffice), an application of its own buil
 Connect look up the entities of the application and follow the graph of an entity, with its inbox and outbox requests.
 See [Backoffice](docs/backoffice.md).
 
-The [deploy](modules/tools/deploy) module deploys either of them, or any application built the same way, to Azure Functions with a
-serverless Azure SQL database. See [Deploying to Azure Functions](docs/azure-functions.md).
+[deploy-azure](https://github.com/the-backend-project/deploy-azure), a repository of its own, deploys either of them, or any
+application built the same way, to Azure Functions with a serverless Azure SQL database. See
+[Deploying the applications](docs/deployment.md) for the conventions it relies on.
 
 The [test-api](modules/libs/test-api) module is an API for tests to look into and manipulate the database of a state machine.
 See [Testing](docs/testing.md).

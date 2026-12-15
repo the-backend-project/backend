@@ -41,7 +41,7 @@ nav = [
     { "Identity provider" = "identity-provider.md" },
     { "Hello world demo" = "hello-world.md" },
     { "Backoffice" = "backoffice.md" },
-    { "Deploying to Azure Functions" = "azure-functions.md" },
+    { "Deploying the applications" = "deployment.md" },
   ] },
   { "Contributing" = [
     { "Overview" = "contributing.md" },

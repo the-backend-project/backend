@@ -6,6 +6,5 @@ docs/images
 .mvn/checksums/*.bak
 .venv
 .venv-playwright
-modules/tools/deploy/Pulumi.*.yaml
 .worktrees/
 .claude/settings.local.json

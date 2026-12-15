@@ -56,8 +56,9 @@ in them. The Java modules can't share a package, so the domain keeps the package
 that runs other kinds of process, such as a worker running only the delayed triggers of its state machine, adds a
 module for each the same way.
 
-Both can be [deployed to Azure Functions](azure-functions.md) with a serverless Azure SQL database by the `deploy`
-module, as can any other application built the same way.
+Both can be [deployed to Azure Functions](deployment.md) with a serverless Azure SQL database by
+[deploy-azure](https://github.com/the-backend-project/deploy-azure), a repository of its own, as can any other application built
+the same way.
 
 See the [architecture](architecture.md) for the parts the apps are built from.
 

@@ -2,8 +2,9 @@
 
 Issues and pull requests are welcome, from bug reports and new templates to more ways to deploy: other cloud
 providers than Azure, and other databases than SQL Server and PostgreSQL. The project is
-developed in the open on [GitHub](https://github.com/the-backend-project/backend), and the work in progress is tracked on
-the [project board](https://github.com/orgs/the-backend-project/projects/1).
+developed in the open on [GitHub](https://github.com/the-backend-project/backend), the deployment to Azure in
+[deploy-azure](https://github.com/the-backend-project/deploy-azure), a repository of its own, and the work in progress is tracked
+on the [project board](https://github.com/orgs/the-backend-project/projects/1).
 
 ## Where to start
 

@@ -159,8 +159,9 @@ docker compose logs --follow --no-log-prefix api \
 
 ## On Azure
 
-The [deployment to Azure Functions](azure-functions.md) sets up the collection of the lines and the alerts on them.
-Nothing in the application is specific to Azure.
+The deployment to Azure Functions by [deploy-azure](https://github.com/the-backend-project/deploy-azure) sets up the collection of
+the lines and the alerts on them, as they are written (see
+[the lines for monitoring](deployment.md#the-lines-for-monitoring)). Nothing in the application is specific to Azure.
 
 ### Collection
 
@@ -240,8 +241,8 @@ collected, so keep an eye on the size of the logs of an application with more th
   Application Insights. A failure of the work in the background, other than a failed transition or action, is in the
   debug output at best, e.g. a conditional trigger failing to fire for another reason than a rejection. The same goes
   for a delayed trigger which can't be read from the database, e.g. as its event type is no longer in the code.
-* **Background work stops when the app scales to zero**, see the [limitations](azure-functions.md#limitations) of
-  the deployment. Its events, and their alerts, wait with it.
+* **Background work stops when the app scales to zero**, see the
+  [limitations](https://github.com/the-backend-project/deploy-azure#limitations) of the deployment. Its events, and their alerts, wait with it.
 * **Azure Monitor disables a rule which keeps failing.** The query of a rule
   [fails](https://learn.microsoft.com/azure/azure-monitor/alerts/alerts-troubleshoot-log#a-log-search-alert-didnt-fire-when-it-should-have)
   when its table has had no data for more than 30 days, and a rule which has failed for a week is disabled. An
