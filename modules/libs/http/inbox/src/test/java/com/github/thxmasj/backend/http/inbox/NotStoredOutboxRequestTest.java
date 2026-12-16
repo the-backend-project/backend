@@ -1,9 +1,11 @@
 package com.github.thxmasj.backend.http.inbox;
 
 import static com.github.thxmasj.backend.core.EntityType.Begin;
+import static com.github.thxmasj.backend.core.EntitySelector.entityId;
 import static com.github.thxmasj.backend.core.EntitySelector.entityIdFromSession;
 import static com.github.thxmasj.backend.core.EntitySelector.newEntityId;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
+import static com.github.thxmasj.backend.core.TransitionModelBuilder.assemble;
 import static com.github.thxmasj.backend.core.Tuples.tuple;
 import static com.github.thxmasj.backend.core.Validated.valid;
 import static com.github.thxmasj.backend.http.HttpRequest.Method.GET;
@@ -15,9 +17,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventType;
+import com.github.thxmasj.backend.core.InputEvent;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.TransitionModel;
@@ -252,12 +256,13 @@ public class NotStoredOutboxRequestTest {
     new NettyHttpServer(machine, orders, Duration.ofSeconds(5));
   }
 
-  static final EventType<Void, Void> BookingRequested = EventType.of("Booking requested", UUID.fromString("4b8e2c6a-1d9f-4a73-b5e0-c7f3a1d9e842"));
+  static final EventType<Void, UUID> BookingRequested = EventType.of("Booking requested", UUID.fromString("4b8e2c6a-1d9f-4a73-b5e0-c7f3a1d9e842"), DataType.none(), DataType.uuid());
   static final EventType<Void, Void> BookingAnswered = EventType.of("Booking answered", UUID.fromString("e7c3a9f5-2b1d-4e86-9a40-d8b6f2c4a137"));
   static final EventType<Void, Void> BookingReleased = EventType.of("Booking released", UUID.fromString("1f5d9b3e-7a2c-4c68-8e14-a3f7d1b5c926"));
 
   /// A stored booking, which reserves with a stored request in the session of the request booking it, and audits the
-  /// release with a slow request which isn't stored, if the reservation is ever rolled back, in a later session
+  /// release with a slow request which isn't stored, if the reservation is ever rolled back, which the booking does when
+  /// it is reversed, in a later session
   static final EntityType Booking = EntityType.of("Booking", UUID.fromString("6a0c4e8b-3f7d-4d29-b1e5-c9a3f7d1b284"), NotStoredOutboxRequestTest::bookingTransitions);
 
   private static Map<State, List<TransitionModel<?, ?>>> bookingTransitions() {
@@ -266,7 +271,11 @@ public class NotStoredOutboxRequestTest {
             onEvent(BookingRequested).to(States.Fetching)
                 .assemble(DispatchContext::of)
                 .trigger(Reserve.requestDispatched()).withReactive(d -> Reserve.input(d, null)).on(Reserve.outbox()).identifiedBy(newEntityId())
-                .output()
+                .reversible(
+                    assemble((log, _) -> log.one(BookingRequested))
+                        .trigger(Reserve.rollbackDispatched()).on(Reserve.outbox()).identifiedBy(d -> entityId(d))
+                )
+                .output(d -> d.t2().accepted().event().entityId())
         ),
         States.Fetching, List.of(
             onEvent(BookingAnswered).to(States.Shown).output(),
@@ -297,7 +306,7 @@ public class NotStoredOutboxRequestTest {
           .isAccepted(r -> r.statusCode() == 200)
           .isRejected(r -> r.statusCode() >= 400)
           .isRejectedByInvalidResponse(r -> r.t1().statusCode() >= 400)
-          .rollbackOnAcceptedOutbox(HttpOutbox.atLeastOnce()
+          .rollbackOnUnknownOutbox(HttpOutbox.atLeastOnce()
               .requestPayloadType(DataType.none())
               .responsePayloadType(DataType.none())
               .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
@@ -336,8 +345,9 @@ public class NotStoredOutboxRequestTest {
       .notStored()
       .build("AuditRelease", UUID.fromString("9d3f7b1e-5a2c-4c86-b0e4-a6c2e8f4d175"));
 
-  /// Only the outcomes of the stored request's action are processed in the session of the request, in the state its
-  /// transition leads to, not the rollback it may have later, so the slow request the rollback leads to plays no part
+  /// Only the outcomes of the stored request's action are processed in the session of the request, not the rollback
+  /// which its state while the outcome is on its way accepts too, so the slow request the rollback leads to plays no
+  /// part
   @Test
   public void aSlowRequestNotStoredWhichOnlyARollbackLaterLeadsToIsNotRefused() {
     var bookings = HttpInbox.of(List.of(HttpInboxRequest
@@ -349,6 +359,151 @@ public class NotStoredOutboxRequestTest {
     var machine = Init.stateMachine(UUID.randomUUID().toString(), bookings.entityTypes());
     assertThat(EntityType.reachable(bookings.entityTypes())).contains(AuditRelease);
     new NettyHttpServer(machine, bookings, Duration.ofSeconds(5));
+  }
+
+  static final EventType<Void, Void> QuoteRequested = EventType.of("Quote requested", UUID.fromString("5c1e7a3f-8b2d-4e69-a4f0-d7b3c9e1a528"));
+  static final EventType<Void, Void> FirstPriced = EventType.of("First priced", UUID.fromString("a9f5d1b7-3c8e-4a24-9b60-e2c6a8f4d317"));
+  static final EventType<Void, Void> SecondPriced = EventType.of("Second priced", UUID.fromString("2d8b4f0a-6e3c-4b95-8a17-f5c1e9d3b746"));
+
+  /// A quote which isn't stored, priced by two requests which aren't stored, one after the other, in the session of
+  /// the request for it
+  static final EntityType.NotStored Quote = EntityType.notStored("Quote", UUID.fromString("e4a0c6b2-1f9d-4d38-b5e7-c3a9f1d5b862"), NotStoredOutboxRequestTest::quoteTransitions);
+
+  private static Map<State, List<TransitionModel<?, ?>>> quoteTransitions() {
+    return Map.of(
+        Begin, List.of(
+            onEvent(QuoteRequested).to(States.Fetching)
+                .assembleInput()
+                .trigger(PriceFirst.requestDispatched()).with(_ -> HttpRequest.<Void>create(GET, URI.create("http://localhost:1/first")))
+                .on(PriceFirst).identifiedBy(newEntityId())
+                .output()
+        ),
+        States.Fetching, List.of(
+            onEvent(FirstPriced).to(States.Shown)
+                .assembleInput()
+                .trigger(PriceSecond.requestDispatched()).with(_ -> HttpRequest.<Void>create(GET, URI.create("http://localhost:1/second")))
+                .on(PriceSecond).identifiedBy(newEntityId())
+                .output()
+        ),
+        States.Shown, List.of(onEvent(SecondPriced).toSelf().output())
+    );
+  }
+
+  static final AtMostOnce.NotStored<HttpRequest<Void>> PriceFirst = pricing("PriceFirst", UUID.fromString("7b3d9f5a-2c6e-4f81-a0d4-b8e2c6a0f493"), FirstPriced);
+  static final AtMostOnce.NotStored<HttpRequest<Void>> PriceSecond = pricing("PriceSecond", UUID.fromString("c0e6a2d8-4f1b-4a57-9c39-d1f7b3e5a684"), SecondPriced);
+
+  private static AtMostOnce.NotStored<HttpRequest<Void>> pricing(String name, UUID id, EventType<Void, Void> priced) {
+    return HttpOutbox.atMostOnce()
+        .requestPayloadType(DataType.none())
+        .responsePayloadType(DataType.none())
+        .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
+        .inflightTimeout(Duration.ofSeconds(3))
+        .processType(Quote)
+        .onNotSent(priced)
+        .onMissingResponse(priced)
+        .onInvalidResponseRejection(priced)
+        .onInvalidResponseUnknown(priced)
+        .contentParser(_ -> valid(null))
+        .onSuccess(priced)
+        .onFailure(priced)
+        .isAccepted(r -> r.statusCode() == 200)
+        .isRejected(r -> r.statusCode() >= 400)
+        .isRejectedByInvalidResponse(r -> r.t1().statusCode() >= 400)
+        .notStored()
+        .build(name, id);
+  }
+
+  private static HttpInbox quotes() {
+    return HttpInbox.of(List.of(HttpInboxRequest
+        .matching(m -> m.requestLine().matches("GET .*/quotes"))
+        .noContent()
+        .notStored()
+        .process(QuoteRequested, Quote, newEntity())
+        .build("GetQuote", UUID.fromString("8f4a0e6c-5d2b-4c73-b9e1-a6d2f8c4e057"))));
+  }
+
+  /// Each request may take 3 s, so the second one's outcome may come 6 s into the session, after the response timeout
+  @Test
+  public void requestsNotStoredOneAfterTheOtherWhichTogetherMayTakeLongerThanTheResponseTimeoutAreRefused() {
+    var quotes = quotes();
+    var machine = Init.stateMachine(UUID.randomUUID().toString(), quotes.entityTypes());
+    assertThatThrownBy(() -> new NettyHttpServer(machine, quotes, Duration.ofSeconds(5)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("PriceSecond")
+        .hasMessageContaining("after the actions before it");
+    new NettyHttpServer(machine, quotes, Duration.ofSeconds(7));
+  }
+
+  static final EventType<Void, Void> GadgetStarted = EventType.of("Gadget started", UUID.fromString("3a9e5c1f-7d4b-4e26-8f03-b2d8a4c0e619"));
+  static final EventType<Void, Void> GadgetMoved = EventType.of("Gadget moved", UUID.fromString("d6c2a8e4-0b7f-4a91-a5d3-e9f5b1c7a382"));
+  static final EventType<Void, Void> GadgetProbed = EventType.of("Gadget probed", UUID.fromString("f1b7d3a9-5e0c-4c48-9a26-c4e0a6d2b915"));
+  static final EventType<Void, Void> GadgetAudited = EventType.of("Gadget audited", UUID.fromString("0e4c8a2f-9b6d-4f15-b7e3-a1d5c9f3e270"));
+
+  /// A quick probe, whose outcome is the gadget's next event
+  static final Action<Void> Probe = new Action<>() {
+    @Override public String name() {return "Probe";}
+    @Override public Duration timeout() {return Duration.ofMillis(500);}
+    @Override public Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {return Mono.just(new InputEvent<>(GadgetProbed, null));}
+    @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(GadgetProbed, null);}
+  };
+
+  /// A gadget which isn't stored, which probes and moves itself on at once, so the outcome of the probe comes in the
+  /// state it moved to, where it audits with a slow request which isn't stored
+  static final EntityType.NotStored Gadget = EntityType.notStored("Gadget", UUID.fromString("b5d1f7a3-8c2e-4e64-a0b9-d3f7c1e5a846"), NotStoredOutboxRequestTest::gadgetTransitions);
+
+  private static Map<State, List<TransitionModel<?, ?>>> gadgetTransitions() {
+    return Map.of(
+        Begin, List.of(
+            onEvent(GadgetStarted).to(States.Fetching)
+                .assemble(c -> c.log().entityId())
+                .trigger(Probe).with(_ -> null)
+                .trigger(GadgetMoved).with(_ -> null).on(Gadget).identifiedBy(d -> entityId(d))
+                .output()
+        ),
+        States.Fetching, List.of(onEvent(GadgetMoved).to(States.Shown).output()),
+        States.Shown, List.of(
+            onEvent(GadgetProbed).toSelf()
+                .assembleInput()
+                .trigger(AuditProbe.requestDispatched()).with(_ -> HttpRequest.<Void>create(GET, URI.create("http://localhost:1/audit")))
+                .on(AuditProbe).identifiedBy(newEntityId())
+                .output(),
+            onEvent(GadgetAudited).toSelf().output()
+        )
+    );
+  }
+
+  static final AtMostOnce.NotStored<HttpRequest<Void>> AuditProbe = HttpOutbox.atMostOnce()
+      .requestPayloadType(DataType.none())
+      .responsePayloadType(DataType.none())
+      .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
+      .inflightTimeout(Duration.ofMinutes(1))
+      .processType(Gadget)
+      .onNotSent(GadgetAudited)
+      .onMissingResponse(GadgetAudited)
+      .onInvalidResponseRejection(GadgetAudited)
+      .onInvalidResponseUnknown(GadgetAudited)
+      .contentParser(_ -> valid(null))
+      .onSuccess(GadgetAudited)
+      .onFailure(GadgetAudited)
+      .isAccepted(r -> r.statusCode() == 200)
+      .isRejected(r -> r.statusCode() >= 400)
+      .isRejectedByInvalidResponse(r -> r.t1().statusCode() >= 400)
+      .notStored()
+      .build("AuditProbe", UUID.fromString("6e2a8c4f-1d7b-4b30-9f56-e8c4a0d6f129"));
+
+  /// The outcome of an action comes in the state an event triggered at once in the meantime moved its entity to
+  @Test
+  public void aSlowRequestNotStoredDispatchedOnAnOutcomeAfterTheEntityMovedOnIsRefused() {
+    var gadgets = HttpInbox.of(List.of(HttpInboxRequest
+        .matching(m -> m.requestLine().matches("POST .*/gadgets"))
+        .noContent()
+        .notStored()
+        .process(GadgetStarted, Gadget, newEntity())
+        .build("StartGadget", UUID.fromString("4f0b6d2a-8e3c-4a97-b1f5-c7a3e9d5b061"))));
+    var machine = Init.stateMachine(UUID.randomUUID().toString(), gadgets.entityTypes());
+    assertThatThrownBy(() -> new NettyHttpServer(machine, gadgets, Duration.ofSeconds(5)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("AuditProbe");
   }
 
   @Test
