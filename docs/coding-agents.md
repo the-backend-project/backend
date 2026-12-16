@@ -13,7 +13,10 @@ What the agents need in every repository of the organization is in its own repos
   [worktrees](https://github.com/the-backend-project/agents#worktrees) the agents work in.
 - The conventions that the agents follow in every repository, such as those for Git and GitHub.
 - Running the agents in a [Docker Sandbox](https://github.com/the-backend-project/agents#sandboxing), with its
-  base kit and the kits you add when you want them: an editor over ACP, IntelliJ's tools or the web.
+  base kit and the kits you add when you want them: an editor over ACP, IntelliJ's tools or the web. The kit
+  [github-packages](https://github.com/the-backend-project/agents#reading-from-github-packages) is for the repositories
+  that build on `backend`'s libraries, such as `transport-kafka`: it lets Maven in the sandbox read them from GitHub
+  Packages. `backend` itself doesn't need it.
 
 This page describes what `backend` adds to that: its conventions, its kit with the Java toolchain and the test
 databases.
