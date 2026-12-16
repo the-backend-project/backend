@@ -93,10 +93,14 @@ processing timeout, so that the host delivers it again. Its records that had out
 partitions in parallel.
 
 The trigger must have `"dataType": "string"`, which gives the whole record as JSON, with its position, key and headers.
-By default the host commits the offsets of a failed invocation, and its records are lost: the
+By default the host commits the offsets of a failed invocation, and its records are lost, unless `host.json` and
+`function.json` have it deliver them again until they are processed. [deploy-azure](deployment.md#kafka-on-event-hubs)
+generates the functions of the triggers in its `kafkaTriggers` configuration with those settings, consuming from the
+event hubs of an Event Hubs namespace (see
+[Kafka on Event Hubs](https://github.com/the-backend-project/deploy-azure#kafka-on-event-hubs) in its README). For
+other deployments, the
 [README](https://github.com/the-backend-project/transport-kafka#records-delivered-by-the-azure-functions-host) of
-transport-kafka shows the settings of `host.json` and `function.json` which have the host deliver them again until they
-are processed. The Event Hubs trigger, whose invocations have another format, isn't taken.
+transport-kafka shows the settings. The Event Hubs trigger, whose invocations have another format, isn't taken.
 
 ## Outboxes
 
