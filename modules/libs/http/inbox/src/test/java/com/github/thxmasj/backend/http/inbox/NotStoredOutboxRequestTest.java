@@ -13,9 +13,11 @@ import static com.github.thxmasj.backend.http.inbox.HttpInbox.FailedRequestCompl
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.Request;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.RequestCompleted;
 import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.newEntity;
+import static com.github.thxmasj.backend.transport.outbox.EventTypes.TimeoutExpired;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.github.thxmasj.backend.core.Action;
 import com.github.thxmasj.backend.core.DataType;
@@ -125,7 +127,8 @@ public class NotStoredOutboxRequestTest {
         .requestPayloadType(DataType.none())
         .responsePayloadType(DataType.string())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
-        .inflightTimeout(Duration.ofMillis(500))
+        // Long enough for the first request of a new client, and shorter than the delay of the slow path
+        .inflightTimeout(Duration.ofSeconds(2))
         .processType(Article)
         .onNotSent(ArticleUnavailable)
         .onMissingResponse(ArticleUnavailable)
@@ -442,6 +445,7 @@ public class NotStoredOutboxRequestTest {
   /// A quick probe, whose outcome is the gadget's next event
   static final Action<Void> Probe = new Action<>() {
     @Override public String name() {return "Probe";}
+    @Override public List<EventType<?, ?>> outcomes() {return List.of(GadgetProbed);}
     @Override public Duration timeout() {return Duration.ofMillis(500);}
     @Override public Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {return Mono.just(new InputEvent<>(GadgetProbed, null));}
     @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(GadgetProbed, null);}
@@ -504,6 +508,199 @@ public class NotStoredOutboxRequestTest {
     assertThatThrownBy(() -> new NettyHttpServer(machine, gadgets, Duration.ofSeconds(5)))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("AuditProbe");
+  }
+
+  /// An action whose outcome is of the type, with the timeout
+  private static Action<Void> action(String name, Duration timeout, EventType<Void, Void> outcome) {
+    return new Action<>() {
+      @Override public String name() {return name;}
+      @Override public List<EventType<?, ?>> outcomes() {return List.of(outcome);}
+      @Override public Duration timeout() {return timeout;}
+      @Override public Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {return Mono.just(new InputEvent<>(outcome, null));}
+      @Override public InputEvent<?> failed(Throwable failure) {return new InputEvent<>(outcome, null);}
+    };
+  }
+
+  /// A request which isn't stored, with an inflight timeout of a minute, whose callbacks all trigger the event on the
+  /// process
+  private static AtMostOnce.NotStored<HttpRequest<Void>> slowRequest(String name, UUID id, EntityType process, EventType<Void, Void> answered) {
+    return HttpOutbox.atMostOnce()
+        .requestPayloadType(DataType.none())
+        .responsePayloadType(DataType.none())
+        .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
+        .inflightTimeout(Duration.ofMinutes(1))
+        .processType(process)
+        .onNotSent(answered)
+        .onMissingResponse(answered)
+        .onInvalidResponseRejection(answered)
+        .onInvalidResponseUnknown(answered)
+        .contentParser(_ -> valid(null))
+        .onSuccess(answered)
+        .onFailure(answered)
+        .isAccepted(r -> r.statusCode() == 200)
+        .isRejected(r -> r.statusCode() >= 400)
+        .isRejectedByInvalidResponse(r -> r.t1().statusCode() >= 400)
+        .notStored()
+        .build(name, id);
+  }
+
+  /// A server for the requests of the inbox, which routes them to the process
+  private static NettyHttpServer server(EntityType process, EventType<?, ?> started, UUID id, Duration responseTimeout) {
+    @SuppressWarnings("unchecked")
+    var inbox = HttpInbox.of(List.of(HttpInboxRequest
+        .matching(m -> m.requestLine().startsWith("POST "))
+        .noContent()
+        .notStored()
+        .process((EventType<Void, ?>) started, process, newEntity())
+        .build("Start" + process.name(), id)));
+    return new NettyHttpServer(Init.stateMachine(UUID.randomUUID().toString(), inbox.entityTypes()), inbox, responseTimeout);
+  }
+
+  static final EventType<Void, Void> LampSwitched = EventType.of("Lamp switched", UUID.fromString("5d1b9f3a-7e2c-4a86-b0d4-c8e2a6f0b357"));
+  static final EventType<Void, Void> LampGlowed = EventType.of("Lamp glowed", UUID.fromString("a2e8c4f0-6b1d-4d93-9f57-e1b5d9c3a724"));
+  static final EventType<Void, Void> LampCancelled = EventType.of("Lamp cancelled", UUID.fromString("e6c2a8d4-3f0b-4b71-a9e5-d7f3b1c5e098"));
+  static final EventType<Void, Void> LampExpired = EventType.of("Lamp expired", UUID.fromString("1b7f3d9e-5a4c-4e28-8b06-f2a6c0e4d813"));
+  static final EventType<Void, Void> LampAudited = EventType.of("Lamp audited", UUID.fromString("c9a5e1b7-2d8f-4f63-b4c0-a3e7f5d9b261"));
+  static final Action<Void> Glow = action("Glow", Duration.ofMillis(500), LampGlowed);
+
+  /// A stored lamp, which glows quickly, and audits with a slow request which isn't stored when it is cancelled, which
+  /// only the application does, or expires, by a delayed trigger, neither of which happens in the session
+  static final EntityType Lamp = EntityType.of("Lamp", UUID.fromString("7f3b9d5a-1c6e-4a49-8e2d-b5f1c7a3e690"), () -> Map.of(
+      Begin, List.of(
+          onEvent(LampSwitched).to(States.Fetching)
+              .assembleInput()
+              .trigger(Glow).with(_ -> null)
+              .trigger(LampExpired).with(_ -> null).after(_ -> Duration.ofMinutes(5))
+              .output()
+      ),
+      States.Fetching, List.of(
+          onEvent(LampGlowed).toSelf().output(),
+          onEvent(LampCancelled).toSelf()
+              .assembleInput()
+              .trigger(NotStoredOutboxRequestTest.AuditLamp.requestDispatched()).with(_ -> HttpRequest.<Void>create(GET, URI.create("http://localhost:1/audit")))
+              .on(NotStoredOutboxRequestTest.AuditLamp).identifiedBy(newEntityId())
+              .output(),
+          onEvent(LampExpired).toSelf()
+              .assembleInput()
+              .trigger(NotStoredOutboxRequestTest.AuditLamp.requestDispatched()).with(_ -> HttpRequest.<Void>create(GET, URI.create("http://localhost:1/audit")))
+              .on(NotStoredOutboxRequestTest.AuditLamp).identifiedBy(newEntityId())
+              .output(),
+          onEvent(LampAudited).toSelf().output()
+      )
+  ));
+  static final AtMostOnce.NotStored<HttpRequest<Void>> AuditLamp = slowRequest("AuditLamp", UUID.fromString("3e9d5b1f-8a2c-4c07-a6e4-d0b8f2c6a915"), Lamp, LampAudited);
+
+  /// Only the outcome the action declares comes in the session, not the events the state after it accepts from the
+  /// application or from a delayed trigger
+  @Test
+  public void aSlowRequestNotStoredOnEventsWhichArentTheOutcomeOfAnActionIsNotRefused() {
+    server(Lamp, LampSwitched, UUID.fromString("0c6a2e8f-4d1b-4f95-b3a7-e9c5d1f7b482"), Duration.ofSeconds(5));
+  }
+
+  static final EventType<Void, Void> WatchStarted = EventType.of("Watch started", UUID.fromString("8a4e0c6b-2f9d-4b38-a1e7-c5f9b3d7e026"));
+  static final EventType<Void, Void> WatchAnswered = EventType.of("Watch answered", UUID.fromString("d3f9b5e1-7c2a-4d64-9e08-b6a2c8f4d751"));
+
+  /// A watch which isn't stored, which checks quickly, with the default callback of a missing response, and checks
+  /// slowly when no response came
+  static final EntityType.NotStored Watch = EntityType.notStored("Watch", UUID.fromString("f0b6d2a8-4e3c-4a17-b9f5-e7c1a5d3b904"), () -> Map.of(
+      Begin, List.of(
+          onEvent(WatchStarted).to(States.Fetching)
+              .assembleInput()
+              .trigger(NotStoredOutboxRequestTest.QuickWatch.requestDispatched()).with(_ -> HttpRequest.<Void>create(GET, URI.create("http://localhost:1/quick")))
+              .on(NotStoredOutboxRequestTest.QuickWatch).identifiedBy(newEntityId())
+              .output()
+      ),
+      States.Fetching, List.of(
+          onEvent(WatchAnswered).to(States.Shown).output(),
+          onEvent(TimeoutExpired).to(States.Shown)
+              .assembleInput()
+              .trigger(NotStoredOutboxRequestTest.SlowWatch.requestDispatched()).with(_ -> HttpRequest.<Void>create(GET, URI.create("http://localhost:1/slow")))
+              .on(NotStoredOutboxRequestTest.SlowWatch).identifiedBy(newEntityId())
+              .output()
+      ),
+      States.Shown, List.of(onEvent(WatchAnswered).toSelf().output())
+  ));
+  static final AtMostOnce.NotStored<HttpRequest<Void>> QuickWatch = HttpOutbox.atMostOnce()
+      .requestPayloadType(DataType.none())
+      .responsePayloadType(DataType.none())
+      .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
+      .inflightTimeout(Duration.ofSeconds(2))
+      .processType(Watch)
+      .onNotSent(WatchAnswered)
+      .onInvalidResponseRejection(WatchAnswered)
+      .onInvalidResponseUnknown(WatchAnswered)
+      .contentParser(_ -> valid(null))
+      .onSuccess(WatchAnswered)
+      .onFailure(WatchAnswered)
+      .isAccepted(r -> r.statusCode() == 200)
+      .isRejected(r -> r.statusCode() >= 400)
+      .isRejectedByInvalidResponse(r -> r.t1().statusCode() >= 400)
+      .notStored()
+      .build("QuickWatch", UUID.fromString("2b8f4d0a-6e5c-4e39-a7d1-f3b9e5c1a826"));
+  static final AtMostOnce.NotStored<HttpRequest<Void>> SlowWatch = slowRequest("SlowWatch", UUID.fromString("6d0b8f4c-3a7e-4c52-b8f6-a4e0c2d8f137"), Watch, WatchAnswered);
+
+  /// The default callback of a missing response triggers `TimeoutExpired`, the outcome of the request's action when no
+  /// response comes, which is followed like any other outcome
+  @Test
+  public void aSlowRequestNotStoredDispatchedOnTheDefaultCallbackOfAMissingResponseIsRefused() {
+    assertThatThrownBy(() -> server(Watch, WatchStarted, UUID.fromString("9e5c1a7f-0b4d-4d86-a2f8-b7d3e9c5a140"), Duration.ofSeconds(15)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("SlowWatch");
+  }
+
+  static final EventType<Void, Void> TwinStarted = EventType.of("Twin started", UUID.fromString("4c0a6e2b-9d8f-4f17-b5c3-e1a7d9f3b568"));
+  static final EventType<Void, Void> FastDone = EventType.of("Fast done", UUID.fromString("b7d3f9a5-1e6c-4a82-9c04-d8e4a0f6c219"));
+  static final EventType<Void, Void> SlowDone = EventType.of("Slow done", UUID.fromString("e0a6c2f8-5b3d-4d49-a7e1-f9b5d3a7c682"));
+  static final EventType<Void, Void> TwinAudited = EventType.of("Twin audited", UUID.fromString("3f9d5b1a-8c7e-4e06-b2a4-c6f0e8d4b375"));
+
+  /// A twin which isn't stored, which takes a fast and a slow action at once, whose outcomes come in that order: the
+  /// fast one moves it on, and the slow one audits with a slow request which isn't stored, in the state it moved to
+  static final EntityType.NotStored Twin = EntityType.notStored("Twin", UUID.fromString("a5e1b7d3-0f4c-4b68-8e92-d4a8c6f2e037"), () -> Map.of(
+      Begin, List.of(
+          onEvent(TwinStarted).to(States.Fetching)
+              .assembleInput()
+              .trigger(action("Fast", Duration.ofMillis(100), FastDone)).with(_ -> null)
+              .trigger(action("Slow", Duration.ofSeconds(1), SlowDone)).with(_ -> null)
+              .output()
+      ),
+      States.Fetching, List.of(onEvent(FastDone).to(States.Shown).output()),
+      States.Shown, List.of(
+          onEvent(SlowDone).toSelf()
+              .assembleInput()
+              .trigger(NotStoredOutboxRequestTest.AuditTwin.requestDispatched()).with(_ -> HttpRequest.<Void>create(GET, URI.create("http://localhost:1/audit")))
+              .on(NotStoredOutboxRequestTest.AuditTwin).identifiedBy(newEntityId())
+              .output(),
+          onEvent(TwinAudited).toSelf().output()
+      )
+  ));
+  static final AtMostOnce.NotStored<HttpRequest<Void>> AuditTwin = slowRequest("AuditTwin", UUID.fromString("7b3f9d5e-2a1c-4c84-a0e6-b8d4f2a6c951"), Twin, TwinAudited);
+
+  /// The outcome of the slow action comes in the state the outcome of the fast one moved the entity to
+  @Test
+  public void aSlowRequestNotStoredDispatchedOnAnOutcomeAfterAnotherOutcomeMovedTheEntityOnIsRefused() {
+    assertThatThrownBy(() -> server(Twin, TwinStarted, UUID.fromString("1d7b3f9c-6e2a-4a05-b9d1-e3f7c5a9b824"), Duration.ofSeconds(5)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("AuditTwin");
+  }
+
+  static final EventType<Void, Void> PollStarted = EventType.of("Poll started", UUID.fromString("c2e8a4f0-7d6b-4f31-a5c9-f1d7b3e9a460"));
+  static final EventType<Void, Void> Polled = EventType.of("Polled", UUID.fromString("5f1d7b3e-9c0a-4e72-b6f4-a8c2e0d6b193"));
+  static final Action<Void> Poll = action("Poll", Duration.ofSeconds(1), Polled);
+
+  /// A stored poller, which polls again on every outcome of its poll
+  static final EntityType Poller = EntityType.of("Poller", UUID.fromString("e8c4a0d6-3b2f-4d95-9a17-c5e1b9f3d726"), () -> Map.of(
+      Begin, List.of(onEvent(PollStarted).to(States.Fetching).assembleInput().trigger(Poll).with(_ -> null).output()),
+      States.Fetching, List.of(onEvent(Polled).toSelf().assembleInput().trigger(Poll).with(_ -> null).output())
+  ));
+
+  /// The loop of actions is found once, not followed a second further each time until the response timeout, which
+  /// is a hundred years here
+  @Test
+  public void aLoopOfActionsWithALongResponseTimeoutIsCheckedQuickly() {
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(10),
+        () -> server(Poller, PollStarted, UUID.fromString("8b4f0d6a-5c3e-4b18-a2d6-f9e3c7b1a584"), Duration.ofDays(365 * 200))
+    );
   }
 
   @Test

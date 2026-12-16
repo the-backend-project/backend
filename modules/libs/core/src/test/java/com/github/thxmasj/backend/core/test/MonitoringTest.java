@@ -62,6 +62,7 @@ public class MonitoringTest {
   /// The courier arrives a while after it is called, when the one who called it has stopped listening
   static Action<String> arrival = new Action<>() {
     @Override public String name() {return "Arrival";}
+    @Override public List<EventType<?, ?>> outcomes() {return List.of(CourierArrived);}
     @Override public Duration timeout() {return Duration.ofSeconds(1);}
     @Override public Mono<InputEvent<?>> execute(String data, Duration timeLeft) {
       return Mono.delay(Duration.ofMillis(200)).<InputEvent<?>>map(_ -> new InputEvent<>(CourierArrived, null));
