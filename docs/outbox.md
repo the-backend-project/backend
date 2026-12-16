@@ -390,8 +390,9 @@ the response timeout of the inbox's listener, e.g. of `NettyHttpServer`, or the 
 before `onMissingResponse` can give a better answer, e.g. 502 Bad Gateway. The listener checks it when it is created:
 it refuses an action of an entity type not stored, taken in the session of a request, whose timeout isn't shorter than
 its response timeout. It follows the session from the request through the events triggered at once and the outcomes
-of actions, but not through delayed and conditional triggers, which fire in sessions of their own, so a request not
-stored which a process dispatches later, e.g. on a delayed trigger, may take longer.
+of actions, in the state the transition taking the action leads to, but not through delayed and conditional triggers,
+which fire in sessions of their own. So a request not stored which a process dispatches later, e.g. on a delayed
+trigger, or on the callback of a rollback of a request it dispatched, may take longer.
 
 ## Dispatching a request
 

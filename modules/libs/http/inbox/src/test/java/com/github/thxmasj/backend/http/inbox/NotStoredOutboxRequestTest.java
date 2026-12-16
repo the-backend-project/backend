@@ -30,6 +30,8 @@ import com.github.thxmasj.backend.http.outbox.HttpOutbox;
 import com.github.thxmasj.backend.http.outbox.NettyHttpClient;
 import com.github.thxmasj.backend.http.outbox.NettyHttpClientBuilder;
 import com.github.thxmasj.backend.transport.outbox.AtMostOnce;
+import com.github.thxmasj.backend.transport.outbox.AtMostOnceWithRollbackDispatcher;
+import com.github.thxmasj.backend.transport.outbox.DispatchContext;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -42,6 +44,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Mono;
 
 /// A page view which stores nothing at all: an inbox request which isn't stored, whose process, an entity type which
 /// isn't stored, fetches what the page shows with an outbox request which isn't stored, and responds from its
@@ -247,6 +250,105 @@ public class NotStoredOutboxRequestTest {
     var machine = Init.stateMachine(UUID.randomUUID().toString(), orders.entityTypes());
     assertThat(EntityType.reachable(orders.entityTypes())).contains(CheckOrder);
     new NettyHttpServer(machine, orders, Duration.ofSeconds(5));
+  }
+
+  static final EventType<Void, Void> BookingRequested = EventType.of("Booking requested", UUID.fromString("4b8e2c6a-1d9f-4a73-b5e0-c7f3a1d9e842"));
+  static final EventType<Void, Void> BookingAnswered = EventType.of("Booking answered", UUID.fromString("e7c3a9f5-2b1d-4e86-9a40-d8b6f2c4a137"));
+  static final EventType<Void, Void> BookingReleased = EventType.of("Booking released", UUID.fromString("1f5d9b3e-7a2c-4c68-8e14-a3f7d1b5c926"));
+
+  /// A stored booking, which reserves with a stored request in the session of the request booking it, and audits the
+  /// release with a slow request which isn't stored, if the reservation is ever rolled back, in a later session
+  static final EntityType Booking = EntityType.of("Booking", UUID.fromString("6a0c4e8b-3f7d-4d29-b1e5-c9a3f7d1b284"), NotStoredOutboxRequestTest::bookingTransitions);
+
+  private static Map<State, List<TransitionModel<?, ?>>> bookingTransitions() {
+    return Map.of(
+        Begin, List.of(
+            onEvent(BookingRequested).to(States.Fetching)
+                .assemble(DispatchContext::of)
+                .trigger(Reserve.requestDispatched()).withReactive(d -> Reserve.input(d, null)).on(Reserve.outbox()).identifiedBy(newEntityId())
+                .output()
+        ),
+        States.Fetching, List.of(
+            onEvent(BookingAnswered).to(States.Shown).output(),
+            onEvent(BookingReleased).toSelf()
+                .assembleInput()
+                .trigger(AuditRelease.requestDispatched()).with(_ -> HttpRequest.<Void>create(GET, URI.create("http://localhost:1/audit")))
+                .on(AuditRelease).identifiedBy(newEntityId())
+                .output()
+        ),
+        States.Shown, List.of()
+    );
+  }
+
+  static final AtMostOnceWithRollbackDispatcher<Void, HttpRequest<Void>, Void> Reserve = AtMostOnceWithRollbackDispatcher.of(
+      HttpOutbox.atMostOnce()
+          .requestPayloadType(DataType.none())
+          .responsePayloadType(DataType.none())
+          .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
+          .inflightTimeout(Duration.ofMillis(500))
+          .processType(Booking)
+          .onNotSent(BookingAnswered)
+          .onMissingResponse(BookingAnswered)
+          .onInvalidResponseRejection(BookingAnswered)
+          .onInvalidResponseUnknown(BookingAnswered)
+          .contentParser(_ -> valid(null))
+          .onSuccess(BookingAnswered)
+          .onFailure(BookingAnswered)
+          .isAccepted(r -> r.statusCode() == 200)
+          .isRejected(r -> r.statusCode() >= 400)
+          .isRejectedByInvalidResponse(r -> r.t1().statusCode() >= 400)
+          .rollbackOnAcceptedOutbox(HttpOutbox.atLeastOnce()
+              .requestPayloadType(DataType.none())
+              .responsePayloadType(DataType.none())
+              .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
+              .processType(Booking)
+              .contentParser(_ -> valid(null))
+              .onSuccess(BookingReleased)
+              .isAccepted(r -> r.statusCode() == 200)
+              .isFailureTransient(r -> r.statusCode() >= 500)
+              .isRejectedByInvalidResponse(r -> r.t1().statusCode() >= 400)
+              .isFailureByInvalidResponseTransient(_ -> false)
+              .isAttemptAvailable(_ -> false)
+              .backoffAlgorithm(_ -> Duration.ofSeconds(10))
+              .build("Release", UUID.fromString("c8e2a6f0-4b9d-4e37-a1c5-d3f9b7e1a462"))
+          )
+          .build("Reserve", UUID.fromString("b2e6a0c4-9d3f-4b17-a5c8-f1d7e3b9a650")),
+      (Void _) -> HttpRequest.<Void>create(GET, URI.create("http://localhost:1/reserve")),
+      (_, d) -> Mono.just(HttpRequest.<Void>create(GET, URI.create("http://localhost:1/release")))
+  );
+
+  static final AtMostOnce.NotStored<HttpRequest<Void>> AuditRelease = HttpOutbox.atMostOnce()
+      .requestPayloadType(DataType.none())
+      .responsePayloadType(DataType.none())
+      .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
+      .inflightTimeout(Duration.ofMinutes(1))
+      .processType(Booking)
+      .onNotSent(BookingAnswered)
+      .onMissingResponse(BookingAnswered)
+      .onInvalidResponseRejection(BookingAnswered)
+      .onInvalidResponseUnknown(BookingAnswered)
+      .contentParser(_ -> valid(null))
+      .onSuccess(BookingAnswered)
+      .onFailure(BookingAnswered)
+      .isAccepted(r -> r.statusCode() == 200)
+      .isRejected(r -> r.statusCode() >= 400)
+      .isRejectedByInvalidResponse(r -> r.t1().statusCode() >= 400)
+      .notStored()
+      .build("AuditRelease", UUID.fromString("9d3f7b1e-5a2c-4c86-b0e4-a6c2e8f4d175"));
+
+  /// Only the outcomes of the stored request's action are processed in the session of the request, in the state its
+  /// transition leads to, not the rollback it may have later, so the slow request the rollback leads to plays no part
+  @Test
+  public void aSlowRequestNotStoredWhichOnlyARollbackLaterLeadsToIsNotRefused() {
+    var bookings = HttpInbox.of(List.of(HttpInboxRequest
+        .matching(m -> m.requestLine().matches("POST .*/bookings"))
+        .noContent()
+        .notStored()
+        .process(BookingRequested, Booking, newEntity())
+        .build("Book", UUID.fromString("3e7a1c5f-9b4d-4f28-8c06-e2a8d4b6f913"))));
+    var machine = Init.stateMachine(UUID.randomUUID().toString(), bookings.entityTypes());
+    assertThat(EntityType.reachable(bookings.entityTypes())).contains(AuditRelease);
+    new NettyHttpServer(machine, bookings, Duration.ofSeconds(5));
   }
 
   @Test

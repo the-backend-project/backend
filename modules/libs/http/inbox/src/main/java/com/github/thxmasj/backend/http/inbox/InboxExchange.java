@@ -74,72 +74,91 @@ final class InboxExchange {
   /// request, so it must come before the response timeout passes, or the request is answered with 504 Gateway Timeout
   /// before the application can answer it better, e.g. with 502 Bad Gateway.
   ///
-  /// The session is followed from the event triggered on the request routing: the transitions taken on an event, in
-  /// any state, with all the transitions they may choose, and the events they trigger at once, on a group on the types
-  /// it includes. Delayed and conditional triggers fire in sessions of their own, so they are not followed. The outcome
-  /// of an action is processed in the session, so all the transitions of the entity type taking the action are
-  /// followed, as its outcomes are only known when it runs.
+  /// The session is followed from the event triggered on the request routing: the transitions taken on an event, with
+  /// all the transitions they may choose, and the events they trigger at once, on a group on the types it includes.
+  /// Delayed and conditional triggers fire in sessions of their own, so they are not followed. An event triggered on
+  /// another entity may find it in any state, and one triggered on the same entity finds it in the state the
+  /// transition leads to. The outcome of an action is processed in the session, in the state the transition taking the
+  /// action leads to, so the transitions of that state are followed, as its outcomes are only known when it runs.
   private static void requireActionsWithinResponseTimeout(HttpInbox inbox, Duration responseTimeout) {
     // The entity types a group triggered on stands for
     List<EntityType> reachable = EntityType.reachable(inbox.entityTypes());
-    var visited = new HashSet<List<UUID>>();
+    var visited = new HashSet<Visit>();
     var toVisit = new ArrayDeque<SessionEvent>();
-    toVisit.add(new SessionEvent(inbox.requestRouting(), inbox.trigger().eventType()));
+    toVisit.add(new SessionEvent(inbox.requestRouting(), null, inbox.trigger().eventType()));
     while (!toVisit.isEmpty()) {
       SessionEvent event = toVisit.removeFirst();
       if (event.entityType() instanceof EntityTypeGroup group) {
         for (EntityType included : reachable)
           if (group.includes(included))
-            toVisit.addLast(new SessionEvent(included, event.eventType()));
+            toVisit.addLast(new SessionEvent(included, event.state(), event.eventType()));
         continue;
       }
-      if (!visited.add(List.of(event.entityType().id(), event.eventType().id())))
+      if (!visited.add(new Visit(event.entityType().id(), event.state(), event.eventType().id())))
         continue;
-      var taken = event.entityType().transitions().values().stream()
-          .flatMap(List::stream)
-          .filter(transition -> transition.eventType().id().equals(event.eventType().id()))
-          .toList();
-      for (TransitionModel<?, ?> transition : taken) {
-        List<Action<?>> actions = new ArrayList<>();
-        List<EventTrigger<?, ?, ?>> triggers = new ArrayList<>();
-        collect(transition, actions, triggers);
-        for (Action<?> action : actions) {
-          if (event.entityType() instanceof EntityType.NotStored && action.timeout().compareTo(responseTimeout) >= 0)
-            throw new IllegalArgumentException(
-                "The action " + action.name() + " of " + event.entityType().name() + ", which isn't stored, is taken " +
-                "in the session of a request with the timeout " + action.timeout() + ", which isn't shorter than " +
-                "the response timeout " + responseTimeout + ", so the request would be answered with 504 Gateway " +
-                "Timeout before its outcome comes. Give it a shorter timeout, e.g. the inflight timeout of an outbox " +
-                "request, or a longer response timeout."
-            );
-          // Its outcome, an event on the same entity, is processed in the session
-          event.entityType().transitions().values().stream()
-              .flatMap(List::stream)
-              .forEach(outcome -> toVisit.addLast(new SessionEvent(event.entityType(), outcome.eventType())));
-        }
-        for (EventTrigger<?, ?, ?> trigger : triggers)
-          toVisit.addLast(new SessionEvent(
-              trigger.entityType() != null ? trigger.entityType() : event.entityType(),
-              trigger.eventType()
-          ));
+      for (var entry : event.entityType().transitions().entrySet()) {
+        if (event.state() != null && !entry.getKey().name().equals(event.state()))
+          continue;
+        for (TransitionModel<?, ?> transition : entry.getValue())
+          if (transition.eventType().id().equals(event.eventType().id()))
+            follow(transition, entry.getKey().name(), List.of(), List.of(), event.entityType(), responseTimeout, toVisit);
       }
     }
   }
 
-  /// An event type triggered on an entity type in the session of a request
-  private record SessionEvent(EntityType entityType, EventType<?, ?> eventType) {}
-
-  /// The actions and the triggers which fire at once of the transition and of the transitions it may choose. A
-  /// conditional trigger waits for its condition, and a delayed one isn't among the triggers. The triggers of a
-  /// reversal are left out, as it is taken on a later rollback.
-  private static void collect(TransitionModel<?, ?> transition, List<Action<?>> actions, List<EventTrigger<?, ?, ?>> triggers) {
+  /// Follows the transition from the state to each transition it may choose, gathering the actions and the triggers
+  /// which fire at once on the way, and the session from the state each of them leads to. A conditional trigger waits for its
+  /// condition, and a delayed one isn't among the triggers. The triggers of a reversal are left out, as it is taken on
+  /// a later rollback.
+  private static void follow(
+      TransitionModel<?, ?> transition,
+      String from,
+      List<Action<?>> actionsBefore,
+      List<EventTrigger<?, ?, ?>> triggersBefore,
+      EntityType entityType,
+      Duration responseTimeout,
+      ArrayDeque<SessionEvent> toVisit
+  ) {
+    List<Action<?>> actions = new ArrayList<>(actionsBefore);
     actions.addAll(transition.actions());
+    List<EventTrigger<?, ?, ?>> triggers = new ArrayList<>(triggersBefore);
     for (var trigger : transition.triggers())
       if (!(trigger instanceof EventTrigger.Conditional<?, ?, ?>))
         triggers.add(trigger);
-    for (var filter : transition.filters())
-      collect(filter.alternative().model(), actions, triggers);
+    if (!transition.filters().isEmpty()) {
+      for (var filter : transition.filters())
+        follow(filter.alternative().model(), from, actions, triggers, entityType, responseTimeout, toVisit);
+      return;
+    }
+    // A transition to itself has no state to go to
+    String state = transition.toState() != null ? transition.toState().name() : from;
+    for (Action<?> action : actions) {
+      if (entityType instanceof EntityType.NotStored && action.timeout().compareTo(responseTimeout) >= 0)
+        throw new IllegalArgumentException(
+            "The action " + action.name() + " of " + entityType.name() + ", which isn't stored, is taken " +
+            "in the session of a request with the timeout " + action.timeout() + ", which isn't shorter than " +
+            "the response timeout " + responseTimeout + ", so the request would be answered with 504 Gateway " +
+            "Timeout before its outcome comes. Give it a shorter timeout, e.g. the inflight timeout of an outbox " +
+            "request, or a longer response timeout."
+        );
+      // Its outcome, an event on the same entity, is processed in the session, in the state the transition leads to
+      entityType.transitions().entrySet().stream()
+          .filter(entry -> entry.getKey().name().equals(state))
+          .flatMap(entry -> entry.getValue().stream())
+          .forEach(outcome -> toVisit.addLast(new SessionEvent(entityType, state, outcome.eventType())));
+    }
+    for (EventTrigger<?, ?, ?> trigger : triggers)
+      toVisit.addLast(trigger.entityType() != null
+          ? new SessionEvent(trigger.entityType(), null, trigger.eventType())
+          : new SessionEvent(entityType, state, trigger.eventType()));
   }
+
+  /// An event type triggered on an entity type in the session of a request, finding it in the named state, or in any
+  /// state if it is null
+  private record SessionEvent(EntityType entityType, String state, EventType<?, ?> eventType) {}
+
+  /// An event of the session followed already
+  private record Visit(UUID entityTypeId, String state, UUID eventTypeId) {}
 
   /// @throws NullPointerException if the filter is null
   InboxExchange filter(Filter filter) {
