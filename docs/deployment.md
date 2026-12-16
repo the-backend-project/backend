@@ -1,7 +1,7 @@
 # Deploying the applications
 
 The [apps](apps.md) are deployed to [Azure Functions](https://learn.microsoft.com/azure/azure-functions/), with a
-serverless Azure SQL database, by [deploy-azure](https://github.com/the-backend-project/deploy-azure): a
+serverless Azure SQL database, and optionally [Event Hubs](#kafka-on-event-hubs) for Kafka, by [deploy-azure](https://github.com/the-backend-project/deploy-azure): a
 [Pulumi](https://www.pulumi.com) program, and a library for Pulumi programs, in a repository of its own. It deploys any
 other application that follows the same conventions too. Its README describes how to deploy the
 [hello world demo](hello-world.md) and the [identity provider](identity-provider.md), what is deployed, how the
@@ -58,6 +58,30 @@ The application writes its events to stdout with `JsonLinesListener` of the core
 count the lines of severity `WARNING`, `ERROR` and `CRITICAL`, by `entityType` and `eventType`, and show their
 `entityId`, `eventNumber`, `correlationId` and `message`. Those are the fields of the lines the alerts rely on, as
 `JsonLinesListener` writes them.
+
+## Kafka on Event Hubs
+
+An application using the [Kafka](kafka.md) transport connects to
+[Azure Event Hubs](https://learn.microsoft.com/azure/event-hubs/azure-event-hubs-kafka-overview) when deployed, which
+speaks the Kafka protocol, and whose event hubs are the topics. The deployment provisions it as an option, which
+deploy-azure's README describes in [Kafka on Event Hubs](https://github.com/the-backend-project/deploy-azure#kafka-on-event-hubs):
+
+- **The namespace.** A stack creates an Event Hubs namespace of the Standard tier, the lowest with the Kafka endpoint,
+  with the event hubs it names. Several applications share it, e.g. one which produces records and one which consumes
+  them: the stacks of the others connect to the namespace of the one which created it.
+- **The connection.** Each application connects with the connection string of an authorization rule of its own on the
+  namespace, which may send and listen. It doesn't log in with a managed identity, as it does to the database: the
+  Kafka trigger of the Functions host can't use one, and the application's own Kafka clients can't yet
+  ([transport-kafka#7](https://github.com/the-backend-project/transport-kafka/issues/7)).
+- **The settings.** The deployment sets the Kafka endpoint, the `bootstrap.servers` of the application's Kafka clients,
+  and their `sasl.jaas.config`, which holds the connection string and is a secret, in the environment variables named
+  in its configuration. Which variables an application reads its Kafka settings from is the application's own, as for
+  the [other settings](#other-settings), and not a convention. The constant ones, `security.protocol` `SASL_SSL` and
+  `sasl.mechanism` `PLAIN`, are set as plain values.
+- **The Kafka triggers.** An application scales to zero, and a consumer polling Kafka stops with it, so the Functions
+  host consumes the records instead, with the Kafka triggers of functions which the deployment generates, and sends them
+  to the application. The application gives the names of those functions to `KafkaTriggerFilter` (see
+  [Records delivered by the Functions host](kafka.md#records-delivered-by-the-functions-host)).
 
 ## Other settings
 
