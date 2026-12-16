@@ -69,7 +69,7 @@ the requests it serves.
 
 Instances can be added and removed at any time, and stopped in the middle of their work. Since the side effects of an
 event only happen after the event is stored, a stopped instance leaves nothing behind that another instance can't
-pick up. This is also what lets an application [scale to zero](azure-functions.md), with the caveat that background
+pick up. This is also what lets an application [scale to zero](deployment.md), with the caveat that background
 work waits until an instance runs again.
 
 The limit of horizontal scaling is the database: every instance shares it, and every event is a transaction in it.

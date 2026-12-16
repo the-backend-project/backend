@@ -39,13 +39,15 @@ stay as they were: `modules/libs/http/inbox` is `http-inbox`, for example.
 | [modules/tests/core-database](modules/tests/core-database)                  | `core-database-tests`: runs the tests of core that need a database, on the database of `-Ddatabase` |
 | [modules/apps](modules/apps)                                                | The identity provider and the hello world demo, each in a directory of its own with its domain and a module per process, the API and the backoffice, compiled to native executables |
 | [modules/tools/doc-diagrams](modules/tools/doc-diagrams)                    | Generates the diagrams of the documentation, from the templates, the apps and the modules |
-| [modules/tools/deploy](modules/tools/deploy)                                | Deployment of the apps to Azure Functions with Pulumi                            |
 | [docs](docs)                                                                | The documentation site, see [Documentation](#documentation)                      |
 | [bin](bin), [test](test)                                                    | Scripts to start the test databases and serve the docs, and the databases' setup |
 | [.agents](.agents)                                                          | The skills of the coding agents, `/fix` copied from [agents](https://github.com/the-backend-project/agents), and the Java kit for [running them in a sandbox](#running-the-agents-in-a-sandbox) |
 | [.mvn/checksums](.mvn/checksums)                                            | The pinned checksums of all dependencies, see [below](#dependency-checksums)     |
 
-The [Modules](docs/modules.md) page describes what an application depends on.
+The [Modules](docs/modules.md) page describes what an application depends on. The deployment of the apps to Azure
+Functions is in [deploy-azure](https://github.com/the-backend-project/deploy-azure), a repository of its own, which
+relies on the conventions in [Deploying the applications](docs/deployment.md): a change to them needs a change there
+too.
 
 ### What a pull request needs
 

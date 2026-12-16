@@ -13,6 +13,7 @@ built on the released libraries, so the core and the applications that don't use
 | kafka-common | `KafkaRecord`, `KafkaDataType`                                                 |
 | kafka-inbox  | `KafkaInbox`, `KafkaInboxRequest`, `KafkaInboxConsumer`                        |
 | kafka-outbox | `KafkaOutbox`, `KafkaAtLeastOnceBuilder`, `KafkaOutboxProducer`, `KafkaReply`, `KafkaEventTypes` |
+| kafka-functions | `KafkaTriggerFilter`, which takes the records the Azure Functions host delivers |
 
 The modules use `kafka-clients`, Kafka's own client library, and work in a native image.
 
@@ -72,9 +73,34 @@ it has none, or one longer than the 36 characters the event log stores, which wo
 
 ### Records delivered by the Functions host
 
-On [Azure Functions](azure-functions.md), an app scales to zero, and a consumer polling Kafka stops with it. There the
-Functions host consumes the records, with its Kafka or Event Hubs trigger, and passes them to the application. The Kafka
-inbox doesn't take records delivered that way yet: see [#504](https://github.com/the-backend-project/backend/issues/504).
+On [Azure Functions](deployment.md), an app scales to zero, and a consumer polling Kafka stops with it. There the
+Functions host consumes the records, with the Kafka trigger of a function, and sends each invocation of the function to
+the application, a custom handler, as a `POST` to the function's name. `KafkaTriggerFilter`, of `kafka-functions`, is a
+filter of the application's `HttpServer` which answers it before the request reaches the HTTP inbox, and gives the
+records to the Kafka inbox, with the same inbox requests as the consumer:
+
+```java
+new NettyHttpServer(stateMachine, httpInbox)
+    .filter(KafkaTriggerFilter.of(stateMachine, kafkaInbox).function("orders"))
+    .listen(port);
+```
+
+A record delivered by the host is parsed, routed and deduplicated as a record polled is, since the host too delivers
+at least once. The filter answers an invocation with `200 OK` once every record of it has an outcome, completed or
+stored as rejected, and with `500 Internal Server Error` if a record's transaction fails or has no outcome within the
+processing timeout, so that the host delivers it again. Its records that had outcomes are then repeats. A batch, with
+`"cardinality": "MANY"`, is processed as a poll is: the records of a partition in order, until one fails, and the
+partitions in parallel.
+
+The trigger must have `"dataType": "string"`, which gives the whole record as JSON, with its position, key and headers.
+By default the host commits the offsets of a failed invocation, and its records are lost, unless `host.json` and
+`function.json` have it deliver them again until they are processed. [deploy-azure](deployment.md#kafka-on-event-hubs)
+generates the functions of the triggers in its `kafkaTriggers` configuration with those settings, consuming from the
+event hubs of an Event Hubs namespace (see
+[Kafka on Event Hubs](https://github.com/the-backend-project/deploy-azure#kafka-on-event-hubs) in its README). For
+other deployments, the
+[README](https://github.com/the-backend-project/transport-kafka#records-delivered-by-the-azure-functions-host) of
+transport-kafka shows the settings. The Event Hubs trigger, whose invocations have another format, isn't taken.
 
 ## Outboxes
 
