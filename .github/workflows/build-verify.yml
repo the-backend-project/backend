@@ -1,11 +1,11 @@
 # Builds and verifies a pull request, and main again once it is merged.
 #
-# Each build keeps the Maven repository it needs in a cache of its own, which only a build that succeeded on main saves,
-# so that the cache holds everything the build resolves. A pull request can only restore the caches of its own branch
-# and of main. A cache that another workflow on main saved under the same key, from a build that resolves less, such as
-# the documentation's, would leave the builds of every pull request to download the rest from Maven Central, which
-# rate-limits the runners of GitHub. The other workflows therefore only restore the cache of the build on SQL Server,
-# with the action set-up-maven.
+# Each build keeps the Maven repository it needs in a cache of its own, named after its database, which only a build that
+# succeeded on main saves, so that the cache holds everything the build resolves, with the actions set-up-maven and
+# save-maven-repository of the-backend-project/agents (see "Maven in CI" in its README). A cache that another workflow on
+# main saved under the same name, from a build that resolves less, such as the documentation's, would leave the builds
+# of every pull request to download the rest, from Maven Central, which rate-limits the runners of GitHub. The other
+# workflows therefore only restore the cache of the build on SQL Server.
 
 name: Build and verify
 
@@ -38,19 +38,14 @@ jobs:
       - name: Start test database
         run: bin/start-$CONTAINER.sh
       - name: Set up Maven
-        id: maven
-        uses: ./.github/actions/set-up-maven
+        uses: the-backend-project/agents/.github/actions/set-up-maven@main
         with:
           build: ${{ matrix.database }}
       - name: Build Java artifacts and run any verifications
         run: mvn -B verify --file pom.xml $MODULES -Ddatabase=${{ matrix.database }} -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
       # Only on main and after the build succeeded, and only when the poms changed, as a cache is never overwritten
       - name: Save the Maven repository
-        if: github.event_name == 'push' && steps.maven.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ~/.m2/repository
-          key: ${{ steps.maven.outputs.cache-key }}
+        uses: the-backend-project/agents/.github/actions/save-maven-repository@main
       # The log of the database, e.g. of a failure of the tests that use it. It is shown while the container runs, as
       # PostgreSQL's is removed when it stops.
       - name: Show the database's log

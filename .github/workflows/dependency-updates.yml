@@ -24,8 +24,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      # Restores the Maven repository of the build on SQL Server, which build-verify saves (see there)
       - name: Set up Maven
-        uses: ./.github/actions/set-up-maven
+        uses: the-backend-project/agents/.github/actions/set-up-maven@main
+        with:
+          build: mssql
       # The rules of the versions plugin leave out pre-releases and the ignored updates. The wide lines keep each
       # update on a line of its own.
       - name: Find newer versions
