@@ -425,7 +425,8 @@ public class NotStoredOutboxRequestTest {
         .build("GetQuote", UUID.fromString("8f4a0e6c-5d2b-4c73-b9e1-a6d2f8c4e057"))));
   }
 
-  /// Each request may take 3 s, so the second one's outcome may come 6 s into the session, after the response timeout
+  /// Each request may take 3 s, so the second one's outcome may come 6 s into the session, which must be at least 1 s
+  /// before the response timeout
   @Test
   public void requestsNotStoredOneAfterTheOtherWhichTogetherMayTakeLongerThanTheResponseTimeoutAreRefused() {
     var quotes = quotes();
@@ -434,6 +435,10 @@ public class NotStoredOutboxRequestTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("PriceSecond")
         .hasMessageContaining("after the actions before it");
+    assertThatThrownBy(() -> new NettyHttpServer(machine, quotes, Duration.ofMillis(6500)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("PriceSecond")
+        .hasMessageContaining("at least PT1S before the response timeout");
     new NettyHttpServer(machine, quotes, Duration.ofSeconds(7));
   }
 

@@ -369,8 +369,8 @@ A request not stored is found by the transactions of its [session](sessions.md#s
 - the application must respond in the session of the request, e.g. by the callback of an outbox request, but not by a
   delayed or conditional trigger, which fires in a session of its own. An `AtMostOnce` request which is
   [not stored](outbox.md#requests-not-stored) either, e.g. one fetching what a page is rendered from, keeps the whole
-  session out of the event log, if its inflight timeout is shorter than the response timeout of the listener (see
-  [Timeouts of the inbox and the outbox](outbox.md#timeouts-of-the-inbox-and-the-outbox));
+  session out of the event log, if its inflight timeout is at least a second shorter than the response timeout of the
+  listener (see [Timeouts of the inbox and the outbox](outbox.md#timeouts-of-the-inbox-and-the-outbox));
 - it is not indexed by the entity of the application, as the [requests of an entity](#the-requests-of-an-entity) are.
 
 The events of a request not stored are still told the listener, and the [monitoring](monitoring.md#the-lines) writes

@@ -34,6 +34,11 @@ final class InboxExchange {
   /// The longest response timeout, which a longer one, e.g. one given for no timeout, is taken as, so that it can be
   /// told in nanoseconds, as timers and [System#nanoTime()] need
   private static final Duration MAX_RESPONSE_TIMEOUT = Duration.ofDays(365L * 100);
+  /// The time the outcome of an action taken in the session of a request must come before the response timeout, since
+  /// the response timeout also covers what comes before the action's timeout starts, e.g. reading the request, the
+  /// filters and the transaction taking the action, and what comes after its outcome, e.g. the transaction of the
+  /// outcome and writing the response
+  private static final Duration RESPONSE_MARGIN = Duration.ofSeconds(1);
 
   private final StateMachine stateMachine;
   private final HttpInbox inbox;
@@ -45,7 +50,8 @@ final class InboxExchange {
   /// @throws NullPointerException if the response timeout is null
   /// @throws IllegalArgumentException if the response timeout is negative, the state machine doesn't run the request
   ///                                  routing of the inbox, or an entity type which isn't stored has an action, taken
-  ///                                  in the session of a request, which may take as long as the response timeout
+  ///                                  in the session of a request, whose outcome may not come at least
+  ///                                  [#RESPONSE_MARGIN] before the response timeout
   InboxExchange(StateMachine stateMachine, HttpInbox inbox, Duration responseTimeout) {
     this(stateMachine, inbox, responseTimeout, List.of());
   }
@@ -73,9 +79,10 @@ final class InboxExchange {
   }
 
   /// Refuses an action of an entity type which isn't stored, e.g. an outbox request which isn't stored, that is taken
-  /// in the session of a request and may not give its outcome before the response timeout passes. Its outcome comes in
-  /// the session of the request, so it must come before then, or the request is answered with 504 Gateway Timeout
-  /// before the application can answer it better, e.g. with 502 Bad Gateway. The outcome may come as late as the
+  /// in the session of a request and may not give its outcome at least [#RESPONSE_MARGIN] before the response timeout
+  /// passes. Its outcome comes in the session of the request, so it must come before then, with time left to process
+  /// the outcome and respond, or the request is answered with 504 Gateway Timeout before the application can answer it
+  /// better, e.g. with 502 Bad Gateway. The outcome may come as late as the
   /// action's timeout, counted from when the outcomes of the actions before it in the session came, as late as their
   /// timeouts too. Actions which may follow each other without end, e.g. one whose outcome takes it again, are taken
   /// to reach the response timeout.
@@ -94,13 +101,14 @@ final class InboxExchange {
       Duration elapsed = latest.get(entry.getKey());
       for (SessionAction taken : entry.getValue()) {
         Duration outcomeAt = elapsed.plus(taken.action().timeout());
-        if (outcomeAt.compareTo(responseTimeout) >= 0)
+        if (outcomeAt.plus(RESPONSE_MARGIN).compareTo(responseTimeout) > 0)
           throw new IllegalArgumentException(
               "The action " + taken.action().name() + " of " + taken.entityType().name() + ", which isn't stored, " +
               "is taken in the session of a request with the timeout " + taken.action().timeout() +
               (elapsed.isZero() ? "" : ", after the actions before it in the session, which may take " + elapsed + ",") +
-              " so its outcome may come " + outcomeAt + " into the session, which isn't sooner than the response " +
-              "timeout " + responseTimeout + ". The request would be answered with 504 Gateway Timeout before its " +
+              " so its outcome may come " + outcomeAt + " into the session, which isn't at least " + RESPONSE_MARGIN +
+              " before the response timeout " + responseTimeout + ", the time left to process the outcome and " +
+              "respond. The request would be answered with 504 Gateway Timeout before its " +
               "outcome comes. Give it a shorter timeout, e.g. the inflight timeout of an outbox request, or a longer " +
               "response timeout."
           );
