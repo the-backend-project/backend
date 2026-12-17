@@ -165,7 +165,8 @@ as on the site.
 ## Making a release
 
 A release publishes the libraries to [GitHub Packages](https://github.com/orgs/the-backend-project/packages?repo_name=backend),
-where applications get them from (see [Adding the libraries](docs/getting-started.md#adding-the-libraries)). Someone who
+where applications get them from (see [Adding the libraries](docs/getting-started.md#adding-the-libraries)), and the
+images of the apps to ghcr.io. Someone who
 can write to the repository makes it from `main`, once the build of `main` has passed, by creating a GitHub release
 whose tag is the version, without a `v`:
 
@@ -178,6 +179,13 @@ pom to the tag with `versions:set`, builds without running the tests, which have
 repository `github` of the `distributionManagement` in the root pom, with the workflow's token. GitHub Packages doesn't
 replace a version that has been published, so a failed or wrong release is made again under the next version, or after
 deleting the package versions on GitHub.
+
+Once the libraries are published, the same workflow builds the image of each process of the apps and pushes it to
+ghcr.io (see [The images of a release](docs/deployment.md#the-images-of-a-release)), one job per image, and lists the
+digests of the images in the summary of its run. The release already has its libraries when an image fails to build,
+so re-run the failed jobs of the run, which build and push only their images. A package on ghcr.io is private when it is
+first pushed, and the workflow's token can't change that, so after the first release that pushes an image, an owner of
+the organization makes its package public, under Package settings, Danger Zone, Change visibility.
 
 A release publishes the libraries under `modules/libs`, the `templates`, and the poms they inherit from: `backend-parent`,
 `backend-modules`, `backend-libs`, `backend-http` and `backend-database`. The aggregator poms of `modules/apps`,

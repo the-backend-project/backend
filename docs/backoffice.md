@@ -164,6 +164,8 @@ next to them, on port 8081, see the [identity provider](identity-provider.md#bac
 docker build -f modules/apps/identity-provider/backoffice/Dockerfile -t identity-provider-backoffice .
 ```
 
+A release publishes them too (see [The images of a release](deployment.md#the-images-of-a-release)).
+
 [deploy-azure](https://github.com/the-backend-project/deploy-azure) doesn't yet deploy a backoffice to Azure Functions, as it
 creates a database for every application, while a backoffice uses the database of its application
 ([deploy-azure#2](https://github.com/the-backend-project/deploy-azure/issues/2)).
