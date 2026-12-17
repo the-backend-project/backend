@@ -6,7 +6,8 @@ import java.util.function.Function;
 import reactor.core.publisher.Mono;
 
 /// A [Dispatcher] of requests to an [AtMostOnce] outbox request which can't be rolled back, as part of batches. See
-/// [BatchedAtMostOnceWithRollbackDispatcher] for one which can be rolled back.
+/// [BatchedAtMostOnceWithRollbackDispatcher] for one which can be rolled back. A request which isn't stored
+/// ([AtMostOnce.NotStored]) can't be batched, as a batch is assembled across sessions.
 public final class BatchedAtMostOnceDispatcher<X, M> extends BaseDispatcher<X, BatchedRequest<M>, AtMostOnce<M, Void>> implements Dispatcher<X, BatchedRequest<M>> {
 
   private BatchedAtMostOnceDispatcher(AtMostOnce<M, Void> outbox, BiFunction<DispatchContext, X, Mono<BatchedRequest<M>>> inputCreator) {
@@ -24,6 +25,11 @@ public final class BatchedAtMostOnceDispatcher<X, M> extends BaseDispatcher<X, B
       BiFunction<DispatchContext, X, Mono<BatchedRequest<M>>> inputCreator
   ) {
     requireNoRollbackOutboxes(outbox);
+    if (outbox instanceof AtMostOnce.NotStored<?>)
+      throw new IllegalArgumentException(
+          outbox.name() + " isn't stored, so it can't be batched, as a batch is assembled across sessions. Use an " +
+          "AtMostOnceDispatcher."
+      );
     return new BatchedAtMostOnceDispatcher<>(outbox, inputCreator);
   }
 

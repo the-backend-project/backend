@@ -16,6 +16,7 @@ import com.github.thxmasj.backend.core.Action.NotStarted;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.InputEvent;
+import java.util.List;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZonedDateTime;
@@ -48,6 +49,7 @@ public class ActionTriggerTest {
   private Action<Void> action(Duration timeout, Function<Void, Mono<InputEvent<?>>> execute, Function<Throwable, InputEvent<?>> failed) {
     return new Action<>() {
       @Override public String name() {return "Asking";}
+      @Override public List<EventType<?, ?>> outcomes() {return List.of(Answered, Unanswered);}
       @Override public Duration timeout() {return timeout;}
       @Override public Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {
         runs.incrementAndGet();

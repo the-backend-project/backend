@@ -1,6 +1,7 @@
 package com.github.thxmasj.backend.core;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.TimeoutException;
 import reactor.core.publisher.Mono;
 
@@ -10,6 +11,12 @@ import reactor.core.publisher.Mono;
 public interface Action<T> {
 
   String name();
+
+  /// The types of the events the action may give as its outcome, by [#execute] or by [#failed], e.g. those of a reply
+  /// and of each failure. The state the transition taking the action leads to needs a transition accepting each of
+  /// them. They tell what the outcome may lead to without running the action, e.g. what else may happen in the session
+  /// of a request before it can be answered.
+  List<EventType<?, ?>> outcomes();
 
   /// Runs the side effect, and gives its outcome, the entity's next event. Not to call `StateMachine#onEvent`: what
   /// the action leads to is its outcome, whose transition triggers events on other entities. If it fails, completes

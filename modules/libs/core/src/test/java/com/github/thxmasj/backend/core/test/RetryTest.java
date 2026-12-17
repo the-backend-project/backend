@@ -62,6 +62,7 @@ public class RetryTest {
 
   static Action<UUID> reporting = new Action<>() {
     @Override public String name() {return "Reporting";}
+    @Override public List<EventType<?, ?>> outcomes() {return List.of(CountReported);}
     @Override public Duration timeout() {return Duration.ofSeconds(1);}
     @Override public Mono<InputEvent<?>> execute(UUID tallyId, Duration timeLeft) {
       return Mono.just(new InputEvent<>(CountReported, tallyId));
@@ -71,6 +72,7 @@ public class RetryTest {
 
   static Action<UUID> indexing = new Action<>() {
     @Override public String name() {return "Indexing";}
+    @Override public List<EventType<?, ?>> outcomes() {return List.of(CountIndexed);}
     @Override public Duration timeout() {return Duration.ofSeconds(1);}
     @Override public Mono<InputEvent<?>> execute(UUID counterId, Duration timeLeft) {
       return Mono.just(new InputEvent<>(CountIndexed, counterId));

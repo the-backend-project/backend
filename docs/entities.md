@@ -179,7 +179,10 @@ A transition has four kinds of triggers:
   timer which cancels it. An outbox request passes it on to its transport, e.g. its `HttpClient`, as the time it may wait
   before sending.
   The state the action's transition leads to needs a transition accepting that outcome too, so an action which has
-  nothing to report, such as a notification, names an outcome all the same. If `failed` throws or returns null, no
+  nothing to report, such as a notification, names an outcome all the same. An action declares the types of the events
+  it may give as its outcome, by `execute` or by `failed`, with `Action.outcomes()`, which tells what it may lead to
+  without running it, e.g. whether an outbox request which isn't stored may answer within the response timeout of the
+  [inbox](outbox.md#timeouts-of-the-inbox-and-the-outbox). If `failed` throws or returns null, no
   outcome is stored, and the entity waits for an event which doesn't come. The failure is logged, and the listener is
   told with `Listener.actionFailed` (see [monitoring](monitoring.md#the-lines)), as it is when the processing of an
   outcome fails, e.g. as the state of the entity rejects it. The outcome of the action or of `failed` is dropped if
@@ -218,7 +221,8 @@ tested, drawn in the state diagrams and told the [monitoring](monitoring.md), wi
   one. Nor can its transitions trigger events on an id or index entity type (`IdEntityType`, `IndexEntityType`), which
   would point to an entity which doesn't exist, and claim an id for good. The state machine refuses both when it is
   created. An inbox request which is [not stored](inbox.md#requests-not-stored) is one, and isn't indexed by the
-  entity of the application.
+  entity of the application, and so is an `AtMostOnce` outbox request which is
+  [not stored](outbox.md#requests-not-stored), whose outcome comes in the session.
 * **A masked event** is stored with its output masked: `.masked(mask)` after `.output(dataAdapter)` gives the output
   as it is stored, which must not be null. A transition without an output has nothing to mask, so `.output()` without
   a data adapter, and a transition which chooses another one, can't be masked. The event in the transaction has the whole output, which its triggers, the one who triggered

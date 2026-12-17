@@ -13,6 +13,7 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.Severity;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.TransitionModel;
+import com.github.thxmasj.backend.core.internal.EntityTypes;
 import com.github.thxmasj.backend.core.internal.EventTypes;
 import java.io.BufferedWriter;
 import java.io.ByteArrayOutputStream;
@@ -409,7 +410,7 @@ public class StateDiagramFormatter {
         sourceState.equals(Begin) && !targetState.equals(Begin) ? "-right->" : "-->",
         stateId(targetState),
         Stream.of(
-            eventName(eventType, transition.severity()),
+            eventName(eventType, transition.severity(), EntityTypes.stored(entityType) && EventTypes.stored(eventType)),
             eventType.inputDataType().equals(DataType.none()) && eventType.outputDataType().equals(DataType.none()) ? "" : "f: " + eventType.inputDataType().name() + " → " + eventType.outputDataType().name(),
             transition.triggers().stream().map(t -> "<&share>" + t.eventType().name() + "@" + ofNullable(t.entityType()).map(m -> m.name()).orElse("???")).collect(joining("\\n")),
             transition.actions().stream().map(a -> "<&bolt>" + a.name()).collect(joining("\\n")),
@@ -420,9 +421,13 @@ public class StateDiagramFormatter {
 
   // Events of transitions with a severity above Info are named in bold, after a symbol for their severity, in the colour
   // of their severity. The symbols have a text presentation by default, so they are drawn in that colour rather than as
-  // emoji. Events of types which are not stored are named in italics.
+  // emoji. Events which are not stored, of types which are not or on entity types which are not, are named in italics.
   static String eventName(EventType<?, ?> eventType, Severity severity) {
-    String name = EventTypes.stored(eventType) ? eventType.name() : "<i>" + eventType.name() + "</i>";
+    return eventName(eventType, severity, EventTypes.stored(eventType));
+  }
+
+  private static String eventName(EventType<?, ?> eventType, Severity severity, boolean stored) {
+    String name = stored ? eventType.name() : "<i>" + eventType.name() + "</i>";
     String symbol = switch (severity) {
       case Info -> null;
       case Warning -> "\u26a0";

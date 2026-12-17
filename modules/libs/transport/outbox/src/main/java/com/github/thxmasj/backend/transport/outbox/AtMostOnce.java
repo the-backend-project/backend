@@ -42,7 +42,9 @@ import reactor.core.publisher.Mono;
 /// dispatched with and the message being rolled back. Like the creator of the message, it is kept outside the outbox
 /// request; it is given to [#withRollback(BiFunction)] or [#withBatchedRollback(BiFunction)], e.g. by a [Dispatcher],
 /// which give a copy of the outbox request with the transitions rolling back with it.
-public final class AtMostOnce<M, RM> implements OutboxRequest<M> {
+///
+/// An outbox request built with `notStored()` of its builder is a [NotStored] one, an entity of the session only.
+public sealed class AtMostOnce<M, RM> implements OutboxRequest<M> permits AtMostOnce.NotStored {
 
   private final String name;
   private final UUID id;
@@ -259,13 +261,15 @@ public final class AtMostOnce<M, RM> implements OutboxRequest<M> {
   ) {
     this.name = name;
     this.id = id;
-    this.transitionsCreator = outbox -> outbox.transitions(
-        outbox.shape,
-        AtLeastOnce::requestDispatched,
-        (_, _) -> Mono.error(new IllegalStateException(
-            name + " has no rollback message creator. Use the outbox request of its Dispatcher."
-        ))
-    );
+    this.transitionsCreator = outbox -> outbox instanceof NotStored<?> ?
+        outbox.notStoredTransitions(outbox.shape) :
+        outbox.transitions(
+            outbox.shape,
+            AtLeastOnce::requestDispatched,
+            (_, _) -> Mono.error(new IllegalStateException(
+                name + " has no rollback message creator. Use the outbox request of its Dispatcher."
+            ))
+        );
     this.shape = shape;
     this.rollbackOnAcceptedOutboxSupplier = rollbackOnAcceptedOutboxSupplier;
     this.rollbackOnUnknownOutboxSupplier = rollbackOnUnknownOutboxSupplier;
@@ -325,27 +329,16 @@ public final class AtMostOnce<M, RM> implements OutboxRequest<M> {
         onEvent(failure).to(to).severity(severity).output();
   }
 
-  private <RI, RRI, T1, T2, T3, T4, T5, T6, T7, W, V> Map<State, List<TransitionModel<?, ?>>> transitions(
-      Shape<T1, T2, T3, T4, T5, T6, T7, M, W, V> shape,
-      Function<AtLeastOnce<RM>, EventType<RRI, ?>> rollbackRequestDispatched,
-      BiFunction<DispatchContext, Tuple2<RI, M>, Mono<RRI>> rollbackMessageCreator
+  /// The transitions from `InFlight` on the outcome of the send, which tell the process by the callbacks
+  private <T1, T2, T3, T4, T5, T6, T7, W, V> List<TransitionModel<?, ?>> outcomeTransitions(
+      Shape<T1, T2, T3, T4, T5, T6, T7, M, W, V> shape
   ) {
-    var inFlight = new ArrayList<TransitionModel<?, ?>>();
-    if (rollbackOnUnknownOutbox != null)
-      inFlight.add(
-          onEvent(this.<RI>rollbackDispatched()).to(RolledBack)
-              .assemble(c -> tuple(rollbackContext(c), tuple(c.input(), shape.dispatched(c.log()).t1())))
-              .trigger(rollbackRequestDispatched.apply(rollbackOnUnknownOutbox))
-              .withReactive(d -> rollbackMessageCreator.apply(d.t1(), d.t2()))
-              .on(rollbackOnUnknownOutbox)
-              .identifiedBy(newEntityId())
-              .output()
-      );
+    var outcomes = new ArrayList<TransitionModel<?, ?>>();
     for (EventType<Void, Void> failure : shape.send().notSent())
-      inFlight.add(notSentTransition(failure, shape));
+      outcomes.add(notSentTransition(failure, shape));
     for (EventType<Void, Void> failure : shape.send().maybeSent())
-      inFlight.add(maybeSentTransition(failure, shape));
-    inFlight.add(
+      outcomes.add(maybeSentTransition(failure, shape));
+    outcomes.add(
         onEvent(shape.send().replyReceived()).to(Intermediate)
             .assemble(c -> tuple(c.input(), shape.rules().replyParser().apply(shape.dispatched(c.log()).t1(), c.input())))
             .when(d -> d.t2().isValid())
@@ -427,6 +420,47 @@ public final class AtMostOnce<M, RM> implements OutboxRequest<M> {
                 d -> tuple(d.t1(), d.t2().invalidReason())
             )
     );
+    return outcomes;
+  }
+
+  /// The transitions of a request which isn't stored: it is dispatched, sent and has its outcome in the session. It
+  /// has no index, which would point to an entity which doesn't exist, and no delayed `TimeoutExpired`, which would
+  /// fire in a session of its own: the send gives `TimeoutExpired` itself when the inflight timeout passes.
+  private <T1, T2, T3, T4, T5, T6, T7, W, V> Map<State, List<TransitionModel<?, ?>>> notStoredTransitions(
+      Shape<T1, T2, T3, T4, T5, T6, T7, M, W, V> shape
+  ) {
+    return Map.of(
+        Begin, List.of(
+            onEvent(shape.eventTypes().requestDispatched()).to(InFlight)
+                .assemble(c -> tuple(c.input(), c.triggerEvent())) // the message, and the process
+                .trigger(shape.send()).with(d -> shape.send().message(d.t1()))
+                .output(d -> tuple(d.t1(), d.t2().entityId()))
+        ),
+        InFlight, outcomeTransitions(shape),
+        Intermediate, List.of(),
+        Failed, List.of(),
+        Accepted, List.of(),
+        Unknown, List.of()
+    );
+  }
+
+  private <RI, RRI, T1, T2, T3, T4, T5, T6, T7, W, V> Map<State, List<TransitionModel<?, ?>>> transitions(
+      Shape<T1, T2, T3, T4, T5, T6, T7, M, W, V> shape,
+      Function<AtLeastOnce<RM>, EventType<RRI, ?>> rollbackRequestDispatched,
+      BiFunction<DispatchContext, Tuple2<RI, M>, Mono<RRI>> rollbackMessageCreator
+  ) {
+    var inFlight = new ArrayList<TransitionModel<?, ?>>();
+    if (rollbackOnUnknownOutbox != null)
+      inFlight.add(
+          onEvent(this.<RI>rollbackDispatched()).to(RolledBack)
+              .assemble(c -> tuple(rollbackContext(c), tuple(c.input(), shape.dispatched(c.log()).t1())))
+              .trigger(rollbackRequestDispatched.apply(rollbackOnUnknownOutbox))
+              .withReactive(d -> rollbackMessageCreator.apply(d.t1(), d.t2()))
+              .on(rollbackOnUnknownOutbox)
+              .identifiedBy(newEntityId())
+              .output()
+      );
+    inFlight.addAll(outcomeTransitions(shape));
     return Map.of(
         Begin, List.of(
             onEvent(shape.eventTypes().requestDispatched()).to(InFlight)
@@ -551,6 +585,8 @@ public final class AtMostOnce<M, RM> implements OutboxRequest<M> {
       Object rollbackMessageCreator,
       Function<AtMostOnce<M, RM>, Map<State, List<TransitionModel<?, ?>>>> transitionsCreator
   ) {
+    if (this instanceof NotStored<?>)
+      throw new IllegalArgumentException(name + " isn't stored, so it can't be rolled back");
     synchronized (copies) {
       return copies.computeIfAbsent(new CopyKey(batched, rollbackMessageCreator), _ -> new AtMostOnce<>(this, transitionsCreator));
     }
@@ -569,6 +605,24 @@ public final class AtMostOnce<M, RM> implements OutboxRequest<M> {
   @Override
   public String toString() {
     return name;
+  }
+
+  /// An at-most-once request which isn't stored, built with `notStored()` of its builder, e.g.
+  /// [AtMostOnceBuilder#notStored()]. It is an entity of the session only (see [EntityType.NotStored]): none of its
+  /// events are stored, neither `Request dispatched` nor the event of its outcome, with the reply, but they are told
+  /// the callbacks and the listener as those of a stored request are. It has no delayed `TimeoutExpired`: when the
+  /// inflight timeout passes without a reply, the send gives `TimeoutExpired`, and the outcome is `Unknown`, in the
+  /// session. It can't be rolled back, masked or batched, which need the request in the event log.
+  ///
+  /// The send is an action, which runs once the transaction dispatching the request is committed. If the process
+  /// stops in between, no outcome comes, and nothing in the event log tells that the request was dispatched: a stored
+  /// entity which dispatches it stays in its state, so one which must move on whatever happens to the request needs a
+  /// way of its own to, e.g. a delayed trigger.
+  public static final class NotStored<M> extends AtMostOnce<M, Void> implements EntityType.NotStored {
+
+    NotStored(String name, UUID id, Shape<?, ?, ?, ?, ?, ?, ?, M, ?, ?> shape) {
+      super(name, id, shape, null, null);
+    }
   }
 
   public enum States implements State {

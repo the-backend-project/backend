@@ -32,7 +32,8 @@ the message. They can't be done atomically, since the database and the other sys
   has sent a message which never left.
 
 The transactional outbox pattern solves this by storing the message in the database, in the same transaction as the
-change causing it, and sending it afterwards. The state machine does this for every outbox request:
+change causing it, and sending it afterwards. The state machine does this for every outbox request, except an
+`AtMostOnce` request which is [not stored](#requests-not-stored):
 
 1. The transition of the application triggers `Request dispatched` on a new entity of the outbox, with the message as
    data. The outbox request is stored in the same transaction as the event of the application. If the transaction
@@ -328,6 +329,76 @@ The diagram generated from it:
 
 [Open the Authorisation diagram in full size](images/com.github.thxmasj.backend.http.outbox.Authorisation.svg)
 
+### Requests not stored
+
+A request which only reads, e.g. for what a page is rendered from, needn't survive a crash, and storing it writes the
+request, its timeout and the whole reply to the event log every time. An `AtMostOnce` request built with
+`notStored()` isn't stored: it is an `AtMostOnce.NotStored`, an entity type which is not stored, so its requests are
+[entities of the session only](entities.md#events-and-entities-not-stored). `AtMostOnce` promises no more than a
+request which isn't stored can: it is sent once, never again, and an outcome which is unknown stays unknown.
+
+```java
+AtMostOnce.NotStored<HttpRequest<Void>> fetchArticle = HttpOutbox.atMostOnce()
+    .requestPayloadType(DataType.none())
+    .responsePayloadType(DataType.string())
+    .forwarder(httpClient)
+    .inflightTimeout(Duration.ofSeconds(2))
+    .processType(Article)
+    .onMissingResponse(ArticleUnavailable)
+    .contentParser(response -> valid(new String(response.body())))
+    .onSuccess(ArticleFetched, HttpResponse::body)
+    .onFailure(ArticleUnavailable)
+    .isAccepted(response -> response.statusCode() == 200)
+    .isRejected(response -> response.statusCode() >= 400)
+    .isRejectedByInvalidResponse(response -> response.t1().statusCode() >= 400)
+    .notStored()
+    .build("FetchArticle", UUID.fromString("..."));
+```
+
+None of the events of a request not stored are stored: `Request dispatched` and the event of its outcome, with the
+reply, are given to the callbacks and told the listener, and the [monitoring](monitoring.md#the-lines) writes them
+with `"stored":false`. The state diagrams name them in italics. There is no delayed `TimeoutExpired`, which would fire
+in a session of its own: the inflight timeout is the timeout of the send, which gives `TimeoutExpired` if no reply came
+by then, so the outcome is `Unknown`, with `onNoReply` (`onMissingResponse` of HTTP), within the session. The other
+outcomes and their callbacks are those of a stored request. The reply parser, e.g. a content parser aware of the
+request, parses the reply in the session, with the message as it was sent.
+
+What needs the request in the event log is refused:
+
+- rollback outboxes, as a rollback finds the request it rolls back in the event log, so the builder has no step for
+  them after `notStored()`;
+- `masking(...)`, as nothing is stored to mask, which `build` refuses;
+- the batched dispatcher, `BatchedAtMostOnceDispatcher`, as a batch is assembled across sessions, which refuses the
+  outbox request when it is created.
+
+A request not stored isn't indexed by its process either (see [below](#finding-the-requests-of-a-process)).
+
+#### Callbacks on stored entities
+
+The process which dispatches a request not stored may be a stored entity, and its callbacks stored events: the
+callback is stored on the process, while the request isn't. The send is an action, which runs after the transaction
+dispatching the request is committed, so if the instance stops after the commit and before the outcome, no callback
+comes, and nothing in the event log tells that the request was dispatched. The process stays in the state it
+dispatched the request from. A process which must move on whatever happens to the request needs a way of its own to,
+e.g. a delayed trigger.
+
+#### Timeouts of the inbox and the outbox
+
+A request not stored suits the process of an inbox request, e.g. one which is [not stored](inbox.md#requests-not-stored)
+either, which responds from the callbacks in the session of the request. Its inflight timeout must then be at least a
+second shorter than the response timeout of the inbox's listener, e.g. of `NettyHttpServer`, or the listener answers
+504 Gateway Timeout before `onMissingResponse` can give a better answer, e.g. 502 Bad Gateway. The second leaves time
+to read the request, take the action, process its outcome and respond. The listener checks it when it is created: it
+refuses an action of an entity type not stored, taken in the session of a request, whose outcome may come later than a
+second before the response timeout. The outcome may come as late as the action's timeout, counted from when the
+outcomes of the actions before it in the session may come, so two requests not stored which a process dispatches one
+after the other, each with an inflight timeout of 20 s, are refused with a response timeout of 30 s, and so are actions
+which may follow each other without end, e.g. a poll taken again on each of its outcomes. It follows the session from
+the request through the events triggered at once and the outcomes of actions, of the types each action declares
+(`Action.outcomes()`), but not through delayed and conditional triggers, which fire in sessions of their own, or events
+the application triggers itself. So a request not stored which a process dispatches later, e.g. on a delayed trigger,
+or on the callback of a rollback of a request it dispatched, may take longer.
+
 ## Dispatching a request
 
 An outbox request doesn't create its messages, so it can be used by any process. A dispatcher pairs it with the
@@ -340,7 +411,7 @@ are the same for every transport:
 | `AtMostOnceDispatcher`                    | `AtMostOnce`, no rollback | The message                         |
 | `AtMostOnceWithRollbackDispatcher`        | `AtMostOnce`, rollback    | The message                         |
 | `BatchedAtLeastOnceDispatcher`            | `AtLeastOnce`             | The message and the id of its batch |
-| `BatchedAtMostOnceDispatcher`             | `AtMostOnce`, no rollback | The message and the id of its batch |
+| `BatchedAtMostOnceDispatcher`             | `AtMostOnce`, no rollback, stored | The message and the id of its batch |
 | `BatchedAtMostOnceWithRollbackDispatcher` | `AtMostOnce`, rollback    | The message and the id of its batch |
 
 `of(...)` takes a function creating the message from the data, and `reactive(...)` one creating it reactively, from
@@ -386,11 +457,12 @@ the `outbox()`.
 
 ## Finding the requests of a process
 
-Every request is indexed by the id of the entity which dispatched it, `ProcessReferenced`, and a batched request also
-by the id of its batch, `BatchReferenced`. A process can thereby find its requests, select the last one it dispatched to
-an outbox by `OutboxRequest.dispatchedBy(processId)`, and wait for all the requests of a
-batch to complete by a conditional trigger on `OutboxRequest.requestAccepted()`, which is the same event type for
-every outbox.
+Every request which is stored is indexed by the id of the entity which dispatched it, `ProcessReferenced`, and a
+batched request also by the id of its batch, `BatchReferenced`. A process can thereby find its requests, select the last
+one it dispatched to an outbox by `OutboxRequest.dispatchedBy(processId)`, and wait for all the requests of a batch to
+complete by a conditional trigger on `OutboxRequest.requestAccepted()`, which is the same event type for
+every outbox. A request which is [not stored](#requests-not-stored) isn't indexed, as the index would point to an
+entity which doesn't exist.
 
 ## Reading what a request sent and received
 

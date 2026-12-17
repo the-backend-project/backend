@@ -42,6 +42,7 @@ public class CallerGoneTest {
   /// Gives its outcome once the caller has had its first event and stopped listening
   static Action<UUID> switching = new Action<>() {
     @Override public String name() {return "Switching";}
+    @Override public List<EventType<?, ?>> outcomes() {return List.of(Lit);}
     @Override public Duration timeout() {return Duration.ofSeconds(10);}
     @Override public Mono<InputEvent<?>> execute(UUID lampId, Duration timeLeft) {
       return Mono.delay(Duration.ofMillis(300)).thenReturn(new InputEvent<>(Lit, lampId));
@@ -52,6 +53,7 @@ public class CallerGoneTest {
   /// The action of the outcome's transition
   static Action<UUID> reporting = new Action<>() {
     @Override public String name() {return "Reporting";}
+    @Override public List<EventType<?, ?>> outcomes() {return List.of(Reported);}
     @Override public Duration timeout() {return Duration.ofSeconds(10);}
     @Override public Mono<InputEvent<?>> execute(UUID lampId, Duration timeLeft) {
       reported.computeIfAbsent(lampId, _ -> new CompletableFuture<>()).complete(null);

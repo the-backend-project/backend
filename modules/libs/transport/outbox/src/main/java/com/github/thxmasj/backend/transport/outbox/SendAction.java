@@ -39,10 +39,18 @@ final class SendAction<M, W> implements Action<M> {
   @Override
   public String name() {return "Send";}
 
+  /// The reply, and the failures before which the message certainly wasn't sent and after which it may have been
+  @Override
+  public List<EventType<?, ?>> outcomes() {
+    return Stream.<EventType<?, ?>>concat(Stream.of(replyReceived), Stream.concat(notSent().stream(), maybeSent().stream()))
+        .toList();
+  }
+
   /// The inflight timeout of the outbox. An outbox request moves on by then at the latest: the action gives
   /// `TimeoutExpired` (see [#failed]) if it has no reply then. The delayed `TimeoutExpired` at the same time is the
   /// safety net for an instance which stops before the action has run. Whichever outcome is stored first wins, and
-  /// one which comes later is dropped, as the first took its number.
+  /// one which comes later is dropped, as the first took its number. A request which isn't stored has no delayed
+  /// `TimeoutExpired`, so this is its only timeout.
   @Override
   public Duration timeout() {
     return inflightTimeout;
