@@ -72,8 +72,8 @@ docker compose --profile backoffice up --build
 Native compilation takes a few minutes. A change to the documentation or the tests doesn't build the image again:
 `.dockerignore` leaves out everything but the poms and the main sources of the libraries and apps, and the tests aren't
 compiled. A change to a pom or to the main sources of any library or app does, also of one the image isn't built from,
-such as the other app. For a quicker build of a less optimized image, as in CI, pass options to `native-image`
-through a build argument:
+such as the other app. For a quicker build of a less optimized image, as in the checks of pull requests, pass options
+to `native-image` through a build argument:
 
 ```shell
 docker build -f modules/apps/hello-world/api/Dockerfile -t hello-world-api --build-arg NATIVE_IMAGE_OPTS=-Ob .
@@ -81,7 +81,8 @@ docker build -f modules/apps/hello-world/api/Dockerfile -t hello-world-api --bui
 
 To run the demo in Azure, see
 [deploy-azure](https://github.com/the-backend-project/deploy-azure#deploying-the-hello-world-demo), which deploys it as
-[Deploying the applications](deployment.md) describes.
+[Deploying the applications](deployment.md) describes, from the image a release publishes (see
+[The images of a release](deployment.md#the-images-of-a-release)) or one built locally.
 
 The API without native compilation is an ordinary Maven module, `hello-world-api`. `HelloWorldTest` runs it against the test database
 the build uses (see `bin/start-mssql.sh`).

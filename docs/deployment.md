@@ -25,6 +25,31 @@ and runs the entry point as a
 [custom handler](https://learn.microsoft.com/azure/azure-functions/functions-custom-handlers), to which the Functions
 host proxies every request.
 
+### The images of a release
+
+A [release](https://github.com/the-backend-project/backend/releases) publishes the image of each process of the apps
+to the GitHub Container Registry, built for `linux/amd64` from the release's version, so that a deployment takes an
+image built by CI instead of building one, which takes long on another architecture. The images are public, and are
+named after the app and the process, tagged with the release's version:
+
+| Image | Built from |
+|---|---|
+| `ghcr.io/the-backend-project/hello-world-api:<version>` | `modules/apps/hello-world/api` |
+| `ghcr.io/the-backend-project/hello-world-backoffice:<version>` | `modules/apps/hello-world/backoffice` |
+| `ghcr.io/the-backend-project/identity-provider-api:<version>` | `modules/apps/identity-provider/api` |
+| `ghcr.io/the-backend-project/identity-provider-backoffice:<version>` | `modules/apps/identity-provider/backoffice` |
+
+A tag can be pushed again, so the summary of the release's run of the workflow
+[Publish package to GitHub Packages](https://github.com/the-backend-project/backend/actions/workflows/maven-deploy.yml)
+lists the digest of each image too, by which a deployment pins the image it runs, such as
+`ghcr.io/the-backend-project/hello-world-api@sha256:...`. The images are built from the same `Dockerfile` as a local
+build, without quick build mode, so a published image deploys as one built locally does. The deployment reads the
+image from the local Docker engine, so pull it first:
+
+```shell
+docker pull ghcr.io/the-backend-project/hello-world-api:0.6.0
+```
+
 ## The database
 
 The application reads its database configuration from environment variables, as the apps do (see the
