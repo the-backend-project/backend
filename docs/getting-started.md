@@ -98,7 +98,7 @@ workflow gets, `GITHUB_TOKEN`, with `packages: read` in the job's `permissions`.
 ### Building the libraries from source
 
 To try a change that hasn't been released yet, install the libraries from source into the local Maven repository, and
-set `backend.version` to `main-SNAPSHOT`, the version of the poms on `main`:
+set `backend.version` to `0-SNAPSHOT`, the version of the poms on `main`:
 
 ```shell
 git clone https://github.com/the-backend-project/backend.git

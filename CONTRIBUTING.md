@@ -200,8 +200,9 @@ mvn -B deploy -DskipTests -Daether.artifactResolver.postProcessor.trustedChecksu
 find target/staging -name '*.pom'
 ```
 
-The poms on `main` keep the version `main-SNAPSHOT`, which never changes: the version of a release comes from its
-tag only, so `main` isn't raised to a next snapshot after a release.
+The poms on `main` keep the version `0-SNAPSHOT`, which never changes: the version of a release comes from its
+tag only, so `main` isn't raised to a next snapshot after a release. The version starts with a digit, as `javac`, to
+which the compiler plugin passes it as the version of each module, rejects one that doesn't.
 
 ## Working on issues with a coding agent
 

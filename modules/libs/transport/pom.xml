@@ -8,7 +8,7 @@
     <parent>
         <groupId>com.github.thxmasj.backend</groupId>
         <artifactId>backend-libs</artifactId>
-        <version>main-SNAPSHOT</version>
+        <version>0-SNAPSHOT</version>
     </parent>
 
     <!-- The transport libraries: what makes an inbox and an outbox reliable, whatever transport receives or sends their
