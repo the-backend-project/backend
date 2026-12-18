@@ -118,5 +118,6 @@ and not part of the conventions.
 
 A change to one of the conventions, such as an environment variable renamed, a migrate admin process which needs more
 rights, or a field of the lines of `JsonLinesListener` renamed, needs a change to deploy-azure too. Describe it here,
-and open an issue in deploy-azure for it. Its tests fail on the change when it raises `backend.version` to the release
-which has it, before a deployment would.
+label the pull request `breaking` with a section `## How to adapt` that names deploy-azure, and open an issue in
+deploy-azure for it: the release opens issues only in the repositories whose poms use the libraries. Its tests fail on
+the change when it raises `backend.version` to the release which has it, before a deployment would.

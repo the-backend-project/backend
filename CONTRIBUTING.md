@@ -166,15 +166,27 @@ as on the site.
 
 A release publishes the libraries to [GitHub Packages](https://github.com/orgs/the-backend-project/packages?repo_name=backend),
 where applications get them from (see [Adding the libraries](docs/getting-started.md#adding-the-libraries)), and the
-images of the apps to ghcr.io. Someone who
-can write to the repository makes it from `main`, once the build of `main` has passed, by creating a GitHub release
-whose tag is the version, without a `v`:
+images of the apps to ghcr.io. The workflow [Release](.github/workflows/release.yml) makes it, with the shared
+workflow of [the-backend-project/agents](https://github.com/the-backend-project/agents#releasing): every Monday, if a
+pull request was merged since the last release, or when someone who can write to the repository starts it, from the
+Actions tab, with `/release`, or with:
 
 ```shell
-gh release create 0.3.0 --repo the-backend-project/backend --target main --generate-notes
+gh workflow run release.yml --repo the-backend-project/backend -f dry-run=true
+gh workflow run release.yml --repo the-backend-project/backend
 ```
 
-The workflow [Publish package to GitHub Packages](.github/workflows/maven-deploy.yml) then sets the version of every
+The first only shows what would be released. The workflow releases the last commit of `main`, once its build has
+passed, as a GitHub release whose tag is the version, without a `v`. Below 1.0.0 the version is the next minor version
+if one of the pull requests since the last release has the label `breaking`, and the next patch version otherwise; the
+input `version` overrides it. A pull request is labelled `breaking`, with a section `## How to adapt` in its
+description, when an application or another repository of the organization has to change to take it, such as for a
+public type renamed or a [convention](docs/deployment.md#changing-the-conventions) changed. The notes list those pull
+requests first, and the workflow opens an issue in each repository of the organization whose poms use the libraries,
+with what to raise and how to adapt.
+
+The workflow [Publish package to GitHub Packages](.github/workflows/maven-deploy.yml), which the release starts, then
+sets the version of every
 pom to the tag with `versions:set`, builds without running the tests, which have passed on `main`, and deploys to the
 repository `github` of the `distributionManagement` in the root pom, with the workflow's token. GitHub Packages doesn't
 replace a version that has been published, so a failed or wrong release is made again under the next version, or after
