@@ -10,11 +10,14 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
-      # setup-java writes a settings.xml with the credentials of the repository github, where the root pom's
+      # set-up-maven writes a settings.xml with the credentials of the repository github, where the root pom's
       # distributionManagement deploys to. It takes them from the environment variables GITHUB_ACTOR and GITHUB_TOKEN,
-      # and the job's token may write packages.
+      # and the job's token may write packages. It restores the Maven repository of the build on SQL Server, which
+      # build-verify saves (see there).
       - name: Set up Maven
-        uses: ./.github/actions/set-up-maven
+        uses: the-backend-project/agents/.github/actions/set-up-maven@main
+        with:
+          build: mssql
       # Modules depending on each other at a release version are subject to trusted checksum verification, but
       # their checksums can not be known in advance. Missing checksums are therefore allowed during deploy, while
       # checksum mismatches still fail the build.

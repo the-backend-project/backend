@@ -17,8 +17,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      # Restores the Maven repository of the build on SQL Server, which build-verify saves (see there)
       - name: Set up Maven
-        uses: ./.github/actions/set-up-maven
+        uses: the-backend-project/agents/.github/actions/set-up-maven@main
+        with:
+          build: mssql
       - name: Set up Python 3
         uses: actions/setup-python@v7
         with:
