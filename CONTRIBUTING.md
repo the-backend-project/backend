@@ -200,9 +200,8 @@ mvn -B deploy -DskipTests -Daether.artifactResolver.postProcessor.trustedChecksu
 find target/staging -name '*.pom'
 ```
 
-After the release, raise the version on `main` to the next snapshot in a pull request, with
-`mvn versions:set -DnewVersion=0.4.0-SNAPSHOT -DgenerateBackupPoms=false`, which changes the versions of the modules
-in their dependencies on each other too.
+The poms on `main` keep the version `main-SNAPSHOT`, which never changes: the version of a release comes from its
+tag only, so `main` isn't raised to a next snapshot after a release.
 
 ## Working on issues with a coding agent
 
