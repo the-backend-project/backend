@@ -27,3 +27,51 @@ jobs:
           mvn -B deploy -DskipTests -Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Publishes the image of each app process to ghcr.io, as ghcr.io/the-backend-project/<app>-<process>:<tag>, built from
+  # the release's version as the libraries are, so that a deployment takes an image built here rather than building one.
+  # The images are built after the libraries are published, natively for linux/amd64 and without quick build mode (-Ob),
+  # one per job, as each takes 5 to 6½ minutes. If one fails, the libraries are already published: re-run the failed jobs
+  # of the run, which build and push only their images.
+  images:
+    needs: publish
+    runs-on: ubuntu-latest
+    # Fails a hanging build rather than waiting for GitHub's limit of 6 hours
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        process:
+          - hello-world/api
+          - hello-world/backoffice
+          - identity-provider/api
+          - identity-provider/backoffice
+    env:
+      VERSION: ${{ github.event.release.tag_name }}
+      PROCESS: ${{ matrix.process }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Maven
+        uses: ./.github/actions/set-up-maven
+      # The modules depending on each other at the release version have no recorded checksums, as when publishing
+      - name: Set the version
+        run: mvn -B versions:set -DnewVersion=$VERSION -DgenerateBackupPoms=false
+      - name: Log in to ghcr.io
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The labels link the package to this repository and show its version
+      - name: Build and push the image
+        run: |
+          image=ghcr.io/the-backend-project/${PROCESS/\//-}:$VERSION
+          docker build --platform linux/amd64 -f modules/apps/$PROCESS/Dockerfile -t "$image" \
+            --build-arg TRUSTED_CHECKSUMS_FAIL_IF_MISSING=false \
+            --label org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY \
+            --label org.opencontainers.image.version=$VERSION .
+          docker push "$image"
+          # A deployment pins the image by its digest
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+          echo "Published \`$image\` as \`$digest\`" | tee -a "$GITHUB_STEP_SUMMARY"
