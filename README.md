@@ -101,6 +101,10 @@ or through the Vert.x client with [database-pgsql-vertx](modules/libs/database/p
 module's `Database` and a `DatabaseClient` from its `client(config)`, which has a connection pool of its own, instead of
 a data source. See [Databases](docs/databases.md) for the pros and cons of each module.
 
+An application which stores nothing, all of whose entities are of the session only, runs on a state machine without a
+database, from `StateMachine.builder(entityTypes)`, and needs no database module (see
+[A state machine without a database](docs/databases.md#a-state-machine-without-a-database)).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for where to start and how the repository is laid out, how to build the project,

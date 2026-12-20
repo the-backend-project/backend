@@ -191,10 +191,10 @@ The inbox of the application is created from its inbox requests:
 HttpInbox Inbox = HttpInbox.of(List.of(GreetingRequest));
 ```
 
-Its `entityTypes()` are the inbox's own: the inbox requests, `RequestRouting`, which routes a request to the inbox
-request matching it and is not stored, `MessageIds` and `RequestIndex`, which indexes the requests by the entities they
-were processed on. The state machine is given them, and also runs the entity types their transitions trigger events on,
-here `Greeting`, and so on, so the entity types of the application are found from the inbox. The inbox also checks that
+Its `entityTypes()` are the inbox's own: the inbox requests and `RequestRouting`, which routes a request to the inbox
+request matching it and is not stored. The state machine is given them, and also runs the entity types their
+transitions trigger events on, here `Greeting` and `RequestIndex`, which indexes the requests by the entities they were
+processed on, and so on, so the entity types of the application are found from the inbox. The inbox also checks that
 the inbox request takes the response the greeting gives, `GreetingResponseCreated`, when the state machine asks for the
 entity types of the inbox. The demo keeps the model in `Greetings.java`, in its module `domain`, and the inbox request
 and the inbox in `Api.java`, in its module `api` with the main class (see [Modules of an app](apps.md#modules-of-an-app)).
@@ -224,6 +224,23 @@ allowed to create it. The state machine can also create the schema itself when i
 role (see [Schema creation](schema-creation.md)).
 
 To run the demo with its database in containers, see [Running](hello-world.md#running) on its page.
+
+### Without a database
+
+An application which stores nothing, e.g. one serving pages from elsewhere with
+[requests not stored](inbox.md#requests-not-stored), needs no database. Build its state machine with
+`StateMachine.builder(entityTypes)`, which takes no data source, client or schema name, and no database module:
+
+```java
+StateMachine stateMachine = StateMachine.builder(Inbox.entityTypes())
+    .listener(new JsonLinesListener())
+    .build();
+HttpServer.Listening server = new NettyHttpServer(stateMachine, Inbox).listen(port);
+```
+
+Every entity is then of the session only, and building the state machine refuses what could store anything (see
+[A state machine without a database](databases.md#a-state-machine-without-a-database)). It starts without connecting
+to anything, e.g. on every cold start of a function app.
 
 ## Testing it
 

@@ -161,7 +161,10 @@ public class StateMachine implements AutoCloseable {
   private final Clock clock;
   private final Listener listener;
   private final List<Looper<?>> workers = new ArrayList<>();
+  /// The client of the database, or null for a state machine without one (see [#builder(List)])
   private final DatabaseClient client;
+  /// The storage of the database, or null for a state machine without one, which stores nothing and finds no entity
+  /// outside the session
   private final Storage storage;
   private final ResolvedEntityTypes resolved;
   private final Map<EntityType, Traverser> traversers;
@@ -239,6 +242,8 @@ public class StateMachine implements AutoCloseable {
     DatabaseClient client = null;
     try {
       List<EntityType> checked = EntityTypeChecks.check(builder.entityTypes);
+      if (builder.withoutDatabase())
+        EntityTypeChecks.requireStoringNothing(checked);
       this.traversers = traversers(checked);
       this.storedOnly = storedOnly(checked);
       this.resolved = ResolvedEntityTypes.ofResolved(checked);
@@ -246,17 +251,24 @@ public class StateMachine implements AutoCloseable {
       this.eventTypesByEntityType = resolved.eventTypesByEntityType();
       this.triggeredTypes = Replay.triggeredTypes(resolved.entityTypes());
       this.delayer = builder.delayer != null ? builder.delayer : _ -> Mono.empty();
+      this.clock = builder.clock;
+      this.listener = builder.listener;
+      if (builder.withoutDatabase()) {
+        // Nothing is stored, so there is no storage, and no delayed or conditional triggers for workers to fire
+        this.client = null;
+        this.storage = null;
+        Debug.log("Initialized " + getClass().getName() + " without a database");
+        return;
+      }
       Database database = builder.database != null ? builder.database : Database.of(builder.dataSource);
       if (builder.schemaDataSource != null) {
         database.createSchema(builder.schemaDataSource, builder.schemaName, builder.role)
             .timeout(Duration.ofSeconds(20), Mono.error(new RuntimeException("Schema creation timed out. Is the database running?")))
             .block();
       }
-      this.clock = builder.clock;
       client = builder.dataSource != null ? database.client(builder.dataSource) : builder.client;
       this.client = client;
       this.storage = StorageProvider.storage(database, client, resolved, builder.schemaName, clock);
-      this.listener = builder.listener;
       if (builder.delayedTriggerWorker) {
         Looper<WorkerStatus> delayedTriggerLooper = new Looper<>(
             "DelayedTriggerWorker",
@@ -296,6 +308,21 @@ public class StateMachine implements AutoCloseable {
       }
       throw e;
     }
+  }
+
+  /// A builder of a state machine without a database, for an application which stores nothing: all its entities are of
+  /// the session only, e.g. those of inbox requests which are not stored, and nothing is found after the session. It
+  /// needs no database module, and runs no workers, as there are no delayed or conditional triggers to fire.
+  ///
+  /// Building it refuses the entity types run which could store anything, each named: a transition which may store an
+  /// event, i.e. of an event type which is stored on an entity type which is stored, a delayed or a conditional
+  /// trigger, and a trigger on an id or index entity type. An entity which isn't in the session, e.g. one selected by
+  /// [EntitySelector#entityId(UUID)], is not found, and fails as a read of an unknown entity does.
+  ///
+  /// @param entityTypes the entity types to run, see
+  ///                    [#StateMachine(Function, List, Database, DatabaseClient, DataSource, String, String, Clock, Listener)]
+  public static Builder builder(List<? extends EntityType> entityTypes) {
+    return new Builder(entityTypes, null, null, null, null);
   }
 
   /// A builder of a state machine on the database behind the data source (see [Database#of(DataSource)]), which is
@@ -367,6 +394,11 @@ public class StateMachine implements AutoCloseable {
       this.schemaName = schemaName;
     }
 
+    /// Whether the state machine has no database, see [StateMachine#builder(List)]
+    private boolean withoutDatabase() {
+      return database == null && client == null && dataSource == null;
+    }
+
     /// Delays the storing of new events, see
     /// [#StateMachine(Function, List, Database, DatabaseClient, DataSource, String, String, Clock, Listener)]
     public Builder delayer(Function<List<String>, Mono<Void>> delayer) {
@@ -376,7 +408,12 @@ public class StateMachine implements AutoCloseable {
 
     /// Creates the schema with the data source, as the role (see [Database#createSchema(DataSource, String, String)]),
     /// when the state machine is built. Without it, the schema is created elsewhere.
+    ///
+    /// @throws IllegalStateException if the state machine has no database (see [StateMachine#builder(List)]), so no
+    ///                               schema
     public Builder createSchema(DataSource schemaDataSource, String role) {
+      if (withoutDatabase())
+        throw new IllegalStateException("A state machine without a database has no schema to create");
       this.schemaDataSource = schemaDataSource;
       this.role = role;
       return this;
@@ -395,14 +432,15 @@ public class StateMachine implements AutoCloseable {
       return this;
     }
 
-    /// Doesn't run the worker which fires the delayed triggers that are due, which another instance must then run
+    /// Doesn't run the worker which fires the delayed triggers that are due, which another instance must then run. A
+    /// state machine without a database runs no workers anyway.
     public Builder disableDelayedWorker() {
       this.delayedTriggerWorker = false;
       return this;
     }
 
     /// Doesn't run the worker which fires the conditional triggers whose conditions are met, which another instance
-    /// must then run
+    /// must then run. A state machine without a database runs no workers anyway.
     public Builder disableConditionalWorker() {
       this.conditionalTriggerWorker = false;
       return this;
@@ -412,7 +450,9 @@ public class StateMachine implements AutoCloseable {
     /// is closed.
     ///
     /// @throws IllegalArgumentException if the entity types are refused, see
-    ///                                  [#StateMachine(Function, List, Database, DatabaseClient, DataSource, String, String, Clock, Listener)]
+    ///                                  [#StateMachine(Function, List, Database, DatabaseClient, DataSource, String, String, Clock, Listener)],
+    ///                                  and for a state machine without a database those which could store anything
+    ///                                  (see [StateMachine#builder(List)])
     /// @throws IllegalStateException if the builder has built a state machine already, as the two would share the
     ///                               client, or the data source, which closing one of them closes
     public StateMachine build() {
@@ -426,11 +466,13 @@ public class StateMachine implements AutoCloseable {
 
 
   /// Stops the workers firing delayed triggers and conditional triggers, waits for their ongoing work to complete,
-  /// and closes the client, and with it any connection pool. Requests should be stopped before this is called.
+  /// and closes the client, and with it any connection pool, if the state machine has a database. Requests should be
+  /// stopped before this is called.
   @Override
   public void close() throws Exception {
     stopWorkers();
-    client.close();
+    if (client != null)
+      client.close();
   }
 
   /// Stops the workers and waits for their ongoing work to complete
@@ -701,7 +743,10 @@ public class StateMachine implements AutoCloseable {
 
   }
 
+  /// The stored events of the entity. Without a database no entity is stored, so it is unknown.
   private Mono<EventLog> eventLogByEntityId(EntityType entityType, UUID entityId) {
+    if (storage == null)
+      return Mono.error(new UnknownEntity(entityType, entityId));
     return storage.eventsByEntityId().execute(entityType, eventTypesByEntityType.get(entityType), entityId);
   }
 
@@ -1177,9 +1222,9 @@ public class StateMachine implements AutoCloseable {
         UUID entityId = s.id();
         yield switch (s.creationMode()) {
           case NeverCreate -> Mono.justOrEmpty(logFromNestedChanges(entityId, entityType, transitionStep))
-              .switchIfEmpty(storage.eventsByEntityId().execute(entityType, eventTypesByEntityType.get(entityType), entityId));
+              .switchIfEmpty(Mono.defer(() -> eventLogByEntityId(entityType, entityId)));
           case CreateIfNotExists -> Mono.justOrEmpty(logFromNestedChanges(entityId, entityType, transitionStep))
-              .switchIfEmpty(storage.eventsByEntityId().execute(entityType, eventTypesByEntityType.get(entityType), entityId))
+              .switchIfEmpty(Mono.defer(() -> eventLogByEntityId(entityType, entityId)))
               .onErrorResume(UnknownEntity.class, _ -> Mono.just(emptyEventLog(entityType, entityId)));
           case AlwaysCreate -> Mono.just(emptyEventLog(entityType, s.id()));
         };
@@ -1192,8 +1237,10 @@ public class StateMachine implements AutoCloseable {
   }
 
   private <T> Mono<EventLog> eventLog(ByIdEvent<T> selector, EntityType entityType, TransitionStep<?> transitionStep) {
-    Mono<EventLog> log = storage.eventsByIdEvent().execute(selector.type(), selector.type().outputDataType().marshal(selector.id()))
-        .filter(l -> l.entityType().equals(entityType));
+    // Without a database no entity is stored, so none has the id
+    Mono<EventLog> log = storage == null ? Mono.empty() :
+        storage.eventsByIdEvent().execute(selector.type(), selector.type().outputDataType().marshal(selector.id()))
+            .filter(l -> l.entityType().equals(entityType));
     return switch (selector.creationMode()) {
       case NeverCreate -> log.switchIfEmpty(Mono.defer(() -> selector.fallback() != null ?
           eventLog(selector.fallback(), entityType, transitionStep) :
@@ -1208,7 +1255,8 @@ public class StateMachine implements AutoCloseable {
   private <G> Mono<EventLog> eventLog(ByLastIndexed<G> selector, EntityType entityType) {
     if (!(selector.type().outputDataType() instanceof GroupedDataType<?, ?> dataType))
       throw new IllegalArgumentException("Data type of index event type " + selector.type().name() + " is not grouped");
-    Mono<EventLog> log = storage.eventsByLastIndexEvent().execute(
+    // Without a database no entity is stored, so the group has no index events
+    Mono<EventLog> log = storage == null ? Mono.empty() : storage.eventsByLastIndexEvent().execute(
         entityType,
         eventTypesByEntityType.get(entityType),
         selector.type().id(),
@@ -1225,7 +1273,9 @@ public class StateMachine implements AutoCloseable {
   /// The entity of the entity type created last of those referencing the id, by entity id if they were created at the
   /// same time, as entity ids are time-ordered
   private Mono<EventLog> eventLog(ByLastReferencing selector, EntityType entityType) {
-    return storage.entitiesByIndex().execute(selector.id(), selector.type())
+    // Without a database no entity is stored, so none references the id
+    Flux<EventLog> referencing = storage == null ? Flux.empty() : storage.entitiesByIndex().execute(selector.id(), selector.type());
+    return referencing
         .filter(log -> log.entityType().equals(entityType))
         .reduce((a, b) -> Comparator.comparing(EventLog::created).thenComparing(EventLog::entityId).compare(a, b) >= 0 ? a : b)
         .switchIfEmpty(Mono.error(() -> new UnknownEntity(entityType, selector.type(), selector.id())));
@@ -1870,6 +1920,20 @@ public class StateMachine implements AutoCloseable {
     return tuple(eventLog, (TransitionModel<I, O>) currentStateAndTransition.t2(), currentStateAndTransition.t1());
   }
 
+  /// Stores the changes atomically, with the outbox elements of the requests they store. Without a database there are
+  /// no changes to store, as the entity types which could store anything are refused (see [#builder(List)]), so a
+  /// change fails the transaction rather than being dropped.
+  private Flux<ChangeState.OutboxElement> store(ZonedDateTime timestamp, String correlationId, List<Change> changes) {
+    if (storage != null)
+      return storage.changeState().execute(timestamp, correlationId, changes);
+    if (changes.isEmpty())
+      return Flux.empty();
+    return Flux.error(new IllegalStateException(
+        "The state machine has no database, but the transaction has changes to store, of entity types " +
+            changes.stream().map(change -> change.entityType().name()).distinct().collect(joining(", "))
+    ));
+  }
+
   /// The changes for the listener, in the order they were calculated, which is the reverse of the order they are
   /// collected in, so the accepted events of an entity are in the order of their numbers: the events and the delayed
   /// events and conditional triggers created, not the deletion of the trigger which fired the transaction
@@ -1918,7 +1982,7 @@ public class StateMachine implements AutoCloseable {
             .map(change -> correlationId + "-" + change.newEvent().type().id())
             .toList())
         )
-        .flatMap(_ -> storage.changeState().execute(
+        .flatMap(_ -> store(
                     timestamp,
                     correlationId,
                     changes.stream()
