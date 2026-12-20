@@ -92,6 +92,54 @@ final class EntityTypeChecks {
     return checked;
   }
 
+  /// Refuses the entity types which could store anything, for a state machine without a database, which can't store
+  /// it: a transition which may store an event, i.e. one of a stored event type on an entity type which is stored, a
+  /// delayed or a conditional trigger, which waits in the database, and a trigger on an id or index entity type, whose
+  /// events are always stored. The transitions are those of the entity types, the ones they may choose, and their
+  /// reversals.
+  ///
+  /// @param entityTypes the entity types the state machine runs, checked (see [#check(List)])
+  /// @throws IllegalArgumentException with the refusals of every entity type, each named
+  static void requireStoringNothing(List<EntityType> entityTypes) {
+    var refusals = new ArrayList<String>();
+    for (var entityType : entityTypes) {
+      var checks = new EntityTypeChecks(entityType);
+      boolean stored = EntityTypes.stored(entityType);
+      for (var fromState : checks.transitions.values())
+        for (var transition : fromState)
+          checks.requireStoringNothing(transition, stored);
+      if (!checks.refusals.isEmpty())
+        refusals.add("Entity type " + entityType.name() + " could store, but the state machine has no database: " +
+            String.join("; ", checks.refusals));
+    }
+    if (!refusals.isEmpty())
+      throw new IllegalArgumentException(String.join("\n", refusals));
+  }
+
+  private void requireStoringNothing(TransitionModel<?, ?> transition, boolean stored) {
+    // Only the event of a transition which chooses none is stored
+    if (stored && transition.filters().isEmpty() && EventTypes.stored(transition.eventType()))
+      refuse("the transition on " + transition.eventType().name() + " stores its event");
+    if (!transition.delayedEventTypes().isEmpty())
+      refuse("the transition on " + transition.eventType().name() + " has a delayed trigger");
+    for (var trigger : transition.triggers()) {
+      if (trigger instanceof EventTrigger.Conditional<?, ?, ?>)
+        refuse("the transition on " + transition.eventType().name() + " has a conditional trigger");
+      if (trigger.entityType() instanceof IdEntityType || trigger.entityType() instanceof IndexEntityType)
+        refuse(String.format(
+            "the transition on %s triggers %s on the %s entity type %s",
+            transition.eventType().name(),
+            trigger.eventType().name(),
+            trigger.entityType() instanceof IdEntityType ? "id" : "index",
+            trigger.entityType().name()
+        ));
+    }
+    if (transition.reverseModel() != null)
+      requireStoringNothing(transition.reverseModel(), stored);
+    for (var filter : transition.filters())
+      requireStoringNothing(filter.alternative().model(), stored);
+  }
+
   /// Refuses each two event types of the entity type, of its transitions or the builtin ones, which have the same id
   /// but are different instances. The ids of event types are unique within an entity type, which its event log and its
   /// transitions tell its event types apart by, but not across entity types: e.g. every outbox request has event types

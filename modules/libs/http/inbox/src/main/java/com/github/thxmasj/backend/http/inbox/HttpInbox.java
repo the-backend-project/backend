@@ -99,8 +99,9 @@ public interface HttpInbox {
   /// The requests the inbox receives
   List<HttpInboxRequest<?>> requests();
 
-  /// The entity types of the inbox, [#requestRouting()], the inbox requests, and the `MessageIds` and `RequestIndex` of
-  /// the transport inbox, to create the state machine with. It also runs the entity types of the application the inbox requests trigger events on.
+  /// The entity types of the inbox, [#requestRouting()] and the inbox requests, to create the state machine with. It
+  /// also runs the entity types the inbox requests trigger events on: those of the application, and the `MessageIds`
+  /// and `Index` of the transport inbox if an inbox request claims a message id or a one-time id, or is stored.
   ///
   /// @throws IllegalArgumentException if an inbox request doesn't take a response its processes may give, which is
   ///                                  checked the first time they are asked for (see [#of(List)])

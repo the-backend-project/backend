@@ -59,9 +59,11 @@ needs reachability metadata for the constrained classes, as for Jackson, and may
 which checks constraints if created with `validate` true.
 
 `HttpInbox.of(requests)` creates the inbox of the requests. Its `entityTypes()` are the inbox's own, the inbox
-requests, `RequestRouting`, `MessageIds` and `RequestIndex`, to create the state machine with. The state machine also runs the
-entity types their transitions trigger events on, i.e. the entity types of the application the requests are processed
-on, and in turn the entity types those trigger events on, e.g. outbox requests. The transport, e.g. the
+requests and `RequestRouting`, to create the state machine with. The state machine also runs the entity types their
+transitions trigger events on, i.e. the entity types of the application the requests are processed on, and in turn the
+entity types those trigger events on, e.g. outbox requests. Among them are `MessageIds`, if an inbox request claims a
+message id or a one-time id, and `RequestIndex`, if an inbox request is stored, so an inbox whose requests store
+nothing runs without them. The transport, e.g. the
 [HTTP server](http.md#the-http-server), is given the inbox too, and passes it the requests it receives.
 
 ## Routing
@@ -301,7 +303,7 @@ An accepted request is indexed by the entity of the application its event was tr
 index event `Process referenced` of the index entity type `RequestIndex`, `InboxIndex.Index`, with the entity id of the
 application's entity as key. The inbox requests of an entity are thereby found by its entity id, as its
 [outbox requests](outbox.md#finding-the-requests-of-a-process) are by the `Process referenced` of the outbox, e.g. by
-the [backoffice](backoffice.md). `RequestIndex` is one of the entity types of the inbox, along with `MessageIds`.
+the [backoffice](backoffice.md). The state machine runs `RequestIndex` if an inbox request is stored.
 
 ## Keeping secrets and bulky data out of the event log
 
@@ -372,6 +374,9 @@ A request not stored is found by the transactions of its [session](sessions.md#s
 
 The events of a request not stored are still told the listener, and the [monitoring](monitoring.md#the-lines) writes
 them with `"stored":false`.
+
+An application whose inbox requests are all not stored, and whose entities are of the session only too, stores nothing,
+and can run on a [state machine without a database](databases.md#a-state-machine-without-a-database).
 
 ### Requests which aren't authenticated
 
