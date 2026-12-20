@@ -43,12 +43,10 @@ A tag can be pushed again, so the summary of the release's run of the workflow
 [Publish package to GitHub Packages](https://github.com/the-backend-project/backend/actions/workflows/maven-deploy.yml)
 lists the digest of each image too, by which a deployment pins the image it runs, such as
 `ghcr.io/the-backend-project/hello-world-api@sha256:...`. The images are built from the same `Dockerfile` as a local
-build, without quick build mode, so a published image deploys as one built locally does. The deployment reads the
-image from the local Docker engine, so pull it first:
-
-```shell
-docker pull ghcr.io/the-backend-project/hello-world-api:0.6.0
-```
+build, without quick build mode, so a published image deploys as one built locally does. deploy-azure pulls the image
+for `linux/amd64` if it isn't in the local Docker engine, so a stack's `image` can name a published image directly, as
+[Deploying the hello world demo](https://github.com/the-backend-project/deploy-azure#deploying-the-hello-world-demo)
+in its README shows.
 
 ## The database
 
