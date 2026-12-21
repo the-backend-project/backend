@@ -45,7 +45,8 @@ modules/apps/hello-world/
   the same domain.
 - **api** holds the routes of the HTTP requests (`HttpInboxRequest`s) to the domain, how its responses are made of the
   answers of the domain, the configuration, the main class, its `Dockerfile` and its native-image configuration. The
-  admin process that creates the schema is its subcommand `migrate`.
+  admin process that creates the schema is its subcommand `migrate`, which runs `Migration` of the core module (see
+  [The migrate admin process](schema-creation.md#the-migrate-admin-process)).
 - **backoffice** depends on the API, as the requests are entities too, stored in the schema with the entities of the
   domain, and the backoffice shows both. Its image therefore also has what the API needs, such as the endpoints and
   their dependencies, though the backoffice doesn't run them. The API doesn't depend on the backoffice.

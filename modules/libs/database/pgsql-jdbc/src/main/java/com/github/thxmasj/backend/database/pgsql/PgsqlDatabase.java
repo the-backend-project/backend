@@ -5,6 +5,8 @@ import com.github.thxmasj.backend.core.database.DatabaseClient;
 import com.github.thxmasj.backend.core.database.DatabaseClient.Config;
 import com.github.thxmasj.backend.database.pgsql.internal.CreateSchema;
 import com.github.thxmasj.backend.database.pgsql.internal.GrantRead;
+import java.sql.SQLException;
+import java.util.Set;
 import javax.sql.DataSource;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.postgresql.jdbc.SslMode;
@@ -12,6 +14,10 @@ import reactor.core.publisher.Mono;
 
 /// PostgreSQL
 public class PgsqlDatabase implements Database {
+
+  /// The SQLStates of the server refusing connections for now: cannot_connect_now, as it starts up or is in recovery,
+  /// admin_shutdown and crash_shutdown
+  private static final Set<String> UnavailableStates = Set.of("57P03", "57P01", "57P02");
 
   @Override
   public String name() {
@@ -52,6 +58,16 @@ public class PgsqlDatabase implements Database {
   @Override
   public Mono<Void> grantRead(DataSource schemaDataSource, String schemaName, String role) {
     return new GrantRead(schemaName, role).execute(schemaDataSource);
+  }
+
+  /// Also the errors of a server that is starting up, shutting down or in recovery
+  @Override
+  public boolean isUnavailable(Throwable error) {
+    for (Throwable e = error; e != null; e = e.getCause()) {
+      if (e instanceof SQLException sqlException && UnavailableStates.contains(sqlException.getSQLState()))
+        return true;
+    }
+    return Database.super.isUnavailable(error);
   }
 
 }

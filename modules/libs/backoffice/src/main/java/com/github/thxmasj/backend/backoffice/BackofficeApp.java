@@ -2,6 +2,7 @@ package com.github.thxmasj.backend.backoffice;
 
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.JsonLinesListener;
+import com.github.thxmasj.backend.core.Migration;
 import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.database.DataSourceBuilder;
 import com.github.thxmasj.backend.core.database.Database;
@@ -29,42 +30,40 @@ import javax.sql.DataSource;
 /// - `serve` (the default) serves the backoffice, with its sessions in its own schema, `DATABASE_SCHEMA`, and the
 ///   entities of the application read from the application's schema, `APPLICATION_SCHEMA`.
 /// - `migrate`, as an administrator, creates the backoffice's schema for the role `DATABASE_ROLE`, and grants the role
-///   read access to the application's schema, which the application's migrate admin process created.
+///   read access to the application's schema, which the application's migrate admin process created. It reads only
+///   the settings of the database and `APPLICATION_SCHEMA`, and waits for the database if it is not available yet
+///   (see [Migration]).
 public final class BackofficeApp {
 
   private BackofficeApp() {}
 
-  /// What the backoffice app is configured with, by environment variables (12-factor III)
+  /// What the backoffice app is configured to serve with, by environment variables (12-factor III)
   ///
   /// @param database          the name of the database, `mssql` or `pgsql`
   /// @param schema            the backoffice's own schema, with its sessions
   /// @param applicationSchema the application's schema, which the backoffice reads
-  /// @param role              the role given access to the backoffice's schema and read access to the application's.
-  ///                          Required by `migrate`.
-  /// @param backoffice        how users sign in. Required to serve.
+  /// @param backoffice        how users sign in
   public record Config(
       int port,
       String database,
       DatabaseClient.Config databaseConfig,
       String schema,
       String applicationSchema,
-      String role,
       Backoffice.Config backoffice
   ) {
 
     /// @param defaultApplicationSchema the application's default schema. The backoffice's own schema defaults to it
     ///                                 with `_backoffice` added.
-    public static Config fromEnvironment(Map<String, String> env, String defaultApplicationSchema, boolean serving) {
+    public static Config fromEnvironment(Map<String, String> env, String defaultApplicationSchema) {
       String database = env.getOrDefault("DATABASE", "mssql");
-      String applicationSchema = env.getOrDefault("APPLICATION_SCHEMA", defaultApplicationSchema);
+      String applicationSchema = applicationSchemaOf(env, defaultApplicationSchema);
       return new Config(
           Integer.parseInt(env.getOrDefault("PORT", "8080")),
           database,
           DatabaseClient.Config.fromEnvironment(env, database),
-          env.getOrDefault("DATABASE_SCHEMA", applicationSchema + "_backoffice"),
+          env.getOrDefault("DATABASE_SCHEMA", defaultSchema(applicationSchema)),
           applicationSchema,
-          env.get("DATABASE_ROLE"),
-          serving ? Backoffice.Config.fromEnvironment(env) : null
+          Backoffice.Config.fromEnvironment(env)
       );
     }
 
@@ -89,7 +88,7 @@ public final class BackofficeApp {
         HttpServer.Listening server;
         StateMachine stateMachine;
         try {
-          Config config = Config.fromEnvironment(env, defaultApplicationSchema, true);
+          Config config = Config.fromEnvironment(env, defaultApplicationSchema);
           DataSource dataSource = new DataSourceBuilder(Database.named(config.database()), config.databaseConfig()).buildPooled();
           Backoffice backoffice = backoffice(service, config, dataSource, applicationEntityTypes);
           stateMachine = stateMachine(config, dataSource, backoffice);
@@ -119,9 +118,8 @@ public final class BackofficeApp {
         server.awaitClosed();
       }
       case "migrate" -> {
-        Config config = Config.fromEnvironment(env, defaultApplicationSchema, false);
-        migrate(config);
-        System.out.println("Migrated schema " + config.schema() + ", with read access to " + config.applicationSchema());
+        String applicationSchema = applicationSchemaOf(env, defaultApplicationSchema);
+        Migration.run(env, defaultSchema(applicationSchema), grantRead(applicationSchema));
       }
       default -> {
         System.err.println("Usage: backoffice [serve|migrate]");
@@ -131,16 +129,27 @@ public final class BackofficeApp {
   }
 
   /// Creates the backoffice's schema if it does not exist, and fails if it exists with a different structure, and
-  /// grants the role read access to the application's schema
-  public static void migrate(Config config) {
-    if (config.role() == null)
-      throw new IllegalArgumentException("Environment variable DATABASE_ROLE is required for migration");
-    Database database = Database.named(config.database());
-    DataSource dataSource = new DataSourceBuilder(database, config.databaseConfig()).build();
-    database.createSchema(dataSource, config.schema(), config.role())
-        .then(database.grantRead(dataSource, config.applicationSchema(), config.role()))
-        .timeout(Duration.ofSeconds(30))
-        .block();
+  /// grants the role read access to the application's schema, as `migrate` does, but throws if it fails
+  ///
+  /// @param defaultApplicationSchema the application's default schema, e.g. `identity_provider`
+  public static void migrate(Map<String, String> env, String defaultApplicationSchema) {
+    String applicationSchema = applicationSchemaOf(env, defaultApplicationSchema);
+    Migration.migrate(env, defaultSchema(applicationSchema), grantRead(applicationSchema));
+  }
+
+  private static String applicationSchemaOf(Map<String, String> env, String defaultApplicationSchema) {
+    return env.getOrDefault("APPLICATION_SCHEMA", defaultApplicationSchema);
+  }
+
+  /// The backoffice's default schema
+  private static String defaultSchema(String applicationSchema) {
+    return applicationSchema + "_backoffice";
+  }
+
+  /// The step of the migration granting the backoffice's role read access to the application's schema
+  private static Migration.Step grantRead(String applicationSchema) {
+    return (database, dataSource, config) -> database.grantRead(dataSource, applicationSchema, config.role())
+        .thenReturn("Granted " + config.role() + " read access to schema " + applicationSchema);
   }
 
   /// The model of the backoffice, reading the application's schema
