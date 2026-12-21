@@ -50,4 +50,10 @@ public class PgsqlVertxDatabase implements Database {
     return pgsql.grantRead(schemaDataSource, schemaName, role);
   }
 
+  /// The errors of the JDBC driver, which the schema is created with
+  @Override
+  public boolean isUnavailable(Throwable error) {
+    return pgsql.isUnavailable(error);
+  }
+
 }

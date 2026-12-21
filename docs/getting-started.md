@@ -219,8 +219,9 @@ StateMachine stateMachine = new StateMachine(
 HttpServer.Listening server = new NettyHttpServer(stateMachine, Api.Inbox).listen(config.port());
 ```
 
-The schema is created before the application starts by `database.createSchema(...)`, run with credentials that are
-allowed to create it. The state machine can also create the schema itself when it is given a second data source and a
+The schema is created before the application starts by its migrate admin process, `hello-world-api migrate`, which
+runs `Migration` of the core module with credentials that are allowed to create it (see
+[The migrate admin process](schema-creation.md#the-migrate-admin-process)). The state machine can also create the schema itself when it is given a second data source and a
 role (see [Schema creation](schema-creation.md)).
 
 To run the demo with its database in containers, see [Running](hello-world.md#running) on its page.

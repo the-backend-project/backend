@@ -156,7 +156,9 @@ instead, so the page is reloaded.
 ## Running
 
 `<app>-backoffice` serves the backoffice on `$PORT` until terminated, and `<app>-backoffice migrate` creates its schema
-and grants its role read access to the application's, and exits. The Compose files of the apps run their backoffices
+and grants its role read access to the application's, and exits. Like the migrate admin process of the apps, it reads
+only the settings of the database, and `APPLICATION_SCHEMA`, and waits for the database if it is not available yet (see
+[The migrate admin process](schema-creation.md#the-migrate-admin-process)). The Compose files of the apps run their backoffices
 next to them, on port 8081, see the [identity provider](identity-provider.md#backoffice) and the
 [hello world demo](hello-world.md#backoffice). Their images are built from the repository root, e.g.:
 
@@ -182,6 +184,7 @@ The backoffice is configured by environment variables:
 | `DATABASE_SCHEMA` | The application's schema with `_backoffice` | The backoffice's own schema, with its sessions |
 | `APPLICATION_SCHEMA` | The application's default | The application's schema, which the backoffice reads |
 | `DATABASE_ROLE` | | The backoffice's role, given access to its schema and read access to the application's. Required by `migrate` only. |
+| `MIGRATE_TIMEOUT_SECONDS` | `180` | How long `migrate` may take, waiting for the database included (see [Waiting for the database](schema-creation.md#waiting-for-the-database)) |
 | `BACKOFFICE_ISSUER` | | The issuer of the OpenID Connect provider. Required to serve. |
 | `BACKOFFICE_URL` | | The URL of the backoffice, e.g. `https://orders-backoffice.example.com`. Its `/backoffice/callback` is the redirect URI to register at the provider. Cookies are `Secure` with an `https` URL. |
 | `BACKOFFICE_CLIENT_ID` | | The client id of the backoffice at the provider |

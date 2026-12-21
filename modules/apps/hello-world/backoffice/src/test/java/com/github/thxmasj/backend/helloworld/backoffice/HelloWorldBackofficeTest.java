@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.thxmasj.backend.backoffice.Backoffice;
 import com.github.thxmasj.backend.backoffice.BackofficeApp;
+import com.github.thxmasj.backend.core.Migration;
 import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.database.DataSourceBuilder;
 import com.github.thxmasj.backend.core.database.Database;
@@ -56,9 +57,9 @@ public class HelloWorldBackofficeTest {
     // The application is migrated into its own schema, which the backoffice is given as APPLICATION_SCHEMA
     var applicationAdmin = new HashMap<>(admin);
     applicationAdmin.put("DATABASE_SCHEMA", applicationSchema);
-    HelloWorld.migrate(com.github.thxmasj.backend.helloworld.api.Config.fromEnvironment(applicationAdmin));
-    BackofficeApp.migrate(BackofficeApp.Config.fromEnvironment(admin, "hello_world", false));
-    var config = BackofficeApp.Config.fromEnvironment(env("testlogin", "Please_hide_me!", issuer), "hello_world", true);
+    Migration.migrate(applicationAdmin, com.github.thxmasj.backend.helloworld.api.Config.DefaultSchema);
+    BackofficeApp.migrate(admin, "hello_world");
+    var config = BackofficeApp.Config.fromEnvironment(env("testlogin", "Please_hide_me!", issuer), "hello_world");
     DataSource dataSource = new DataSourceBuilder(Database.named(config.database()), config.databaseConfig()).buildPooled();
     var backoffice = BackofficeApp.backoffice("Hello world", config, dataSource, Api.Inbox.entityTypes());
     stateMachine = BackofficeApp.stateMachine(config, dataSource, backoffice);
@@ -114,7 +115,7 @@ public class HelloWorldBackofficeTest {
   @Test
   public void whenMigratedAgainThenSchemaIsVerified() {
     // The migration of the backoffice can be run again, as with every deploy
-    BackofficeApp.migrate(BackofficeApp.Config.fromEnvironment(env("testadmin", "Please_hide_me_too!", "http://localhost"), "hello_world", false));
+    BackofficeApp.migrate(env("testadmin", "Please_hide_me_too!", "http://localhost"), "hello_world");
   }
 
   private static HttpResponse<String> get(String path) throws Exception {
