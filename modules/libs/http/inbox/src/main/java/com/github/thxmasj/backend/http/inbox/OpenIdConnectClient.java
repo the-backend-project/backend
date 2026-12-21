@@ -20,12 +20,16 @@ import java.net.http.HttpClient;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.text.ParseException;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Set;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import reactor.util.retry.Retry;
 import tools.jackson.databind.JsonNode;
 
 /// A client of an OpenID Connect provider, signing users in with the authorization code flow, e.g. with Microsoft
@@ -33,12 +37,16 @@ import tools.jackson.databind.JsonNode;
 /// keeps the state of the sign-in, e.g. in a cookie.
 ///
 /// The endpoints of the provider are found by OpenID Connect Discovery when first needed, rather than when the client
-/// is created, so an application may be a client of itself. [#discover()] discovers them at once, to fail early. The
+/// is created, so an application may be a client of itself. [#discover()] discovers them at once, to fail early, and
+/// [#discover(Duration)] waits for a provider that doesn't answer yet, e.g. one starting from zero instances. The
 /// user is bound to the browser which started the sign-in by PKCE (S256) and a nonce, both derived from a secret the
 /// application keeps in the browser, e.g. in a cookie. The ID token is verified with the keys of the provider, which
 /// are fetched again for a key not among them, as the provider may have rotated its keys, but at most every 30
 /// seconds.
 public final class OpenIdConnectClient {
+
+  private static final Duration FirstBackoff = Duration.ofSeconds(1);
+  private static final Duration MaxBackoff = Duration.ofSeconds(10);
 
   private final Config config;
   private final HttpClient httpClient;
@@ -68,6 +76,42 @@ public final class OpenIdConnectClient {
   /// be reached or its discovery document is invalid.
   public Mono<Void> discover() {
     return provider.then();
+  }
+
+  /// Discovers the endpoints of the provider as [#discover()] does, but waits for a provider that is unavailable, such
+  /// as one starting from zero instances: the discovery is tried again, at growing intervals of up to 10 seconds, as
+  /// long as the provider can't be reached, doesn't answer in time, or answers with a server error, 408 or 429. Fails at
+  /// once if the provider answers otherwise, e.g. if its discovery document is not found or is invalid, and if it is
+  /// still unavailable after the timeout.
+  ///
+  /// @param timeout the total time to wait for the provider
+  public Mono<Void> discover(Duration timeout) {
+    return discover(timeout, FirstBackoff);
+  }
+
+  Mono<Void> discover(Duration timeout, Duration firstBackoff) {
+    // Why the provider was unavailable, to say why the discovery timed out
+    var unavailable = new AtomicReference<Throwable>();
+    return provider.then()
+        .retryWhen(Retry.backoff(Long.MAX_VALUE, firstBackoff)
+            .maxBackoff(MaxBackoff)
+            .filter(e -> e instanceof Unavailable)
+            .doBeforeRetry(signal -> unavailable.set(signal.failure())))
+        .timeout(timeout)
+        .onErrorMap(TimeoutException.class, _ -> new IllegalStateException(
+            "The provider " + config.issuer() + " was not discovered within " + timeout.toSeconds() + " s"
+                + (unavailable.get() != null ? ": " + unavailable.get().getMessage() : ""),
+            unavailable.get()
+        ));
+  }
+
+  /// The provider can't be used yet, but may be soon, e.g. because it is starting
+  private static final class Unavailable extends IllegalStateException {
+
+    Unavailable(String message, Throwable cause) {
+      super(message, cause);
+    }
+
   }
 
   /// Where to send a user to sign in
@@ -183,11 +227,16 @@ public final class OpenIdConnectClient {
           java.net.http.HttpRequest.newBuilder(uri).timeout(RemoteKeys.timeout).header("Accept", "application/json").GET().build(),
           BodyHandlers.ofString()
       );
-      if (response.statusCode() != 200)
-        throw new IllegalStateException("Failed to discover the provider at " + uri + ": status " + response.statusCode());
+      // A provider which is starting may answer with a server error, e.g. 503 from a load balancer in front of it
+      int status = response.statusCode();
+      if (status >= 500 || status == 408 || status == 429)
+        throw new Unavailable("Failed to discover the provider at " + uri + ": status " + status, null);
+      if (status != 200)
+        throw new IllegalStateException("Failed to discover the provider at " + uri + ": status " + status);
       metadata = DataType.objectMapper.readTree(response.body());
     } catch (IOException e) {
-      throw new IllegalStateException("Failed to discover the provider at " + uri, e);
+      // Not reached or not answering in time, e.g. a connection refused or an HttpTimeoutException
+      throw new Unavailable("Failed to discover the provider at " + uri, e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Interrupted while discovering the provider at " + uri, e);
