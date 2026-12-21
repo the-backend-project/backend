@@ -366,7 +366,8 @@ A timeout of the HTTP client is `TimeoutExpired`, and an exception it throws, al
 An outbox sends its requests with the `HttpClient` it is given as its `forwarder(...)`. The http-outbox module has two:
 
 - `NettyHttpClient` sends them with reactor-netty, with a client `NettyHttpClientBuilder` builds, e.g. with a response
-  timeout, TLS protocols and certificates. It can add an access token to every request, from an `AccessTokenSupplier`
+  timeout, TLS protocols and certificates. The client speaks HTTP/1.1, and offers only that in TLS, so a server that
+  would rather speak HTTP/2 answers in HTTP/1.1 too. It can add an access token to every request, from an `AccessTokenSupplier`
   (see [Access tokens of a client](#access-tokens-of-a-client)), or HTTP Basic credentials.
 - `JdkHttpClient` sends them with the HTTP client of the JDK, e.g. in a native image.
 
