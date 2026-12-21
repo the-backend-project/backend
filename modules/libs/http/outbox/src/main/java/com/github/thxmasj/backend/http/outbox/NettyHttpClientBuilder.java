@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.List;
-import reactor.netty.http.Http2SslContextSpec;
+import reactor.netty.http.Http11SslContextSpec;
 import reactor.netty.http.client.HttpClient;
 
 public class NettyHttpClientBuilder {
@@ -63,7 +63,9 @@ public class NettyHttpClientBuilder {
     var httpClient = HttpClient.create()
         .responseTimeout(responseTimeout)
         .resolver(DefaultAddressResolverGroup.INSTANCE);
-    var sslContextSpec = Http2SslContextSpec.forClient();
+    // The client speaks HTTP/1.1 only, so that is all its TLS offers by ALPN: offered h2 as well, a server may choose
+    // it and answer in HTTP/2 frames, which the client would read as HTTP/1.1
+    var sslContextSpec = Http11SslContextSpec.forClient();
     sslContextSpec.configure(ssl -> ssl.protocols(tlsProtocols).ciphers(tlsCiphers));
     if (trustServerCertificate) {
       sslContextSpec.configure(ssl -> ssl.trustManager(InsecureTrustManagerFactory.INSTANCE));
