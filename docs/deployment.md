@@ -74,6 +74,11 @@ creates or verifies the schema, granting access to the role in `DATABASE_ROLE`, 
 application, and needs no more rights in the database than creating schemas and tables, as the `migrate` services of
 the apps have for local runs. It owns the schemas it creates, which lets it grant access to them.
 
+deploy-azure stops a migrate admin process still running after 200 seconds. The apps' migrate admin process waits for
+a database that is not available yet, such as a serverless database resuming from auto-pause on its first connection,
+for at most `MIGRATE_TIMEOUT_SECONDS` in all, 180 by default, which stays below that limit (see
+[Waiting for the database](schema-creation.md#waiting-for-the-database)).
+
 ## The lines for monitoring
 
 The application writes its events to stdout with `JsonLinesListener` of the core module (see

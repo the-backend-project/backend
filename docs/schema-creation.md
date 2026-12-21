@@ -6,8 +6,8 @@ The state machine creates its [schema](data-model.md) if it does not exist, and 
 use too, and called either:
 
 * by the `StateMachine` constructor, when it is given a schema data source and a role, or
-* by a separate admin process, such as `hello-world migrate` in the [hello world demo](hello-world.md), in which case the
-  state machine is given no schema data source.
+* by a separate admin process, such as `hello-world-api migrate` in the [hello world demo](hello-world.md), in which
+  case the state machine is given no schema data source (see [The migrate admin process](#the-migrate-admin-process)).
 
 The schema data source needs credentials allowed to create the schema, which the state machine's own data source does
 not. The role is granted access to the tables.
@@ -15,6 +15,52 @@ not. The role is granted access to the tables.
 An existing schema is verified by comparing the checksum in its [Metadata](data-model.md#metadata) table with that of
 the running code's table definitions. If they differ, the creation fails, and so does the startup of a state machine
 creating its schema.
+
+## The migrate admin process
+
+The apps create their schemas in a migrate admin process, their `migrate` command, run before they serve, and with
+every deploy. They all run `Migration` of the core module, which an app's main method calls with its default schema:
+
+```java
+case "migrate" -> Migration.run(System.getenv(), "orders");
+```
+
+It reads only the settings of the database from the environment: `DATABASE`, the `DATABASE_*` settings of
+`DatabaseClient.Config.fromEnvironment`, `DATABASE_SCHEMA`, and `DATABASE_ROLE`, which it requires. The app's other
+settings and secrets are neither needed nor checked, so the process can run with credentials allowed to create schemas
+and none of the app's secrets. It then:
+
+1. Creates or verifies the schema with `Database.createSchema`, granting the role access to it.
+2. Takes the app's extra steps, `Migration.Step`s, such as the [backoffice](backoffice.md)'s granting its role read
+   access to the application's schema. A step may be tried again, so it must be safe to repeat.
+3. Prints what it did, and exits with status 0, or with status 1 and the error if it failed, as
+   [deploy-azure](deployment.md#the-migrate-admin-process) reads it.
+
+`Migration.migrate` does the same, but throws rather than exiting, for tests.
+
+### Waiting for the database
+
+The database may not be available when the process starts: a serverless Azure SQL database that has auto-paused
+resumes on the first connection, which it refuses with error 40613 until it has resumed, which may take a minute or
+more, and a database started with the app, e.g. by Docker Compose, may not accept connections yet. The migration
+therefore tries again, after 1 second and then up to 10 seconds between tries, as long as the database answers that it
+is unavailable, until `MIGRATE_TIMEOUT_SECONDS` have passed in all, 180 by default. Then it fails with the last error
+the database gave.
+
+Whether an error means that the database is unavailable for now is up to the database, with
+`Database.isUnavailable`:
+
+| | Unavailable |
+|---|---|
+| All databases | `SQLTransientConnectionException`, and SQLState class `08`, connection exceptions, such as a connection refused or timed out |
+| SQL Server | The transient errors of Azure SQL: 40613, 40197, 40501 and 49918 to 49920 |
+| PostgreSQL | SQLState `57P03`, the server starting up or in recovery, and `57P01` and `57P02`, shut down |
+
+Other errors, such as a login refused or a schema whose checksum differs, fail the migration at once. So does error
+4060 of SQL Server, as a wrong database name gives it too.
+
+The default of 180 seconds stays below the 200 seconds deploy-azure gives the migrate admin process. Raise
+`MIGRATE_TIMEOUT_SECONDS` only where the process may run longer.
 
 ## Concurrent startup
 

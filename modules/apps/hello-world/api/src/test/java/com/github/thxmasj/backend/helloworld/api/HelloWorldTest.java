@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import com.github.thxmasj.backend.core.DataType;
+import com.github.thxmasj.backend.core.Migration;
 import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.http.inbox.HttpServer;
 import java.io.ByteArrayOutputStream;
@@ -34,8 +35,8 @@ public class HelloWorldTest {
 
   @BeforeAll
   public static void setUp() {
-    HelloWorld.migrate(config("testadmin", "Please_hide_me_too!"));
-    Config config = config("testlogin", "Please_hide_me!");
+    Migration.migrate(env("testadmin", "Please_hide_me_too!"), Config.DefaultSchema);
+    Config config = Config.fromEnvironment(env("testlogin", "Please_hide_me!"));
     stateMachine = HelloWorld.stateMachine(config);
     server = HelloWorld.serve(stateMachine, config.port());
   }
@@ -46,8 +47,8 @@ public class HelloWorldTest {
     stateMachine.close();
   }
 
-  private static Config config(String user, String password) {
-    return Config.fromEnvironment(Map.of(
+  private static Map<String, String> env(String user, String password) {
+    return Map.of(
         "PORT", "0",
         "DATABASE_HOST", "localhost",
         "DATABASE_PORT", "11433",
@@ -57,7 +58,7 @@ public class HelloWorldTest {
         "DATABASE_TRUST_SERVER_CERTIFICATE", "true",
         "DATABASE_SCHEMA", schema,
         "DATABASE_ROLE", "Test"
-    ));
+    );
   }
 
   @Test

@@ -6,11 +6,20 @@ import com.github.thxmasj.backend.core.database.DatabaseClient.Config;
 import com.github.thxmasj.backend.database.mssql.internal.CreateSchema;
 import com.github.thxmasj.backend.database.mssql.internal.GrantRead;
 import com.microsoft.sqlserver.jdbc.SQLServerDataSource;
+import java.sql.SQLException;
+import java.util.Set;
 import javax.sql.DataSource;
 import reactor.core.publisher.Mono;
 
 /// SQL Server, including Azure SQL
 public class MssqlDatabase implements Database {
+
+  /// The transient errors of Azure SQL that a client should try again after
+  /// ([Troubleshoot transient connection errors](https://learn.microsoft.com/azure/azure-sql/database/troubleshoot-common-errors-issues#transient-fault-error-messages-40197-40613-and-others)):
+  /// 40613, the database is not available, as while it resumes, 40197 and 40501, the service is busy or failed to
+  /// process the request, and 49918 to 49920, not enough resources. Not 4060, the database can't be opened, which a
+  /// wrong database name gives too.
+  private static final Set<Integer> UnavailableErrors = Set.of(40613, 40197, 40501, 49918, 49919, 49920);
 
   @Override
   public String name() {
@@ -75,6 +84,17 @@ public class MssqlDatabase implements Database {
   @Override
   public Mono<Void> grantRead(DataSource schemaDataSource, String schemaName, String role) {
     return new GrantRead(schemaName, role).execute(schemaDataSource);
+  }
+
+  /// Also the errors of an Azure SQL database that is unavailable for now, by their error numbers, e.g. while a
+  /// serverless database resumes from auto-pause
+  @Override
+  public boolean isUnavailable(Throwable error) {
+    for (Throwable e = error; e != null; e = e.getCause()) {
+      if (e instanceof SQLException sqlException && UnavailableErrors.contains(sqlException.getErrorCode()))
+        return true;
+    }
+    return Database.super.isUnavailable(error);
   }
 
 }
