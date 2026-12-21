@@ -54,8 +54,12 @@ jobs:
       PROCESS: ${{ matrix.process }}
     steps:
       - uses: actions/checkout@v7
+      # Maven only sets the version here, as the image is built in Docker. The Maven repository of the build on SQL
+      # Server, which publishing restores as well, has the versions plugin.
       - name: Set up Maven
-        uses: ./.github/actions/set-up-maven
+        uses: the-backend-project/agents/.github/actions/set-up-maven@main
+        with:
+          build: mssql
       # The modules depending on each other at the release version have no recorded checksums, as when publishing
       - name: Set the version
         run: mvn -B versions:set -DnewVersion=$VERSION -DgenerateBackupPoms=false
