@@ -60,7 +60,8 @@ new StateDiagramFormatter(cardPayments.payment())
 [Open the state diagram of the main path of a payment in full size](images/com.github.thxmasj.backend.diagram.state.Payment.svg)
 
 A state diagram shows the details of an event when the mouse hovers over its name: its data and the events and actions
-it triggers. An event of a type which is [not stored](entities.md#events-and-entities-not-stored) is named in italics.
+it triggers. An event which is [not stored](entities.md#events-and-entities-not-stored), of a type which is not or of an
+entity type which is not, e.g. an [outbox request not stored](outbox.md#requests-not-stored), is named in italics.
 
 To keep a state diagram small, the transitions between the same two states are drawn as one arrow with their events
 stacked, and the self transitions of a state as one loop. Choices with the same branches, i.e. the same events to the
