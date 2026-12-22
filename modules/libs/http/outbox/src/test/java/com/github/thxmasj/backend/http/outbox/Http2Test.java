@@ -35,6 +35,7 @@ import io.netty.handler.codec.http2.DefaultHttp2Headers;
 import io.netty.handler.codec.http2.DefaultHttp2HeadersFrame;
 import io.netty.handler.codec.http2.DefaultHttp2ResetFrame;
 import io.netty.handler.codec.http2.Http2Error;
+import io.netty.handler.codec.http2.Http2Exception;
 import io.netty.handler.codec.http2.Http2FrameCodec;
 import io.netty.handler.codec.http2.Http2FrameCodecBuilder;
 import io.netty.handler.codec.http2.Http2HeadersFrame;
@@ -611,16 +612,15 @@ class Http2Test {
     assertInstanceOf(ConnectException.class, NettyHttpClient.classified(written.cause(), true), written.cause()::toString);
   }
 
-  /// A server which went away from a connection as it requires HTTP/1.1 before the first exchange on it was watched
-  /// is marked as requiring it by that exchange, as the connection is watched from when it is set up
-  @Test
-  void serverWhichWentAwayAsItRequiresHttp11BeforeTheFirstExchangeIsMarkedByIt() {
+  /// A client's codec of HTTP/2 on an embedded channel, watched from when it is set up with `markerOf`, connected to
+  /// a server's, which has gone away with `INADEQUATE_SECURITY` before any stream
+  private EmbeddedChannel watchedClientGoneAwayFrom(java.util.function.Function<Channel, Runnable> markerOf) {
     var serverCodec = Http2FrameCodecBuilder.forServer().build();
     var server = new EmbeddedChannel(serverCodec, new ChannelInboundHandlerAdapter());
     var client = new EmbeddedChannel(
         Http2FrameCodecBuilder.forClient().build(),
         new Http2MultiplexHandler(new ChannelInboundHandlerAdapter()),
-        new NettyHttpClient.NotProcessed.ConnectionWatch()
+        new NettyHttpClient.NotProcessed.ConnectionWatch(markerOf)
     );
     closing.add(() -> client.finishAndReleaseAll());
     closing.add(() -> server.finishAndReleaseAll());
@@ -630,10 +630,59 @@ class Http2Test {
     serverCodec.goAway(server.pipeline().context(serverCodec), 0, Http2Error.INADEQUATE_SECURITY.code(), Unpooled.EMPTY_BUFFER, server.newPromise());
     server.flush();
     pump(server, client);
+    return client;
+  }
 
+  /// A server which goes away from a connection as it requires HTTP/1.1 before any exchange on it is marked so in the
+  /// client at once, as the connection is given the client's marker when it is set up, as reactor-netty's pool
+  /// doesn't give a connection the server went away from to an exchange
+  @Test
+  void serverWhichGoesAwayAsItRequiresHttp11BeforeAnyExchangeIsMarkedAtOnce() {
+    var marked = new java.util.concurrent.atomic.AtomicBoolean();
+    watchedClientGoneAwayFrom(_ -> () -> marked.set(true));
+    assertTrue(marked.get());
+  }
+
+  /// So is it by an exchange after, of a client whose marker the connection wasn't given
+  @Test
+  void serverWhichWentAwayAsItRequiresHttp11BeforeTheFirstExchangeIsMarkedByIt() {
+    var client = watchedClientGoneAwayFrom(_ -> null);
     var marked = new java.util.concurrent.atomic.AtomicBoolean();
     new NettyHttpClient.NotProcessed(true, () -> marked.set(true)).watch(stream(client));
     assertTrue(marked.get());
+  }
+
+  /// A server is the same, by its scheme, host and port, however its URI writes it, also with a host `URI` doesn't
+  /// give, and the same as that of a connection to it, by the host and port of TLS
+  @Test
+  void serverIsTheSameHoweverItIsWritten() throws Exception {
+    assertEquals("https://svc_a:8443", NettyHttpClient.server(URI.create("https://svc_a:8443/path")));
+    assertNotEquals(NettyHttpClient.server(URI.create("https://svc_a:8443/")), NettyHttpClient.server(URI.create("https://svc_b:8443/")));
+    assertEquals("https://api.example.com:443", NettyHttpClient.server(URI.create("HTTPS://API.Example.com/")));
+    assertEquals("https://api.example.com:443", NettyHttpClient.server(URI.create("https://user@api.example.com:443/")));
+    assertEquals("http://api.example.com:80", NettyHttpClient.server(URI.create("http://api.example.com")));
+    assertEquals(NettyHttpClient.server(URI.create("https://[::1]:8443/")), NettyHttpClient.server(URI.create("https://[0:0:0:0:0:0:0:1]:8443/")));
+    assertEquals("https://[0:0:0:0:0:0:0:1]:443", NettyHttpClient.server(URI.create("https://[::1]/")));
+
+    var tls = SslContextBuilder.forClient().build().newHandler(io.netty.buffer.ByteBufAllocator.DEFAULT, "API.example.com", 8443);
+    var connection = new EmbeddedChannel(tls);
+    closing.add(() -> connection.finishAndReleaseAll());
+    assertEquals(NettyHttpClient.server(URI.create("https://api.example.com:8443/")), NettyHttpClient.server(connection));
+    assertEquals(null, NettyHttpClient.server(new EmbeddedChannel()));
+  }
+
+  /// A failure of HTTP/2 Netty raises after the request may have been sent, e.g. as it reset the stream as the server
+  /// broke the protocol on it, is a dropped connection, as an I/O failure then is, and a failure before sending is one
+  /// of connecting
+  @Test
+  void failureOfHttp2AfterSendingIsADroppedConnection() {
+    var reset = Http2Exception.streamError(3, Http2Error.PROTOCOL_ERROR, "Malformed headers");
+    assertInstanceOf(ConnectionDroppedException.class, NettyHttpClient.classified(reset, true));
+    assertInstanceOf(ConnectionDroppedException.class, NettyHttpClient.classified(new RuntimeException(reset), true));
+    assertInstanceOf(ConnectException.class, NettyHttpClient.classified(reset, false));
+    // Not one of HTTP/2 or I/O, as it was
+    var other = new IllegalStateException("Other");
+    assertEquals(other, NettyHttpClient.classified(other, true));
   }
 
   /// When reactor-netty sends a request again on another stream, the stream watched last decides

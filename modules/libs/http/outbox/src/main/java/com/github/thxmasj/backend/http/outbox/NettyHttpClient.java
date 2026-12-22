@@ -22,16 +22,20 @@ import io.netty.handler.codec.http2.StreamBufferingEncoder.Http2ChannelClosedExc
 import io.netty.handler.codec.http2.StreamBufferingEncoder.Http2GoAwayException;
 import io.netty.handler.codec.http2.HttpConversionUtil.ExtensionHeaderNames;
 import io.netty.handler.ssl.NotSslRecordException;
+import io.netty.handler.ssl.SslHandler;
 import io.netty.util.AttributeKey;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.net.ConnectException;
+import java.net.InetAddress;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -39,7 +43,9 @@ import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 import reactor.netty.ChannelPipelineConfigurer;
@@ -57,10 +63,11 @@ import reactor.netty.internal.shaded.reactor.pool.PoolAcquireTimeoutException;
 /// agree on.
 ///
 /// A server which tells that it requires HTTP/1.1, by resetting a stream or going away with `HTTP_1_1_REQUIRED` or
-/// `INADEQUATE_SECURITY`, is sent the next requests, also
-/// those an outbox sends again, in HTTP/1.1, for as long as the client lives: with the client given, but with the TLS
-/// of HTTP/1.1 only a client of [NettyHttpClientBuilder] carries. A request of a stream the server reset so isn't sent again by the client:
-/// it may have been processed, so it is told as a [ConnectionDroppedException].
+/// `INADEQUATE_SECURITY`, also before any request on the connection, is sent the next requests, also those an outbox
+/// sends again, in HTTP/1.1, for as long as the client lives: with the client given, but with the TLS of HTTP/1.1 only
+/// a client of [NettyHttpClientBuilder] carries. A server is told by its scheme, host and port, the scheme and host in
+/// lower case. A request of a stream the server reset so isn't sent again by the client: it may have been processed,
+/// so it is told as a [ConnectionDroppedException].
 public class NettyHttpClient implements HttpClient {
 
   private final reactor.netty.http.client.HttpClient nettyHttpClient;
@@ -128,7 +135,7 @@ public class NettyHttpClient implements HttpClient {
   private final BiPredicate<HttpRequest<byte[]>, HttpResponse<byte[]>> sendAgain;
 
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient) {
-    this.nettyHttpClient = watched(nettyHttpClient);
+    this.nettyHttpClient = watched(nettyHttpClient, this);
     this.http11 = http11(nettyHttpClient);
     this.fixedHeaders = (_, _) -> Mono.just(Map.of());
     this.fixedHeaderNames = Set.of();
@@ -158,7 +165,7 @@ public class NettyHttpClient implements HttpClient {
   /// [#NettyHttpClient(reactor.netty.http.client.HttpClient, AccessTokenSupplier)], whatever type it is given as, so
   /// that a token bound by DPoP is sent with a proof.
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, Supplier<String> accessToken) {
-    this.nettyHttpClient = watched(nettyHttpClient);
+    this.nettyHttpClient = watched(nettyHttpClient, this);
     this.http11 = http11(nettyHttpClient);
     if (accessToken instanceof AccessTokenSupplier supplier) {
       this.fixedHeaders = (request, maxWait) ->
@@ -183,10 +190,13 @@ public class NettyHttpClient implements HttpClient {
     this.fixedHeaderNames = Set.of("Authorization");
   }
 
-  /// The client, watching each connection of HTTP/2 from when it is set up, if it falls back to HTTP/1.1 (see
-  /// [NotProcessed#WATCH_CONNECTIONS])
-  private static reactor.netty.http.client.HttpClient watched(reactor.netty.http.client.HttpClient client) {
-    return http11(client) != null ? client.doOnChannelInit(NotProcessed.WATCH_CONNECTIONS) : client;
+  /// The client, watching each connection of HTTP/2 from when it is set up for the server requiring HTTP/1.1, which
+  /// it marks in `owner`, if it falls back to HTTP/1.1 (see [NotProcessed#watchConnections(NettyHttpClient)])
+  private static reactor.netty.http.client.HttpClient watched(
+      reactor.netty.http.client.HttpClient client,
+      NettyHttpClient owner
+  ) {
+    return http11(client) != null ? client.doOnChannelInit(NotProcessed.watchConnections(owner)) : client;
   }
 
   /// The client as it is given, but speaking HTTP/1.1 only, with the TLS of HTTP/1.1 only the client carries, if it is
@@ -198,10 +208,44 @@ public class NettyHttpClient implements HttpClient {
         : null;
   }
 
-  /// The server of the URI, as `scheme://host:port`
-  private static String server(URI uri) {
-    int port = uri.getPort() != -1 ? uri.getPort() : "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
-    return uri.getScheme().toLowerCase() + "://" + uri.getHost() + ":" + port;
+  /// The server of the URI, as `scheme://host:port`, the host taken from the authority as it is written, as
+  /// reactor-netty takes it, also when it isn't one `URI` gives, e.g. with an underscore
+  static String server(URI uri) {
+    String hostAndPort = uri.getRawAuthority();
+    hostAndPort = hostAndPort.substring(hostAndPort.lastIndexOf('@') + 1);
+    int portFrom = hostAndPort.lastIndexOf(':');
+    // A colon inside the brackets of an IPv6 address is not the port's
+    if (portFrom < hostAndPort.lastIndexOf(']'))
+      portFrom = -1;
+    String host = portFrom == -1 ? hostAndPort : hostAndPort.substring(0, portFrom);
+    int port = portFrom == -1 || portFrom == hostAndPort.length() - 1
+        ? "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80
+        : Integer.parseInt(hostAndPort.substring(portFrom + 1));
+    return server(uri.getScheme(), host, port);
+  }
+
+  /// The server, as `scheme://host:port`, of a connection over TLS, from the host and port reactor-netty gives TLS
+  /// for SNI, which are those of the request's URI, or `null` for a connection without TLS
+  static String server(Channel connection) {
+    var tls = connection.pipeline().get(SslHandler.class);
+    if (tls == null || tls.engine().getPeerHost() == null)
+      return null;
+    return server("https", tls.engine().getPeerHost(), tls.engine().getPeerPort());
+  }
+
+  /// The server as `scheme://host:port`, with the scheme and host in lower case, and an IPv6 address written the same
+  /// way however it is given
+  private static String server(String scheme, String host, int port) {
+    if (host.startsWith("[") && host.endsWith("]"))
+      host = host.substring(1, host.length() - 1);
+    if (host.contains(":")) {
+      try {
+        host = "[" + InetAddress.ofLiteral(host).getHostAddress() + "]";
+      } catch (IllegalArgumentException _) {
+        host = "[" + host + "]";
+      }
+    }
+    return scheme.toLowerCase(Locale.ROOT) + "://" + host.toLowerCase(Locale.ROOT) + ":" + port;
   }
 
   private static Map<String, String> bearer(String token) {
@@ -209,7 +253,7 @@ public class NettyHttpClient implements HttpClient {
   }
 
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, String clientId, String clientSecret) {
-    this.nettyHttpClient = watched(nettyHttpClient);
+    this.nettyHttpClient = watched(nettyHttpClient, this);
     this.http11 = http11(nettyHttpClient);
     this.sendAgain = (_, _) -> false;
     this.fixedHeaders = (_, _) -> Mono.just(Map.of("Authorization", "Basic " + Base64.getEncoder().encodeToString((clientId + ":" + clientSecret).getBytes())));
@@ -361,7 +405,8 @@ public class NettyHttpClient implements HttpClient {
     /// Set on a connection of HTTP/2 the server went away from as it requires HTTP/1.1
     private static final AttributeKey<Boolean> HTTP11_REQUIRED =
         AttributeKey.valueOf(NettyHttpClient.class, "http11Required");
-    /// What marks the server of a connection of HTTP/2 as requiring HTTP/1.1, one for each client with an exchange on it
+    /// What marks the server of a connection of HTTP/2 as requiring HTTP/1.1, one for each client the connection was
+    /// set up for or has had an exchange of
     private static final AttributeKey<Set<Runnable>> HTTP11_MARKERS =
         AttributeKey.valueOf(NettyHttpClient.class, "http11Markers");
 
@@ -369,19 +414,42 @@ public class NettyHttpClient implements HttpClient {
     /// away from it, e.g. at once after the preface, before any stream (RFC 9113 section 9.2.1). For a client of
     /// [NettyHttpClientBuilder] speaking HTTP/2. A connection set up otherwise, e.g. of HTTP/2 over `http://`, is
     /// watched from its first exchange.
-    static final ChannelPipelineConfigurer WATCH_CONNECTIONS = (observer, channel, remoteAddress) -> {
-      // Not on a stream, whose pipeline has no bridge
-      if (channel.pipeline().get(NettyPipeline.ReactiveBridge) != null)
-        channel.pipeline().addBefore(NettyPipeline.ReactiveBridge, "http11RequiredWatch", new ConnectionWatch());
-    };
+    ///
+    /// The connection is given the marker of the client and its server at once, so that a server going away before
+    /// any exchange on the connection is marked, also when reactor-netty's pool then doesn't give the connection to an
+    /// exchange. The client is held weakly, as reactor-netty's pool may keep the configuration of the client.
+    static ChannelPipelineConfigurer watchConnections(NettyHttpClient client) {
+      var weakClient = new WeakReference<>(client);
+      Function<Channel, Runnable> markerOf = connection -> {
+        var server = server(connection);
+        var owner = weakClient.get();
+        return server == null || owner == null ? null : new Http11Marker(owner, server);
+      };
+      return (observer, channel, remoteAddress) -> {
+        // Not on a stream, whose pipeline has no bridge
+        if (channel.pipeline().get(NettyPipeline.ReactiveBridge) != null)
+          channel.pipeline().addBefore(NettyPipeline.ReactiveBridge, "http11RequiredWatch", new ConnectionWatch(markerOf));
+      };
+    }
 
     /// Watches the connection once it is active: over TLS, reactor-netty tells it once the protocol is negotiated, and
     /// the handlers of HTTP/2 are set up, before the server's frames are read
     static final class ConnectionWatch extends ChannelInboundHandlerAdapter {
 
+      private final Function<Channel, Runnable> markerOf;
+
+      /// @param markerOf what marks the server of a connection as requiring HTTP/1.1, or `null` if nothing is to
+      ConnectionWatch(Function<Channel, Runnable> markerOf) {
+        this.markerOf = markerOf;
+      }
+
       @Override
       public void channelActive(ChannelHandlerContext ctx) {
-        markers(ctx.channel());
+        var marker = markerOf.apply(ctx.channel());
+        if (marker != null)
+          watchConnection(ctx.channel(), marker);
+        else
+          markers(ctx.channel());
         ctx.fireChannelActive();
         ctx.pipeline().remove(this);
       }
@@ -530,20 +598,34 @@ public class NettyHttpClient implements HttpClient {
   /// failures of Netty before which nothing is sent: a peer which doesn't speak TLS ([NotSslRecordException]), no
   /// connection had from reactor-netty's pool, as none was free in time or too many requests waited for one, and a
   /// stream of HTTP/2 Netty refused to open (`REFUSED_STREAM`), e.g. as the server went away or allowed no more streams,
-  /// or held back and then failed, as the connection closed or the server went away
+  /// or held back and then failed, as the connection closed or the server went away, or any other failure of HTTP/2
+  /// before the request was started. Any other failure of HTTP/2 after, e.g. a stream Netty reset as the server broke
+  /// the protocol on it, is a [ConnectionDroppedException], as an I/O failure then is.
   ///
   /// @param requestStarted whether the request may have started being written
   static Throwable classified(Throwable failure, boolean requestStarted) {
-    return ExchangeFailures.classified(
+    var classified = ExchangeFailures.classified(
         failure,
         t -> t instanceof NotSslRecordException
             || t instanceof PoolAcquireTimeoutException
             || t instanceof PoolAcquirePendingLimitException
             || t instanceof Http2Exception e && e.error() == Http2Error.REFUSED_STREAM
             || t instanceof Http2ChannelClosedException
-            || t instanceof Http2GoAwayException,
+            || t instanceof Http2GoAwayException
+            || t instanceof Http2Exception && !requestStarted,
         requestStarted
     );
+    // Any other failure of HTTP/2, e.g. a stream Netty reset as the server broke the protocol on it, once the request
+    // may have been sent, like any other I/O failure then
+    if (!(classified instanceof ConnectException) && !(classified instanceof ConnectionDroppedException)
+        && causes(failure).anyMatch(t -> t instanceof Http2Exception))
+      return new ConnectionDroppedException(failure);
+    return classified;
+  }
+
+  /// The failure and its causes, as far as a cyclic chain of causes is walked
+  private static Stream<Throwable> causes(Throwable failure) {
+    return Stream.iterate(failure, Objects::nonNull, Throwable::getCause).limit(100);
   }
 
 }
