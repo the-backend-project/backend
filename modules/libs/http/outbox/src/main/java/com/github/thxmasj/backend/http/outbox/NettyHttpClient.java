@@ -4,10 +4,20 @@ import com.github.thxmasj.backend.http.Headers;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.handler.codec.http.HttpMethod;
+import io.netty.handler.codec.http.HttpVersion;
+import io.netty.handler.codec.http2.Http2Error;
+import io.netty.handler.codec.http2.Http2GoAwayFrame;
+import io.netty.handler.codec.http2.Http2ResetFrame;
+import io.netty.handler.codec.http2.Http2StreamChannel;
+import io.netty.handler.codec.http2.HttpConversionUtil.ExtensionHeaderNames;
 import io.netty.handler.ssl.NotSslRecordException;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -16,6 +26,7 @@ import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import reactor.netty.http.client.HttpClientResponse;
 // The exceptions reactor-netty's pool fails an acquire with, as it is: shaded, but exported (in its OSGi manifest, and
 // as an automatic module), and with no public type which tells them apart. A version moving them breaks the build, and
 // one wrapping them instead fails PoolExhaustedTest, which runs a real pool.
@@ -135,8 +146,16 @@ public class NettyHttpClient implements HttpClient {
     long t0 = System.nanoTime();
     // Set just before the request is written, once the connection is made and its TLS handshake is done
     var requestStarted = new AtomicBoolean();
+    // Set if the server, speaking HTTP/2, tells that it hasn't processed the request
+    var notProcessed = new AtomicBoolean();
     return nettyHttpClient
-        .doOnRequest((_, _) -> requestStarted.set(true))
+        .doOnRequest((_, connection) -> {
+          requestStarted.set(true);
+          // A stream of HTTP/2 has a channel of its own, which a connection of HTTP/1.1, used again by later requests,
+          // doesn't
+          if (connection.channel() instanceof Http2StreamChannel stream)
+            stream.pipeline().addFirst(new NotProcessed(notProcessed));
+        })
         .headers(h -> {
           message.headers().forEach(h::add);
           fixed.forEach(h::add);
@@ -153,14 +172,14 @@ public class NettyHttpClient implements HttpClient {
             .map(body -> new HttpResponse<>(
                     httpClientResponse.status().code(),
                     httpClientResponse.status().reasonPhrase(),
-                    Headers.ofResponseEntries(httpClientResponse.responseHeaders().entries()),
+                    headers(httpClientResponse),
                     body
                 )
             )
           .defaultIfEmpty(new HttpResponse<>(
               httpClientResponse.status().code(),
               httpClientResponse.status().reasonPhrase(),
-              Headers.ofResponseEntries(httpClientResponse.responseHeaders().entries())
+              headers(httpClientResponse)
           ))
         )
         .single()
@@ -172,7 +191,46 @@ public class NettyHttpClient implements HttpClient {
             io.netty.handler.timeout.ReadTimeoutException.class,
             t -> new TimeoutException(Duration.ofNanos(System.nanoTime() - t0), t)
         )
-        .onErrorMap(failure -> classified(failure, requestStarted.get()));
+        .onErrorMap(failure -> classified(failure, requestStarted.get() && !notProcessed.get()));
+  }
+
+  /// The version reactor-netty gives a response of HTTP/2
+  private static final HttpVersion HTTP_2 = HttpVersion.valueOf("HTTP/2.0");
+
+  /// The headers Netty adds to a response of HTTP/2 it turns into one of HTTP/1.1, e.g. `x-http2-stream-id`
+  private static final List<String> HTTP2_EXTENSION_HEADERS =
+      Arrays.stream(ExtensionHeaderNames.values()).map(name -> name.text().toString()).toList();
+
+  /// The headers of the response, the same whether it came in HTTP/1.1 or HTTP/2
+  private static Headers headers(HttpClientResponse response) {
+    var entries = response.responseHeaders().entries();
+    if (!response.version().equals(HTTP_2))
+      return Headers.ofResponseEntries(entries);
+    return Headers.ofResponseEntries(entries.stream()
+        .filter(e -> HTTP2_EXTENSION_HEADERS.stream().noneMatch(name -> name.equalsIgnoreCase(e.getKey())))
+        .toList());
+  }
+
+  /// Tells whether the server, speaking HTTP/2, has said that it hasn't processed the request of a stream, so that
+  /// it may be sent again (RFC 9113 section 8.7): by resetting the stream with `REFUSED_STREAM`, or by going away
+  /// before the stream, which Netty tells the streams it hasn't processed only. reactor-netty tells either as the
+  /// stream closed before the response.
+  private static final class NotProcessed extends ChannelInboundHandlerAdapter {
+
+    private final AtomicBoolean notProcessed;
+
+    NotProcessed(AtomicBoolean notProcessed) {
+      this.notProcessed = notProcessed;
+    }
+
+    @Override
+    public void userEventTriggered(ChannelHandlerContext ctx, Object event) throws Exception {
+      if (event instanceof Http2ResetFrame reset && reset.errorCode() == Http2Error.REFUSED_STREAM.code()
+          || event instanceof Http2GoAwayFrame)
+        notProcessed.set(true);
+      super.userEventTriggered(ctx, event);
+    }
+
   }
 
   /// The failure as [ExchangeFailures#classified(Throwable, java.util.function.Predicate, boolean)] tells it, with the

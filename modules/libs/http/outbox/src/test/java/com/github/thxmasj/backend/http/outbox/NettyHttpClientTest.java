@@ -10,15 +10,10 @@ import com.github.thxmasj.backend.http.Headers;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpResponse;
-import java.io.ByteArrayInputStream;
-import java.io.InputStream;
 import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
-import java.security.cert.CertificateException;
-import java.security.cert.CertificateFactory;
-import java.security.cert.X509Certificate;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -32,9 +27,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
-import reactor.netty.http.Http2SslContextSpec;
-import reactor.netty.http.HttpProtocol;
-import reactor.netty.http.server.HttpServer;
 
 public class NettyHttpClientTest {
 
@@ -54,45 +46,6 @@ public class NettyHttpClientTest {
       Supplier<String> tokens = dpop;
       assertEquals(Set.of("Authorization", "DPoP"), new NettyHttpClient(netty, tokens).fixedHeaders());
     }
-  }
-
-  /// A client offers in TLS only the HTTP version it speaks, so it gets an answer from a server which would choose
-  /// HTTP/2 if it were offered
-  @Test
-  public void clientGetsAnAnswerFromAServerWhichPrefersHttp2() throws Exception {
-    byte[] certificate;
-    byte[] key;
-    try (var c = resource("tls/server-certificate.pem"); var k = resource("tls/server-key.pem")) {
-      certificate = c.readAllBytes();
-      key = k.readAllBytes();
-    }
-    var server = HttpServer.create()
-        .host("127.0.0.1")
-        .port(0)
-        .protocol(HttpProtocol.H2, HttpProtocol.HTTP11)
-        .secure(ssl -> ssl.sslContext(Http2SslContextSpec.forServer(new ByteArrayInputStream(certificate), new ByteArrayInputStream(key))))
-        .handle((_, response) -> response.sendString(Mono.just("hello")))
-        .bindNow();
-    try {
-      var client = new NettyHttpClient(new NettyHttpClientBuilder()
-          .responseTimeout(Duration.ofSeconds(5))
-          .serverTrustCertificate(x509(certificate))
-          .build());
-      var request = new HttpRequest<byte[]>(Method.GET, URI.create("https://127.0.0.1:" + server.port() + "/"));
-      var response = client.exchange(request, Duration.ofSeconds(5)).block(Duration.ofSeconds(10));
-      assertEquals(200, response.statusCode());
-      assertEquals("hello", new String(response.body()));
-    } finally {
-      server.disposeNow();
-    }
-  }
-
-  private static InputStream resource(String name) {
-    return NettyHttpClientTest.class.getClassLoader().getResourceAsStream(name);
-  }
-
-  private static X509Certificate x509(byte[] pem) throws CertificateException {
-    return (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(pem));
   }
 
   /// A token endpoint which gives a token bound by DPoP

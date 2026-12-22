@@ -357,9 +357,9 @@ Besides the failures of every outbox, the HTTP transport has its own, in `HttpEv
 
 | Event type          | Sent | What happened                                                                                     |
 |---------------------|------|---------------------------------------------------------------------------------------------------|
-| `ConnectionFailed`  | No   | The connection couldn't be made, as the host is unknown or unreachable, the connection was refused, another I/O failure came before the request was started, e.g. of the TLS handshake (which only the `NettyHttpClient` can tell, so with the `JdkHttpClient` such a failure is taken to have come after it), or no connection was free in the pool of the `NettyHttpClient` |
+| `ConnectionFailed`  | No   | The connection couldn't be made, as the host is unknown or unreachable, the connection was refused, another I/O failure came before the request was started, e.g. of the TLS handshake (which only the `NettyHttpClient` can tell, so with the `JdkHttpClient` such a failure is taken to have come after it), no connection was free in the pool of the `NettyHttpClient`, or the server, speaking HTTP/2, refused the request's stream or went away before it, which tells that it didn't process the request |
 | `NoAccessToken`     | No   | The `NettyHttpClient` has no access token for the request which hasn't expired by shortly before the inflight timeout, as its `AccessTokenSupplier` hasn't fetched one yet or the one it fetched last has expired before it fetched the next one |
-| `ConnectionDropped` | Maybe | The connection broke after it was made, e.g. as the other system closed it before the whole response came |
+| `ConnectionDropped` | Maybe | The connection broke after it was made, e.g. as the other system closed it before the whole response came, or, in HTTP/2, reset the request's stream otherwise or went away after it |
 
 A timeout of the HTTP client is `TimeoutExpired`, and an exception it throws, also rather than giving a `Mono`,
 `SendFailed`. In an `AtMostOnce` request, `ConnectionFailed` and `NoAccessToken` have the
@@ -370,9 +370,15 @@ A timeout of the HTTP client is `TimeoutExpired`, and an exception it throws, al
 An outbox sends its requests with the `HttpClient` it is given as its `forwarder(...)`. The http-outbox module has two:
 
 - `NettyHttpClient` sends them with reactor-netty, with a client `NettyHttpClientBuilder` builds, e.g. with a response
-  timeout, TLS protocols and certificates. The client speaks HTTP/1.1, and offers only that in TLS, so a server that
-  would rather speak HTTP/2 answers in HTTP/1.1 too. It can add an access token to every request, from an `AccessTokenSupplier`
-  (see [Access tokens of a client](#access-tokens-of-a-client)), or HTTP Basic credentials.
+  timeout, TLS protocols and certificates. Over TLS the client speaks HTTP/2 as well as HTTP/1.1, and offers both by
+  ALPN, so it speaks HTTP/2 with a server that does, and HTTP/1.1 with one that doesn't. Over `http://` it speaks
+  HTTP/1.1, without upgrading to HTTP/2 (h2c). The client has a pool of connections of its own, which sends the requests
+  in flight at the same time to a server speaking HTTP/2 on one connection, and opens another only when the server
+  allows no more streams on those it has. Build one client for all the requests to a server, rather than one for each,
+  as the pool lasts as long as the application. `http11Only()` makes a client that speaks and offers HTTP/1.1 only,
+  e.g. for a server whose HTTP/2 misbehaves, with reactor-netty's default pool, which its clients share. It can add an
+  access token to every request, from an `AccessTokenSupplier` (see [Access tokens of a client](#access-tokens-of-a-client)),
+  or HTTP Basic credentials.
 - `JdkHttpClient` sends them with the HTTP client of the JDK, e.g. in a native image.
 
 A request is sent with the method, URI, headers and body of its message, and the headers the client adds, its
