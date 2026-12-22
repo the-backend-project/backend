@@ -3,11 +3,15 @@ package com.github.thxmasj.backend.http.outbox;
 import com.github.thxmasj.backend.http.Headers;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpVersion;
+import io.netty.handler.codec.http2.Http2ConnectionAdapter;
+import io.netty.handler.codec.http2.Http2ConnectionHandler;
 import io.netty.handler.codec.http2.Http2Error;
 import io.netty.handler.codec.http2.Http2Exception;
 import io.netty.handler.codec.http2.Http2GoAwayFrame;
@@ -20,6 +24,7 @@ import io.netty.handler.codec.http2.StreamBufferingEncoder.Http2GoAwayException;
 import io.netty.handler.codec.http2.HttpConversionUtil.ExtensionHeaderNames;
 import io.netty.handler.ssl.NotSslRecordException;
 import io.netty.handler.ssl.SslHandler;
+import io.netty.util.AttributeKey;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.URI;
@@ -37,7 +42,9 @@ import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import reactor.netty.http.HttpProtocol;
 import reactor.netty.http.client.HttpClientResponse;
+import reactor.netty.tcp.SslProvider.ProtocolSslContextSpec;
 // The exceptions reactor-netty's pool fails an acquire with, as it is: shaded, but exported (in its OSGi manifest, and
 // as an automatic module), and with no public type which tells them apart. A version moving them breaks the build, and
 // one wrapping them instead fails PoolExhaustedTest, which runs a real pool.
@@ -49,8 +56,8 @@ import reactor.netty.internal.shaded.reactor.pool.PoolAcquireTimeoutException;
 ///
 /// A server which tells that it requires HTTP/1.1, by resetting a stream or going away with `HTTP_1_1_REQUIRED` or
 /// `INADEQUATE_SECURITY`, or which chose HTTP/2 with a cipher HTTP/2 doesn't allow, is sent the next requests, also
-/// those an outbox sends again, in HTTP/1.1, with the client of HTTP/1.1 only a client of [NettyHttpClientBuilder]
-/// carries, for as long as the client lives. A request of a stream the server reset so isn't sent again by the client:
+/// those an outbox sends again, in HTTP/1.1, for as long as the client lives: with the client given, but with the TLS
+/// of HTTP/1.1 only a client of [NettyHttpClientBuilder] carries. A request of a stream the server reset so isn't sent again by the client:
 /// it may have been processed, so it is told as a [ConnectionDroppedException].
 public class NettyHttpClient implements HttpClient {
 
@@ -127,10 +134,13 @@ public class NettyHttpClient implements HttpClient {
     this.fixedHeaderNames = Set.of("Authorization");
   }
 
-  /// The client of HTTP/1.1 only the client carries, if it is one of [NettyHttpClientBuilder] speaking HTTP/2
+  /// The client as it is given, but speaking HTTP/1.1 only, with the TLS of HTTP/1.1 only the client carries, if it is
+  /// one of [NettyHttpClientBuilder] speaking HTTP/2, so that it keeps what was added to the client after it was built,
+  /// e.g. a proxy, but not other TLS
   private static reactor.netty.http.client.HttpClient http11(reactor.netty.http.client.HttpClient client) {
-    return client.configuration().attributes().get(NettyHttpClientBuilder.HTTP11)
-        instanceof reactor.netty.http.client.HttpClient http11 ? http11 : null;
+    return client.configuration().attributes().get(NettyHttpClientBuilder.HTTP11_TLS) instanceof ProtocolSslContextSpec tls
+        ? client.protocol(HttpProtocol.HTTP11).secure(ssl -> ssl.sslContext(tls))
+        : null;
   }
 
   /// The server of the URI, as `scheme://host:port`
@@ -228,6 +238,7 @@ public class NettyHttpClient implements HttpClient {
           ))
         )
         .single()
+        .doFinally(_ -> notProcessed.checkConnection())
         .onErrorMap(
             io.netty.handler.timeout.TimeoutException.class,
             t -> new TimeoutException(Duration.ofNanos(System.nanoTime() - t0), t)
@@ -285,13 +296,46 @@ public class NettyHttpClient implements HttpClient {
       this.requiresHttp11 = requiresHttp11;
     }
 
-    /// Watches the stream, before its request is written, instead of any stream watched before
+    /// Watches the stream, before its request is written, instead of any stream watched before, and its connection
     void watch(Http2StreamChannel stream) {
       var watch = new Watch(stream);
       this.watch = watch;
       stream.pipeline().addFirst(watch);
+      watchConnection(stream.parent());
       if (prohibitedCipher(stream))
         requiresHttp11.run();
+      checkConnection();
+    }
+
+    /// Tells whether the server went away from the connection of the stream watched as it requires HTTP/1.1, whatever
+    /// the last stream it processed, also the stream watched, whose stream isn't told of it then
+    void checkConnection() {
+      var watch = this.watch;
+      if (watch != null && watch.stream.parent() != null && watch.stream.parent().hasAttr(HTTP11_REQUIRED))
+        requiresHttp11.run();
+    }
+
+    /// Set on a connection of HTTP/2 the server went away from as it requires HTTP/1.1
+    private static final AttributeKey<Boolean> HTTP11_REQUIRED =
+        AttributeKey.valueOf(NettyHttpClient.class, "http11Required");
+    /// Set on a connection of HTTP/2 which is watched
+    private static final AttributeKey<Boolean> WATCHED = AttributeKey.valueOf(NettyHttpClient.class, "watched");
+
+    /// Watches the connection, once, for the server going away from it as it requires HTTP/1.1, which Netty tells only
+    /// the streams after the last one the server processed
+    private static void watchConnection(Channel connection) {
+      if (connection == null || connection.attr(WATCHED).setIfAbsent(true) != null)
+        return;
+      var codec = connection.pipeline().get(Http2ConnectionHandler.class);
+      if (codec == null)
+        return;
+      codec.connection().addListener(new Http2ConnectionAdapter() {
+        @Override
+        public void onGoAwayReceived(int lastStreamId, long errorCode, ByteBuf debugData) {
+          if (requiresHttp11(errorCode))
+            connection.attr(HTTP11_REQUIRED).set(true);
+        }
+      });
     }
 
     /// Watches no stream, as the request is sent again over HTTP/1.1, whose failures are told as they are

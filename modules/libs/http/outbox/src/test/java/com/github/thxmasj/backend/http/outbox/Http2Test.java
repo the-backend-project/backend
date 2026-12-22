@@ -279,7 +279,8 @@ class Http2Test {
   }
 
   /// A server which requires HTTP/1.1 for a request, and resets its stream with `HTTP_1_1_REQUIRED`, may have
-  /// processed it, so it is told as a dropped connection, and the next requests to the server are sent in HTTP/1.1
+  /// processed it, so it is told as a dropped connection, and the next requests to the server are sent in HTTP/1.1,
+  /// with what was added to the client after it was built
   @Test
   void serverWhichRequiresHttp11IsSentTheNextRequestsInIt() {
     var server = HttpServer.create()
@@ -292,20 +293,60 @@ class Http2Test {
             request.withConnection(c -> c.channel().writeAndFlush(new DefaultHttp2ResetFrame(Http2Error.HTTP_1_1_REQUIRED)));
             return Mono.never();
           }
-          return response.sendString(Mono.just(request.version().text()));
+          return response.sendString(Mono.just(request.version().text() + " " + request.requestHeaders().get("x-added")));
         })
         .bindNow();
     closing.add(server::disposeNow);
-    var client = new NettyHttpClient(builder().build());
+    var client = new NettyHttpClient(builder().build().headers(h -> h.set("x-added", "yes")));
     String url = "https://127.0.0.1:" + server.port();
-    assertEquals("HTTP/2.0", new String(get(client, url + "/").body()));
+    assertEquals("HTTP/2.0 yes", new String(get(client, url + "/").body()));
 
     var e = assertThrows(RuntimeException.class, () -> get(client, url + "/certificate"));
     var dropped = assertInstanceOf(ConnectionDroppedException.class, e);
     assertTrue(dropped.getMessage().contains("HTTP_1_1_REQUIRED"), dropped::getMessage);
 
-    assertEquals("HTTP/1.1", new String(get(client, url + "/certificate").body()));
-    assertEquals("HTTP/1.1", new String(get(client, url + "/").body()));
+    assertEquals("HTTP/1.1 yes", new String(get(client, url + "/certificate").body()));
+    assertEquals("HTTP/1.1 yes", new String(get(client, url + "/").body()));
+  }
+
+  /// A server which goes away as it requires HTTP/1.1, with the request's stream as the last one it processes, which
+  /// Netty doesn't tell the stream of, is sent the next requests in HTTP/1.1
+  @Test
+  void serverWhichGoesAwayAsItRequiresHttp11IsSentTheNextRequestsInIt() {
+    var server = HttpServer.create()
+        .host("127.0.0.1")
+        .port(0)
+        .protocol(HttpProtocol.H2, HttpProtocol.HTTP11)
+        .secure(ssl -> ssl.sslContext(Http2SslContextSpec.forServer(new ByteArrayInputStream(certificate), new ByteArrayInputStream(key))))
+        .handle((request, response) -> {
+          if (request.version().text().equals("HTTP/2.0"))
+            request.withConnection(c -> {
+              var stream = (Http2StreamChannel) c.channel();
+              var connection = stream.parent();
+              var codec = connection.pipeline().get(io.netty.handler.codec.http2.Http2ConnectionHandler.class);
+              codec.goAway(
+                  connection.pipeline().context(codec),
+                  stream.stream().id(),
+                  Http2Error.HTTP_1_1_REQUIRED.code(),
+                  Unpooled.EMPTY_BUFFER,
+                  connection.newPromise()
+              );
+              connection.flush();
+            });
+          return response.sendString(Mono.just(request.version().text()));
+        })
+        .bindNow();
+    closing.add(server::disposeNow);
+    var client = new NettyHttpClient(builder().build());
+    String url = "https://127.0.0.1:" + server.port() + "/";
+    // The stream may have been processed, as the server tells, whether or not its response comes before the server
+    // closes it
+    try {
+      assertEquals("HTTP/2.0", new String(get(client, url).body()));
+    } catch (ConnectionDroppedException _) {
+      // Closed before the response
+    }
+    assertEquals("HTTP/1.1", new String(get(client, url).body()));
   }
 
   /// A server which chose HTTP/2 with a cipher HTTP/2 doesn't allow, which a server of HTTP/2 may refuse it with, is

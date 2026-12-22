@@ -33,12 +33,13 @@ import reactor.netty.tcp.SslProvider.ProtocolSslContextSpec;
 /// rather than wait for a stream on one in use. The pool lives as long as the application, as a client is meant to: build
 /// one client for all the requests rather than one for each.
 ///
-/// A client speaking HTTP/2 carries one of HTTP/1.1 only, with the same settings, which a [NettyHttpClient] sends the
-/// requests to a server with once the server has told that it requires HTTP/1.1 (see [NettyHttpClient]).
+/// A client speaking HTTP/2 carries the TLS of HTTP/1.1 only, with the same settings, which a [NettyHttpClient] sends
+/// the requests to a server with, with the rest of the client as it was given, once the server has told that it requires
+/// HTTP/1.1 (see [NettyHttpClient]).
 public class NettyHttpClientBuilder {
 
-  /// The client of HTTP/1.1 only a client speaking HTTP/2 carries, as an attribute of reactor-netty's client
-  static final AttributeKey<HttpClient> HTTP11 = AttributeKey.valueOf(NettyHttpClientBuilder.class, "http11");
+  /// The TLS of HTTP/1.1 only a client speaking HTTP/2 carries, as an attribute of reactor-netty's client
+  static final AttributeKey<ProtocolSslContextSpec> HTTP11_TLS = AttributeKey.valueOf(NettyHttpClientBuilder.class, "http11Tls");
 
   private Duration responseTimeout;
   private boolean trustServerCertificate;
@@ -128,20 +129,21 @@ public class NettyHttpClientBuilder {
   }
 
   public HttpClient build() {
-    if (!http2())
-      return build(false);
-    return build(true).attr(HTTP11, build(false));
-  }
-
-  private HttpClient build(boolean http2) {
+    boolean http2 = http2();
     var httpClient = (http2 ? HttpClient.create(http2Pool()) : HttpClient.create())
         .responseTimeout(responseTimeout)
         .resolver(DefaultAddressResolverGroup.INSTANCE);
-    // What the client's TLS offers by ALPN is what it speaks: offered h2 by a client which speaks HTTP/1.1 only, a
-    // server may choose it and answer in HTTP/2 frames, which the client would read as HTTP/1.1
-    ProtocolSslContextSpec sslContextSpec = http2 ? Http2SslContextSpec.forClient() : Http11SslContextSpec.forClient();
+    var sslContextSpec = sslContextSpec(http2);
     if (http2)
-      httpClient = httpClient.protocol(HttpProtocol.HTTP11, HttpProtocol.H2);
+      httpClient = httpClient.protocol(HttpProtocol.HTTP11, HttpProtocol.H2).attr(HTTP11_TLS, sslContextSpec(false));
+    return httpClient.secure(ssl -> ssl.sslContext(sslContextSpec));
+  }
+
+  /// The TLS of a client speaking HTTP/2, or HTTP/1.1 only. What it offers by ALPN is what the client speaks: offered
+  /// h2 by a client which speaks HTTP/1.1 only, a server may choose it and answer in HTTP/2 frames, which the client
+  /// would read as HTTP/1.1.
+  private ProtocolSslContextSpec sslContextSpec(boolean http2) {
+    ProtocolSslContextSpec sslContextSpec = http2 ? Http2SslContextSpec.forClient() : Http11SslContextSpec.forClient();
     if (tlsProtocols != null)
       sslContextSpec.configure(ssl -> ssl.protocols(tlsProtocols));
     if (tlsCiphers != null)
@@ -159,8 +161,7 @@ public class NettyHttpClientBuilder {
           new ByteArrayInputStream(clientKey.getBytes(StandardCharsets.UTF_8))
       ));
     }
-    httpClient = httpClient.secure(ssl -> ssl.sslContext(sslContextSpec));
-    return httpClient;
+    return sslContextSpec;
   }
 
   /// A pool which reuses the connections it has as long as they carry fewer streams than their servers allow, and has
