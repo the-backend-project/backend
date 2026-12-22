@@ -42,6 +42,8 @@ import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import reactor.netty.ChannelPipelineConfigurer;
+import reactor.netty.NettyPipeline;
 import reactor.netty.http.HttpProtocol;
 import reactor.netty.http.client.HttpClientResponse;
 import reactor.netty.tcp.SslProvider.ProtocolSslContextSpec;
@@ -126,7 +128,7 @@ public class NettyHttpClient implements HttpClient {
   private final BiPredicate<HttpRequest<byte[]>, HttpResponse<byte[]>> sendAgain;
 
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient) {
-    this.nettyHttpClient = nettyHttpClient;
+    this.nettyHttpClient = watched(nettyHttpClient);
     this.http11 = http11(nettyHttpClient);
     this.fixedHeaders = (_, _) -> Mono.just(Map.of());
     this.fixedHeaderNames = Set.of();
@@ -156,7 +158,7 @@ public class NettyHttpClient implements HttpClient {
   /// [#NettyHttpClient(reactor.netty.http.client.HttpClient, AccessTokenSupplier)], whatever type it is given as, so
   /// that a token bound by DPoP is sent with a proof.
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, Supplier<String> accessToken) {
-    this.nettyHttpClient = nettyHttpClient;
+    this.nettyHttpClient = watched(nettyHttpClient);
     this.http11 = http11(nettyHttpClient);
     if (accessToken instanceof AccessTokenSupplier supplier) {
       this.fixedHeaders = (request, maxWait) ->
@@ -181,6 +183,12 @@ public class NettyHttpClient implements HttpClient {
     this.fixedHeaderNames = Set.of("Authorization");
   }
 
+  /// The client, watching each connection of HTTP/2 from when it is set up, if it falls back to HTTP/1.1 (see
+  /// [NotProcessed#WATCH_CONNECTIONS])
+  private static reactor.netty.http.client.HttpClient watched(reactor.netty.http.client.HttpClient client) {
+    return http11(client) != null ? client.doOnChannelInit(NotProcessed.WATCH_CONNECTIONS) : client;
+  }
+
   /// The client as it is given, but speaking HTTP/1.1 only, with the TLS of HTTP/1.1 only the client carries, if it is
   /// one of [NettyHttpClientBuilder] speaking HTTP/2, so that it keeps what was added to the client after it was built,
   /// e.g. a proxy, but not other TLS
@@ -201,7 +209,7 @@ public class NettyHttpClient implements HttpClient {
   }
 
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, String clientId, String clientSecret) {
-    this.nettyHttpClient = nettyHttpClient;
+    this.nettyHttpClient = watched(nettyHttpClient);
     this.http11 = http11(nettyHttpClient);
     this.sendAgain = (_, _) -> false;
     this.fixedHeaders = (_, _) -> Mono.just(Map.of("Authorization", "Basic " + Base64.getEncoder().encodeToString((clientId + ":" + clientSecret).getBytes())));
@@ -357,32 +365,65 @@ public class NettyHttpClient implements HttpClient {
     private static final AttributeKey<Set<Runnable>> HTTP11_MARKERS =
         AttributeKey.valueOf(NettyHttpClient.class, "http11Markers");
 
-    /// Watches the connection for the server going away from it as it requires HTTP/1.1, which Netty tells only the
-    /// streams after the last one the server processed: the server is marked at once, whatever the last stream it
-    /// processed, also when it goes away after the last exchange on the connection, which the pool doesn't give again.
-    /// Netty tells it on the connection's event loop, as it reads it, before what comes after it, e.g. the response
-    /// of a stream it processed, so the server is marked before the exchange ends.
-    private static void watchConnection(Channel connection, Runnable requiresHttp11) {
+    /// Watches each connection of HTTP/2 of a reactor-netty client, from when it is set up, before the server can go
+    /// away from it, e.g. at once after the preface, before any stream (RFC 9113 section 9.2.1). For a client of
+    /// [NettyHttpClientBuilder] speaking HTTP/2. A connection set up otherwise, e.g. of HTTP/2 over `http://`, is
+    /// watched from its first exchange.
+    static final ChannelPipelineConfigurer WATCH_CONNECTIONS = (observer, channel, remoteAddress) -> {
+      // Not on a stream, whose pipeline has no bridge
+      if (channel.pipeline().get(NettyPipeline.ReactiveBridge) != null)
+        channel.pipeline().addBefore(NettyPipeline.ReactiveBridge, "http11RequiredWatch", new ConnectionWatch());
+    };
+
+    /// Watches the connection once it is active: over TLS, reactor-netty tells it once the protocol is negotiated, and
+    /// the handlers of HTTP/2 are set up, before the server's frames are read
+    static final class ConnectionWatch extends ChannelInboundHandlerAdapter {
+
+      @Override
+      public void channelActive(ChannelHandlerContext ctx) {
+        markers(ctx.channel());
+        ctx.fireChannelActive();
+        ctx.pipeline().remove(this);
+      }
+
+    }
+
+    /// What marks the server of the connection as requiring HTTP/1.1, or `null` if it isn't one of HTTP/2. Made the
+    /// first time, it watches the connection for the server going away from it as it requires HTTP/1.1, which Netty
+    /// tells only the streams after the last one the server processed: the server is marked at once, whatever the last
+    /// stream it processed, also when it goes away after the last exchange on the connection, which the pool doesn't
+    /// give again. Netty tells it on the connection's event loop, as it reads it, before what comes after it, e.g. the
+    /// response of a stream it processed, so the server is marked before the exchange ends.
+    private static Set<Runnable> markers(Channel connection) {
       var markers = connection.attr(HTTP11_MARKERS);
       Set<Runnable> watching = markers.get();
-      if (watching == null) {
-        var created = new CopyOnWriteArraySet<Runnable>();
-        watching = markers.setIfAbsent(created);
-        if (watching == null) {
-          watching = created;
-          var codec = connection.pipeline().get(Http2ConnectionHandler.class);
-          if (codec != null)
-            codec.connection().addListener(new Http2ConnectionAdapter() {
-              @Override
-              public void onGoAwayReceived(int lastStreamId, long errorCode, ByteBuf debugData) {
-                if (requiresHttp11(errorCode)) {
-                  connection.attr(HTTP11_REQUIRED).set(true);
-                  created.forEach(Runnable::run);
-                }
-              }
-            });
+      if (watching != null)
+        return watching;
+      var codec = connection.pipeline().get(Http2ConnectionHandler.class);
+      if (codec == null)
+        return null;
+      var created = new CopyOnWriteArraySet<Runnable>();
+      watching = markers.setIfAbsent(created);
+      if (watching != null)
+        return watching;
+      codec.connection().addListener(new Http2ConnectionAdapter() {
+        @Override
+        public void onGoAwayReceived(int lastStreamId, long errorCode, ByteBuf debugData) {
+          if (requiresHttp11(errorCode)) {
+            connection.attr(HTTP11_REQUIRED).set(true);
+            created.forEach(Runnable::run);
+          }
         }
-      }
+      });
+      return created;
+    }
+
+    /// Marks the server as requiring HTTP/1.1 with `requiresHttp11` when it goes away from the connection as it does,
+    /// or at once if it went away before
+    private static void watchConnection(Channel connection, Runnable requiresHttp11) {
+      var watching = markers(connection);
+      if (watching == null)
+        return;
       watching.removeIf(marker -> marker instanceof Http11Marker http11Marker && http11Marker.cleared());
       watching.add(requiresHttp11);
       // The server may have gone away before

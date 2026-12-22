@@ -1,7 +1,6 @@
 package com.github.thxmasj.backend.http.outbox;
 
 import io.netty.handler.codec.http2.Http2SecurityUtil;
-import io.netty.handler.ssl.CipherSuiteConverter;
 import io.netty.handler.ssl.SupportedCipherSuiteFilter;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
 import io.netty.resolver.DefaultAddressResolverGroup;
@@ -11,7 +10,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 import reactor.netty.http.Http11SslContextSpec;
@@ -90,9 +88,9 @@ public class NettyHttpClientBuilder {
     return this;
   }
 
-  /// The TLS ciphers the client may use, by their standard names or OpenSSL's. Any HTTP/2 doesn't allow, those RFC 9113
-  /// lists in appendix A, ciphers without an ephemeral key exchange or AEAD (section 9.2.2), take a client which speaks
-  /// HTTP/1.1 only ([#http11Only()]). Not given any, a client speaking HTTP/2 offers those Netty offers for HTTP/2.
+  /// The TLS ciphers the client may use. Any HTTP/2 doesn't allow, those RFC 9113 lists in appendix A, ciphers without
+  /// an ephemeral key exchange or AEAD (section 9.2.2), take a client which speaks HTTP/1.1 only ([#http11Only()]), as
+  /// do ciphers given by other names than their standard ones, or Java's, e.g. by OpenSSL's, which can't be checked. Not given any, a client speaking HTTP/2 offers those Netty offers for HTTP/2.
   public NettyHttpClientBuilder tlsCiphers(List<String> tlsCiphers) {
     this.tlsCiphers = tlsCiphers;
     return this;
@@ -108,9 +106,10 @@ public class NettyHttpClientBuilder {
   /// The TLS protocols HTTP/2 allows (RFC 9113 section 9.2)
   private static final Set<String> HTTP2_TLS_PROTOCOLS = Set.of("TLSv1.2", "TLSv1.3");
 
-  /// Whether HTTP/2 allows the cipher, by its standard name, e.g. `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, the name
-  /// Java gives it, starting with `SSL_`, or OpenSSL's, e.g. `ECDHE-RSA-AES128-GCM-SHA256`: whether it isn't on the
-  /// list of those RFC 9113 prohibits (appendix A)
+  /// Whether HTTP/2 allows the cipher, given by its standard name, e.g. `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, or the
+  /// name Java gives it, starting with `SSL_` instead: whether it isn't on the list of those RFC 9113 prohibits
+  /// (appendix A). A cipher given by another name, e.g. OpenSSL's, isn't allowed, as it can't be told whether it is on
+  /// the list: Netty's conversion of OpenSSL's names gives names of its own to some, e.g. those of CCM.
   static boolean allowedByHttp2(String cipher) {
     String standard;
     if (cipher.startsWith("TLS_"))
@@ -118,7 +117,7 @@ public class NettyHttpClientBuilder {
     else if (cipher.startsWith("SSL_"))
       standard = "TLS_" + cipher.substring("SSL_".length());
     else
-      standard = Objects.requireNonNullElse(CipherSuiteConverter.toJava(cipher, "TLS"), cipher);
+      return false;
     return !ProhibitedCiphers.NAMES.contains(standard);
   }
 
@@ -136,8 +135,9 @@ public class NettyHttpClientBuilder {
     boolean http2 = !http11Only;
     var notAllowed = http2 ? notAllowedByHttp2() : List.<String>of();
     if (!notAllowed.isEmpty())
-      throw new IllegalArgumentException("TLS protocols or ciphers HTTP/2 doesn't allow, " + notAllowed
-          + ", which only a client speaking HTTP/1.1 only offers: build it with http11Only(), or leave them out");
+      throw new IllegalArgumentException("TLS protocols or ciphers HTTP/2 doesn't allow, or ciphers not given by their "
+          + "standard names, " + notAllowed + ", which only a client speaking HTTP/1.1 only offers: build it with "
+          + "http11Only(), or leave them out or name them by their standard names");
     var httpClient = (http2 ? HTTP2_CLIENT : HttpClient.create())
         .responseTimeout(responseTimeout)
         .resolver(DefaultAddressResolverGroup.INSTANCE);

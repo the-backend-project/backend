@@ -14,6 +14,7 @@ import com.github.thxmasj.backend.http.outbox.HttpClient.ConnectionDroppedExcept
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
@@ -23,6 +24,13 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
+import io.netty.handler.codec.http.DefaultFullHttpResponse;
+import io.netty.handler.codec.http.HttpObjectAggregator;
+import io.netty.handler.codec.http.HttpResponseStatus;
+import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.handler.codec.http.HttpUtil;
+import io.netty.handler.codec.http.HttpVersion;
+import io.netty.handler.codec.http2.DefaultHttp2GoAwayFrame;
 import io.netty.handler.codec.http2.DefaultHttp2Headers;
 import io.netty.handler.codec.http2.DefaultHttp2HeadersFrame;
 import io.netty.handler.codec.http2.DefaultHttp2ResetFrame;
@@ -40,6 +48,7 @@ import io.netty.handler.ssl.ApplicationProtocolConfig.Protocol;
 import io.netty.handler.ssl.ApplicationProtocolConfig.SelectedListenerFailureBehavior;
 import io.netty.handler.ssl.ApplicationProtocolConfig.SelectorFailureBehavior;
 import io.netty.handler.ssl.ApplicationProtocolNames;
+import io.netty.handler.ssl.ApplicationProtocolNegotiationHandler;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.SupportedCipherSuiteFilter;
@@ -49,6 +58,7 @@ import java.io.InputStream;
 import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
@@ -279,9 +289,7 @@ class Http2Test {
         "TLS_AES_128_CCM_SHA256",
         "TLS_ECCPWD_WITH_AES_128_GCM_SHA256",
         "TLS_EMPTY_RENEGOTIATION_INFO_SCSV",
-        "TLS_FALLBACK_SCSV",
-        "ECDHE-RSA-AES128-GCM-SHA256",
-        "ECDHE-ECDSA-CHACHA20-POLY1305"
+        "TLS_FALLBACK_SCSV"
     ))
       assertTrue(NettyHttpClientBuilder.allowedByHttp2(allowed), allowed);
     for (var prohibited : List.of(
@@ -293,8 +301,14 @@ class Http2Test {
         "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
         "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA",
         "SSL_RSA_WITH_3DES_EDE_CBC_SHA",
-        "ECDHE-RSA-AES128-SHA",
-        "AES128-GCM-SHA256"
+        "TLS_DH_anon_WITH_AES_128_GCM_SHA256",
+        "TLS_ECDH_anon_WITH_AES_128_CBC_SHA",
+        "SSL_DH_anon_WITH_3DES_EDE_CBC_SHA",
+        // Not by their standard names, so not checked, whether allowed or not
+        "ECDHE-RSA-AES128-GCM-SHA256",
+        "DHE-RSA-AES128-CCM",
+        "AES128-CCM8",
+        "ADH-AES128-SHA"
     ))
       assertFalse(NettyHttpClientBuilder.allowedByHttp2(prohibited), prohibited);
     // Allowed, though Netty doesn't offer it for HTTP/2
@@ -453,6 +467,95 @@ class Http2Test {
     assertEquals("HTTP/1.1", new String(get(client, url).body()));
   }
 
+  /// A server which goes away as it requires HTTP/1.1 at once after the preface, which RFC 9113 section 9.2.1 allows
+  /// for `INADEQUATE_SECURITY`, is sent the next requests in HTTP/1.1. reactor-netty opens the stream of the first
+  /// request as the server's settings come, before the GOAWAY behind them is read: see
+  /// [#serverWhichWentAwayAsItRequiresHttp11BeforeTheFirstExchangeIsMarkedByIt()] for a GOAWAY before the stream.
+  @Test
+  void serverWhichGoesAwayAsItRequiresHttp11BeforeAnyStreamIsSentTheNextRequestsInIt() {
+    var server = new GoingAwayAtOnceServer();
+    var client = new NettyHttpClient(builder().build());
+    try {
+      assertEquals("HTTP/1.1", new String(get(client, server.url()).body()));
+    } catch (RuntimeException e) {
+      // The first request went over HTTP/2, before the server went away
+      assertTrue(e.getCause() instanceof ConnectException || e instanceof ConnectionDroppedException, e::toString);
+    }
+    assertEquals("HTTP/1.1", new String(get(client, server.url()).body()));
+    assertEquals("HTTP/1.1", new String(get(client, server.url()).body()));
+    assertTrue(server.http2Connections.get() >= 1, "The server was spoken HTTP/2 to");
+  }
+
+  /// A server of HTTP/2 and HTTP/1.1, over TLS, which in HTTP/2 goes away with `INADEQUATE_SECURITY` at once after
+  /// its settings, and closes the connection, and in HTTP/1.1 answers with the version
+  private final class GoingAwayAtOnceServer {
+
+    final AtomicInteger http2Connections = new AtomicInteger();
+    private final Channel channel;
+
+    GoingAwayAtOnceServer() {
+      SslContext ssl;
+      try {
+        ssl = SslContextBuilder.forServer(new ByteArrayInputStream(certificate), new ByteArrayInputStream(key))
+            .ciphers(Http2SecurityUtil.CIPHERS, SupportedCipherSuiteFilter.INSTANCE)
+            .applicationProtocolConfig(new ApplicationProtocolConfig(
+                Protocol.ALPN,
+                SelectorFailureBehavior.NO_ADVERTISE,
+                SelectedListenerFailureBehavior.ACCEPT,
+                ApplicationProtocolNames.HTTP_2,
+                ApplicationProtocolNames.HTTP_1_1
+            ))
+            .build();
+      } catch (Exception e) {
+        throw new IllegalStateException(e);
+      }
+      EventLoopGroup group = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
+      closing.add(() -> group.shutdownGracefully(0, 1, java.util.concurrent.TimeUnit.SECONDS).sync());
+      channel = new ServerBootstrap()
+          .group(group)
+          .channel(NioServerSocketChannel.class)
+          .childHandler(new ChannelInitializer<SocketChannel>() {
+            @Override
+            protected void initChannel(SocketChannel socket) {
+              socket.pipeline().addLast(ssl.newHandler(socket.alloc()), new ApplicationProtocolNegotiationHandler(ApplicationProtocolNames.HTTP_1_1) {
+                @Override
+                protected void configurePipeline(ChannelHandlerContext ctx, String protocol) {
+                  if (ApplicationProtocolNames.HTTP_2.equals(protocol)) {
+                    http2Connections.incrementAndGet();
+                    ctx.pipeline().addLast(Http2FrameCodecBuilder.forServer().build());
+                    ctx.channel().writeAndFlush(new DefaultHttp2GoAwayFrame(Http2Error.INADEQUATE_SECURITY))
+                        .addListener(ChannelFutureListener.CLOSE);
+                  } else {
+                    ctx.pipeline().addLast(new HttpServerCodec(), new HttpObjectAggregator(1024), new ChannelInboundHandlerAdapter() {
+                      @Override
+                      public void channelRead(ChannelHandlerContext ctx, Object msg) {
+                        ReferenceCountUtil.release(msg);
+                        var response = new DefaultFullHttpResponse(
+                            HttpVersion.HTTP_1_1,
+                            HttpResponseStatus.OK,
+                            Unpooled.copiedBuffer("HTTP/1.1", StandardCharsets.US_ASCII)
+                        );
+                        HttpUtil.setContentLength(response, response.content().readableBytes());
+                        ctx.writeAndFlush(response);
+                      }
+                    });
+                  }
+                }
+              });
+            }
+          })
+          .bind("127.0.0.1", 0)
+          .syncUninterruptibly()
+          .channel();
+      closing.add(() -> channel.close().sync());
+    }
+
+    String url() {
+      return "https://127.0.0.1:" + ((InetSocketAddress) channel.localAddress()).getPort() + "/";
+    }
+
+  }
+
   /// A client's codec of HTTP/2 on an embedded channel, connected to a server's, which has gone away before any
   /// stream if `goneAway`
   private EmbeddedChannel embeddedClient(boolean goneAway) {
@@ -506,6 +609,31 @@ class Http2Test {
     assertTrue(notProcessed.reason(new java.io.IOException("Closed")).isPresent());
     // Also from the failure alone
     assertInstanceOf(ConnectException.class, NettyHttpClient.classified(written.cause(), true), written.cause()::toString);
+  }
+
+  /// A server which went away from a connection as it requires HTTP/1.1 before the first exchange on it was watched
+  /// is marked as requiring it by that exchange, as the connection is watched from when it is set up
+  @Test
+  void serverWhichWentAwayAsItRequiresHttp11BeforeTheFirstExchangeIsMarkedByIt() {
+    var serverCodec = Http2FrameCodecBuilder.forServer().build();
+    var server = new EmbeddedChannel(serverCodec, new ChannelInboundHandlerAdapter());
+    var client = new EmbeddedChannel(
+        Http2FrameCodecBuilder.forClient().build(),
+        new Http2MultiplexHandler(new ChannelInboundHandlerAdapter()),
+        new NettyHttpClient.NotProcessed.ConnectionWatch()
+    );
+    closing.add(() -> client.finishAndReleaseAll());
+    closing.add(() -> server.finishAndReleaseAll());
+    pump(client, server);
+    pump(server, client);
+    pump(client, server);
+    serverCodec.goAway(server.pipeline().context(serverCodec), 0, Http2Error.INADEQUATE_SECURITY.code(), Unpooled.EMPTY_BUFFER, server.newPromise());
+    server.flush();
+    pump(server, client);
+
+    var marked = new java.util.concurrent.atomic.AtomicBoolean();
+    new NettyHttpClient.NotProcessed(true, () -> marked.set(true)).watch(stream(client));
+    assertTrue(marked.get());
   }
 
   /// When reactor-netty sends a request again on another stream, the stream watched last decides
