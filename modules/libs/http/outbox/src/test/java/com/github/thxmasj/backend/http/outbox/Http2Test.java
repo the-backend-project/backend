@@ -327,21 +327,23 @@ class Http2Test {
     assertEquals("HTTP/1.1 yes", new String(get(client, url + "/").body()));
   }
 
-  /// A server which goes away as it requires HTTP/1.1, with the request's stream as the last one it processes, which
-  /// Netty doesn't tell the stream of, is sent the next requests in HTTP/1.1
-  @Test
-  void serverWhichGoesAwayAsItRequiresHttp11IsSentTheNextRequestsInIt() {
+  /// A server of HTTP/2 and HTTP/1.1 which, in HTTP/2, goes away as it requires HTTP/1.1, with the request's stream
+  /// as the last one it processes, which Netty doesn't tell the stream of: before it answers, or after
+  private DisposableServer goingAwayServer(boolean afterAnswering) {
     var server = HttpServer.create()
         .host("127.0.0.1")
         .port(0)
         .protocol(HttpProtocol.H2, HttpProtocol.HTTP11)
         .secure(ssl -> ssl.sslContext(Http2SslContextSpec.forServer(new ByteArrayInputStream(certificate), new ByteArrayInputStream(key))))
         .handle((request, response) -> {
-          if (request.version().text().equals("HTTP/2.0"))
-            request.withConnection(c -> {
-              var stream = (Http2StreamChannel) c.channel();
-              var connection = stream.parent();
-              var codec = connection.pipeline().get(io.netty.handler.codec.http2.Http2ConnectionHandler.class);
+          if (!request.version().text().equals("HTTP/2.0"))
+            return response.sendString(Mono.just(request.version().text()));
+          var goAway = new Runnable[1];
+          request.withConnection(c -> goAway[0] = () -> {
+            var stream = (Http2StreamChannel) c.channel();
+            var connection = stream.parent();
+            var codec = connection.pipeline().get(io.netty.handler.codec.http2.Http2ConnectionHandler.class);
+            Runnable send = () -> {
               codec.goAway(
                   connection.pipeline().context(codec),
                   stream.stream().id(),
@@ -350,13 +352,29 @@ class Http2Test {
                   connection.newPromise()
               );
               connection.flush();
-            });
-          return response.sendString(Mono.just(request.version().text()));
+            };
+            // At once on the event loop, so that it goes before the answer
+            if (connection.eventLoop().inEventLoop())
+              send.run();
+            else
+              connection.eventLoop().execute(send);
+          });
+          if (!afterAnswering)
+            goAway[0].run();
+          var answer = response.sendString(Mono.just(request.version().text()));
+          return afterAnswering ? answer.then().doOnSuccess(_ -> goAway[0].run()) : answer;
         })
         .bindNow();
     closing.add(server::disposeNow);
+    return server;
+  }
+
+  /// A server which goes away as it requires HTTP/1.1 before it answers is sent the next requests in HTTP/1.1, as soon
+  /// as the request ends
+  @Test
+  void serverWhichGoesAwayAsItRequiresHttp11IsSentTheNextRequestsInIt() {
     var client = new NettyHttpClient(builder().build());
-    String url = "https://127.0.0.1:" + server.port() + "/";
+    String url = "https://127.0.0.1:" + goingAwayServer(false).port() + "/";
     // The stream may have been processed, as the server tells, whether or not its response comes before the server
     // closes it
     try {
@@ -364,6 +382,18 @@ class Http2Test {
     } catch (ConnectionDroppedException _) {
       // Closed before the response
     }
+    assertEquals("HTTP/1.1", new String(get(client, url).body()));
+  }
+
+  /// So is one which goes away after it answered, once the exchange has ended, from a connection the pool doesn't give
+  /// again
+  @Test
+  void serverWhichGoesAwayAsItRequiresHttp11AfterAnsweringIsSentTheNextRequestsInIt() throws InterruptedException {
+    var client = new NettyHttpClient(builder().build());
+    String url = "https://127.0.0.1:" + goingAwayServer(true).port() + "/";
+    assertEquals("HTTP/2.0", new String(get(client, url).body()));
+    // Time for the server to go away after answering
+    Thread.sleep(500);
     assertEquals("HTTP/1.1", new String(get(client, url).body()));
   }
 

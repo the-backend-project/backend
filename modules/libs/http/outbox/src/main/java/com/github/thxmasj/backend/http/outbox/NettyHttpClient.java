@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
@@ -64,6 +65,11 @@ public class NettyHttpClient implements HttpClient {
   private final reactor.netty.http.client.HttpClient http11;
   /// The servers, as `scheme://host:port`, which told that they require HTTP/1.1
   private final Set<String> http11Servers = ConcurrentHashMap.newKeySet();
+  /// For each server, what marks it as requiring HTTP/1.1, one for each, so that a connection to it, which is told it
+  /// by every exchange on it, holds one for each client
+  private final Map<String, Runnable> http11Markers = new ConcurrentHashMap<>();
+  /// What marks a server as requiring HTTP/1.1 when the client can't send it HTTP/1.1
+  private static final Runnable NO_HTTP11 = () -> {};
   /// How long before the time a request may wait has passed it gives up waiting for an access token, so that
   /// the caller, e.g. the action of an outbox request, is told the token is missing before it gives up itself
   private static final Duration TOKEN_WAIT_MARGIN = Duration.ofMillis(500);
@@ -195,10 +201,10 @@ public class NettyHttpClient implements HttpClient {
     String server = server(message.uri());
     var client = http11 != null && http11Servers.contains(server) ? http11 : nettyHttpClient;
     // Tells whether a stream of HTTP/2 was sent and processed, and whether the server requires HTTP/1.1
-    var notProcessed = new NotProcessed(http11 != null, () -> {
-      if (http11 != null)
-        http11Servers.add(server);
-    });
+    var notProcessed = new NotProcessed(
+        http11 != null,
+        http11 == null ? NO_HTTP11 : http11Markers.computeIfAbsent(server, s -> () -> http11Servers.add(s))
+    );
     return client
         .doOnRequest((_, connection) -> {
           requestStarted.set(true);
@@ -236,7 +242,6 @@ public class NettyHttpClient implements HttpClient {
           ))
         )
         .single()
-        .doFinally(_ -> notProcessed.checkConnection())
         .onErrorMap(
             io.netty.handler.timeout.TimeoutException.class,
             t -> new TimeoutException(Duration.ofNanos(System.nanoTime() - t0), t)
@@ -298,39 +303,47 @@ public class NettyHttpClient implements HttpClient {
       var watch = new Watch(stream);
       this.watch = watch;
       stream.pipeline().addFirst(watch);
-      watchConnection(stream.parent());
-      checkConnection();
-    }
-
-    /// Tells whether the server went away from the connection of the stream watched as it requires HTTP/1.1, whatever
-    /// the last stream it processed, also the stream watched, whose stream isn't told of it then
-    void checkConnection() {
-      var watch = this.watch;
-      if (watch != null && watch.stream.parent() != null && watch.stream.parent().hasAttr(HTTP11_REQUIRED))
-        requiresHttp11.run();
+      if (stream.parent() != null)
+        watchConnection(stream.parent(), requiresHttp11);
     }
 
     /// Set on a connection of HTTP/2 the server went away from as it requires HTTP/1.1
     private static final AttributeKey<Boolean> HTTP11_REQUIRED =
         AttributeKey.valueOf(NettyHttpClient.class, "http11Required");
-    /// Set on a connection of HTTP/2 which is watched
-    private static final AttributeKey<Boolean> WATCHED = AttributeKey.valueOf(NettyHttpClient.class, "watched");
+    /// What marks the server of a connection of HTTP/2 as requiring HTTP/1.1, one for each client with an exchange on it
+    private static final AttributeKey<Set<Runnable>> HTTP11_MARKERS =
+        AttributeKey.valueOf(NettyHttpClient.class, "http11Markers");
 
-    /// Watches the connection, once, for the server going away from it as it requires HTTP/1.1, which Netty tells only
-    /// the streams after the last one the server processed
-    private static void watchConnection(Channel connection) {
-      if (connection == null || connection.attr(WATCHED).setIfAbsent(true) != null)
-        return;
-      var codec = connection.pipeline().get(Http2ConnectionHandler.class);
-      if (codec == null)
-        return;
-      codec.connection().addListener(new Http2ConnectionAdapter() {
-        @Override
-        public void onGoAwayReceived(int lastStreamId, long errorCode, ByteBuf debugData) {
-          if (requiresHttp11(errorCode))
-            connection.attr(HTTP11_REQUIRED).set(true);
+    /// Watches the connection for the server going away from it as it requires HTTP/1.1, which Netty tells only the
+    /// streams after the last one the server processed: the server is marked at once, whatever the last stream it
+    /// processed, also when it goes away after the last exchange on the connection, which the pool doesn't give again.
+    /// Netty tells it on the connection's event loop, as it reads it, before what comes after it, e.g. the response
+    /// of a stream it processed, so the server is marked before the exchange ends.
+    private static void watchConnection(Channel connection, Runnable requiresHttp11) {
+      var markers = connection.attr(HTTP11_MARKERS);
+      Set<Runnable> watching = markers.get();
+      if (watching == null) {
+        var created = new CopyOnWriteArraySet<Runnable>();
+        watching = markers.setIfAbsent(created);
+        if (watching == null) {
+          watching = created;
+          var codec = connection.pipeline().get(Http2ConnectionHandler.class);
+          if (codec != null)
+            codec.connection().addListener(new Http2ConnectionAdapter() {
+              @Override
+              public void onGoAwayReceived(int lastStreamId, long errorCode, ByteBuf debugData) {
+                if (requiresHttp11(errorCode)) {
+                  connection.attr(HTTP11_REQUIRED).set(true);
+                  created.forEach(Runnable::run);
+                }
+              }
+            });
         }
-      });
+      }
+      watching.add(requiresHttp11);
+      // The server may have gone away before
+      if (connection.hasAttr(HTTP11_REQUIRED))
+        requiresHttp11.run();
     }
 
     /// Watches no stream, as the request is sent again over HTTP/1.1, whose failures are told as they are
