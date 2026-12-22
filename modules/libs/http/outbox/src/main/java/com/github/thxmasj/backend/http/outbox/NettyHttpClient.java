@@ -18,6 +18,7 @@ import io.netty.handler.codec.http2.StreamBufferingEncoder.Http2ChannelClosedExc
 import io.netty.handler.codec.http2.StreamBufferingEncoder.Http2GoAwayException;
 import io.netty.handler.codec.http2.HttpConversionUtil.ExtensionHeaderNames;
 import io.netty.handler.ssl.NotSslRecordException;
+import java.io.IOException;
 import java.net.ConnectException;
 import java.time.Duration;
 import java.util.Arrays;
@@ -197,7 +198,7 @@ public class NettyHttpClient implements HttpClient {
             io.netty.handler.timeout.ReadTimeoutException.class,
             t -> new TimeoutException(Duration.ofNanos(System.nanoTime() - t0), t)
         )
-        .onErrorMap(failure -> notProcessed.reason()
+        .onErrorMap(failure -> notProcessed.reason(failure)
             .<Throwable>map(reason -> new ConnectException(reason + ": " + failure).initCause(failure))
             .orElseGet(() -> classified(failure, requestStarted.get())));
   }
@@ -225,46 +226,79 @@ public class NettyHttpClient implements HttpClient {
   /// `REFUSED_STREAM`, or by going away before the stream, which Netty tells the streams it hasn't processed only, or
   /// that it requires HTTP/1.1 for it, with `HTTP_1_1_REQUIRED`. reactor-netty tells any of them as the stream closed
   /// before the response.
-  static final class NotProcessed extends ChannelInboundHandlerAdapter {
+  ///
+  /// The stream watched last decides, as reactor-netty may send a request again on another stream, e.g. when the
+  /// connection it was given closed before the request was sent.
+  static final class NotProcessed {
 
-    private volatile Http2StreamChannel stream;
-    private volatile String reason;
+    private volatile Watch watch;
 
-    /// Watches the stream, before its request is written
+    /// Watches the stream, before its request is written, instead of any stream watched before
     void watch(Http2StreamChannel stream) {
-      this.stream = stream;
-      stream.pipeline().addFirst(this);
+      var watch = new Watch(stream);
+      stream.pipeline().addFirst(watch);
+      this.watch = watch;
     }
 
-    /// Why the request wasn't sent or processed, if it wasn't
-    Optional<String> reason() {
-      if (reason != null)
-        return Optional.of(reason);
-      // Netty keeps the stream it opened, also once it is closed, so a stream which is idle was never opened
-      var stream = this.stream;
-      if (stream != null && stream.stream().state() == Http2Stream.State.IDLE)
-        return Optional.of("The stream of HTTP/2 was never opened");
-      return Optional.empty();
+    /// Why the request wasn't sent or processed, if it wasn't, given the failure of the exchange: only an I/O failure,
+    /// e.g. the stream closed before the response, or one of HTTP/2, rather than e.g. a timeout or a failure to make
+    /// the request, which are told as they are, as they are over HTTP/1.1
+    Optional<String> reason(Throwable failure) {
+      var watch = this.watch;
+      if (watch == null || failure instanceof TimeoutException || !ioOrHttp2(failure))
+        return Optional.empty();
+      return watch.reason();
     }
 
-    @Override
-    public void userEventTriggered(ChannelHandlerContext ctx, Object event) throws Exception {
-      if (event instanceof Http2ResetFrame reset) {
-        if (reset.errorCode() == Http2Error.REFUSED_STREAM.code())
-          reason = "The server refused the stream (REFUSED_STREAM)";
-        else if (reset.errorCode() == Http2Error.HTTP_1_1_REQUIRED.code())
-          reason = http11Required("reset the stream");
-      } else if (event instanceof Http2GoAwayFrame goAway) {
-        reason = goAway.errorCode() == Http2Error.HTTP_1_1_REQUIRED.code()
-            ? http11Required("went away")
-            : "The server went away before the stream (GOAWAY with the last stream " + goAway.lastStreamId() + ")";
+    /// Whether the failure, or one of its causes, is one of I/O or of HTTP/2
+    private static boolean ioOrHttp2(Throwable failure) {
+      Throwable t = failure;
+      // A cyclic chain of causes is walked only so far
+      for (int depth = 0; t != null && depth < 100; t = t.getCause(), depth++)
+        if (t instanceof IOException || t instanceof Http2Exception)
+          return true;
+      return false;
+    }
+
+    /// Watches one stream
+    private static final class Watch extends ChannelInboundHandlerAdapter {
+
+      private final Http2StreamChannel stream;
+      private volatile String reason;
+
+      Watch(Http2StreamChannel stream) {
+        this.stream = stream;
       }
-      super.userEventTriggered(ctx, event);
-    }
 
-    private static String http11Required(String what) {
-      return "The server " + what + " as it requires HTTP/1.1 (HTTP_1_1_REQUIRED), which a client built with "
-          + "NettyHttpClientBuilder.http11Only() speaks";
+      Optional<String> reason() {
+        if (reason != null)
+          return Optional.of(reason);
+        // Netty keeps the stream it opened, also once it is closed, so a stream which is idle was never opened
+        if (stream.stream().state() == Http2Stream.State.IDLE)
+          return Optional.of("The stream of HTTP/2 was never opened");
+        return Optional.empty();
+      }
+
+      @Override
+      public void userEventTriggered(ChannelHandlerContext ctx, Object event) throws Exception {
+        if (event instanceof Http2ResetFrame reset) {
+          if (reset.errorCode() == Http2Error.REFUSED_STREAM.code())
+            reason = "The server refused the stream (REFUSED_STREAM)";
+          else if (reset.errorCode() == Http2Error.HTTP_1_1_REQUIRED.code())
+            reason = http11Required("reset the stream");
+        } else if (event instanceof Http2GoAwayFrame goAway) {
+          reason = goAway.errorCode() == Http2Error.HTTP_1_1_REQUIRED.code()
+              ? http11Required("went away")
+              : "The server went away before the stream (GOAWAY with the last stream " + goAway.lastStreamId() + ")";
+        }
+        super.userEventTriggered(ctx, event);
+      }
+
+      private static String http11Required(String what) {
+        return "The server " + what + " as it requires HTTP/1.1 (HTTP_1_1_REQUIRED), which a client built with "
+            + "NettyHttpClientBuilder.http11Only() speaks";
+      }
+
     }
 
   }

@@ -196,6 +196,36 @@ class Http2Test {
     return bound;
   }
 
+  /// A client given no ciphers offers also those which HTTP/2 doesn't allow, after those it does, so that it reaches a
+  /// server of HTTP/1.1 which has only those, as a client of HTTP/1.1 does
+  @Test
+  void clientReachesAServerOfHttp11WithOnlyACipherHttp2DoesntAllow() throws Exception {
+    byte[] rsaCertificate;
+    byte[] rsaKey;
+    try (var c = resource("tls/rsa-server-certificate.pem"); var k = resource("tls/rsa-server-key.pem")) {
+      rsaCertificate = c.readAllBytes();
+      rsaKey = k.readAllBytes();
+    }
+    var server = HttpServer.create()
+        .host("127.0.0.1")
+        .port(0)
+        .protocol(HttpProtocol.HTTP11)
+        .secure(ssl -> ssl.sslContext(
+            Http11SslContextSpec.forServer(new ByteArrayInputStream(rsaCertificate), new ByteArrayInputStream(rsaKey))
+                .configure(b -> b.protocols("TLSv1.2").ciphers(List.of("TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA")))
+        ))
+        .handle((request, response) -> response.sendString(Mono.just(request.version().text())))
+        .bindNow();
+    closing.add(server::disposeNow);
+    var rsaX509 = (X509Certificate) CertificateFactory.getInstance("X.509")
+        .generateCertificate(new ByteArrayInputStream(rsaCertificate));
+    var client = new NettyHttpClient(new NettyHttpClientBuilder()
+        .responseTimeout(Duration.ofSeconds(5))
+        .serverTrustCertificate(rsaX509)
+        .build());
+    assertEquals("HTTP/1.1", version(client, server, "https"));
+  }
+
   /// A client given TLS protocols and ciphers which HTTP/2 allows speaks it
   @Test
   void clientGivenTlsSettingsHttp2AllowsSpeaksHttp2() {
@@ -257,11 +287,9 @@ class Http2Test {
     assertTrue(failure.getMessage().contains("http11Only()"), failure::getMessage);
   }
 
-  /// A stream Netty refuses to open, here as the server has gone away before it, wasn't sent. This runs Netty's
-  /// codecs of a client and a server on embedded channels, as reactor-netty's pool doesn't give a connection the
-  /// server went away from, so a request meets this only when the server goes away as it is given the connection.
-  @Test
-  void streamNettyRefusesToOpenWasNotSent() {
+  /// A client's codec of HTTP/2 on an embedded channel, connected to a server's, which has gone away before any
+  /// stream if `goneAway`
+  private EmbeddedChannel embeddedClient(boolean goneAway) {
     var serverCodec = Http2FrameCodecBuilder.forServer().build();
     var server = new EmbeddedChannel(serverCodec, new ChannelInboundHandlerAdapter());
     var client = new EmbeddedChannel(
@@ -274,24 +302,76 @@ class Http2Test {
     pump(client, server);
     pump(server, client);
     pump(client, server);
-    serverCodec.goAway(server.pipeline().context(serverCodec), 0, Http2Error.NO_ERROR.code(), Unpooled.EMPTY_BUFFER, server.newPromise());
-    server.flush();
-    pump(server, client);
+    if (goneAway) {
+      serverCodec.goAway(server.pipeline().context(serverCodec), 0, Http2Error.NO_ERROR.code(), Unpooled.EMPTY_BUFFER, server.newPromise());
+      server.flush();
+      pump(server, client);
+    }
+    return client;
+  }
 
+  private static Http2StreamChannel stream(EmbeddedChannel client) {
     var opened = new Http2StreamChannelBootstrap(client).handler(new ChannelInboundHandlerAdapter()).open();
     client.runPendingTasks();
-    Http2StreamChannel stream = opened.getNow();
-    var notProcessed = new NettyHttpClient.NotProcessed();
-    notProcessed.watch(stream);
+    return opened.getNow();
+  }
+
+  /// Writes the headers of a request on the stream, which opens it
+  private static io.netty.channel.ChannelFuture writeRequest(EmbeddedChannel client, Http2StreamChannel stream) {
     var written = stream.writeAndFlush(new DefaultHttp2HeadersFrame(
         new DefaultHttp2Headers().method("GET").scheme("https").authority("localhost").path("/"), true
     ));
     client.runPendingTasks();
+    return written;
+  }
+
+  /// A stream Netty refuses to open, here as the server has gone away before it, wasn't sent. This runs Netty's
+  /// codecs of a client and a server on embedded channels, as reactor-netty's pool doesn't give a connection the
+  /// server went away from, so a request meets this only when the server goes away as it is given the connection.
+  @Test
+  void streamNettyRefusesToOpenWasNotSent() {
+    var client = embeddedClient(true);
+    var stream = stream(client);
+    var notProcessed = new NettyHttpClient.NotProcessed();
+    notProcessed.watch(stream);
+    var written = writeRequest(client, stream);
 
     assertFalse(written.isSuccess());
-    assertTrue(notProcessed.reason().isPresent());
+    assertTrue(notProcessed.reason(new java.io.IOException("Closed")).isPresent());
     // Also from the failure alone
     assertInstanceOf(ConnectException.class, NettyHttpClient.classified(written.cause(), true), written.cause()::toString);
+  }
+
+  /// When reactor-netty sends a request again on another stream, the stream watched last decides
+  @Test
+  void streamWatchedLastDecides() {
+    var refusing = embeddedClient(true);
+    var first = stream(refusing);
+    var notProcessed = new NettyHttpClient.NotProcessed();
+    notProcessed.watch(first);
+    assertFalse(writeRequest(refusing, first).isSuccess());
+
+    var accepting = embeddedClient(false);
+    var second = stream(accepting);
+    notProcessed.watch(second);
+    assertTrue(writeRequest(accepting, second).isSuccess());
+
+    assertEquals(java.util.Optional.empty(), notProcessed.reason(new java.io.IOException("Closed")));
+  }
+
+  /// A failure other than of I/O or HTTP/2, e.g. a timeout or a failure to make the request, is told as it is, as it
+  /// is over HTTP/1.1, also on a stream which wasn't opened
+  @Test
+  void onlyAFailureOfIoOrHttp2IsToldAsNotProcessed() {
+    var client = embeddedClient(false);
+    var notProcessed = new NettyHttpClient.NotProcessed();
+    notProcessed.watch(stream(client));
+    assertTrue(notProcessed.reason(new java.io.IOException("Closed")).isPresent());
+    assertEquals(java.util.Optional.empty(), notProcessed.reason(new IllegalArgumentException("Invalid header")));
+    assertEquals(
+        java.util.Optional.empty(),
+        notProcessed.reason(new HttpClient.TimeoutException(Duration.ofSeconds(1), new java.io.IOException("Timeout")))
+    );
   }
 
   /// Passes what one embedded channel wrote to the other

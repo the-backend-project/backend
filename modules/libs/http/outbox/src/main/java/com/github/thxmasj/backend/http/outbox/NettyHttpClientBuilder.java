@@ -1,6 +1,7 @@
 package com.github.thxmasj.backend.http.outbox;
 
 import io.netty.handler.codec.http2.Http2SecurityUtil;
+import io.netty.handler.ssl.SupportedCipherSuiteFilter;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
 import io.netty.resolver.DefaultAddressResolverGroup;
 import java.io.ByteArrayInputStream;
@@ -9,6 +10,8 @@ import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
+import javax.net.ssl.SSLException;
 import reactor.netty.http.Http11SslContextSpec;
 import reactor.netty.http.Http2SslContextSpec;
 import reactor.netty.http.HttpProtocol;
@@ -103,6 +106,22 @@ public class NettyHttpClientBuilder {
         && (tlsCiphers == null || Http2SecurityUtil.CIPHERS.containsAll(tlsCiphers));
   }
 
+  /// The ciphers a client speaking HTTP/2 offers when not given any: those HTTP/2 allows first, so that a server
+  /// choosing HTTP/2 can choose one of them, and then those of a client speaking HTTP/1.1, which a server that doesn't
+  /// speak HTTP/2 may need, as RFC 9113 section 9.2.2 lets a client offer. The spec of HTTP/2 offers only the first.
+  private static final List<String> HTTP2_CIPHERS_FIRST = http2CiphersFirst();
+
+  private static List<String> http2CiphersFirst() {
+    try {
+      return Stream.concat(
+          Http2SecurityUtil.CIPHERS.stream(),
+          Http11SslContextSpec.forClient().sslContext().cipherSuites().stream()
+      ).distinct().toList();
+    } catch (SSLException e) {
+      throw new IllegalStateException("No TLS context of a client of HTTP/1.1", e);
+    }
+  }
+
   public HttpClient build() {
     boolean http2 = http2();
     var httpClient = (http2 ? HttpClient.create(http2Pool()) : HttpClient.create())
@@ -113,12 +132,12 @@ public class NettyHttpClientBuilder {
     ProtocolSslContextSpec sslContextSpec = http2 ? Http2SslContextSpec.forClient() : Http11SslContextSpec.forClient();
     if (http2)
       httpClient = httpClient.protocol(HttpProtocol.HTTP11, HttpProtocol.H2);
-    // Only when given, so that a client speaking HTTP/2 keeps the ciphers its spec allows by default, those RFC 9113
-    // allows HTTP/2 over
     if (tlsProtocols != null)
       sslContextSpec.configure(ssl -> ssl.protocols(tlsProtocols));
     if (tlsCiphers != null)
       sslContextSpec.configure(ssl -> ssl.ciphers(tlsCiphers));
+    else if (http2)
+      sslContextSpec.configure(ssl -> ssl.ciphers(HTTP2_CIPHERS_FIRST, SupportedCipherSuiteFilter.INSTANCE));
     if (trustServerCertificate) {
       sslContextSpec.configure(ssl -> ssl.trustManager(InsecureTrustManagerFactory.INSTANCE));
     } else if (serverTrustCertificates != null) {

@@ -380,7 +380,8 @@ An outbox sends its requests with the `HttpClient` it is given as its `forwarder
   requires HTTP/1.1 for some requests and resets their streams with `HTTP_1_1_REQUIRED`, which the client tells as
   `ConnectionFailed` and doesn't send again in HTTP/1.1 itself. A client given TLS protocols or ciphers that HTTP/2
   doesn't allow (RFC 9113 section 9.2), such as TLS 1.1 or a cipher of CBC, speaks HTTP/1.1 only too, so that a server
-  doesn't choose HTTP/2 and then refuse it over them. It can add an
+  doesn't choose HTTP/2 and then refuse it over them. A client given no ciphers offers those HTTP/2 allows first, and then those
+  a client of HTTP/1.1 offers, so that it still reaches a server of HTTP/1.1 which has only those. It can add an
   access token to every request, from an `AccessTokenSupplier` (see [Access tokens of a client](#access-tokens-of-a-client)),
   or HTTP Basic credentials.
 - `JdkHttpClient` sends them with the HTTP client of the JDK, e.g. in a native image.
