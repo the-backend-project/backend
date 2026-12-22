@@ -34,8 +34,8 @@ public final class Backoffice {
 
   private final Sessions sessions;
 
-  /// @param service                the name of the application, e.g. `Identity provider`, after which the backoffice is
-  ///                               named in the header and the title of its pages, e.g. "Identity provider backoffice"
+  /// @param service                the name of the application, e.g. `Hello world`, after which the backoffice is
+  ///                               named in the header and the title of its pages, e.g. "Hello world backoffice"
   /// @param config                 how the users sign in
   /// @param client                 a client of the database, whose role may read the schema of the application
   /// @param applicationSchema      the schema of the application's state machine

@@ -13,15 +13,14 @@ unique index, and the state machine
 The steps before the trigger are not executed again, but get the results recorded for them, so the transaction doesn't
 start over. When the id event is triggered again, its result is an `IdExistsStep`, with the entity
 holding the id, instead of the event being accepted. The `ProcessResult` of the trigger is then `IdExists`, which the
-transition can act on. The [identity provider](identity-provider.md) rejects the registration of a client whose id is
-taken this way:
+transition can act on. The [card payment template](cardpayments.md) rejects a merchant whose id is taken this way:
 
 ```java
-onEvent(RegistrationRequested).to(States.Accepted)
-    .assemble(c -> tuple(c.input(), EntityId.newId()))
-    .trigger(ClientIdClaimed).with(d -> d.t1().clientId()).on(ClientIds).identifiedBy(d -> newEntityId(d.t2()))
-    .when(d -> d.t2().isIdExists()).then(rejectRegistration, d -> d.t1().t1())
-    .otherwise(acceptRegistration, d -> d.t1())
+onEvent(MerchantCreated).to(Active)
+    .assemble(c -> tuple(c.input(), c.entityId()))
+    .trigger(MerchantIdClaimed).with(d -> d.t1().id()).on(Ids).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
+    .when(d -> d.t2().isIdExists()).then(rejectMerchant, d -> d.t1().t1().id())
+    .otherwise(activateMerchant, d -> d.t1().t1())
 ```
 
 If a step before the trigger was rejected, all the steps are executed again, since whether a rejection is handled is

@@ -17,9 +17,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import reactor.core.publisher.Mono;
 
 /// An HTTP client of the JDK, e.g. for the token requests an at-most-once outbox sends to an OpenID Connect provider,
-/// which the backoffice and the identity provider send with it as they call the provider with the HTTP client of the
-/// JDK otherwise. The [NettyHttpClient] can't be built into a native image with its TLS context, which holds a
-/// `SecureRandom` created when the image is built.
+/// which the backoffice sends with it as it calls the provider with the HTTP client of the JDK otherwise. The
+/// [NettyHttpClient] can't be built into a native image with its TLS context, which holds a `SecureRandom` created when
+/// the image is built.
 ///
 /// A connection which can't be made is told the outbox as a [ConnectException], as the outbox treats it as a request
 /// never sent (see [ExchangeFailures]). A response which doesn't come in time is told as a [TimeoutException], and a

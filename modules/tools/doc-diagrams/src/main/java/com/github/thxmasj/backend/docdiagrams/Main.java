@@ -15,12 +15,10 @@ import com.github.thxmasj.backend.diagram.SequenceDiagramFormatter;
 import com.github.thxmasj.backend.helloworld.Greetings;
 import com.github.thxmasj.backend.helloworld.api.Api;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
-import com.github.thxmasj.backend.identityprovider.Authorizations;
-import com.github.thxmasj.backend.identityprovider.Clients;
-import com.github.thxmasj.backend.identityprovider.Tokens;
-import com.github.thxmasj.backend.identityprovider.api.Inbox;
 import com.github.thxmasj.backend.templates.cardpayment.DummyTransitions;
 import com.github.thxmasj.backend.templates.cardpayment.Identifiers;
+import com.github.thxmasj.backend.templates.cardpayment.MerchantState;
+import com.github.thxmasj.backend.templates.cardpayment.MerchantTransitions;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentState;
 import com.github.thxmasj.backend.transport.inbox.InboxMessageIds;
 import com.github.thxmasj.backend.transport.inbox.InboxRouting;
@@ -50,7 +48,6 @@ public class Main {
     sequenceDiagrams();
     diagramExamples();
     cardPayments();
-    identityProvider();
     helloWorld();
     backoffice();
     modules();
@@ -134,19 +131,13 @@ public class Main {
     var cardPayments = DummyTransitions.cardPayments();
     stateDiagram(name + ".Payment", cardPayments.payment(), DummyTransitions.class);
     stateDiagram(name + ".Settlement", cardPayments.settlement(), DummyTransitions.class);
+    // The creation of a merchant, which the README shows next to its transitions
+    System.out.println(new StateDiagramFormatter(cardPayments.merchant())
+        .only(MerchantState.Active, MerchantState.Rejected)
+        .generatedFrom(MerchantTransitions.class.getName(), revision)
+        .formatToImage(new File(directory, name + ".MerchantCreation.svg")));
     erDiagram(name, cardPayments.entityTypes(), DummyTransitions.class);
     stateDiagram(Ids, Identifiers.class);
-  }
-
-  private static void identityProvider() throws IOException {
-    // The token lifetime is configuration, and doesn't change the entity type
-    var tokenLifetime = Duration.ofMinutes(5);
-    var name = "com.github.thxmasj.backend.identityprovider";
-    stateDiagram(name + ".Client", Clients.Client, Clients.class);
-    stateDiagram(name + ".ClientRegistration", Clients.ClientRegistration, Clients.class);
-    stateDiagram(name + ".TokenRequest", Tokens.tokenRequest(tokenLifetime), Tokens.class);
-    stateDiagram(name + ".Authorization", Authorizations.Authorization, Authorizations.class);
-    erDiagram(name, Inbox.inbox(tokenLifetime).entityTypes(), Inbox.class);
   }
 
   private static void helloWorld() throws IOException {

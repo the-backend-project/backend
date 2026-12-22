@@ -15,15 +15,16 @@ An event type has two type parameters, `EventType<I, O>`, and so does the transi
   transition triggering the event gets back.
 
 `EventType.of(name, id, dataType)` gives an event type whose input and output are the same, and
-`EventType.of(name, id)` one with neither (`Void`). The [identity provider](identity-provider.md) has event types
-of all kinds:
+`EventType.of(name, id)` one with neither (`Void`). The [card payment template](cardpayments.md) has event types of
+all kinds:
 
-| Event type              | `I`                        | `O`            |
-|-------------------------|----------------------------|----------------|
-| `ClientRegistered`      | `Registration`             | `Registration` |
-| `RegistrationRequested` | `Registration`             | `Void`         |
-| `RegistrationAccepted`  | `(Registration, EntityId)` | `Registration` |
-| `ClientIdClaimed`       | `String`                   | `String`       |
+| Event type          | `I`                         | `O`        |
+|---------------------|-----------------------------|------------|
+| `MerchantCreated`   | `Merchant`                  | `Merchant` |
+| `MerchantUpdated`   | `MerchantUpdate`            | `Merchant` |
+| `PaymentRequested`  | `(Authorisation, byte[])`   | `Void`     |
+| `MerchantSuspended` | `Void`                      | `Void`     |
+| `MerchantIdClaimed` | `String`                    | `String`   |
 
 The factory methods of `EventType` also give the event types the state machine treats in a way of their own, each a
 sub-type of `EventType`, which the state machine tells apart by their type:
@@ -174,14 +175,13 @@ of these, whose `ProcessResult` the triggering transition can act on, e.g. with 
 ## Mapping the data
 
 `map(f)` turns the data of the step before it into new data for the steps after it, e.g. a value calculated from the
-result of a trigger, which the choices after it read, instead of each calculating it again. The identity provider
-verifies the client of a token request once, after looking the client up, and both the guard and the refusal read the
-reason it failed:
+result of a trigger, which the choices after it read, instead of each calculating it again. A token request may verify
+its client once, after looking the client up, and both the guard and the refusal read the reason it failed:
 
 ```java
-.trigger(Clients.ClientLookedUp).on(Client).identifiedBy(d -> idEvent(ClientIdClaimed, d.t1().clientId()))
-.map(d -> tuple(d.t1(), d.t2(), authenticationFailure(d.t2(), d.t1().t1().secretHash(), d.t1().t1().assertion())))
-.when(d -> d.t3() != null).then(refuse(), d -> invalidClient(d.t1().t1().clientId(), d.t1().t1().assertion(), d.t3()))
+.trigger(ClientLookedUp).on(Client).identifiedBy(d -> idEvent(ClientIdClaimed, d.t1().clientId()))
+.map(d -> tuple(d.t1(), d.t2(), authenticationFailure(d.t2(), d.t1().secretHash())))
+.when(d -> d.t3() != null).then(refuse(), d -> invalidClient(d.t1().clientId(), d.t3()))
 ```
 
 The mapper is given the data alone, not the event log, which `assemble` reads before the first step. It must be pure,
@@ -211,25 +211,25 @@ The steps the transitions share go before the choice, and those of each outcome 
 model can make a choice too, and is then given to `reversible(...)` ending in `otherwise`, e.g.
 `reversible(assemble(...).when(p).then(m).otherwise(n))`.
 
-The identity provider registers a client by `RegistrationRequested`, whose output is `Void`, and the event stored is
-either `RegistrationRejected` or `RegistrationAccepted`, depending on whether the client id is taken:
+The [card payment template](cardpayments.md) creates a merchant by `MerchantCreated`, and the event stored is either
+`DuplicateMerchantIdDetected` or `MerchantActivated`, depending on whether the merchant id is taken:
 
 ```mermaid
 flowchart LR
-    in(["Registration"]) --> i1
-    subgraph request ["RequestRegistration, EventType#lt;Registration, Void#gt;"]
+    in(["Merchant"]) --> i1
+    subgraph request ["MerchantCreated, EventType#lt;Merchant, Merchant#gt;"]
         direction LR
-        i1["InputStep<br>Registration"] -- "assemble" --> a1["AssembleStep<br>(Registration, EntityId)"]
-        a1 -- "trigger(ClientIdClaimed)" --> t1["TriggerStep<br>((Registration, EntityId), ProcessResult#lt;String#gt;)"]
+        i1["InputStep<br>Merchant"] -- "assemble" --> a1["AssembleStep<br>(Merchant, EntityId)"]
+        a1 -- "trigger(MerchantIdClaimed)" --> t1["TriggerStep<br>((Merchant, EntityId), ProcessResult#lt;String#gt;)"]
         o1["OutputStep<br>Completed"]
     end
-    subgraph reject ["RejectRegistration, EventType#lt;Registration, Registration#gt;"]
+    subgraph reject ["DuplicateMerchantIdDetected, EventType#lt;String, String#gt;"]
         direction LR
-        r1["InputStep<br>Registration"] --> r2["..."] --> r3["OutputStep<br>Accepted, with Registration"]
+        r1["InputStep<br>String"] --> r2["..."] --> r3["OutputStep<br>Accepted, with String"]
     end
-    subgraph accept ["AcceptRegistration, EventType#lt;(Registration, EntityId), Registration#gt;"]
+    subgraph accept ["MerchantActivated, EventType#lt;Merchant, Merchant#gt;"]
         direction LR
-        c1["InputStep<br>(Registration, EntityId)"] --> c2["..."] --> c3["OutputStep<br>Accepted, with Registration"]
+        c1["InputStep<br>Merchant"] --> c2["..."] --> c3["OutputStep<br>Accepted, with Merchant"]
     end
     t1 -- "when(id exists)" --> r1
     t1 -- "otherwise" --> c1
@@ -240,9 +240,9 @@ flowchart LR
 ### The events stored for a choice
 
 Only the event of the chosen transition is stored in the entity's event log, never the one of the transition making
-the choice, as a choice always ends in one of the transitions it names. The log of a client has `RegistrationAccepted` or `RegistrationRejected`, but never `RegistrationRequested`. A
+the choice, as a choice always ends in one of the transitions it names. The log of a merchant has `MerchantActivated` or `DuplicateMerchantIdDetected`, but never `MerchantCreated`. A
 chosen transition can make a choice too, and then the event stored is the one of the last transition chosen. The
-changes of the steps before the choice are still stored, e.g. the `ClientIdClaimed` event triggered on another entity
+changes of the steps before the choice are still stored, e.g. the `MerchantIdClaimed` event triggered on another entity
 above.
 
 The current state of an entity is not stored either. It is found again from the log each time, by following the
@@ -250,9 +250,9 @@ transitions of the effective events, those not [rolled back](#rolling-back-event
 event types of the transitions from it are looked up with the choices expanded, i.e. as the event types of the
 transitions they can choose. That has these consequences:
 
-* **The state after a choice is the state of the chosen transition.** `RegistrationRequested` goes `to(States.Accepted)`,
-  but that state is never used, since its event is never stored. A rejected registration ends in `States.Rejected`, the
-  state of `RegistrationRejected`. A chosen transition with `toSelf()` stays in the state the choosing transition
+* **The state after a choice is the state of the chosen transition.** `MerchantCreated` goes `to(Active)`, but that
+  state is never used, since its event is never stored. A rejected merchant ends in `Rejected`, the state of
+  `DuplicateMerchantIdDetected`. A chosen transition with `toSelf()` stays in the state the choosing transition
   started from.
 * **Rolling back uses the chosen transition.** The reverse model of a stored event is found in the same way, so it is
   the reverse model of the chosen transition that rolls the event back, not the one of the transition making the
@@ -261,7 +261,7 @@ transitions they can choose. That has these consequences:
   transition, from that state or chosen, at any depth, by a transition from that state, and the first one found is
   used. That is only safe if the log doesn't need to tell them apart, i.e. if the paths to them have the same target
   state, the same reverse model, and the same delayed triggers and actions, which tell what the event did later, e.g.
-  whether an action of it may still give an outcome. Otherwise, e.g. with two `RegistrationRejected` transitions going
+  whether an action of it may still give an outcome. Otherwise, e.g. with two `DuplicateMerchantIdDetected` transitions going
   to different states, or of which only one runs an action, the state machine rejects the model when it is created,
   with an `IllegalArgumentException` naming the event type, the state, what differs and the two paths. Give the
   transitions their own event types, or share one `TransitionModel` between the choices. Reverse models are compared by

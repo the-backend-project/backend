@@ -393,7 +393,8 @@ log.
 
 The exception is state which must outlive the session, which can only be stored: a sign-in begun before the user is
 authenticated, e.g. that of the [backoffice](backoffice.md#signing-in) or the authorization
-request of the [identity provider](identity-provider.md#signing-users-in), must be found again when the user returns.
+request of the
+[identity provider](https://github.com/the-backend-project/identity-provider/blob/main/docs/identity-provider.md#signing-users-in), must be found again when the user returns.
 
 An inbox request with an authorizer stores a request which the authorizer refuses, as it does every request it routes,
 so a request with credentials that are wrong, e.g. an expired access token, is stored, without the credentials, while one

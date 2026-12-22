@@ -38,7 +38,6 @@ nav = [
   ] },
   { "Apps" = [
     { "Overview" = "apps.md" },
-    { "Identity provider" = "identity-provider.md" },
     { "Hello world demo" = "hello-world.md" },
     { "Backoffice" = "backoffice.md" },
     { "Deploying the applications" = "deployment.md" },

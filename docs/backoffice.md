@@ -13,8 +13,9 @@ transition, from signing users in with the provider to rendering the pages. Ever
 tells who signed in and which pages they viewed. It reads the application's schema with a role which may only read it. The pages are HTML, made interactive with
 [htmx](https://htmx.org), which the backoffice serves itself.
 
-Both [apps](apps.md) have one, `modules/apps/identity-provider/backoffice` and `modules/apps/hello-world/backoffice`. The backoffice of
-the [identity provider](identity-provider.md#backoffice) signs its users in with the identity provider.
+The [hello world demo](hello-world.md#backoffice) has one, `modules/apps/hello-world/backoffice`, and so do the
+[apps](apps.md) in repositories of their own. The backoffice of the
+[identity provider](https://github.com/the-backend-project/identity-provider/blob/main/docs/identity-provider.md#backoffice) signs its users in with the identity provider.
 
 Kept apart, the backoffice doesn't add to the footprint or the attack surface of the application. It can be deployed
 where only its users reach it, e.g. on a private network, while the application is public, and a bug in it can't
@@ -158,15 +159,15 @@ instead, so the page is reloaded.
 `<app>-backoffice` serves the backoffice on `$PORT` until terminated, and `<app>-backoffice migrate` creates its schema
 and grants its role read access to the application's, and exits. Like the migrate admin process of the apps, it reads
 only the settings of the database, and `APPLICATION_SCHEMA`, and waits for the database if it is not available yet (see
-[The migrate admin process](schema-creation.md#the-migrate-admin-process)). The Compose files of the apps run their backoffices
-next to them, on port 8081, see the [identity provider](identity-provider.md#backoffice) and the
-[hello world demo](hello-world.md#backoffice). Their images are built from the repository root, e.g.:
+[The migrate admin process](schema-creation.md#the-migrate-admin-process)). The Compose file of the
+[hello world demo](hello-world.md#backoffice) runs its backoffice next to it, on port 8081. Its image is built from the
+repository root:
 
 ```shell
-docker build -f modules/apps/identity-provider/backoffice/Dockerfile -t identity-provider-backoffice .
+docker build -f modules/apps/hello-world/backoffice/Dockerfile -t hello-world-backoffice .
 ```
 
-A release publishes them too (see [The images of a release](deployment.md#the-images-of-a-release)).
+A release publishes it too (see [The images of a release](deployment.md#the-images-of-a-release)).
 
 [deploy-azure](https://github.com/the-backend-project/deploy-azure) doesn't yet deploy a backoffice to Azure Functions, as it
 creates a database for every application, while a backoffice uses the database of its application

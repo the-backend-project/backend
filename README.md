@@ -11,10 +11,11 @@ repository of its own, which the core doesn't depend on.
 ## The model is the code, and the diagram is drawn from it
 
 A transition says which event takes an entity from which state to which, and which events it triggers on other
-entities. Below on the left are the transitions of a client registration in the [identity provider](docs/identity-provider.md),
-abridged from [Clients.java](modules/apps/identity-provider/domain/src/main/java/com/github/thxmasj/backend/identityprovider/Clients.java).
+entities. Below on the left are the transitions creating a merchant in the [card payment template](docs/cardpayments.md),
+abridged from [MerchantTransitions.java](modules/templates/src/main/java/com/github/thxmasj/backend/templates/cardpayment/MerchantTransitions.java).
 On the right is the state diagram the [diagram module](docs/diagrams.md) draws from the same transitions, with no
-separate description to keep in sync. Where it is [published](https://the-backend-project.github.io/backend/identity-provider/),
+separate description to keep in sync. Where it is
+[published](https://the-backend-project.github.io/backend/images/com.github.thxmasj.backend.templates.cardpayment.MerchantCreation.svg),
 it shows the data and triggers of an event when the mouse hovers over its name.
 
 <table>
@@ -24,28 +25,27 @@ it shows the data and triggers of an event when the mouse hovers over its name.
 ```java
 var transitions = Map.of(
   Begin, List.of(
-    onEvent(RegistrationRequested)
-      .to(Accepted)
-      .trigger(ClientIdClaimed)
-        .on(ClientIds)
-      .when(clientIdTaken).then(
-        onEvent(RegistrationRejected)
+    onEvent(MerchantCreated)
+      .to(Active)
+      .trigger(MerchantIdClaimed)
+        .on(Ids)
+      .when(merchantIdTaken).then(
+        onEvent(DuplicateMerchantIdDetected)
           .to(Rejected)
-          .trigger(ReplyCreated)
-            .with(d -> error(409, ...))
+          .trigger(InvalidRequestCompleted)
+            .with(d -> "Merchant id ... is taken")
             .on(Request)
       )
       .otherwise(
-        onEvent(RegistrationAccepted)
-          .to(Accepted)
-          .trigger(ClientRegistered)
-            .on(Client)
-          .trigger(ReplyCreated)
-            .with(d -> json(201, ...))
+        onEvent(MerchantActivated)
+          .to(Active)
+          .trigger(InitialSettlementOpened)
+            .on(settlement)
+          .trigger(RequestCompleted)
             .on(Request)
       )
   ),
-  Accepted, List.of(),
+  Active, List.of(...),
   Rejected, List.of()
 );
 ```
@@ -53,7 +53,7 @@ var transitions = Map.of(
 </td>
 <td>
 
-<img width="444" alt="State diagram of a client registration: a registration request is accepted, or rejected if the client id is taken" src="https://the-backend-project.github.io/backend/images/com.github.thxmasj.backend.identityprovider.ClientRegistration.svg">
+<img width="444" alt="State diagram of the creation of a merchant: the merchant is activated, or rejected if its id is taken" src="https://the-backend-project.github.io/backend/images/com.github.thxmasj.backend.templates.cardpayment.MerchantCreation.svg">
 
 </td>
 </tr>
@@ -67,17 +67,17 @@ Documentation is available at https://the-backend-project.github.io/backend/:
 * [Design principles](docs/principles.md): what the project optimises for, and why.
 * [Architecture](docs/architecture.md): how the parts fit together.
 
-The [apps](modules/apps) are applications built with the HTTP inbox and the state machine, compiled to native executables:
+The [apps](docs/apps.md) are applications built with the HTTP inbox and the state machine, compiled to native executables:
 
-* The [identity provider](modules/apps/identity-provider) is an OAuth 2.0 authorization server for the client credentials
-  grant, and an OpenID Connect provider for web apps to sign users in with. It is a security-critical service that is
-  fully audited, with every registration, token and refusal of a client that identified itself in the event log, and
-  whose flows can be read as the diagrams generated from its transitions. See
-  [Identity provider](docs/identity-provider.md).
 * The [hello world demo](modules/apps/hello-world) is a web application following the principles of the twelve-factor app. See
   [Hello world demo](docs/hello-world.md).
+* The [identity provider](https://github.com/the-backend-project/identity-provider), in a repository of its own, is an
+  OAuth 2.0 authorization server for the client credentials grant, and an OpenID Connect provider for web apps to sign
+  users in with. It is a security-critical service that is fully audited, with every registration, token and refusal of
+  a client that identified itself in the event log, and whose flows can be read as the diagrams generated from its
+  transitions.
 
-Each has a [backoffice](modules/libs/backoffice), an application of its own built with htmx, in which users signed in with OpenID
+Both have a [backoffice](modules/libs/backoffice), an application of its own built with htmx, in which users signed in with OpenID
 Connect look up the entities of the application and follow the graph of an entity, with its inbox and outbox requests.
 See [Backoffice](docs/backoffice.md).
 

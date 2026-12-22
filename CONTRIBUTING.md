@@ -37,7 +37,7 @@ stay as they were: `modules/libs/http/inbox` is `http-inbox`, for example.
 | [modules/libs/diagram](modules/libs/diagram)                                | State, ER and sequence diagrams of entity types, bounded contexts and event logs |
 | [modules/templates](modules/templates)                                      | Ready-made models of a domain, such as card payments                             |
 | [modules/tests/core-database](modules/tests/core-database)                  | `core-database-tests`: runs the tests of core that need a database, on the database of `-Ddatabase` |
-| [modules/apps](modules/apps)                                                | The identity provider and the hello world demo, each in a directory of its own with its domain and a module per process, the API and the backoffice, compiled to native executables |
+| [modules/apps](modules/apps)                                                | The hello world demo, with its domain and a module per process, the API and the backoffice, compiled to native executables |
 | [modules/tools/doc-diagrams](modules/tools/doc-diagrams)                    | Generates the diagrams of the documentation, from the templates, the apps and the modules |
 | [docs](docs)                                                                | The documentation site, see [Documentation](#documentation)                      |
 | [bin](bin), [test](test)                                                    | Scripts to start the test databases and serve the docs, and the databases' setup |
