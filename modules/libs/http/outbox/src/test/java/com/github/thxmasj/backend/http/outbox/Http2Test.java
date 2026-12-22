@@ -196,10 +196,10 @@ class Http2Test {
     return bound;
   }
 
-  /// A client given no ciphers offers also those which HTTP/2 doesn't allow, after those it does, so that it reaches a
-  /// server of HTTP/1.1 which has only those, as a client of HTTP/1.1 does
+  /// A client speaking HTTP/2 offers only the ciphers HTTP/2 allows, so it doesn't reach a server which has only
+  /// others, which takes a client speaking HTTP/1.1 only
   @Test
-  void clientReachesAServerOfHttp11WithOnlyACipherHttp2DoesntAllow() throws Exception {
+  void serverWithOnlyACipherHttp2DoesntAllowTakesAClientSpeakingHttp11Only() throws Exception {
     byte[] rsaCertificate;
     byte[] rsaKey;
     try (var c = resource("tls/rsa-server-certificate.pem"); var k = resource("tls/rsa-server-key.pem")) {
@@ -219,11 +219,19 @@ class Http2Test {
     closing.add(server::disposeNow);
     var rsaX509 = (X509Certificate) CertificateFactory.getInstance("X.509")
         .generateCertificate(new ByteArrayInputStream(rsaCertificate));
-    var client = new NettyHttpClient(new NettyHttpClientBuilder()
+    var http2 = new NettyHttpClient(new NettyHttpClientBuilder()
         .responseTimeout(Duration.ofSeconds(5))
         .serverTrustCertificate(rsaX509)
         .build());
-    assertEquals("HTTP/1.1", version(client, server, "https"));
+    var e = assertThrows(RuntimeException.class, () -> version(http2, server, "https"));
+    assertInstanceOf(ConnectException.class, e.getCause(), e::toString);
+
+    var http11 = new NettyHttpClient(new NettyHttpClientBuilder()
+        .responseTimeout(Duration.ofSeconds(5))
+        .serverTrustCertificate(rsaX509)
+        .http11Only()
+        .build());
+    assertEquals("HTTP/1.1", version(http11, server, "https"));
   }
 
   /// A client given TLS protocols and ciphers which HTTP/2 allows speaks it
@@ -236,21 +244,31 @@ class Http2Test {
     assertEquals("HTTP/2.0", version(client, laxServer(), "https"));
   }
 
-  /// A client given a cipher HTTP/2 doesn't allow speaks HTTP/1.1, as it did before it spoke HTTP/2, rather than let a
-  /// server choose HTTP/2 with it
+  /// A client given a cipher HTTP/2 doesn't allow isn't built unless it speaks HTTP/1.1 only, rather than let a server
+  /// choose HTTP/2 with it, or speak HTTP/1.1 only unasked
   @Test
-  void clientGivenACipherHttp2DoesntAllowSpeaksHttp11() {
+  void clientGivenACipherHttp2DoesntAllowSpeaksHttp11Only() {
+    var e = assertThrows(IllegalArgumentException.class, () -> builder()
+        .tlsProtocols(List.of("TLSv1.2"))
+        .tlsCiphers(List.of("TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256", "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256"))
+        .build());
+    assertTrue(e.getMessage().contains("TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256"), e::getMessage);
+    assertFalse(e.getMessage().contains("GCM"), e::getMessage);
+    assertTrue(e.getMessage().contains("http11Only()"), e::getMessage);
     var client = new NettyHttpClient(builder()
         .tlsProtocols(List.of("TLSv1.2"))
         .tlsCiphers(List.of("TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256"))
+        .http11Only()
         .build());
     assertEquals("HTTP/1.1", version(client, laxServer(), "https"));
   }
 
-  /// So does one given a TLS protocol HTTP/2 doesn't allow
+  /// So is one given a TLS protocol HTTP/2 doesn't allow
   @Test
-  void clientGivenATlsProtocolHttp2DoesntAllowSpeaksHttp11() {
-    var client = new NettyHttpClient(builder().tlsProtocols(List.of("TLSv1.1", "TLSv1.2")).build());
+  void clientGivenATlsProtocolHttp2DoesntAllowSpeaksHttp11Only() {
+    var e = assertThrows(IllegalArgumentException.class, () -> builder().tlsProtocols(List.of("TLSv1.1", "TLSv1.2")).build());
+    assertTrue(e.getMessage().contains("[TLSv1.1]"), e::getMessage);
+    var client = new NettyHttpClient(builder().tlsProtocols(List.of("TLSv1.1", "TLSv1.2")).http11Only().build());
     assertEquals("HTTP/1.1", version(client, laxServer(), "https"));
   }
 
@@ -347,45 +365,6 @@ class Http2Test {
       // Closed before the response
     }
     assertEquals("HTTP/1.1", new String(get(client, url).body()));
-  }
-
-  /// A server which chose HTTP/2 with a cipher HTTP/2 doesn't allow, which a server of HTTP/2 may refuse it with, is
-  /// sent the next requests in HTTP/1.1. This server doesn't refuse it.
-  @Test
-  void serverWhichChoseHttp2WithAProhibitedCipherIsSentTheNextRequestsInHttp11() throws Exception {
-    byte[] rsaCertificate;
-    byte[] rsaKey;
-    try (var c = resource("tls/rsa-server-certificate.pem"); var k = resource("tls/rsa-server-key.pem")) {
-      rsaCertificate = c.readAllBytes();
-      rsaKey = k.readAllBytes();
-    }
-    var ssl = SslContextBuilder.forServer(new ByteArrayInputStream(rsaCertificate), new ByteArrayInputStream(rsaKey))
-        .protocols("TLSv1.2")
-        .ciphers(List.of("TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA"))
-        .applicationProtocolConfig(new ApplicationProtocolConfig(
-            Protocol.ALPN,
-            SelectorFailureBehavior.NO_ADVERTISE,
-            SelectedListenerFailureBehavior.ACCEPT,
-            ApplicationProtocolNames.HTTP_2,
-            ApplicationProtocolNames.HTTP_1_1
-        ))
-        .build();
-    var server = HttpServer.create()
-        .host("127.0.0.1")
-        .port(0)
-        .protocol(HttpProtocol.H2, HttpProtocol.HTTP11)
-        .secure(spec -> spec.sslContext(ssl))
-        .handle((request, response) -> response.sendString(Mono.just(request.version().text())))
-        .bindNow();
-    closing.add(server::disposeNow);
-    var rsaX509 = (X509Certificate) CertificateFactory.getInstance("X.509")
-        .generateCertificate(new ByteArrayInputStream(rsaCertificate));
-    var client = new NettyHttpClient(new NettyHttpClientBuilder()
-        .responseTimeout(Duration.ofSeconds(5))
-        .serverTrustCertificate(rsaX509)
-        .build());
-    assertEquals("HTTP/2.0", version(client, server, "https"));
-    assertEquals("HTTP/1.1", version(client, server, "https"));
   }
 
   /// A client's codec of HTTP/2 on an embedded channel, connected to a server's, which has gone away before any

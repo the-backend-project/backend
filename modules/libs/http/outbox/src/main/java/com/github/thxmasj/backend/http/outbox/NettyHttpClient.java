@@ -16,14 +16,12 @@ import io.netty.handler.codec.http2.Http2Error;
 import io.netty.handler.codec.http2.Http2Exception;
 import io.netty.handler.codec.http2.Http2GoAwayFrame;
 import io.netty.handler.codec.http2.Http2ResetFrame;
-import io.netty.handler.codec.http2.Http2SecurityUtil;
 import io.netty.handler.codec.http2.Http2Stream;
 import io.netty.handler.codec.http2.Http2StreamChannel;
 import io.netty.handler.codec.http2.StreamBufferingEncoder.Http2ChannelClosedException;
 import io.netty.handler.codec.http2.StreamBufferingEncoder.Http2GoAwayException;
 import io.netty.handler.codec.http2.HttpConversionUtil.ExtensionHeaderNames;
 import io.netty.handler.ssl.NotSslRecordException;
-import io.netty.handler.ssl.SslHandler;
 import io.netty.util.AttributeKey;
 import java.io.IOException;
 import java.net.ConnectException;
@@ -55,7 +53,7 @@ import reactor.netty.internal.shaded.reactor.pool.PoolAcquireTimeoutException;
 /// agree on.
 ///
 /// A server which tells that it requires HTTP/1.1, by resetting a stream or going away with `HTTP_1_1_REQUIRED` or
-/// `INADEQUATE_SECURITY`, or which chose HTTP/2 with a cipher HTTP/2 doesn't allow, is sent the next requests, also
+/// `INADEQUATE_SECURITY`, is sent the next requests, also
 /// those an outbox sends again, in HTTP/1.1, for as long as the client lives: with the client given, but with the TLS
 /// of HTTP/1.1 only a client of [NettyHttpClientBuilder] carries. A request of a stream the server reset so isn't sent again by the client:
 /// it may have been processed, so it is told as a [ConnectionDroppedException].
@@ -278,8 +276,7 @@ public class NettyHttpClient implements HttpClient {
   /// reactor-netty tells any of them as the stream closed before the response.
   ///
   /// Tells too when the server requires HTTP/1.1: it reset the stream or went away with `HTTP_1_1_REQUIRED` or
-  /// `INADEQUATE_SECURITY`, or chose HTTP/2 with a cipher HTTP/2 doesn't allow, which Netty's list of the ciphers it
-  /// allows doesn't have. A stream reset so may have been processed, as RFC 9113 promises nothing of it.
+  /// `INADEQUATE_SECURITY`. A stream reset so may have been processed, as RFC 9113 promises nothing of it.
   ///
   /// The attempt made last decides, as reactor-netty may send a request again on another stream, or over HTTP/1.1,
   /// e.g. when the connection it was given closed before the request was sent.
@@ -302,8 +299,6 @@ public class NettyHttpClient implements HttpClient {
       this.watch = watch;
       stream.pipeline().addFirst(watch);
       watchConnection(stream.parent());
-      if (prohibitedCipher(stream))
-        requiresHttp11.run();
       checkConnection();
     }
 
@@ -375,13 +370,6 @@ public class NettyHttpClient implements HttpClient {
         if (t instanceof IOException || t instanceof Http2Exception)
           return true;
       return false;
-    }
-
-    /// Whether the connection of the stream is of TLS with a cipher HTTP/2 doesn't allow, which a server may choose with
-    /// HTTP/2, as the client offers such ciphers too, for servers of HTTP/1.1, and then refuse it with
-    private static boolean prohibitedCipher(Http2StreamChannel stream) {
-      var ssl = stream.parent() == null ? null : stream.parent().pipeline().get(SslHandler.class);
-      return ssl != null && !Http2SecurityUtil.CIPHERS.contains(ssl.engine().getSession().getCipherSuite());
     }
 
     /// Whether the error code tells that the server requires HTTP/1.1
