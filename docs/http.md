@@ -374,11 +374,12 @@ An outbox sends its requests with the `HttpClient` it is given as its `forwarder
   ALPN, so it speaks HTTP/2 with a server that does, and HTTP/1.1 with one that doesn't. Over `http://` it speaks
   HTTP/1.1, without upgrading to HTTP/2 (h2c). The clients share a pool of connections, other than reactor-netty's
   default pool, which sends the requests in flight at the same time to a server speaking HTTP/2 on one connection, opens
-  another only when the server allows no more streams on those it has, and closes a connection idle for a minute.
+  another only when the server allows no more streams on those it has, and closes a connection idle for a minute. It
+  keeps the connections of each server and client apart, as each client has TLS of its own.
   `http11Only()` makes a client that speaks and offers HTTP/1.1 only, with reactor-netty's default pool, which its
   clients share, e.g. for a server whose HTTP/2 misbehaves. A client speaking HTTP/2 offers only the TLS protocols and
-  ciphers HTTP/2 allows (RFC 9113 section 9.2): TLS 1.2 and 1.3, and the ciphers of TLS 1.3 or those of TLS 1.2 with an
-  ephemeral key exchange and AEAD, by default those Netty offers for HTTP/2, so that a server can't choose HTTP/2 with
+  ciphers HTTP/2 allows (RFC 9113 section 9.2): TLS 1.2 and 1.3, and the ciphers that aren't on the list of those RFC 9113
+  prohibits (appendix A), those without an ephemeral key exchange or AEAD, by default those Netty offers for HTTP/2, so that a server can't choose HTTP/2 with
   one it would then refuse it with. A server that has only others, such as a cipher of CBC, takes a client built with
   `http11Only()`, which offers them too, and `build()` refuses `tlsProtocols(...)` or `tlsCiphers(...)` with others for
   a client that isn't. A server that tells the client it requires HTTP/1.1, by resetting a stream or going away with

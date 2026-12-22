@@ -1,6 +1,7 @@
 package com.github.thxmasj.backend.http.outbox;
 
 import io.netty.handler.codec.http2.Http2SecurityUtil;
+import io.netty.handler.ssl.CipherSuiteConverter;
 import io.netty.handler.ssl.SupportedCipherSuiteFilter;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
 import io.netty.resolver.DefaultAddressResolverGroup;
@@ -10,8 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import reactor.netty.http.Http11SslContextSpec;
 import reactor.netty.http.Http2SslContextSpec;
@@ -30,10 +31,11 @@ import reactor.netty.tcp.SslProvider.ProtocolSslContextSpec;
 /// others, e.g. ciphers of CBC: that takes a client built with [#http11Only()], which offers them too. Given others, see
 /// [#tlsProtocols(List)] and [#tlsCiphers(List)], a client which doesn't speak HTTP/1.1 only isn't built.
 ///
-/// The clients speaking HTTP/2 share a pool of connections, other than reactor-netty's default pool, which opens
-/// another connection to a server only when those it has carry as many streams as the server allows, with as many
-/// connections to a server as reactor-netty's default pool, and closes a connection idle for a minute. reactor-netty's
-/// default pool would open one for a request rather than wait for a stream on one in use.
+/// The clients speaking HTTP/2 share a pool of connections, other than reactor-netty's default pool, which keeps the
+/// connections of each server and client apart, opens another connection to a server only when those it has carry as
+/// many streams as the server allows, with as many connections to a server and client as reactor-netty's default
+/// pool, and closes a connection idle for a minute. reactor-netty's default pool would open one for a request rather
+/// than wait for a stream on one in use.
 ///
 /// A client speaking HTTP/2 carries the TLS of HTTP/1.1 only, with the same settings, which a [NettyHttpClient] sends
 /// the requests to a server with, with the rest of the client as it was given, once the server has told that it requires
@@ -88,9 +90,9 @@ public class NettyHttpClientBuilder {
     return this;
   }
 
-  /// The TLS ciphers the client may use, by their standard names. Any HTTP/2 doesn't allow, ciphers without an ephemeral
-  /// key exchange or AEAD (RFC 9113 section 9.2.2 and appendix A), take a client which speaks HTTP/1.1 only
-  /// ([#http11Only()]). Not given any, a client speaking HTTP/2 offers those Netty offers for HTTP/2.
+  /// The TLS ciphers the client may use, by their standard names or OpenSSL's. Any HTTP/2 doesn't allow, those RFC 9113
+  /// lists in appendix A, ciphers without an ephemeral key exchange or AEAD (section 9.2.2), take a client which speaks
+  /// HTTP/1.1 only ([#http11Only()]). Not given any, a client speaking HTTP/2 offers those Netty offers for HTTP/2.
   public NettyHttpClientBuilder tlsCiphers(List<String> tlsCiphers) {
     this.tlsCiphers = tlsCiphers;
     return this;
@@ -106,16 +108,18 @@ public class NettyHttpClientBuilder {
   /// The TLS protocols HTTP/2 allows (RFC 9113 section 9.2)
   private static final Set<String> HTTP2_TLS_PROTOCOLS = Set.of("TLSv1.2", "TLSv1.3");
 
-  /// The ciphers of TLS 1.3, all of which HTTP/2 allows
-  private static final Pattern TLS13_CIPHER = Pattern.compile("TLS_(AES_128_GCM_SHA256|AES_256_GCM_SHA384|CHACHA20_POLY1305_SHA256|AES_128_CCM_SHA256|AES_128_CCM_8_SHA256)");
-  /// The ciphers of TLS 1.2 HTTP/2 allows: those with an ephemeral key exchange, of DHE or ECDHE, and AEAD, of GCM, CCM
-  /// or ChaCha20-Poly1305
-  private static final Pattern TLS12_CIPHER = Pattern.compile("TLS_(DHE|ECDHE)_(RSA|DSS|ECDSA|PSK)_WITH_\\w+_(GCM_SHA\\d+|CCM|CCM_8|POLY1305_SHA\\d+)");
-
-  /// Whether HTTP/2 allows the cipher, by its standard name: not on the list of those RFC 9113 prohibits (appendix A),
-  /// which has every cipher without an ephemeral key exchange or AEAD (section 9.2.2)
+  /// Whether HTTP/2 allows the cipher, by its standard name, e.g. `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, the name
+  /// Java gives it, starting with `SSL_`, or OpenSSL's, e.g. `ECDHE-RSA-AES128-GCM-SHA256`: whether it isn't on the
+  /// list of those RFC 9113 prohibits (appendix A)
   static boolean allowedByHttp2(String cipher) {
-    return TLS13_CIPHER.matcher(cipher).matches() || TLS12_CIPHER.matcher(cipher).matches();
+    String standard;
+    if (cipher.startsWith("TLS_"))
+      standard = cipher;
+    else if (cipher.startsWith("SSL_"))
+      standard = "TLS_" + cipher.substring("SSL_".length());
+    else
+      standard = Objects.requireNonNullElse(CipherSuiteConverter.toJava(cipher, "TLS"), cipher);
+    return !ProhibitedCiphers.NAMES.contains(standard);
   }
 
   /// The TLS protocols and ciphers given which HTTP/2 doesn't allow
@@ -134,12 +138,12 @@ public class NettyHttpClientBuilder {
     if (!notAllowed.isEmpty())
       throw new IllegalArgumentException("TLS protocols or ciphers HTTP/2 doesn't allow, " + notAllowed
           + ", which only a client speaking HTTP/1.1 only offers: build it with http11Only(), or leave them out");
-    var httpClient = (http2 ? HttpClient.create(HTTP2_POOL) : HttpClient.create())
+    var httpClient = (http2 ? HTTP2_CLIENT : HttpClient.create())
         .responseTimeout(responseTimeout)
         .resolver(DefaultAddressResolverGroup.INSTANCE);
     var sslContextSpec = sslContextSpec(http2);
     if (http2)
-      httpClient = httpClient.protocol(HttpProtocol.HTTP11, HttpProtocol.H2).attr(HTTP11_TLS, sslContextSpec(false));
+      httpClient = httpClient.attr(HTTP11_TLS, sslContextSpec(false));
     return httpClient.secure(ssl -> ssl.sslContext(sslContextSpec));
   }
 
@@ -173,8 +177,9 @@ public class NettyHttpClientBuilder {
   /// at most as many connections to a server as reactor-netty's default pool, which the strategy limits instead of the
   /// pool's `maxConnections`
   ///
-  /// Every client of the builder speaking HTTP/2 shares it, as clients share reactor-netty's default pool, which keeps
-  /// a pool of its own for each server and settings of a client. A connection idle for a minute is closed.
+  /// It keeps a pool of its own for each server and client, as each client has TLS of its own. A connection idle for a
+  /// minute is closed, and the pool of a server and client without connections for five minutes, e.g. of a client
+  /// no longer used, is let go.
   private static final ConnectionProvider HTTP2_POOL = ConnectionProvider.builder("netty-http-client")
       .allocationStrategy(Http2AllocationStrategy.builder()
           .strictConnectionReuse(true)
@@ -182,6 +187,13 @@ public class NettyHttpClientBuilder {
           .build())
       .maxIdleTime(Duration.ofSeconds(60))
       .evictInBackground(Duration.ofSeconds(30))
+      .disposeInactivePoolsInBackground(Duration.ofSeconds(30), Duration.ofMinutes(5))
       .build();
+
+  /// The client every client of the builder speaking HTTP/2 is made from, so that they share [#HTTP2_POOL]: a client
+  /// made with reactor-netty's `HttpClient.create(ConnectionProvider)` keeps the pools of HTTP/2 of its own, which
+  /// the clients made from it share
+  private static final HttpClient HTTP2_CLIENT =
+      HttpClient.create(HTTP2_POOL).protocol(HttpProtocol.HTTP11, HttpProtocol.H2);
 
 }

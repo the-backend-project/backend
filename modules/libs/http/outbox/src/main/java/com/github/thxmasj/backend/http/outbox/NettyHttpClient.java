@@ -24,6 +24,7 @@ import io.netty.handler.codec.http2.HttpConversionUtil.ExtensionHeaderNames;
 import io.netty.handler.ssl.NotSslRecordException;
 import io.netty.util.AttributeKey;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.net.ConnectException;
 import java.net.URI;
 import java.time.Duration;
@@ -68,14 +69,47 @@ public class NettyHttpClient implements HttpClient {
   /// What marks a server as requiring HTTP/1.1 when the client can't send it HTTP/1.1
   private static final Runnable NO_HTTP11 = () -> {};
 
-  /// Marks the server as requiring HTTP/1.1 in the client. Markers of the same client and server are equal, the client
-  /// compared by identity, so that a connection to the server, which every exchange on it gives its marker, holds one
-  /// for each client, while the client holds none.
-  private record Http11Marker(NettyHttpClient client, String server) implements Runnable {
+  /// Marks the server as requiring HTTP/1.1 in the client, as long as the client lives. Markers of the same client and
+  /// server are equal, the client compared by identity, so that a connection to the server, which every exchange on it
+  /// gives its marker, holds one for each client. The marker holds the client weakly, so that a connection doesn't keep
+  /// a client no longer used, and the connection lets go of the markers of such clients (see [#cleared()]).
+  static final class Http11Marker implements Runnable {
+
+    private final WeakReference<NettyHttpClient> client;
+    private final String server;
+    private final int hash;
+
+    Http11Marker(NettyHttpClient client, String server) {
+      this.client = new WeakReference<>(client);
+      this.server = server;
+      this.hash = 31 * System.identityHashCode(client) + server.hashCode();
+    }
 
     @Override
     public void run() {
-      client.http11Servers.add(server);
+      var client = this.client.get();
+      if (client != null)
+        client.http11Servers.add(server);
+    }
+
+    /// Whether the client is gone
+    boolean cleared() {
+      return client.refersTo(null);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+      if (this == o)
+        return true;
+      if (!(o instanceof Http11Marker other) || !server.equals(other.server))
+        return false;
+      var client = this.client.get();
+      return client != null && other.client.refersTo(client);
+    }
+
+    @Override
+    public int hashCode() {
+      return hash;
     }
 
   }
@@ -349,6 +383,7 @@ public class NettyHttpClient implements HttpClient {
             });
         }
       }
+      watching.removeIf(marker -> marker instanceof Http11Marker http11Marker && http11Marker.cleared());
       watching.add(requiresHttp11);
       // The server may have gone away before
       if (connection.hasAttr(HTTP11_REQUIRED))

@@ -3,6 +3,7 @@ package com.github.thxmasj.backend.http.outbox;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -274,7 +275,13 @@ class Http2Test {
         "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
         "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
         "TLS_DHE_RSA_WITH_AES_256_CCM_8",
-        "TLS_DHE_PSK_WITH_AES_128_GCM_SHA256"
+        "TLS_DHE_PSK_WITH_AES_128_GCM_SHA256",
+        "TLS_AES_128_CCM_SHA256",
+        "TLS_ECCPWD_WITH_AES_128_GCM_SHA256",
+        "TLS_EMPTY_RENEGOTIATION_INFO_SCSV",
+        "TLS_FALLBACK_SCSV",
+        "ECDHE-RSA-AES128-GCM-SHA256",
+        "ECDHE-ECDSA-CHACHA20-POLY1305"
     ))
       assertTrue(NettyHttpClientBuilder.allowedByHttp2(allowed), allowed);
     for (var prohibited : List.of(
@@ -284,11 +291,32 @@ class Http2Test {
         "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
         "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256",
         "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
-        "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA"
+        "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA",
+        "SSL_RSA_WITH_3DES_EDE_CBC_SHA",
+        "ECDHE-RSA-AES128-SHA",
+        "AES128-GCM-SHA256"
     ))
       assertFalse(NettyHttpClientBuilder.allowedByHttp2(prohibited), prohibited);
     // Allowed, though Netty doesn't offer it for HTTP/2
     builder().tlsCiphers(List.of("TLS_DHE_RSA_WITH_AES_128_GCM_SHA256")).build();
+  }
+
+  /// What marks a server as requiring HTTP/1.1 in a client, which a connection to the server holds, is the same for the
+  /// same client and server, and holds the client weakly, so that the connection doesn't keep a client no longer used
+  @Test
+  void markerOfAServerHoldsItsClientWeakly() throws InterruptedException {
+    var client = new NettyHttpClient(builder().build());
+    var marker = new NettyHttpClient.Http11Marker(client, "https://localhost:443");
+    assertEquals(marker, new NettyHttpClient.Http11Marker(client, "https://localhost:443"));
+    assertNotEquals(marker, new NettyHttpClient.Http11Marker(client, "https://localhost:8443"));
+    assertNotEquals(marker, new NettyHttpClient.Http11Marker(new NettyHttpClient(builder().build()), "https://localhost:443"));
+    client = null;
+    for (int i = 0; i < 100 && !marker.cleared(); i++) {
+      System.gc();
+      Thread.sleep(10);
+    }
+    assertTrue(marker.cleared());
+    marker.run();
   }
 
   /// So is one given a TLS protocol HTTP/2 doesn't allow
