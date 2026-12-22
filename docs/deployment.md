@@ -4,12 +4,13 @@ The [apps](apps.md) are deployed to [Azure Functions](https://learn.microsoft.co
 serverless Azure SQL database, and optionally [Event Hubs](#kafka-on-event-hubs) for Kafka, by [deploy-azure](https://github.com/the-backend-project/deploy-azure): a
 [Pulumi](https://www.pulumi.com) program, and a library for Pulumi programs, in a repository of its own. It deploys any
 other application that follows the same conventions too. Its README describes how to deploy the
-[hello world demo](hello-world.md) and the [identity provider](identity-provider.md), what is deployed, how the
+[hello world demo](hello-world.md) and the
+[identity provider](https://github.com/the-backend-project/identity-provider), what is deployed, how the
 application and its migrate admin process log in to the database, and its configuration.
 
-This page describes the conventions: what a deployment relies on an application to do. The apps of this repository
-define them, and deploy-azure relies on them, so a change to one of them changes the interface between the two
-repositories. deploy-azure's tests check them against a release of the libraries, the one in `backend.version` of its
+This page describes the conventions: what a deployment relies on an application to do. The hello world demo of this
+repository defines them, and deploy-azure relies on them, so a change to one of them changes the interface between the
+two repositories. deploy-azure's tests check them against a release of the libraries, the one in `backend.version` of its
 pom: they run the hello world demo of that release from its image, as the migrate admin process and from the function
 package built from the image, and read the lines of its `JsonLinesListener` with the query of the alerts.
 
@@ -27,17 +28,19 @@ host proxies every request.
 
 ### The images of a release
 
-A [release](https://github.com/the-backend-project/backend/releases) publishes the image of each process of the apps
-to the GitHub Container Registry, built for `linux/amd64` from the release's version, so that a deployment takes an
-image built by CI instead of building one, which takes long on another architecture. The images are public, and are
-named after the app and the process, tagged with the release's version:
+A [release](https://github.com/the-backend-project/backend/releases) publishes the image of each process of the hello
+world demo to the GitHub Container Registry, built for `linux/amd64` from the release's version, so that a deployment
+takes an image built by CI instead of building one, which takes long on another architecture. The images are public,
+and are named after the app and the process, tagged with the release's version:
 
 | Image | Built from |
 |---|---|
 | `ghcr.io/the-backend-project/hello-world-api:<version>` | `modules/apps/hello-world/api` |
 | `ghcr.io/the-backend-project/hello-world-backoffice:<version>` | `modules/apps/hello-world/backoffice` |
-| `ghcr.io/the-backend-project/identity-provider-api:<version>` | `modules/apps/identity-provider/api` |
-| `ghcr.io/the-backend-project/identity-provider-backoffice:<version>` | `modules/apps/identity-provider/backoffice` |
+
+The apps in repositories of their own publish their images the same way on their own releases, such as
+`ghcr.io/the-backend-project/identity-provider-api` and `ghcr.io/the-backend-project/identity-provider-backoffice` of
+the [identity provider](https://github.com/the-backend-project/identity-provider).
 
 A tag can be pushed again, so the summary of the release's run of the workflow
 [Publish package to GitHub Packages](https://github.com/the-backend-project/backend/actions/workflows/maven-deploy.yml)

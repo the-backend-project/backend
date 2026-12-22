@@ -42,9 +42,10 @@ An entity shares the id of the entity it belongs to, e.g. an [id entity](existin
 .trigger(AccountNumberClaimed).with(Tuple2::t1).on(Ids).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
 ```
 
-Two entities that are not id or index entities can't share an id, as their events are in the same table. The
-[identity provider](identity-provider.md) therefore creates a client and its id entity with a new id, which it makes
-before the id entity is created, so that it can create the client with it later in the transition:
+Two entities that are not id or index entities can't share an id, as their events are in the same table. A transition
+on one entity that creates another, e.g. a registration request creating a client, therefore creates the new entity and
+its id entity with a new id, which it makes before the id entity is created, so that it can create the client with it
+later in the transition:
 
 ```java
 .assemble(c -> tuple(c.input(), EntityId.newId()))

@@ -33,8 +33,8 @@ import reactor.util.retry.Retry;
 import tools.jackson.databind.JsonNode;
 
 /// A client of an OpenID Connect provider, signing users in with the authorization code flow, e.g. with Microsoft
-/// Entra ID or the identity provider. It builds the requests and verifies the responses, while the application
-/// keeps the state of the sign-in, e.g. in a cookie.
+/// Entra ID or the [identity provider](https://github.com/the-backend-project/identity-provider). It builds the
+/// requests and verifies the responses, while the application keeps the state of the sign-in, e.g. in a cookie.
 ///
 /// The endpoints of the provider are found by OpenID Connect Discovery when first needed, rather than when the client
 /// is created, so an application may be a client of itself. [#discover()] discovers them at once, to fail early, and

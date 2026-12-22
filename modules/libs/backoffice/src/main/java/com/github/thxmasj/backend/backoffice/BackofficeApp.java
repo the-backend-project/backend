@@ -71,8 +71,8 @@ public final class BackofficeApp {
 
   /// Runs the command of the arguments, `serve` or `migrate`. Exits the process if serving fails to start.
   ///
-  /// @param service                  the name of the application, e.g. `Identity provider`
-  /// @param defaultApplicationSchema the application's default schema, e.g. `identity_provider`
+  /// @param service                  the name of the application, e.g. `Hello world`
+  /// @param defaultApplicationSchema the application's default schema, e.g. `hello_world`
   /// @param applicationEntityTypes        the entity types of the application's state machine
   public static void run(
       String service,
@@ -131,7 +131,7 @@ public final class BackofficeApp {
   /// Creates the backoffice's schema if it does not exist, and fails if it exists with a different structure, and
   /// grants the role read access to the application's schema, as `migrate` does, but throws if it fails
   ///
-  /// @param defaultApplicationSchema the application's default schema, e.g. `identity_provider`
+  /// @param defaultApplicationSchema the application's default schema, e.g. `hello_world`
   public static void migrate(Map<String, String> env, String defaultApplicationSchema) {
     String applicationSchema = applicationSchemaOf(env, defaultApplicationSchema);
     Migration.migrate(env, defaultSchema(applicationSchema), grantRead(applicationSchema));
