@@ -5,10 +5,8 @@ import com.github.thxmasj.backend.core.Action.NoOutcome;
 import com.github.thxmasj.backend.core.Action.NoOutcomeStored;
 import com.github.thxmasj.backend.core.Action.NotRun;
 import com.github.thxmasj.backend.core.Action.NotStarted;
-import com.github.thxmasj.backend.core.Action.UndeclaredOutcome;
 import com.github.thxmasj.backend.core.Event;
 import com.github.thxmasj.backend.core.EventLog;
-import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.InputEvent;
 import static java.util.Objects.requireNonNull;
 
@@ -32,14 +30,13 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
 
   /// Runs the action, once, and gives its outcome: what it gives within its timeout, counted from the event which
   /// triggered it, or else the outcome of [Action#failed], which is given why there was none: the action's failure,
-  /// [NoOutcome] if it completed empty, [UndeclaredOutcome] if it gave one of a type which isn't among its
-  /// [Action#outcomes()], or a `TimeoutException` if its timeout passed, which cancels it. An action
+  /// [NoOutcome] if it completed empty, or a `TimeoutException` if its timeout passed, which cancels it. An action
   /// whose timeout has passed already, e.g. as the transaction of its event took that long to be stored, isn't run, so
   /// that its side effect isn't started only to be cancelled: its outcome is that of `failed`, given [NotRun], as it is
   /// for an action whose timeout passes while it waits for a thread to run on. One which can't be started at all, e.g.
   /// as the scheduler refuses it, is given [NotStarted]. The action is given the time left until its timeout passes, by
   /// the timer which cancels it. Fails with a [NoOutcomeStored] if `failed` throws, returns null or gives an outcome
-  /// without an event type or of a type which isn't among the action's outcomes.
+  /// without an event type.
   public Mono<InputEvent<?>> trigger(Clock clock) {
     return trigger(clock, Schedulers.boundedElastic());
   }
@@ -65,9 +62,6 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
                   : Mono.<InputEvent<?>>never())
               .subscribeOn(scheduler)
               .switchIfEmpty(Mono.error(() -> new NoOutcome(action)))
-              .<InputEvent<?>>flatMap(o -> declared(o.eventType())
-                  ? Mono.just(o)
-                  : Mono.error(new UndeclaredOutcome(action, o.eventType())))
               .timeout(remaining) :
           Mono.error(() -> new NotRun(action));
       // A failure before the action started, its timeout passing while it waited for a thread or the scheduler refusing
@@ -81,7 +75,7 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
   }
 
   /// The outcome of [Action#failed] for the failure, or a [NoOutcomeStored] if it throws, returns null or gives an
-  /// outcome without an event type or of a type which isn't among the action's outcomes. The action's failure is told by its class only, here and in the [NoOutcomeStored],
+  /// outcome without an event type. The action's failure is told by its class only, here and in the [NoOutcomeStored],
   /// as its message may have data, e.g. the URI of a request, with its query and user info.
   private Mono<InputEvent<?>> failed(Throwable e) {
     String failure = e.getClass().getName();
@@ -96,16 +90,9 @@ public record ActionTrigger<T>(Action<T> action, T data, EventLog eventLog, Zone
       return Mono.error(NoOutcomeStored.returnedNull(action, e));
     if (outcome.eventType() == null)
       return Mono.error(NoOutcomeStored.withoutEventType(action, e));
-    if (!declared(outcome.eventType()))
-      return Mono.error(NoOutcomeStored.undeclared(action, e, outcome.eventType()));
     Debug.log("The action " + action.name() + " on " + eventLog.entityId() + " gave no outcome, so it is "
         + outcome.eventType().name() + ", that of its failure, a " + failure);
     return Mono.just(outcome);
-  }
-
-  /// Whether the type is among the outcomes the action declares, told by its id
-  private boolean declared(EventType<?, ?> eventType) {
-    return eventType != null && action.outcomes().stream().anyMatch(declared -> declared.id().equals(eventType.id()));
   }
 
   public ActionTrigger<T> withEvent(Event<?> event) {

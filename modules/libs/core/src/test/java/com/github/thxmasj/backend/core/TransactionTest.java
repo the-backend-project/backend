@@ -52,7 +52,6 @@ public class TransactionTest {
   public void everyStepOfATransitionIsAStepOfTheTransaction() {
     Action<String> notify = new Action<>() {
       @Override public String name() {return "Notify";}
-      @Override public List<EventType<?, ?>> outcomes() {return List.of(OrderShipped);}
       @Override public Duration timeout() {return Duration.ofSeconds(1);}
       @Override public Mono<InputEvent<?>> execute(String data, Duration timeLeft) {
         return Mono.just(new InputEvent<>(OrderShipped, data));

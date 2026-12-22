@@ -114,7 +114,6 @@ public class RejectedEventRetryTest {
 
   static Action<String> opening = new Action<>() {
     @Override public String name() {return "Opening";}
-    @Override public List<EventType<?, ?>> outcomes() {return List.of(Opened);}
     @Override public Duration timeout() {return Duration.ofSeconds(10);}
     @Override public Mono<InputEvent<?>> execute(String data, Duration timeLeft) {
       return Mono.just(new InputEvent<>(Opened, data));
@@ -124,7 +123,6 @@ public class RejectedEventRetryTest {
 
   static Action<String> hastyOpening = new Action<>() {
     @Override public String name() {return "Hasty opening";}
-    @Override public List<EventType<?, ?>> outcomes() {return List.of(Opened);}
     @Override public Mono<InputEvent<?>> execute(String data, Duration timeLeft) {
       return Mono.just(new InputEvent<>(Opened, data));
     }
@@ -134,7 +132,6 @@ public class RejectedEventRetryTest {
 
   static Action<String> timedOpening = new Action<>() {
     @Override public String name() {return "Timed opening";}
-    @Override public List<EventType<?, ?>> outcomes() {return List.of(Opened);}
     @Override public Duration timeout() {return Duration.ofSeconds(1);}
     @Override public Mono<InputEvent<?>> execute(String data, Duration timeLeft) {
       return Mono.just(new InputEvent<>(Opened, data));
@@ -144,7 +141,6 @@ public class RejectedEventRetryTest {
 
   static Action<UUID> askingKeeper = new Action<>() {
     @Override public String name() {return "Asking keeper";}
-    @Override public List<EventType<?, ?>> outcomes() {return List.of(KeeperAnswered);}
     @Override public Duration timeout() {return Duration.ofSeconds(10);}
     @Override public Mono<InputEvent<?>> execute(UUID gateId, Duration timeLeft) {
       return Mono.just(new InputEvent<>(KeeperAnswered, gateId));
@@ -154,7 +150,6 @@ public class RejectedEventRetryTest {
 
   static Action<UUID> askingConfusedKeeper = new Action<>() {
     @Override public String name() {return "Asking confused keeper";}
-    @Override public List<EventType<?, ?>> outcomes() {return List.of(ConfusedKeeperAnswered);}
     @Override public Duration timeout() {return Duration.ofSeconds(30);}
     @Override public Mono<InputEvent<?>> execute(UUID gateId, Duration timeLeft) {
       return Mono.just(new InputEvent<>(ConfusedKeeperAnswered, gateId));
@@ -164,7 +159,6 @@ public class RejectedEventRetryTest {
 
   static Action<UUID> askingBystander = new Action<>() {
     @Override public String name() {return "Asking bystander";}
-    @Override public List<EventType<?, ?>> outcomes() {return List.of(BystanderAnswered);}
     @Override public Duration timeout() {return Duration.ofSeconds(10);}
     @Override public Mono<InputEvent<?>> execute(UUID gateId, Duration timeLeft) {
       return Mono.just(new InputEvent<>(BystanderAnswered, gateId));

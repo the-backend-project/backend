@@ -179,12 +179,8 @@ A transition has four kinds of triggers:
   timer which cancels it. An outbox request passes it on to its transport, e.g. its `HttpClient`, as the time it may wait
   before sending.
   The state the action's transition leads to needs a transition accepting that outcome too, so an action which has
-  nothing to report, such as a notification, names an outcome all the same. An action declares the types of the events
-  it may give as its outcome, by `execute` or by `failed`, with `Action.outcomes()`, which tells what it may lead to
-  without running it, e.g. whether an outbox request which isn't stored may answer within the response timeout of the
-  [inbox](outbox.md#timeouts-of-the-inbox-and-the-outbox). An outcome of another type is refused: one `execute` gives
-  is a failure, given to `failed` as an `Action.UndeclaredOutcome`, as its side effect may have happened. If `failed`
-  throws, returns null or gives an outcome of another type itself, no outcome is stored, and the entity waits for an event which doesn't come. The failure is logged, and the listener is
+  nothing to report, such as a notification, names an outcome all the same. If `failed` throws or returns null, no
+  outcome is stored, and the entity waits for an event which doesn't come. The failure is logged, and the listener is
   told with `Listener.actionFailed` (see [monitoring](monitoring.md#the-lines)), as it is when the processing of an
   outcome fails, e.g. as the state of the entity rejects it. The outcome of the action or of `failed` is dropped if
   another event was stored on the entity first, such as a delayed trigger at the same timeout.

@@ -128,7 +128,6 @@ class ReplayTest {
 
   static final Action<Void> Forward = new Action<>() {
     @Override public String name() {return "Forward";}
-    @Override public List<EventType<?, ?>> outcomes() {return List.of(Replied, Expired);}
     @Override public Duration timeout() {return Duration.ofSeconds(1);}
     @Override public Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {
       return Mono.just(new InputEvent<>(Replied, null));

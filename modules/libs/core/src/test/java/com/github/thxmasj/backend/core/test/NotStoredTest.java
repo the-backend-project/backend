@@ -93,7 +93,6 @@ public class NotStoredTest {
   /// Gives the delivery its arrival in a later transaction of the session
   static Action<String> courier = new Action<>() {
     @Override public String name() {return "Courier";}
-    @Override public List<EventType<?, ?>> outcomes() {return List.of(DeliveryArrived);}
     @Override public Duration timeout() {return Duration.ofSeconds(1);}
     @Override public Mono<InputEvent<?>> execute(String data, Duration timeLeft) {
       return Mono.delay(Duration.ofMillis(100)).<InputEvent<?>>map(_ -> new InputEvent<>(DeliveryArrived, null));
@@ -132,7 +131,6 @@ public class NotStoredTest {
   static final List<String> checkedCodes = new CopyOnWriteArrayList<>();
   static Action<String> lockerCheck = new Action<>() {
     @Override public String name() {return "Locker check";}
-    @Override public List<EventType<?, ?>> outcomes() {return List.of(LockerChecked);}
     @Override public Duration timeout() {return Duration.ofSeconds(1);}
     @Override public Mono<InputEvent<?>> execute(String data, Duration timeLeft) {
       return Mono.<InputEvent<?>>just(new InputEvent<>(LockerChecked, null));

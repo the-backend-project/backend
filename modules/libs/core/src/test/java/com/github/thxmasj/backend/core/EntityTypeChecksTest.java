@@ -47,7 +47,6 @@ public class EntityTypeChecksTest {
   public void aTransitionTriggeringAnActionWithoutATimeoutCantBeCreated() {
     Action<Void> untimed = new Action<>() {
       @Override public String name() {return "Untimed";}
-      @Override public List<EventType<?, ?>> outcomes() {return List.of(Retried);}
       @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {
         return reactor.core.publisher.Mono.empty();
       }
@@ -67,7 +66,6 @@ public class EntityTypeChecksTest {
   public void aTransitionTriggeringAnActionWithATimeoutOfZeroCantBeCreated() {
     Action<Void> instant = new Action<>() {
       @Override public String name() {return "Instant";}
-      @Override public List<EventType<?, ?>> outcomes() {return List.of(Retried);}
       @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {
         return reactor.core.publisher.Mono.empty();
       }
@@ -87,7 +85,6 @@ public class EntityTypeChecksTest {
   public void aTransitionTriggeringAnActionWithATimeoutTooLongCantBeCreated() {
     Action<Void> forever = new Action<>() {
       @Override public String name() {return "Forever";}
-      @Override public List<EventType<?, ?>> outcomes() {return List.of(Retried);}
       @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {
         return reactor.core.publisher.Mono.empty();
       }
@@ -276,7 +273,6 @@ public class EntityTypeChecksTest {
   public void pathsToTheSameEventTypeWithDifferentActionsAreRefused() {
     Action<Void> notify = new Action<>() {
       @Override public String name() {return "Notify";}
-      @Override public List<EventType<?, ?>> outcomes() {return List.of(Retried);}
       @Override public reactor.core.publisher.Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {
         return reactor.core.publisher.Mono.just(new InputEvent<>(Retried, null));
       }

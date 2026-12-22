@@ -74,7 +74,6 @@ public class SessionTest {
   private static Action<Void> action(String name, EventType<Void, Void> outcome) {
     return new Action<>() {
       @Override public String name() {return name;}
-      @Override public List<EventType<?, ?>> outcomes() {return List.of(outcome);}
       @Override public Duration timeout() {return Duration.ofSeconds(1);}
       @Override public Mono<InputEvent<?>> execute(Void data, Duration timeLeft) {
         return Mono.just(new InputEvent<>(outcome, null));

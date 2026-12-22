@@ -389,15 +389,8 @@ either, which responds from the callbacks in the session of the request. Its inf
 second shorter than the response timeout of the inbox's listener, e.g. of `NettyHttpServer`, or the listener answers
 504 Gateway Timeout before `onMissingResponse` can give a better answer, e.g. 502 Bad Gateway. The second leaves time
 to read the request, take the action, process its outcome and respond. The listener checks it when it is created: it
-refuses an action of an entity type not stored, taken in the session of a request, whose outcome may come later than a
-second before the response timeout. The outcome may come as late as the action's timeout, counted from when the
-outcomes of the actions before it in the session may come, so two requests not stored which a process dispatches one
-after the other, each with an inflight timeout of 20 s, are refused with a response timeout of 30 s, and so are actions
-which may follow each other without end, e.g. a poll taken again on each of its outcomes. It follows the session from
-the request through the events triggered at once and the outcomes of actions, of the types each action declares
-(`Action.outcomes()`), but not through delayed and conditional triggers, which fire in sessions of their own, or events
-the application triggers itself. So a request not stored which a process dispatches later, e.g. on a delayed trigger,
-or on the callback of a rollback of a request it dispatched, may take longer.
+refuses an action of an entity type not stored, which the inbox requests reach, whose timeout isn't at least a second
+shorter than its response timeout.
 
 ## Dispatching a request
 
