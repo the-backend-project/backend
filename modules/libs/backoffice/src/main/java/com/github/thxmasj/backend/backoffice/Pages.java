@@ -46,7 +46,7 @@ final class Pages {
   private static final DateTimeFormatter timeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
 
   private final Graph graph;
-  /// The name of the backoffice, e.g. "Identity provider backoffice"
+  /// The name of the backoffice, e.g. "Hello world backoffice"
   private final String name;
 
   /// @param name the name of the backoffice, in the header and the title of every page

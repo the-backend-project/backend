@@ -165,7 +165,8 @@ mistake.
 
 ### Access tokens
 
-Inbox requests requiring an access token, e.g. one issued by the [identity provider](identity-provider.md#signing-users-in), take
+Inbox requests requiring an access token, e.g. one issued by the
+[identity provider](https://github.com/the-backend-project/identity-provider/blob/main/docs/identity-provider.md#signing-users-in), take
 `HttpInbox.bearerToken(verifier, scopes...)` as their authorizer, which authorizes the `sub` of the bearer token if the
 verifier finds it valid and it has the scopes. The `AccessTokenVerifier` is given the keys of the issuer, its issuer
 URI and optionally the audience the tokens must have:
@@ -194,7 +195,7 @@ A token bound to a key by [DPoP](#dpop-bound-access-tokens) is refused as invali
 `HttpInbox.bearerToken(verify, realm, subject, scopes...)` does the same with a function verifying the token, e.g. with
 the keys of an issuer the application is itself, a realm for the challenge, and the subject the request is authorized
 for, of the token and its claims, which refuses the token as invalid if it is empty. The
-[identity provider](identity-provider.md) authorizes its registrations and UserInfo requests so, for the client id and
+[identity provider](https://github.com/the-backend-project/identity-provider) authorizes its registrations and UserInfo requests so, for the client id and
 for the `jti` of the token. `HttpInbox.bearerChallenge(realm, error, description, scope)` gives the challenge of a
 refusal made otherwise.
 
@@ -204,7 +205,7 @@ refused, and makes it fetch the keys again in the background, but at most every 
 tokens of random key ids can't make it fetch more often. Verifying a token never waits for the issuer. Keys fetched
 again which are not valid, e.g. none, are not used, and the keys fetched before are kept. As the first token signed
 with a new key may be refused, an issuer should publish a new key before signing with it, as the
-[identity provider](identity-provider.md#running) is rotated. A verifier created with a JWK set,
+[identity provider](https://github.com/the-backend-project/identity-provider/blob/main/docs/identity-provider.md#running) is rotated. A verifier created with a JWK set,
 `new AccessTokenVerifier(jwkSet, issuer, audience, clock)`, only knows those keys.
 
 ### DPoP-bound access tokens
@@ -268,11 +269,10 @@ at a token endpoint, which binds the tokens it issues to the key of the proof an
 ### Signing users in with OpenID Connect
 
 `OpenIdConnectClient` signs users of a web app in with an OpenID Connect provider, e.g. Microsoft Entra ID or the
-[identity provider](identity-provider.md#signing-users-in), with the
-[authorization code flow](https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth). The
-[identity provider](identity-provider.md#signing-users-in) signs its users in with its upstream provider by it, and the
-[backoffice](backoffice.md#signing-in) its users. It builds the requests and verifies the responses, while the app
-keeps the state of the sign-in, in a cookie or an entity:
+[identity provider](https://github.com/the-backend-project/identity-provider/blob/main/docs/identity-provider.md#signing-users-in), with the
+[authorization code flow](https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth). The identity provider
+signs its users in with its upstream provider by it, and the [backoffice](backoffice.md#signing-in) its users. It
+builds the requests and verifies the responses, while the app keeps the state of the sign-in, in a cookie or an entity:
 
 ```java
 var client = new OpenIdConnectClient(new OpenIdConnectClient.Config(
@@ -381,7 +381,7 @@ A request is sent with the method, URI, headers and body of its message, and the
 ### Access tokens of a client
 
 An `AccessTokenSupplier` gets access tokens from a token endpoint by the client credentials grant, e.g. from the
-[identity provider](identity-provider.md#endpoints), and gets the next one 10 seconds before the last one expires. The
+[identity provider](https://github.com/the-backend-project/identity-provider/blob/main/docs/identity-provider.md#endpoints), and gets the next one 10 seconds before the last one expires. The
 client authenticates with its secret, by HTTP Basic (`client_secret_basic`), or with a client assertion signed with its
 private key (`private_key_jwt`):
 
@@ -403,7 +403,7 @@ request has a new assertion, as an assertion can be used once: of the explicit t
 `client-authentication+jwt`, with the client id as `iss` and `sub`, the audience as `aud`, a new `jti`, the `iat` and an `exp` 60 seconds later. The audience
 is the issuer, as [RFC 10070](https://www.rfc-editor.org/rfc/rfc10070) requires and the identity provider accepts, or
 the token endpoint for a provider which requires that, e.g. Microsoft Entra ID (see
-[Client assertions](identity-provider.md#client-assertions)). `assertionType(type)` gives the assertions another `typ`,
+[Client assertions](https://github.com/the-backend-project/identity-provider/blob/main/docs/identity-provider.md#client-assertions)). `assertionType(type)` gives the assertions another `typ`,
 e.g. `JWT`, or none if it is null, for a provider which refuses the explicit type, as one checking the type as Nimbus
 does by default may.
 

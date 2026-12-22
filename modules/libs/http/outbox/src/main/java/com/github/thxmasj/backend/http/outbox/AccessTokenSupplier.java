@@ -277,8 +277,9 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
     /// key of a JWK, e.g. from the configuration: an RSA key, by its `alg` RS256 or PS256, or by RS256 if it has none,
     /// or an EC key of P-256, by ES256. The assertion has the `kid` of the JWK, if it has one.
     ///
-    /// @param audience the `aud` of the assertions: the issuer, as RFC 10070 requires and the identity provider of the
-    ///                 libraries accepts, or the token endpoint for a provider that requires that, e.g. Microsoft Entra ID
+    /// @param audience the `aud` of the assertions: the issuer, as RFC 10070 requires and the identity provider built on
+    ///                 the libraries accepts, or the token endpoint for a provider that requires that, e.g. Microsoft
+    ///                 Entra ID
     /// @throws IllegalArgumentException if the JWK is not such a private key
     /// @throws NullPointerException     if the client id, key or audience is null
     public Builder privateKeyJwt(String clientId, String jwk, URI audience) {
@@ -309,9 +310,9 @@ public class AccessTokenSupplier implements Supplier<String>, AutoCloseable {
     }
 
     /// The `typ` of the client assertions of `private_key_jwt`: the explicit type of RFC 10070,
-    /// `client-authentication+jwt`, by default, which the identity provider of the libraries accepts, or another, e.g.
-    /// `JWT`, or none if it is null, for a provider that refuses that type, as one checking the type as Nimbus does by
-    /// default may
+    /// `client-authentication+jwt`, by default, which the identity provider built on the libraries accepts, or another,
+    /// e.g. `JWT`, or none if it is null, for a provider that refuses that type, as one checking the type as Nimbus does
+    /// by default may
     public Builder assertionType(String type) {
       this.assertionType = type;
       return this;

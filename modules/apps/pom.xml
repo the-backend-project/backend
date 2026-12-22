@@ -22,7 +22,6 @@
 
     <modules>
         <module>hello-world</module>
-        <module>identity-provider</module>
     </modules>
 
 </project>

@@ -31,14 +31,13 @@ The severity of an event tells how much attention it calls for:
 | `Error`    | Something has failed, and is left for someone to sort out.                            | Sev 1 (error)    |
 | `Critical` | Something has failed which can't wait to be sorted out.                               | Sev 0 (critical) |
 
-It is declared on the transition accepting the event, after its state. The [identity provider](identity-provider.md)
-warns of the token requests it refuses:
+It is declared on the transition accepting the event, after its state. The settlement of the
+[card payment template](cardpayments.md) reports an error when the settlement doesn't balance:
 
 ```java
-onEvent(TokenRefused).to(States.Refused).severity(Severity.Warning)
+onEvent(ImbalanceDetected).to(Error).severity(Severity.Error)
     .assembleInput()
-    .trigger(Replies.ReplyCreated).with(Tokens::reply).on(Request).identifiedBy(entityIdFromSession())
-    .output(Tuple2::t1)
+    .output(d -> d)
 ```
 
 The severity belongs to the transition rather than to the event type, since the same event means different things
@@ -73,8 +72,6 @@ These transitions have a severity of their own:
 | `AtLeastOnce` [outbox requests](outbox.md#atleastonce) | The events leading to `Dead`: the attempts are exhausted, or the request is rejected permanently | `Error` |
 | `AtMostOnce` [outbox requests](outbox.md#atmostonce) | The events of a request not sent: `Not sent in time`, as the transaction dispatching the request took longer than the inflight timeout, `Send not scheduled`, as the instance is overloaded or shutting down, and the failures of the transport before which it wasn't sent, e.g. `Connection failed` and `No access token` of [HTTP](http.md#failures) | `Warning` |
 | Inbox requests of the [HTTP inbox](inbox.md) | `Failed request completed`, which responds 500 Internal Server Error | `Error` |
-| `Token request` of the [identity provider](identity-provider.md) | `Token refused`, as many of them may be an attempt to guess a secret | `Warning` |
-| `Authorization` of the [identity provider](identity-provider.md) | `Authorization refused`, for an unknown client or redirect URI, and `User authentication failed` | `Warning` |
 | `Settlement` of the [card payment template](cardpayments.md) | `Imbalance detected` and `Settlement timed out`, which leave the settlement in `Error` | `Error` |
 
 The [state diagrams](diagrams.md#state-diagrams-of-entity-types) show the severity of a transition with a symbol and a colour on its event's name.

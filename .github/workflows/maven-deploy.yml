@@ -47,8 +47,6 @@ jobs:
         process:
           - hello-world/api
           - hello-world/backoffice
-          - identity-provider/api
-          - identity-provider/backoffice
     env:
       VERSION: ${{ github.event.release.tag_name }}
       PROCESS: ${{ matrix.process }}
