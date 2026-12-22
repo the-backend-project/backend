@@ -222,7 +222,9 @@ tested, drawn in the state diagrams and told the [monitoring](monitoring.md), wi
   would point to an entity which doesn't exist, and claim an id for good. The state machine refuses both when it is
   created. An inbox request which is [not stored](inbox.md#requests-not-stored) is one, and isn't indexed by the
   entity of the application, and so is an `AtMostOnce` outbox request which is
-  [not stored](outbox.md#requests-not-stored), whose outcome comes in the session.
+  [not stored](outbox.md#requests-not-stored), whose outcome comes in the session. An application all of whose
+  entities are of the session only stores nothing, and can run on a
+  [state machine without a database](databases.md#a-state-machine-without-a-database).
 * **A masked event** is stored with its output masked: `.masked(mask)` after `.output(dataAdapter)` gives the output
   as it is stored, which must not be null. A transition without an output has nothing to mask, so `.output()` without
   a data adapter, and a transition which chooses another one, can't be masked. The event in the transaction has the whole output, which its triggers, the one who triggered

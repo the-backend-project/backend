@@ -293,7 +293,10 @@ Mono<JWTClaimsSet> claims = client.verifyWithNonce(tokenResponse, nonce);
 
 - The endpoints are found by [OpenID Connect Discovery](https://openid.net/specs/openid-connect-discovery-1_0.html)
   when first needed, so an app can be a client of itself, and discovery is tried again if it failed. `discover()`
-  discovers them at once, e.g. to fail at startup.
+  discovers them at once, e.g. to fail at startup. `discover(timeout)` waits for a provider that is unavailable, such
+  as one starting from zero instances: it tries again, at growing intervals of up to 10 seconds, while the provider
+  can't be reached, doesn't answer in time or answers with a server error, 408 or 429, until the timeout. A provider
+  that answers otherwise, e.g. without a discovery document or with another issuer, fails at once.
 - The secret of a sign-in, e.g. of `Secrets.generate()`, is kept in the browser the sign-in was started in. The PKCE
   verifier (S256) and the nonce are derived from it, which binds the sign-in to that browser. A secret which is not a
   valid PKCE verifier, 43 to 128 characters of letters, digits and `-._~`, fails the sign-in at once.
@@ -367,7 +370,8 @@ A timeout of the HTTP client is `TimeoutExpired`, and an exception it throws, al
 An outbox sends its requests with the `HttpClient` it is given as its `forwarder(...)`. The http-outbox module has two:
 
 - `NettyHttpClient` sends them with reactor-netty, with a client `NettyHttpClientBuilder` builds, e.g. with a response
-  timeout, TLS protocols and certificates. It can add an access token to every request, from an `AccessTokenSupplier`
+  timeout, TLS protocols and certificates. The client speaks HTTP/1.1, and offers only that in TLS, so a server that
+  would rather speak HTTP/2 answers in HTTP/1.1 too. It can add an access token to every request, from an `AccessTokenSupplier`
   (see [Access tokens of a client](#access-tokens-of-a-client)), or HTTP Basic credentials.
 - `JdkHttpClient` sends them with the HTTP client of the JDK, e.g. in a native image.
 

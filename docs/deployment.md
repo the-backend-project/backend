@@ -25,6 +25,29 @@ and runs the entry point as a
 [custom handler](https://learn.microsoft.com/azure/azure-functions/functions-custom-handlers), to which the Functions
 host proxies every request.
 
+### The images of a release
+
+A [release](https://github.com/the-backend-project/backend/releases) publishes the image of each process of the apps
+to the GitHub Container Registry, built for `linux/amd64` from the release's version, so that a deployment takes an
+image built by CI instead of building one, which takes long on another architecture. The images are public, and are
+named after the app and the process, tagged with the release's version:
+
+| Image | Built from |
+|---|---|
+| `ghcr.io/the-backend-project/hello-world-api:<version>` | `modules/apps/hello-world/api` |
+| `ghcr.io/the-backend-project/hello-world-backoffice:<version>` | `modules/apps/hello-world/backoffice` |
+| `ghcr.io/the-backend-project/identity-provider-api:<version>` | `modules/apps/identity-provider/api` |
+| `ghcr.io/the-backend-project/identity-provider-backoffice:<version>` | `modules/apps/identity-provider/backoffice` |
+
+A tag can be pushed again, so the summary of the release's run of the workflow
+[Publish package to GitHub Packages](https://github.com/the-backend-project/backend/actions/workflows/maven-deploy.yml)
+lists the digest of each image too, by which a deployment pins the image it runs, such as
+`ghcr.io/the-backend-project/hello-world-api@sha256:...`. The images are built from the same `Dockerfile` as a local
+build, without quick build mode, so a published image deploys as one built locally does. deploy-azure pulls the image
+for `linux/amd64` if it isn't in the local Docker engine, so a stack's `image` can name a published image directly, as
+[Deploying the hello world demo](https://github.com/the-backend-project/deploy-azure#deploying-the-hello-world-demo)
+in its README shows.
+
 ## The database
 
 The application reads its database configuration from environment variables, as the apps do (see the
@@ -50,6 +73,11 @@ creates or verifies the schema, granting access to the role in `DATABASE_ROLE`, 
 [Schema creation](schema-creation.md)). It logs in as a managed identity of its own, with the same variables as the
 application, and needs no more rights in the database than creating schemas and tables, as the `migrate` services of
 the apps have for local runs. It owns the schemas it creates, which lets it grant access to them.
+
+deploy-azure stops a migrate admin process still running after 200 seconds. The apps' migrate admin process waits for
+a database that is not available yet, such as a serverless database resuming from auto-pause on its first connection,
+for at most `MIGRATE_TIMEOUT_SECONDS` in all, 180 by default, which stays below that limit (see
+[Waiting for the database](schema-creation.md#waiting-for-the-database)).
 
 ## The lines for monitoring
 
@@ -93,5 +121,6 @@ and not part of the conventions.
 
 A change to one of the conventions, such as an environment variable renamed, a migrate admin process which needs more
 rights, or a field of the lines of `JsonLinesListener` renamed, needs a change to deploy-azure too. Describe it here,
-and open an issue in deploy-azure for it. Its tests fail on the change when it raises `backend.version` to the release
-which has it, before a deployment would.
+label the pull request `breaking` with a section `## How to adapt` that names deploy-azure, and open an issue in
+deploy-azure for it: the release opens issues only in the repositories whose poms use the libraries. Its tests fail on
+the change when it raises `backend.version` to the release which has it, before a deployment would.

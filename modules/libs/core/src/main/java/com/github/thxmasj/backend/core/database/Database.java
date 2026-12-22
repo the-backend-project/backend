@@ -5,6 +5,7 @@ import static java.util.stream.Collectors.joining;
 import com.github.thxmasj.backend.core.database.DatabaseClient.Config;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.SQLTransientConnectionException;
 import java.util.List;
 import java.util.ServiceLoader;
 import java.util.ServiceLoader.Provider;
@@ -41,6 +42,22 @@ public interface Database {
   /// Grants the role read access to the tables of an existing schema, and nothing else. Run as an administrator, e.g.
   /// by the migrate admin process of a backoffice, whose role reads the schema of an application.
   Mono<Void> grantRead(DataSource schemaDataSource, String schemaName, String role);
+
+  /// Whether the error, or one of its causes, says that the database is unavailable for now, so that trying again
+  /// later may succeed, e.g. while it starts or resumes. [com.github.thxmasj.backend.core.Migration] waits for the
+  /// database while it is.
+  ///
+  /// By default, an [SQLTransientConnectionException] or an [SQLException] of the SQLState class `08`, a connection
+  /// exception, such as the database refusing or not answering the connection. A database adds the errors of its own.
+  default boolean isUnavailable(Throwable error) {
+    for (Throwable e = error; e != null; e = e.getCause()) {
+      if (e instanceof SQLTransientConnectionException)
+        return true;
+      if (e instanceof SQLException sqlException && sqlException.getSQLState() != null && sqlException.getSQLState().startsWith("08"))
+        return true;
+    }
+    return false;
+  }
 
   /// The databases found on the module path or class path
   static List<Database> all() {

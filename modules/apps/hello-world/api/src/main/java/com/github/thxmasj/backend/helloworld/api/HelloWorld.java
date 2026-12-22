@@ -1,6 +1,7 @@
 package com.github.thxmasj.backend.helloworld.api;
 
 import com.github.thxmasj.backend.core.JsonLinesListener;
+import com.github.thxmasj.backend.core.Migration;
 import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.database.DataSourceBuilder;
 import com.github.thxmasj.backend.core.database.Database;
@@ -31,9 +32,9 @@ public final class HelloWorld {
 
   public static void main(String[] args) {
     long t0 = System.nanoTime();
-    Config config = Config.fromEnvironment(System.getenv());
     switch (args.length == 0 ? "serve" : args[0]) {
       case "serve" -> {
+        Config config = Config.fromEnvironment(System.getenv());
         StateMachine stateMachine = stateMachine(config);
         HttpServer.Listening server = serve(stateMachine, config.port());
         System.out.println("Listening on port " + server.port() + " after " + Duration.ofNanos(System.nanoTime() - t0).toMillis() + " ms");
@@ -54,24 +55,13 @@ public final class HelloWorld {
         }));
         server.awaitClosed();
       }
-      case "migrate" -> {
-        migrate(config);
-        System.out.println("Migrated schema " + config.schema());
-      }
+      // Reads only the settings of the database, and waits for it if it is not available yet
+      case "migrate" -> Migration.run(System.getenv(), Config.DefaultSchema);
       default -> {
         System.err.println("Usage: hello-world-api [serve|migrate]");
         System.exit(2);
       }
     }
-  }
-
-  /// Creates the schema if it does not exist, and fails if it exists with a different structure.
-  public static void migrate(Config config) {
-    if (config.role() == null)
-      throw new IllegalArgumentException("Environment variable DATABASE_ROLE is required for migration");
-    database.createSchema(new DataSourceBuilder(database, config.database()).build(), config.schema(), config.role())
-        .timeout(Duration.ofSeconds(30))
-        .block();
   }
 
   public static StateMachine stateMachine(Config config) {

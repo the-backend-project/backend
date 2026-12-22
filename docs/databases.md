@@ -166,6 +166,29 @@ new StateMachine(
 The state machine closes the data source or client, and with it the connection pool, when it is closed, or if it
 can't be built, e.g. as the schema creation times out. Don't share it with anything that outlives the state machine.
 
+## A state machine without a database
+
+An application which stores nothing needs no database, nor a database module: e.g. a blog serving its articles from
+elsewhere, whose page views are [requests not stored](inbox.md#requests-not-stored) and whose articles are
+[entities of the session only](entities.md#events-and-entities-not-stored). Its state machine is built without a data
+source, client or schema name:
+
+```java
+StateMachine stateMachine = StateMachine.builder(entityTypes).listener(listener).build();
+```
+
+It has no storage, connects to nothing when it starts, and runs no workers, as there are no delayed or conditional
+triggers to fire. Building it refuses the entity types it runs which could store anything, all at once, each named:
+
+* a transition which may store an event, i.e. one of a stored event type on an entity type which is stored;
+* a delayed or a conditional trigger, which waits in the database;
+* a trigger on an id or index entity type, e.g. the `MessageIds` of an inbox request with `deduplicateOn`, or the
+  `RequestIndex` of one which is stored.
+
+An entity which isn't in the session, e.g. one read by its entity id, is not found, and the read fails as one of an
+unknown entity does. A transaction with changes to store, which the refusals above should make impossible, fails rather
+than drop them. `createSchema` is refused, as there is no schema.
+
 ## Testing
 
 The tests run on SQL Server by default. To run them on PostgreSQL, run the build with

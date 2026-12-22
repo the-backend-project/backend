@@ -13,11 +13,14 @@ import java.util.Map;
 /// All configuration is read from environment variables (12-factor III). Only settings with a sensible value in every
 /// deploy have defaults; credentials, keys and the location of the database never do.
 ///
+/// Serving reads all the settings, with [#forServing(Map)]. The migrate admin process reads only those of the database,
+/// with [com.github.thxmasj.backend.core.Migration], so that a migration needs neither the secrets nor the
+/// other settings only serving uses.
+///
 /// @param database        the name of the database, `mssql` or `pgsql`
-/// @param issuer          the URL the identity provider is reached at, which is the `iss` of its tokens. Required to
-///                        serve.
-/// @param signingKeys     a JWK set with the private keys, required to serve. The first key signs the tokens, and the
-///                        public keys of all are published, so a new key can be published before it is used.
+/// @param issuer          the URL the identity provider is reached at, which is the `iss` of its tokens
+/// @param signingKeys     a JWK set with the private keys. The first key signs the tokens, and the public keys of all
+///                        are published, so a new key can be published before it is used.
 /// @param tokenLifetime   how long an access token is valid
 /// @param audience        the `aud` of the access tokens, if any
 /// @param bootstrapClient a client registered at startup, which can register other clients
@@ -28,7 +31,6 @@ public record Config(
     String database,
     DatabaseClient.Config databaseConfig,
     String schema,
-    String role,
     URI issuer,
     String signingKeys,
     Duration tokenLifetime,
@@ -38,6 +40,9 @@ public record Config(
     Upstream upstream
 ) {
 
+  /// The schema, unless `DATABASE_SCHEMA` gives another
+  public static final String DefaultSchema = "identity_provider";
+
   public record BootstrapClient(String id, String secret) {}
 
   /// The upstream OpenID Connect provider users sign in with
@@ -45,7 +50,12 @@ public record Config(
   /// @param issuer   the issuer of the upstream provider, at which its discovery document is found
   /// @param clientId the client id of the identity provider at the upstream provider
   /// @param scope    the scope requested from the upstream provider
-  public record Upstream(URI issuer, String clientId, String clientSecret, String scope) {
+  /// @param timeout  how long serving waits at startup for the upstream provider to be discovered, as it may be
+  ///                 starting itself, e.g. from zero instances
+  public record Upstream(URI issuer, String clientId, String clientSecret, String scope, Duration timeout) {
+
+    /// How long serving waits for the upstream provider, unless `UPSTREAM_TIMEOUT_SECONDS` gives another
+    static final Duration DefaultTimeout = Duration.ofSeconds(120);
 
     /// The client of the upstream provider, whose redirect URI is the `/callback` of the identity provider
     OpenIdConnectClient.Config client(URI identityProviderIssuer) {
@@ -54,16 +64,22 @@ public record Config(
 
   }
 
-  public static Config fromEnvironment(Map<String, String> env) {
+  /// The configuration serving needs, with all the settings checked, so that an incomplete or invalid one fails at
+  /// once
+  public static Config forServing(Map<String, String> env) {
     String database = env.getOrDefault("DATABASE", "mssql");
+    if (!env.containsKey("ISSUER"))
+      throw new IllegalArgumentException("Environment variable ISSUER is required");
+    String signingKeys = env.get("SIGNING_KEYS");
+    if (signingKeys == null || signingKeys.isBlank())
+      throw new IllegalArgumentException("Environment variable SIGNING_KEYS is required");
     return new Config(
         Integer.parseInt(env.getOrDefault("PORT", "8080")),
         database,
         DatabaseClient.Config.fromEnvironment(env, database),
-        env.getOrDefault("DATABASE_SCHEMA", "identity_provider"),
-        env.get("DATABASE_ROLE"),
-        env.containsKey("ISSUER") ? issuer(env.get("ISSUER")) : null,
-        env.get("SIGNING_KEYS"),
+        env.getOrDefault("DATABASE_SCHEMA", DefaultSchema),
+        issuer(env.get("ISSUER")),
+        signingKeys,
         Duration.ofSeconds(Long.parseLong(env.getOrDefault("TOKEN_LIFETIME_SECONDS", "300"))),
         env.get("TOKEN_AUDIENCE"),
         bootstrapClient(env),
@@ -86,7 +102,18 @@ public record Config(
     String scope = env.getOrDefault("UPSTREAM_SCOPE", "openid email profile");
     if (!Scopes.isValid(scope) || !Scopes.parse(scope).contains("openid"))
       throw new IllegalArgumentException("Environment variable UPSTREAM_SCOPE must be a space separated list of scopes with openid");
-    return new Upstream(uri, clientId, secret, scope);
+    Duration timeout = Upstream.DefaultTimeout;
+    String timeoutSeconds = env.get("UPSTREAM_TIMEOUT_SECONDS");
+    if (timeoutSeconds != null) {
+      try {
+        timeout = Duration.ofSeconds(Long.parseLong(timeoutSeconds));
+      } catch (NumberFormatException e) {
+        throw new IllegalArgumentException("Environment variable UPSTREAM_TIMEOUT_SECONDS must be a number of seconds");
+      }
+      if (!timeout.isPositive())
+        throw new IllegalArgumentException("Environment variable UPSTREAM_TIMEOUT_SECONDS must be positive");
+    }
+    return new Upstream(uri, clientId, secret, scope, timeout);
   }
 
   private static List<ImportedClient> importedClients(Map<String, String> env) {
@@ -95,15 +122,6 @@ public record Config(
     if (clients.stream().anyMatch(client -> client.clientId().equals(bootstrapId)))
       throw new IllegalArgumentException("The bootstrap client " + bootstrapId + " can't also be imported");
     return clients;
-  }
-
-  /// Fails unless the configuration has what serving requires, which migration does not
-  public Config requireServing() {
-    if (issuer == null)
-      throw new IllegalArgumentException("Environment variable ISSUER is required");
-    if (signingKeys == null || signingKeys.isBlank())
-      throw new IllegalArgumentException("Environment variable SIGNING_KEYS is required");
-    return this;
   }
 
   private static URI issuer(String value) {

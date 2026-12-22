@@ -573,7 +573,8 @@ docker build -f modules/apps/identity-provider/api/Dockerfile -t identity-provid
 
 To run the identity provider in Azure, see
 [deploy-azure](https://github.com/the-backend-project/deploy-azure#deploying-the-identity-provider), which deploys it as
-[Deploying the applications](deployment.md) describes.
+[Deploying the applications](deployment.md) describes, from the image a release publishes (see
+[The images of a release](deployment.md#the-images-of-a-release)) or one built locally.
 
 The identity provider's own reachability metadata, in the module `identity-provider-api`, registers its records, which Jackson reads the components of, and
 the constructors the JSON parser of Nimbus JOSE + JWT creates collections with. Check it as described for the
@@ -592,14 +593,16 @@ The identity provider is configured by environment variables:
 | `BOOTSTRAP_CLIENT_ID`, `BOOTSTRAP_CLIENT_SECRET` | A client registered at startup with the scope `client-registration`, so the first clients can be registered. The secret must have at least 32 characters. If the client id is taken, e.g. by an earlier start, the registered client is kept as is. |
 | `CLIENTS_FILE` | The path of a JSON file with clients to import at startup, see [Imported clients](#imported-clients) and below. |
 | `CLIENTS` | The JSON of `CLIENTS_FILE` itself, for when that is easier to provide. At most one of the two may be set. |
-| `UPSTREAM_ISSUER`, `UPSTREAM_CLIENT_ID`, `UPSTREAM_CLIENT_SECRET` | The upstream OpenID Connect provider users sign in with, e.g. `https://login.microsoftonline.com/<tenant>/v2.0`, and the client id and secret of the identity provider there, with the redirect URI `<ISSUER>/callback`. All three or none. The endpoints are found by discovery at startup, which fails if the upstream provider can't be reached. Without them users can't sign in, and the endpoints of [Signing users in](#signing-users-in) are not served. |
+| `UPSTREAM_ISSUER`, `UPSTREAM_CLIENT_ID`, `UPSTREAM_CLIENT_SECRET` | The upstream OpenID Connect provider users sign in with, e.g. `https://login.microsoftonline.com/<tenant>/v2.0`, and the client id and secret of the identity provider there, with the redirect URI `<ISSUER>/callback`. All three or none. The endpoints are found by discovery at startup, before the identity provider listens. While the upstream provider can't be reached, doesn't answer in time or answers with a server error, as when it is starting from zero instances itself, startup waits for it, for at most `UPSTREAM_TIMEOUT_SECONDS`, and fails after that. A misconfigured upstream provider, e.g. one without a discovery document or with another issuer, fails startup at once. Without them users can't sign in, and the endpoints of [Signing users in](#signing-users-in) are not served. |
 | `UPSTREAM_SCOPE` | The scope requested from the upstream provider, with `openid`. Default `openid email profile`. |
+| `UPSTREAM_TIMEOUT_SECONDS` | How long startup waits for the upstream provider to be discovered. Default 120. |
 | `PORT` | Default 8080. |
 | `DATABASE` | `mssql` or `pgsql`. Default `mssql`. |
 | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME` | The database. The port defaults to that of the database. |
 | `DATABASE_AUTHENTICATION`, `DATABASE_USER`, `DATABASE_PASSWORD`, `DATABASE_ACCESS_TOKEN` | How to log in to the database, as for the [hello world demo](hello-world.md#configuration). Microsoft Entra ID is for `mssql` only. For `ActiveDirectoryServicePrincipal`, which works on the JVM only, build with the Maven profile `entra-id`. |
 | `DATABASE_SCHEMA` | Default `identity_provider`. |
 | `DATABASE_ROLE` | The role given access to the schema. Required by `migrate`. |
+| `MIGRATE_TIMEOUT_SECONDS` | How long `migrate` may take, waiting for the database included. Default 180. |
 | `DATABASE_TRUST_SERVER_CERTIFICATE`, `DATABASE_POOL_SIZE`, `DATABASE_QUERY_TIMEOUT_SECONDS` | As for the [hello world demo](hello-world.md#configuration). |
 
 Like the demo, the process serves HTTP by default, and has admin commands to run as one-off processes:
@@ -609,6 +612,13 @@ identity-provider generate-key   # prints a JWK set with a new key, for SIGNING_
 identity-provider migrate        # creates the schema, with credentials allowed to
 identity-provider                # serves
 ```
+
+`migrate` reads only the settings of the database, those starting with `DATABASE`, and `MIGRATE_TIMEOUT_SECONDS`, and
+requires `DATABASE_ROLE`. It waits for a database that is not available yet, such as one resuming from auto-pause (see
+[The migrate admin process](schema-creation.md#the-migrate-admin-process)).
+The others, such as the signing keys, the bootstrap client and the upstream provider, are read and checked only to serve,
+so a migration can run in a process that has the app's settings but not its secrets. Serving fails at once on an
+incomplete or invalid setting.
 
 To register a client, get a token for the bootstrap client and post the registration:
 

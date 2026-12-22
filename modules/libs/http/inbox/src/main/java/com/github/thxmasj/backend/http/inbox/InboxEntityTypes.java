@@ -1,8 +1,5 @@
 package com.github.thxmasj.backend.http.inbox;
 
-import static com.github.thxmasj.backend.transport.inbox.InboxIndex.Index;
-import static com.github.thxmasj.backend.transport.inbox.InboxMessageIds.MessageIds;
-
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventTrigger;
 import com.github.thxmasj.backend.core.internal.Memoized;
@@ -94,13 +91,14 @@ final class InboxEntityTypes implements HttpInbox {
     return trigger;
   }
 
+  /// The routing and the requests. The `MessageIds` and `Index` of the transport inbox are not among them: the state
+  /// machine runs them with the entity types the transitions trigger events on, so only if an inbox request claims a
+  /// message id or a one-time id, or is stored and indexed. An inbox which stores nothing then needs no database.
   private List<EntityType> checkedEntityTypes() {
     requestRouting.checkReplies();
     var entityTypes = new ArrayList<EntityType>();
     entityTypes.add(requestRouting);
     entityTypes.addAll(requests);
-    entityTypes.add(MessageIds);
-    entityTypes.add(Index);
     return List.copyOf(entityTypes);
   }
 }

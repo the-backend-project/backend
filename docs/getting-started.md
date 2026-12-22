@@ -98,7 +98,7 @@ workflow gets, `GITHUB_TOKEN`, with `packages: read` in the job's `permissions`.
 ### Building the libraries from source
 
 To try a change that hasn't been released yet, install the libraries from source into the local Maven repository, and
-set `backend.version` to the version in the repository's `pom.xml`, which ends in `-SNAPSHOT`:
+set `backend.version` to `0-SNAPSHOT`, the version of the poms on `main`:
 
 ```shell
 git clone https://github.com/the-backend-project/backend.git
@@ -191,10 +191,10 @@ The inbox of the application is created from its inbox requests:
 HttpInbox Inbox = HttpInbox.of(List.of(GreetingRequest));
 ```
 
-Its `entityTypes()` are the inbox's own: the inbox requests, `RequestRouting`, which routes a request to the inbox
-request matching it and is not stored, `MessageIds` and `RequestIndex`, which indexes the requests by the entities they
-were processed on. The state machine is given them, and also runs the entity types their transitions trigger events on,
-here `Greeting`, and so on, so the entity types of the application are found from the inbox. The inbox also checks that
+Its `entityTypes()` are the inbox's own: the inbox requests and `RequestRouting`, which routes a request to the inbox
+request matching it and is not stored. The state machine is given them, and also runs the entity types their
+transitions trigger events on, here `Greeting` and `RequestIndex`, which indexes the requests by the entities they were
+processed on, and so on, so the entity types of the application are found from the inbox. The inbox also checks that
 the inbox request takes the response the greeting gives, `GreetingResponseCreated`, when the state machine asks for the
 entity types of the inbox. The demo keeps the model in `Greetings.java`, in its module `domain`, and the inbox request
 and the inbox in `Api.java`, in its module `api` with the main class (see [Modules of an app](apps.md#modules-of-an-app)).
@@ -219,11 +219,29 @@ StateMachine stateMachine = new StateMachine(
 HttpServer.Listening server = new NettyHttpServer(stateMachine, Api.Inbox).listen(config.port());
 ```
 
-The schema is created before the application starts by `database.createSchema(...)`, run with credentials that are
-allowed to create it. The state machine can also create the schema itself when it is given a second data source and a
+The schema is created before the application starts by its migrate admin process, `hello-world-api migrate`, which
+runs `Migration` of the core module with credentials that are allowed to create it (see
+[The migrate admin process](schema-creation.md#the-migrate-admin-process)). The state machine can also create the schema itself when it is given a second data source and a
 role (see [Schema creation](schema-creation.md)).
 
 To run the demo with its database in containers, see [Running](hello-world.md#running) on its page.
+
+### Without a database
+
+An application which stores nothing, e.g. one serving pages from elsewhere with
+[requests not stored](inbox.md#requests-not-stored), needs no database. Build its state machine with
+`StateMachine.builder(entityTypes)`, which takes no data source, client or schema name, and no database module:
+
+```java
+StateMachine stateMachine = StateMachine.builder(Inbox.entityTypes())
+    .listener(new JsonLinesListener())
+    .build();
+HttpServer.Listening server = new NettyHttpServer(stateMachine, Inbox).listen(port);
+```
+
+Every entity is then of the session only, and building the state machine refuses what could store anything (see
+[A state machine without a database](databases.md#a-state-machine-without-a-database)). It starts without connecting
+to anything, e.g. on every cold start of a function app.
 
 ## Testing it
 

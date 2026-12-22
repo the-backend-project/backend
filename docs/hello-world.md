@@ -72,8 +72,8 @@ docker compose --profile backoffice up --build
 Native compilation takes a few minutes. A change to the documentation or the tests doesn't build the image again:
 `.dockerignore` leaves out everything but the poms and the main sources of the libraries and apps, and the tests aren't
 compiled. A change to a pom or to the main sources of any library or app does, also of one the image isn't built from,
-such as the other app. For a quicker build of a less optimized image, as in CI, pass options to `native-image`
-through a build argument:
+such as the other app. For a quicker build of a less optimized image, as in the checks of pull requests, pass options
+to `native-image` through a build argument:
 
 ```shell
 docker build -f modules/apps/hello-world/api/Dockerfile -t hello-world-api --build-arg NATIVE_IMAGE_OPTS=-Ob .
@@ -81,7 +81,8 @@ docker build -f modules/apps/hello-world/api/Dockerfile -t hello-world-api --bui
 
 To run the demo in Azure, see
 [deploy-azure](https://github.com/the-backend-project/deploy-azure#deploying-the-hello-world-demo), which deploys it as
-[Deploying the applications](deployment.md) describes.
+[Deploying the applications](deployment.md) describes, from the image a release publishes (see
+[The images of a release](deployment.md#the-images-of-a-release)) or one built locally.
 
 The API without native compilation is an ordinary Maven module, `hello-world-api`. `HelloWorldTest` runs it against the test database
 the build uses (see `bin/start-mssql.sh`).
@@ -118,6 +119,7 @@ The demo is configured by environment variables:
 | `DATABASE_QUERY_TIMEOUT_SECONDS` | `10` | Query timeout |
 | `DATABASE_SCHEMA` | `hello_world` | Schema holding the state machine's tables |
 | `DATABASE_ROLE` | | Role to grant access to the schema. Required by `migrate` only. |
+| `MIGRATE_TIMEOUT_SECONDS` | `180` | How long `migrate` may take, waiting for the database included (see [Waiting for the database](schema-creation.md#waiting-for-the-database)) |
 
 `DATABASE_AUTHENTICATION` is one of:
 
@@ -151,7 +153,7 @@ The modes with Microsoft Entra ID are for Azure SQL only.
 | IX. Disposability | The native executable is listening after a few tens of milliseconds. On `SIGTERM` it stops accepting requests and lets those in flight complete, then stops the state machine's workers once their ongoing work completes, and closes the database connection pool. |
 | X. Dev/prod parity | Locally, Compose runs the same image against the same kind of database as other environments. |
 | XI. Logs | The events of the state machine are written unbuffered to stdout, as a line of JSON each, for the execution environment to collect and raise alerts on (see [monitoring](monitoring.md)). |
-| XII. Admin processes | The schema is created by `hello-world-api migrate`, run as a one-off process from the same image with the same configuration, but with credentials allowed to create the schema. |
+| XII. Admin processes | The schema is created by `hello-world-api migrate`, run as a one-off process from the same image with the same configuration, but with credentials allowed to create the schema. It reads only the settings of the database, and waits for a database that is not available yet (see [The migrate admin process](schema-creation.md#the-migrate-admin-process)). |
 
 ## Gaps
 
