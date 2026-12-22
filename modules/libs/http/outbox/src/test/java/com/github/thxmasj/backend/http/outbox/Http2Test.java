@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
@@ -17,6 +18,7 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
+import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
@@ -27,6 +29,9 @@ import io.netty.handler.codec.http2.Http2Error;
 import io.netty.handler.codec.http2.Http2FrameCodec;
 import io.netty.handler.codec.http2.Http2FrameCodecBuilder;
 import io.netty.handler.codec.http2.Http2HeadersFrame;
+import io.netty.handler.codec.http2.Http2MultiplexHandler;
+import io.netty.handler.codec.http2.Http2StreamChannel;
+import io.netty.handler.codec.http2.Http2StreamChannelBootstrap;
 import io.netty.handler.codec.http2.Http2SecurityUtil;
 import io.netty.handler.codec.http2.Http2Settings;
 import io.netty.handler.ssl.ApplicationProtocolConfig;
@@ -156,6 +161,69 @@ class Http2Test {
     assertEquals("HTTP/1.1", version(new NettyHttpClient(builder().http11Only().build()), server, "https"));
   }
 
+  /// A server which would choose HTTP/2 with any cipher, also one HTTP/2 doesn't allow, which it may then refuse it
+  /// with
+  private DisposableServer laxServer() {
+    // Netty's context rather than reactor-netty's spec of HTTP/2, which allows only the ciphers HTTP/2 does
+    SslContext ssl;
+    try {
+      ssl = SslContextBuilder.forServer(new ByteArrayInputStream(certificate), new ByteArrayInputStream(key))
+          // A cipher of CBC, which HTTP/2 doesn't allow and Netty's defaults leave out, as well as those of AEAD
+          .ciphers(List.of(
+              "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256",
+              "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+              "TLS_AES_128_GCM_SHA256"
+          ))
+          .applicationProtocolConfig(new ApplicationProtocolConfig(
+              Protocol.ALPN,
+              SelectorFailureBehavior.NO_ADVERTISE,
+              SelectedListenerFailureBehavior.ACCEPT,
+              ApplicationProtocolNames.HTTP_2,
+              ApplicationProtocolNames.HTTP_1_1
+          ))
+          .build();
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+    var bound = HttpServer.create()
+        .host("127.0.0.1")
+        .port(0)
+        .protocol(HttpProtocol.H2, HttpProtocol.HTTP11)
+        .secure(spec -> spec.sslContext(ssl))
+        .handle((request, response) -> response.sendString(Mono.just(request.version().text())))
+        .bindNow();
+    closing.add(bound::disposeNow);
+    return bound;
+  }
+
+  /// A client given TLS protocols and ciphers which HTTP/2 allows speaks it
+  @Test
+  void clientGivenTlsSettingsHttp2AllowsSpeaksHttp2() {
+    var client = new NettyHttpClient(builder()
+        .tlsProtocols(List.of("TLSv1.2", "TLSv1.3"))
+        .tlsCiphers(List.of("TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256", "TLS_AES_128_GCM_SHA256"))
+        .build());
+    assertEquals("HTTP/2.0", version(client, laxServer(), "https"));
+  }
+
+  /// A client given a cipher HTTP/2 doesn't allow speaks HTTP/1.1, as it did before it spoke HTTP/2, rather than let a
+  /// server choose HTTP/2 with it
+  @Test
+  void clientGivenACipherHttp2DoesntAllowSpeaksHttp11() {
+    var client = new NettyHttpClient(builder()
+        .tlsProtocols(List.of("TLSv1.2"))
+        .tlsCiphers(List.of("TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256"))
+        .build());
+    assertEquals("HTTP/1.1", version(client, laxServer(), "https"));
+  }
+
+  /// So does one given a TLS protocol HTTP/2 doesn't allow
+  @Test
+  void clientGivenATlsProtocolHttp2DoesntAllowSpeaksHttp11() {
+    var client = new NettyHttpClient(builder().tlsProtocols(List.of("TLSv1.1", "TLSv1.2")).build());
+    assertEquals("HTTP/1.1", version(client, laxServer(), "https"));
+  }
+
   /// Netty's own headers of a response of HTTP/2 turned into one of HTTP/1.1, e.g. `x-http2-stream-id`, are not
   /// given, so the headers of a response are the same in either
   @Test
@@ -178,6 +246,61 @@ class Http2Test {
   void streamTheServerWentAwayBeforeIsAConnectException() {
     var server = new RawHttp2Server(Settings.DEFAULT);
     assertInstanceOf(ConnectException.class, failure(server.url("/go-away-before")).getCause());
+  }
+
+  /// A server which requires HTTP/1.1 for a request hasn't processed it, and the failure says how to speak it
+  @Test
+  void streamTheServerRequiresHttp11ForIsAConnectException() {
+    var server = new RawHttp2Server(Settings.DEFAULT);
+    var failure = assertInstanceOf(ConnectException.class, failure(server.url("/http11-required")).getCause());
+    assertTrue(failure.getMessage().contains("HTTP_1_1_REQUIRED"), failure::getMessage);
+    assertTrue(failure.getMessage().contains("http11Only()"), failure::getMessage);
+  }
+
+  /// A stream Netty refuses to open, here as the server has gone away before it, wasn't sent. This runs Netty's
+  /// codecs of a client and a server on embedded channels, as reactor-netty's pool doesn't give a connection the
+  /// server went away from, so a request meets this only when the server goes away as it is given the connection.
+  @Test
+  void streamNettyRefusesToOpenWasNotSent() {
+    var serverCodec = Http2FrameCodecBuilder.forServer().build();
+    var server = new EmbeddedChannel(serverCodec, new ChannelInboundHandlerAdapter());
+    var client = new EmbeddedChannel(
+        Http2FrameCodecBuilder.forClient().build(),
+        new Http2MultiplexHandler(new ChannelInboundHandlerAdapter())
+    );
+    closing.add(() -> client.finishAndReleaseAll());
+    closing.add(() -> server.finishAndReleaseAll());
+    // The prefaces and settings
+    pump(client, server);
+    pump(server, client);
+    pump(client, server);
+    serverCodec.goAway(server.pipeline().context(serverCodec), 0, Http2Error.NO_ERROR.code(), Unpooled.EMPTY_BUFFER, server.newPromise());
+    server.flush();
+    pump(server, client);
+
+    var opened = new Http2StreamChannelBootstrap(client).handler(new ChannelInboundHandlerAdapter()).open();
+    client.runPendingTasks();
+    Http2StreamChannel stream = opened.getNow();
+    var notProcessed = new NettyHttpClient.NotProcessed();
+    notProcessed.watch(stream);
+    var written = stream.writeAndFlush(new DefaultHttp2HeadersFrame(
+        new DefaultHttp2Headers().method("GET").scheme("https").authority("localhost").path("/"), true
+    ));
+    client.runPendingTasks();
+
+    assertFalse(written.isSuccess());
+    assertTrue(notProcessed.reason().isPresent());
+    // Also from the failure alone
+    assertInstanceOf(ConnectException.class, NettyHttpClient.classified(written.cause(), true), written.cause()::toString);
+  }
+
+  /// Passes what one embedded channel wrote to the other
+  private static void pump(EmbeddedChannel from, EmbeddedChannel to) {
+    from.runPendingTasks();
+    Object written;
+    while ((written = from.readOutbound()) != null)
+      to.writeInbound(written);
+    to.runPendingTasks();
   }
 
   /// A stream reset otherwise may have been processed
@@ -264,6 +387,7 @@ class Http2Test {
   /// - `/slow`: answers 200 after 200 ms
   /// - `/refuse`: resets the stream with `REFUSED_STREAM`
   /// - `/reset`: resets the stream with `INTERNAL_ERROR`
+  /// - `/http11-required`: resets the stream with `HTTP_1_1_REQUIRED`
   /// - `/go-away-before`: goes away before the stream, and closes the connection
   /// - `/go-away-after`: goes away after the stream, and closes the connection
   /// - `/close`: closes the connection
@@ -343,6 +467,7 @@ class Http2Test {
             );
             case "/refuse" -> ctx.writeAndFlush(new DefaultHttp2ResetFrame(Http2Error.REFUSED_STREAM).stream(stream));
             case "/reset" -> ctx.writeAndFlush(new DefaultHttp2ResetFrame(Http2Error.INTERNAL_ERROR).stream(stream));
+            case "/http11-required" -> ctx.writeAndFlush(new DefaultHttp2ResetFrame(Http2Error.HTTP_1_1_REQUIRED).stream(stream));
             case "/go-away-before" -> goAway(ctx, stream.id() - 2);
             case "/go-away-after" -> goAway(ctx, stream.id());
             case "/close" -> ctx.close();

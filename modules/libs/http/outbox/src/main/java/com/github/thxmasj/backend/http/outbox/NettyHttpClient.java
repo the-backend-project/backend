@@ -9,16 +9,22 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.codec.http2.Http2Error;
+import io.netty.handler.codec.http2.Http2Exception;
 import io.netty.handler.codec.http2.Http2GoAwayFrame;
 import io.netty.handler.codec.http2.Http2ResetFrame;
+import io.netty.handler.codec.http2.Http2Stream;
 import io.netty.handler.codec.http2.Http2StreamChannel;
+import io.netty.handler.codec.http2.StreamBufferingEncoder.Http2ChannelClosedException;
+import io.netty.handler.codec.http2.StreamBufferingEncoder.Http2GoAwayException;
 import io.netty.handler.codec.http2.HttpConversionUtil.ExtensionHeaderNames;
 import io.netty.handler.ssl.NotSslRecordException;
+import java.net.ConnectException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
@@ -146,15 +152,15 @@ public class NettyHttpClient implements HttpClient {
     long t0 = System.nanoTime();
     // Set just before the request is written, once the connection is made and its TLS handshake is done
     var requestStarted = new AtomicBoolean();
-    // Set if the server, speaking HTTP/2, tells that it hasn't processed the request
-    var notProcessed = new AtomicBoolean();
+    // Tells whether a stream of HTTP/2 was sent and processed
+    var notProcessed = new NotProcessed();
     return nettyHttpClient
         .doOnRequest((_, connection) -> {
           requestStarted.set(true);
           // A stream of HTTP/2 has a channel of its own, which a connection of HTTP/1.1, used again by later requests,
           // doesn't
           if (connection.channel() instanceof Http2StreamChannel stream)
-            stream.pipeline().addFirst(new NotProcessed(notProcessed));
+            notProcessed.watch(stream);
         })
         .headers(h -> {
           message.headers().forEach(h::add);
@@ -191,7 +197,9 @@ public class NettyHttpClient implements HttpClient {
             io.netty.handler.timeout.ReadTimeoutException.class,
             t -> new TimeoutException(Duration.ofNanos(System.nanoTime() - t0), t)
         )
-        .onErrorMap(failure -> classified(failure, requestStarted.get() && !notProcessed.get()));
+        .onErrorMap(failure -> notProcessed.reason()
+            .<Throwable>map(reason -> new ConnectException(reason + ": " + failure).initCause(failure))
+            .orElseGet(() -> classified(failure, requestStarted.get())));
   }
 
   /// The version reactor-netty gives a response of HTTP/2
@@ -211,31 +219,61 @@ public class NettyHttpClient implements HttpClient {
         .toList());
   }
 
-  /// Tells whether the server, speaking HTTP/2, has said that it hasn't processed the request of a stream, so that
-  /// it may be sent again (RFC 9113 section 8.7): by resetting the stream with `REFUSED_STREAM`, or by going away
-  /// before the stream, which Netty tells the streams it hasn't processed only. reactor-netty tells either as the
-  /// stream closed before the response.
-  private static final class NotProcessed extends ChannelInboundHandlerAdapter {
+  /// Tells why the request of a stream of HTTP/2 wasn't sent or processed, if it wasn't, so that it may be sent
+  /// again: the stream was never opened, as Netty refused to open it, e.g. after the server went away or as it allowed
+  /// no more streams, or the server said that it didn't process it (RFC 9113 section 8.7), by resetting the stream with
+  /// `REFUSED_STREAM`, or by going away before the stream, which Netty tells the streams it hasn't processed only, or
+  /// that it requires HTTP/1.1 for it, with `HTTP_1_1_REQUIRED`. reactor-netty tells any of them as the stream closed
+  /// before the response.
+  static final class NotProcessed extends ChannelInboundHandlerAdapter {
 
-    private final AtomicBoolean notProcessed;
+    private volatile Http2StreamChannel stream;
+    private volatile String reason;
 
-    NotProcessed(AtomicBoolean notProcessed) {
-      this.notProcessed = notProcessed;
+    /// Watches the stream, before its request is written
+    void watch(Http2StreamChannel stream) {
+      this.stream = stream;
+      stream.pipeline().addFirst(this);
+    }
+
+    /// Why the request wasn't sent or processed, if it wasn't
+    Optional<String> reason() {
+      if (reason != null)
+        return Optional.of(reason);
+      // Netty keeps the stream it opened, also once it is closed, so a stream which is idle was never opened
+      var stream = this.stream;
+      if (stream != null && stream.stream().state() == Http2Stream.State.IDLE)
+        return Optional.of("The stream of HTTP/2 was never opened");
+      return Optional.empty();
     }
 
     @Override
     public void userEventTriggered(ChannelHandlerContext ctx, Object event) throws Exception {
-      if (event instanceof Http2ResetFrame reset && reset.errorCode() == Http2Error.REFUSED_STREAM.code()
-          || event instanceof Http2GoAwayFrame)
-        notProcessed.set(true);
+      if (event instanceof Http2ResetFrame reset) {
+        if (reset.errorCode() == Http2Error.REFUSED_STREAM.code())
+          reason = "The server refused the stream (REFUSED_STREAM)";
+        else if (reset.errorCode() == Http2Error.HTTP_1_1_REQUIRED.code())
+          reason = http11Required("reset the stream");
+      } else if (event instanceof Http2GoAwayFrame goAway) {
+        reason = goAway.errorCode() == Http2Error.HTTP_1_1_REQUIRED.code()
+            ? http11Required("went away")
+            : "The server went away before the stream (GOAWAY with the last stream " + goAway.lastStreamId() + ")";
+      }
       super.userEventTriggered(ctx, event);
+    }
+
+    private static String http11Required(String what) {
+      return "The server " + what + " as it requires HTTP/1.1 (HTTP_1_1_REQUIRED), which a client built with "
+          + "NettyHttpClientBuilder.http11Only() speaks";
     }
 
   }
 
   /// The failure as [ExchangeFailures#classified(Throwable, java.util.function.Predicate, boolean)] tells it, with the
-  /// failures of Netty before which nothing is sent: a peer which doesn't speak TLS ([NotSslRecordException]), and no
-  /// connection had from reactor-netty's pool, as none was free in time or too many requests waited for one
+  /// failures of Netty before which nothing is sent: a peer which doesn't speak TLS ([NotSslRecordException]), no
+  /// connection had from reactor-netty's pool, as none was free in time or too many requests waited for one, and a
+  /// stream of HTTP/2 Netty refused to open (`REFUSED_STREAM`), e.g. as the server went away or allowed no more streams,
+  /// or held back and then failed, as the connection closed or the server went away
   ///
   /// @param requestStarted whether the request may have started being written
   static Throwable classified(Throwable failure, boolean requestStarted) {
@@ -243,7 +281,10 @@ public class NettyHttpClient implements HttpClient {
         failure,
         t -> t instanceof NotSslRecordException
             || t instanceof PoolAcquireTimeoutException
-            || t instanceof PoolAcquirePendingLimitException,
+            || t instanceof PoolAcquirePendingLimitException
+            || t instanceof Http2Exception e && e.error() == Http2Error.REFUSED_STREAM
+            || t instanceof Http2ChannelClosedException
+            || t instanceof Http2GoAwayException,
         requestStarted
     );
   }

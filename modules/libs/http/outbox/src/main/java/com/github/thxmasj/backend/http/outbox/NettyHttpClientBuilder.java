@@ -1,5 +1,6 @@
 package com.github.thxmasj.backend.http.outbox;
 
+import io.netty.handler.codec.http2.Http2SecurityUtil;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
 import io.netty.resolver.DefaultAddressResolverGroup;
 import java.io.ByteArrayInputStream;
@@ -7,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import reactor.netty.http.Http11SslContextSpec;
 import reactor.netty.http.Http2SslContextSpec;
 import reactor.netty.http.HttpProtocol;
@@ -17,7 +19,9 @@ import reactor.netty.tcp.SslProvider.ProtocolSslContextSpec;
 
 /// Builds the reactor-netty client of a [NettyHttpClient]. Over TLS the client speaks HTTP/2 as well as HTTP/1.1, and
 /// offers both by ALPN, `h2` first, so that a server which speaks HTTP/2 carries many requests at a time on one
-/// connection, and one which doesn't answers in HTTP/1.1. Over `http://`, without ALPN, it speaks HTTP/1.1.
+/// connection, and one which doesn't answers in HTTP/1.1. Over `http://`, without ALPN, it speaks HTTP/1.1. A client
+/// given TLS protocols or ciphers which HTTP/2 doesn't allow speaks HTTP/1.1 only, as one built with [#http11Only()]
+/// does (see [#tlsProtocols(List)] and [#tlsCiphers(List)]).
 ///
 /// A client speaking HTTP/2 has a pool of connections of its own, which opens another connection to a server only
 /// when those it has carry as many streams as the server allows, with as many connections to a server as
@@ -64,30 +68,50 @@ public class NettyHttpClientBuilder {
     return this;
   }
 
+  /// The TLS protocols the client may use. Given any but `TLSv1.2` and `TLSv1.3`, which are all HTTP/2 allows (RFC 9113
+  /// section 9.2), the client speaks HTTP/1.1 only, so that a server doesn't choose HTTP/2 over a protocol it would then
+  /// refuse it over
   public NettyHttpClientBuilder tlsProtocols(List<String> tlsProtocols) {
     this.tlsProtocols = tlsProtocols;
     return this;
   }
 
+  /// The TLS ciphers the client may use. Given any but those Netty allows HTTP/2 over by default, ciphers of AEAD with
+  /// forward secrecy (RFC 9113 section 9.2.2), the client speaks HTTP/1.1 only, so that a server doesn't choose
+  /// HTTP/2 with a cipher it would then refuse it with
   public NettyHttpClientBuilder tlsCiphers(List<String> tlsCiphers) {
     this.tlsCiphers = tlsCiphers;
     return this;
   }
 
-  /// Speak HTTP/1.1 only, and offer only `http/1.1` by ALPN, e.g. to a server whose HTTP/2 misbehaves
+  /// Speak HTTP/1.1 only, and offer only `http/1.1` by ALPN, e.g. to a server whose HTTP/2 misbehaves, or one which
+  /// requires HTTP/1.1 for some requests, e.g. to ask for a client certificate once it has the request, and resets
+  /// their streams with `HTTP_1_1_REQUIRED`
   public NettyHttpClientBuilder http11Only() {
     this.http11Only = true;
     return this;
   }
 
+  /// The TLS protocols HTTP/2 allows (RFC 9113 section 9.2)
+  private static final Set<String> HTTP2_TLS_PROTOCOLS = Set.of("TLSv1.2", "TLSv1.3");
+
+  /// Whether the client speaks HTTP/2: unless built to speak HTTP/1.1 only, or given TLS protocols or ciphers which
+  /// HTTP/2 doesn't allow
+  private boolean http2() {
+    return !http11Only
+        && (tlsProtocols == null || HTTP2_TLS_PROTOCOLS.containsAll(tlsProtocols))
+        && (tlsCiphers == null || Http2SecurityUtil.CIPHERS.containsAll(tlsCiphers));
+  }
+
   public HttpClient build() {
-    var httpClient = (http11Only ? HttpClient.create() : HttpClient.create(http2Pool()))
+    boolean http2 = http2();
+    var httpClient = (http2 ? HttpClient.create(http2Pool()) : HttpClient.create())
         .responseTimeout(responseTimeout)
         .resolver(DefaultAddressResolverGroup.INSTANCE);
     // What the client's TLS offers by ALPN is what it speaks: offered h2 by a client which speaks HTTP/1.1 only, a
     // server may choose it and answer in HTTP/2 frames, which the client would read as HTTP/1.1
-    ProtocolSslContextSpec sslContextSpec = http11Only ? Http11SslContextSpec.forClient() : Http2SslContextSpec.forClient();
-    if (!http11Only)
+    ProtocolSslContextSpec sslContextSpec = http2 ? Http2SslContextSpec.forClient() : Http11SslContextSpec.forClient();
+    if (http2)
       httpClient = httpClient.protocol(HttpProtocol.HTTP11, HttpProtocol.H2);
     // Only when given, so that a client speaking HTTP/2 keeps the ciphers its spec allows by default, those RFC 9113
     // allows HTTP/2 over
