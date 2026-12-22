@@ -372,20 +372,20 @@ An outbox sends its requests with the `HttpClient` it is given as its `forwarder
 - `NettyHttpClient` sends them with reactor-netty, with a client `NettyHttpClientBuilder` builds, e.g. with a response
   timeout, TLS protocols and certificates. Over TLS the client speaks HTTP/2 as well as HTTP/1.1, and offers both by
   ALPN, so it speaks HTTP/2 with a server that does, and HTTP/1.1 with one that doesn't. Over `http://` it speaks
-  HTTP/1.1, without upgrading to HTTP/2 (h2c). The client has a pool of connections of its own, which sends the requests
-  in flight at the same time to a server speaking HTTP/2 on one connection, and opens another only when the server
-  allows no more streams on those it has. Build one client for all the requests to a server, rather than one for each,
-  as the pool lasts as long as the application. `http11Only()` makes a client that speaks and offers HTTP/1.1 only, with
-  reactor-netty's default pool, which its clients share, e.g. for a server whose HTTP/2 misbehaves. A client speaking
-  HTTP/2 offers only the TLS protocols and ciphers HTTP/2 allows (RFC 9113 section 9.2), TLS 1.2 and 1.3 and ciphers of
-  AEAD with forward secrecy, so that a server can't choose HTTP/2 with one it would then refuse it with. A server that
-  has only others, such as a cipher of CBC, takes a client built with `http11Only()`, which offers them too, and
-  `build()` refuses `tlsProtocols(...)` or `tlsCiphers(...)` with others for a client that isn't. A server that tells
-  the client it requires HTTP/1.1, by resetting a stream or going away with `HTTP_1_1_REQUIRED` or
-  `INADEQUATE_SECURITY`, e.g. to ask for a client certificate once it has the request, is sent the next requests in
-  HTTP/1.1, for as long as the client lives, also those an outbox sends again, by the client as it was given, e.g. with
-  a proxy added after it was built, but with the TLS of the builder. The request of a stream it reset so is
-  `ConnectionDropped`, as it may have been processed. It can add an access token to every request, from an
+  HTTP/1.1, without upgrading to HTTP/2 (h2c). The clients share a pool of connections, other than reactor-netty's
+  default pool, which sends the requests in flight at the same time to a server speaking HTTP/2 on one connection, opens
+  another only when the server allows no more streams on those it has, and closes a connection idle for a minute.
+  `http11Only()` makes a client that speaks and offers HTTP/1.1 only, with reactor-netty's default pool, which its
+  clients share, e.g. for a server whose HTTP/2 misbehaves. A client speaking HTTP/2 offers only the TLS protocols and
+  ciphers HTTP/2 allows (RFC 9113 section 9.2): TLS 1.2 and 1.3, and the ciphers of TLS 1.3 or those of TLS 1.2 with an
+  ephemeral key exchange and AEAD, by default those Netty offers for HTTP/2, so that a server can't choose HTTP/2 with
+  one it would then refuse it with. A server that has only others, such as a cipher of CBC, takes a client built with
+  `http11Only()`, which offers them too, and `build()` refuses `tlsProtocols(...)` or `tlsCiphers(...)` with others for
+  a client that isn't. A server that tells the client it requires HTTP/1.1, by resetting a stream or going away with
+  `HTTP_1_1_REQUIRED` or `INADEQUATE_SECURITY`, e.g. to ask for a client certificate once it has the request, is sent
+  the next requests in HTTP/1.1, for as long as the client lives, also those an outbox sends again, by the client as it
+  was given, e.g. with a proxy added after it was built, but with the TLS of the builder. The request of a stream it
+  reset so is `ConnectionDropped`, as it may have been processed. It can add an access token to every request, from an
   `AccessTokenSupplier` (see [Access tokens of a client](#access-tokens-of-a-client)), or HTTP Basic credentials.
 - `JdkHttpClient` sends them with the HTTP client of the JDK, e.g. in a native image.
 

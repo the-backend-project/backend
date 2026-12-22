@@ -65,11 +65,20 @@ public class NettyHttpClient implements HttpClient {
   private final reactor.netty.http.client.HttpClient http11;
   /// The servers, as `scheme://host:port`, which told that they require HTTP/1.1
   private final Set<String> http11Servers = ConcurrentHashMap.newKeySet();
-  /// For each server, what marks it as requiring HTTP/1.1, one for each, so that a connection to it, which is told it
-  /// by every exchange on it, holds one for each client
-  private final Map<String, Runnable> http11Markers = new ConcurrentHashMap<>();
   /// What marks a server as requiring HTTP/1.1 when the client can't send it HTTP/1.1
   private static final Runnable NO_HTTP11 = () -> {};
+
+  /// Marks the server as requiring HTTP/1.1 in the client. Markers of the same client and server are equal, the client
+  /// compared by identity, so that a connection to the server, which every exchange on it gives its marker, holds one
+  /// for each client, while the client holds none.
+  private record Http11Marker(NettyHttpClient client, String server) implements Runnable {
+
+    @Override
+    public void run() {
+      client.http11Servers.add(server);
+    }
+
+  }
   /// How long before the time a request may wait has passed it gives up waiting for an access token, so that
   /// the caller, e.g. the action of an outbox request, is told the token is missing before it gives up itself
   private static final Duration TOKEN_WAIT_MARGIN = Duration.ofMillis(500);
@@ -203,7 +212,7 @@ public class NettyHttpClient implements HttpClient {
     // Tells whether a stream of HTTP/2 was sent and processed, and whether the server requires HTTP/1.1
     var notProcessed = new NotProcessed(
         http11 != null,
-        http11 == null ? NO_HTTP11 : http11Markers.computeIfAbsent(server, s -> () -> http11Servers.add(s))
+        http11 == null ? NO_HTTP11 : new Http11Marker(this, server)
     );
     return client
         .doOnRequest((_, connection) -> {

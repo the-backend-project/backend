@@ -263,6 +263,34 @@ class Http2Test {
     assertEquals("HTTP/1.1", version(client, laxServer(), "https"));
   }
 
+  /// The ciphers HTTP/2 allows are those RFC 9113 doesn't prohibit: of TLS 1.3, or with an ephemeral key exchange and
+  /// AEAD, also those Netty doesn't offer for HTTP/2
+  @Test
+  void ciphersHttp2AllowsAreThoseRfc9113DoesntProhibit() {
+    for (var allowed : List.of(
+        "TLS_AES_128_GCM_SHA256",
+        "TLS_CHACHA20_POLY1305_SHA256",
+        "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+        "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+        "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+        "TLS_DHE_RSA_WITH_AES_256_CCM_8",
+        "TLS_DHE_PSK_WITH_AES_128_GCM_SHA256"
+    ))
+      assertTrue(NettyHttpClientBuilder.allowedByHttp2(allowed), allowed);
+    for (var prohibited : List.of(
+        "TLS_RSA_WITH_AES_128_GCM_SHA256",
+        "TLS_ECDH_ECDSA_WITH_AES_128_GCM_SHA256",
+        "TLS_PSK_WITH_AES_128_GCM_SHA256",
+        "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+        "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256",
+        "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+        "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA"
+    ))
+      assertFalse(NettyHttpClientBuilder.allowedByHttp2(prohibited), prohibited);
+    // Allowed, though Netty doesn't offer it for HTTP/2
+    builder().tlsCiphers(List.of("TLS_DHE_RSA_WITH_AES_128_GCM_SHA256")).build();
+  }
+
   /// So is one given a TLS protocol HTTP/2 doesn't allow
   @Test
   void clientGivenATlsProtocolHttp2DoesntAllowSpeaksHttp11Only() {
