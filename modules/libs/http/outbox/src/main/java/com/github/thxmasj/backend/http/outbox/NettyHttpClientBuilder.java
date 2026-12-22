@@ -4,6 +4,7 @@ import io.netty.handler.codec.http2.Http2SecurityUtil;
 import io.netty.handler.ssl.SupportedCipherSuiteFilter;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
 import io.netty.resolver.DefaultAddressResolverGroup;
+import io.netty.util.AttributeKey;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
@@ -31,7 +32,13 @@ import reactor.netty.tcp.SslProvider.ProtocolSslContextSpec;
 /// reactor-netty's default pool. reactor-netty's default pool, which every client shares, would open one for a request
 /// rather than wait for a stream on one in use. The pool lives as long as the application, as a client is meant to: build
 /// one client for all the requests rather than one for each.
+///
+/// A client speaking HTTP/2 carries one of HTTP/1.1 only, with the same settings, which a [NettyHttpClient] sends the
+/// requests to a server with once the server has told that it requires HTTP/1.1 (see [NettyHttpClient]).
 public class NettyHttpClientBuilder {
+
+  /// The client of HTTP/1.1 only a client speaking HTTP/2 carries, as an attribute of reactor-netty's client
+  static final AttributeKey<HttpClient> HTTP11 = AttributeKey.valueOf(NettyHttpClientBuilder.class, "http11");
 
   private Duration responseTimeout;
   private boolean trustServerCertificate;
@@ -87,9 +94,7 @@ public class NettyHttpClientBuilder {
     return this;
   }
 
-  /// Speak HTTP/1.1 only, and offer only `http/1.1` by ALPN, e.g. to a server whose HTTP/2 misbehaves, or one which
-  /// requires HTTP/1.1 for some requests, e.g. to ask for a client certificate once it has the request, and resets
-  /// their streams with `HTTP_1_1_REQUIRED`
+  /// Speak HTTP/1.1 only, and offer only `http/1.1` by ALPN, e.g. to a server whose HTTP/2 misbehaves
   public NettyHttpClientBuilder http11Only() {
     this.http11Only = true;
     return this;
@@ -123,7 +128,12 @@ public class NettyHttpClientBuilder {
   }
 
   public HttpClient build() {
-    boolean http2 = http2();
+    if (!http2())
+      return build(false);
+    return build(true).attr(HTTP11, build(false));
+  }
+
+  private HttpClient build(boolean http2) {
     var httpClient = (http2 ? HttpClient.create(http2Pool()) : HttpClient.create())
         .responseTimeout(responseTimeout)
         .resolver(DefaultAddressResolverGroup.INSTANCE);

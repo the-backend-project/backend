@@ -278,13 +278,73 @@ class Http2Test {
     assertInstanceOf(ConnectException.class, failure(server.url("/go-away-before")).getCause());
   }
 
-  /// A server which requires HTTP/1.1 for a request hasn't processed it, and the failure says how to speak it
+  /// A server which requires HTTP/1.1 for a request, and resets its stream with `HTTP_1_1_REQUIRED`, may have
+  /// processed it, so it is told as a dropped connection, and the next requests to the server are sent in HTTP/1.1
   @Test
-  void streamTheServerRequiresHttp11ForIsAConnectException() {
-    var server = new RawHttp2Server(Settings.DEFAULT);
-    var failure = assertInstanceOf(ConnectException.class, failure(server.url("/http11-required")).getCause());
-    assertTrue(failure.getMessage().contains("HTTP_1_1_REQUIRED"), failure::getMessage);
-    assertTrue(failure.getMessage().contains("http11Only()"), failure::getMessage);
+  void serverWhichRequiresHttp11IsSentTheNextRequestsInIt() {
+    var server = HttpServer.create()
+        .host("127.0.0.1")
+        .port(0)
+        .protocol(HttpProtocol.H2, HttpProtocol.HTTP11)
+        .secure(ssl -> ssl.sslContext(Http2SslContextSpec.forServer(new ByteArrayInputStream(certificate), new ByteArrayInputStream(key))))
+        .handle((request, response) -> {
+          if (request.version().text().equals("HTTP/2.0") && request.uri().equals("/certificate")) {
+            request.withConnection(c -> c.channel().writeAndFlush(new DefaultHttp2ResetFrame(Http2Error.HTTP_1_1_REQUIRED)));
+            return Mono.never();
+          }
+          return response.sendString(Mono.just(request.version().text()));
+        })
+        .bindNow();
+    closing.add(server::disposeNow);
+    var client = new NettyHttpClient(builder().build());
+    String url = "https://127.0.0.1:" + server.port();
+    assertEquals("HTTP/2.0", new String(get(client, url + "/").body()));
+
+    var e = assertThrows(RuntimeException.class, () -> get(client, url + "/certificate"));
+    var dropped = assertInstanceOf(ConnectionDroppedException.class, e);
+    assertTrue(dropped.getMessage().contains("HTTP_1_1_REQUIRED"), dropped::getMessage);
+
+    assertEquals("HTTP/1.1", new String(get(client, url + "/certificate").body()));
+    assertEquals("HTTP/1.1", new String(get(client, url + "/").body()));
+  }
+
+  /// A server which chose HTTP/2 with a cipher HTTP/2 doesn't allow, which a server of HTTP/2 may refuse it with, is
+  /// sent the next requests in HTTP/1.1. This server doesn't refuse it.
+  @Test
+  void serverWhichChoseHttp2WithAProhibitedCipherIsSentTheNextRequestsInHttp11() throws Exception {
+    byte[] rsaCertificate;
+    byte[] rsaKey;
+    try (var c = resource("tls/rsa-server-certificate.pem"); var k = resource("tls/rsa-server-key.pem")) {
+      rsaCertificate = c.readAllBytes();
+      rsaKey = k.readAllBytes();
+    }
+    var ssl = SslContextBuilder.forServer(new ByteArrayInputStream(rsaCertificate), new ByteArrayInputStream(rsaKey))
+        .protocols("TLSv1.2")
+        .ciphers(List.of("TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA"))
+        .applicationProtocolConfig(new ApplicationProtocolConfig(
+            Protocol.ALPN,
+            SelectorFailureBehavior.NO_ADVERTISE,
+            SelectedListenerFailureBehavior.ACCEPT,
+            ApplicationProtocolNames.HTTP_2,
+            ApplicationProtocolNames.HTTP_1_1
+        ))
+        .build();
+    var server = HttpServer.create()
+        .host("127.0.0.1")
+        .port(0)
+        .protocol(HttpProtocol.H2, HttpProtocol.HTTP11)
+        .secure(spec -> spec.sslContext(ssl))
+        .handle((request, response) -> response.sendString(Mono.just(request.version().text())))
+        .bindNow();
+    closing.add(server::disposeNow);
+    var rsaX509 = (X509Certificate) CertificateFactory.getInstance("X.509")
+        .generateCertificate(new ByteArrayInputStream(rsaCertificate));
+    var client = new NettyHttpClient(new NettyHttpClientBuilder()
+        .responseTimeout(Duration.ofSeconds(5))
+        .serverTrustCertificate(rsaX509)
+        .build());
+    assertEquals("HTTP/2.0", version(client, server, "https"));
+    assertEquals("HTTP/1.1", version(client, server, "https"));
   }
 
   /// A client's codec of HTTP/2 on an embedded channel, connected to a server's, which has gone away before any
@@ -332,7 +392,7 @@ class Http2Test {
   void streamNettyRefusesToOpenWasNotSent() {
     var client = embeddedClient(true);
     var stream = stream(client);
-    var notProcessed = new NettyHttpClient.NotProcessed();
+    var notProcessed = new NettyHttpClient.NotProcessed(true, () -> {});
     notProcessed.watch(stream);
     var written = writeRequest(client, stream);
 
@@ -347,7 +407,7 @@ class Http2Test {
   void streamWatchedLastDecides() {
     var refusing = embeddedClient(true);
     var first = stream(refusing);
-    var notProcessed = new NettyHttpClient.NotProcessed();
+    var notProcessed = new NettyHttpClient.NotProcessed(true, () -> {});
     notProcessed.watch(first);
     assertFalse(writeRequest(refusing, first).isSuccess());
 
@@ -359,12 +419,26 @@ class Http2Test {
     assertEquals(java.util.Optional.empty(), notProcessed.reason(new java.io.IOException("Closed")));
   }
 
+  /// So does an attempt over HTTP/1.1 after a stream, which has no stream to watch
+  @Test
+  void attemptOverHttp11AfterAStreamDecides() {
+    var refusing = embeddedClient(true);
+    var stream = stream(refusing);
+    var notProcessed = new NettyHttpClient.NotProcessed(true, () -> {});
+    notProcessed.watch(stream);
+    assertFalse(writeRequest(refusing, stream).isSuccess());
+    assertTrue(notProcessed.reason(new java.io.IOException("Closed")).isPresent());
+
+    notProcessed.unwatch();
+    assertEquals(java.util.Optional.empty(), notProcessed.reason(new java.io.IOException("Closed")));
+  }
+
   /// A failure other than of I/O or HTTP/2, e.g. a timeout or a failure to make the request, is told as it is, as it
   /// is over HTTP/1.1, also on a stream which wasn't opened
   @Test
   void onlyAFailureOfIoOrHttp2IsToldAsNotProcessed() {
     var client = embeddedClient(false);
-    var notProcessed = new NettyHttpClient.NotProcessed();
+    var notProcessed = new NettyHttpClient.NotProcessed(true, () -> {});
     notProcessed.watch(stream(client));
     assertTrue(notProcessed.reason(new java.io.IOException("Closed")).isPresent());
     assertEquals(java.util.Optional.empty(), notProcessed.reason(new IllegalArgumentException("Invalid header")));
@@ -467,7 +541,6 @@ class Http2Test {
   /// - `/slow`: answers 200 after 200 ms
   /// - `/refuse`: resets the stream with `REFUSED_STREAM`
   /// - `/reset`: resets the stream with `INTERNAL_ERROR`
-  /// - `/http11-required`: resets the stream with `HTTP_1_1_REQUIRED`
   /// - `/go-away-before`: goes away before the stream, and closes the connection
   /// - `/go-away-after`: goes away after the stream, and closes the connection
   /// - `/close`: closes the connection
@@ -547,7 +620,6 @@ class Http2Test {
             );
             case "/refuse" -> ctx.writeAndFlush(new DefaultHttp2ResetFrame(Http2Error.REFUSED_STREAM).stream(stream));
             case "/reset" -> ctx.writeAndFlush(new DefaultHttp2ResetFrame(Http2Error.INTERNAL_ERROR).stream(stream));
-            case "/http11-required" -> ctx.writeAndFlush(new DefaultHttp2ResetFrame(Http2Error.HTTP_1_1_REQUIRED).stream(stream));
             case "/go-away-before" -> goAway(ctx, stream.id() - 2);
             case "/go-away-after" -> goAway(ctx, stream.id());
             case "/close" -> ctx.close();
