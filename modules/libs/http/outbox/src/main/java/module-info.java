@@ -8,9 +8,12 @@ module com.github.thxmasj.backend.http.outbox {
   requires transitive reactor.netty.core;
   requires transitive reactor.netty.http;
   requires io.netty.buffer;
+  requires io.netty.common;
   requires io.netty.codec.http;
+  requires io.netty.codec.http2;
   requires io.netty.handler;
   requires io.netty.resolver;
+  requires io.netty.transport;
   requires java.net.http;
   // Signs the client assertions of private_key_jwt and the DPoP proofs, with the JDK's own cryptography
   requires com.nimbusds.jose.jwt;

@@ -357,9 +357,9 @@ Besides the failures of every outbox, the HTTP transport has its own, in `HttpEv
 
 | Event type          | Sent | What happened                                                                                     |
 |---------------------|------|---------------------------------------------------------------------------------------------------|
-| `ConnectionFailed`  | No   | The connection couldn't be made, as the host is unknown or unreachable, the connection was refused, another I/O failure came before the request was started, e.g. of the TLS handshake (which only the `NettyHttpClient` can tell, so with the `JdkHttpClient` such a failure is taken to have come after it), or no connection was free in the pool of the `NettyHttpClient` |
+| `ConnectionFailed`  | No   | The connection couldn't be made, as the host is unknown or unreachable, the connection was refused, another I/O failure came before the request was started, e.g. of the TLS handshake (which only the `NettyHttpClient` can tell, so with the `JdkHttpClient` such a failure is taken to have come after it), no connection was free in the pool of the `NettyHttpClient`, or, in HTTP/2, the request's stream was never opened, as the connection was closing or allowed no more streams, or the server refused the stream or went away before it, which tells that it didn't process the request |
 | `NoAccessToken`     | No   | The `NettyHttpClient` has no access token for the request which hasn't expired by shortly before the inflight timeout, as its `AccessTokenSupplier` hasn't fetched one yet or the one it fetched last has expired before it fetched the next one |
-| `ConnectionDropped` | Maybe | The connection broke after it was made, e.g. as the other system closed it before the whole response came |
+| `ConnectionDropped` | Maybe | The connection broke after it was made, e.g. as the other system closed it before the whole response came, or, in HTTP/2, reset the request's stream otherwise, e.g. as it requires HTTP/1.1 (see [Clients](#clients)), or went away after it, or the `NettyHttpClient` reset it, as the other system broke the protocol on it |
 
 A timeout of the HTTP client is `TimeoutExpired`, and an exception it throws, also rather than giving a `Mono`,
 `SendFailed`. In an `AtMostOnce` request, `ConnectionFailed` and `NoAccessToken` have the
@@ -370,9 +370,25 @@ A timeout of the HTTP client is `TimeoutExpired`, and an exception it throws, al
 An outbox sends its requests with the `HttpClient` it is given as its `forwarder(...)`. The http-outbox module has two:
 
 - `NettyHttpClient` sends them with reactor-netty, with a client `NettyHttpClientBuilder` builds, e.g. with a response
-  timeout, TLS protocols and certificates. The client speaks HTTP/1.1, and offers only that in TLS, so a server that
-  would rather speak HTTP/2 answers in HTTP/1.1 too. It can add an access token to every request, from an `AccessTokenSupplier`
-  (see [Access tokens of a client](#access-tokens-of-a-client)), or HTTP Basic credentials.
+  timeout, TLS protocols and certificates. Over TLS the client speaks HTTP/2 as well as HTTP/1.1, and offers both by
+  ALPN, so it speaks HTTP/2 with a server that does, and HTTP/1.1 with one that doesn't. Over `http://` it speaks
+  HTTP/1.1, without upgrading to HTTP/2 (h2c). The clients share a pool of connections, other than reactor-netty's
+  default pool, which sends the requests in flight at the same time to a server speaking HTTP/2 on one connection, opens
+  another only when the server allows no more streams on those it has, and closes a connection idle for a minute. It
+  keeps the connections of each server and client apart, as each client has TLS of its own.
+  `http11Only()` makes a client that speaks and offers HTTP/1.1 only, with reactor-netty's default pool, which its
+  clients share, e.g. for a server whose HTTP/2 misbehaves. A client speaking HTTP/2 offers only the TLS protocols and
+  ciphers HTTP/2 allows (RFC 9113 section 9.2): TLS 1.2 and 1.3, and the ciphers that aren't on the list of those RFC 9113
+  prohibits (appendix A), those without an ephemeral key exchange or AEAD, by default those Netty offers for HTTP/2, so
+  that a server can't choose HTTP/2 with one it would then refuse it with. A server that has only others, such as a
+  cipher of CBC, takes a client built with `http11Only()`, which offers them too, and `build()` refuses
+  `tlsProtocols(...)` or `tlsCiphers(...)` with others for a client that isn't, as well as ciphers named other than by
+  their standard names (or Java's, starting with `SSL_`), e.g. by OpenSSL's, which can't be checked. A server that tells the client it requires HTTP/1.1, by resetting a stream or going away with
+  `HTTP_1_1_REQUIRED` or `INADEQUATE_SECURITY`, e.g. to ask for a client certificate once it has the request, is sent
+  the next requests in HTTP/1.1, for as long as the client lives, also those an outbox sends again, by the client as it
+  was given, e.g. with a proxy added after it was built, but with the TLS of the builder. The request of a stream it
+  reset so is `ConnectionDropped`, as it may have been processed. It can add an access token to every request, from an
+  `AccessTokenSupplier` (see [Access tokens of a client](#access-tokens-of-a-client)), or HTTP Basic credentials.
 - `JdkHttpClient` sends them with the HTTP client of the JDK, e.g. in a native image.
 
 A request is sent with the method, URI, headers and body of its message, and the headers the client adds, its
