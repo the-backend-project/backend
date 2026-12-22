@@ -110,7 +110,8 @@ public interface Listener {
   /// @param entityId      the id of that entity
   /// @param action        the name of the action
   /// @param failure       why no outcome was stored: an [Action.NoOutcomeStored] if `failed` threw, returned null or
-  ///                      gave an outcome without an event type, a [StateMachine.RejectedEvent] if the state of the
+  ///                      gave an outcome without an event type or of a type which isn't among the action's
+  ///                      outcomes, a [StateMachine.RejectedEvent] if the state of the
   ///                      entity rejected the outcome, or else the failure of processing the outcome as it is, e.g. of
   ///                      its transition or of storing it
   default void actionFailed(

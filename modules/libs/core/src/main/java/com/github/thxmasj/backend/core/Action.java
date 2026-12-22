@@ -15,7 +15,8 @@ public interface Action<T> {
   /// The types of the events the action may give as its outcome, by [#execute] or by [#failed], e.g. those of a reply
   /// and of each failure. The state the transition taking the action leads to needs a transition accepting each of
   /// them. They tell what the outcome may lead to without running the action, e.g. what else may happen in the session
-  /// of a request before it can be answered.
+  /// of a request before it can be answered. An outcome of another type is refused: one [#execute] gives is a failure,
+  /// given to [#failed] as an [UndeclaredOutcome], and one [#failed] gives isn't stored ([NoOutcomeStored]).
   List<EventType<?, ?>> outcomes();
 
   /// Runs the side effect, and gives its outcome, the entity's next event. Not to call `StateMachine#onEvent`: what
@@ -29,12 +30,13 @@ public interface Action<T> {
   ///                 outcome which tells why, rather than be cancelled
   Mono<InputEvent<?>> execute(T data, Duration timeLeft);
 
-  /// The outcome of the action when [#execute] gives none: it failed, completed empty ([NoOutcome]), didn't give one
+  /// The outcome of the action when [#execute] gives none: it failed, completed empty ([NoOutcome]), gave one of a type
+  /// which isn't among the [#outcomes()] ([UndeclaredOutcome]), didn't give one
   /// within the [#timeout()] (`java.util.concurrent.TimeoutException`), or wasn't run as the timeout had passed already
   /// ([NotRun], a `TimeoutException` too), or couldn't be started at all ([NotStarted]), so that its side effect
   /// certainly didn't happen in either case. The entity's state after the transition which triggered the action needs
-  /// a transition accepting it. If this throws or returns null, no
-  /// outcome is stored, and the entity waits for an event which doesn't come.
+  /// a transition accepting it. If this throws, returns null or gives an outcome of a type which isn't among the
+  /// [#outcomes()], no outcome is stored, and the entity waits for an event which doesn't come.
   ///
   /// @param failure why [#execute] gave no outcome
   InputEvent<?> failed(Throwable failure);
@@ -75,7 +77,7 @@ public interface Action<T> {
   }
 
   /// The action gave no outcome, and [#failed] didn't give one either, as it threw, returned null or gave one without
-  /// an event type, so none is stored, and the action's entity waits for an event which doesn't come, unless a delayed
+  /// an event type or of a type which isn't among the action's [#outcomes()], so none is stored, and the action's entity waits for an event which doesn't come, unless a delayed
   /// trigger moves it on. Told the listener by `Listener.actionFailed`. The action's failure is told by its class only,
   /// as its message may have data, e.g. the URI of a request, with its query and user info.
   final class NoOutcomeStored extends RuntimeException {
@@ -104,6 +106,31 @@ public interface Action<T> {
     /// [#failed] gave an outcome without an event type, given the action's failure
     public static NoOutcomeStored withoutEventType(Action<?> action, Throwable failure) {
       return new NoOutcomeStored(action, failure, "gave an outcome without an event type", null);
+    }
+
+    /// [#failed] gave an outcome of a type which isn't among the action's [#outcomes()], given the action's failure
+    public static NoOutcomeStored undeclared(Action<?> action, Throwable failure, EventType<?, ?> eventType) {
+      return new NoOutcomeStored(
+          action,
+          failure,
+          "gave an outcome of the type " + eventType.name() + ", which isn't among the action's outcomes,",
+          null
+      );
+    }
+
+  }
+
+  /// The failure given to [#failed] when [#execute] gives an outcome of a type which isn't among the [#outcomes()], or
+  /// one without an event type. Its side effect may have happened.
+  final class UndeclaredOutcome extends RuntimeException {
+
+    /// @param eventType the type of the outcome, or null if it had none
+    public UndeclaredOutcome(Action<?> action, EventType<?, ?> eventType) {
+      super(
+          "The action " + action.name() + " gave an outcome " +
+              (eventType == null ? "without an event type" : "of the type " + eventType.name()) +
+              ", which isn't among its outcomes"
+      );
     }
 
   }

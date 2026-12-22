@@ -13,6 +13,7 @@ import com.github.thxmasj.backend.core.Action.NoOutcome;
 import com.github.thxmasj.backend.core.Action.NoOutcomeStored;
 import com.github.thxmasj.backend.core.Action.NotRun;
 import com.github.thxmasj.backend.core.Action.NotStarted;
+import com.github.thxmasj.backend.core.Action.UndeclaredOutcome;
 import com.github.thxmasj.backend.core.EventLog;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.InputEvent;
@@ -39,6 +40,7 @@ public class ActionTriggerTest {
 
   static final EventType<Void, Void> Answered = EventType.of("Answered", UUID.randomUUID());
   static final EventType<Void, Void> Unanswered = EventType.of("Unanswered", UUID.randomUUID());
+  static final EventType<Void, Void> Misplaced = EventType.of("Misplaced", UUID.randomUUID());
 
   private final Clock clock = Clock.systemUTC();
   private final AtomicInteger runs = new AtomicInteger();
@@ -193,6 +195,24 @@ public class ActionTriggerTest {
     assertSame(thrown, e.getCause());
     assertEquals(0, thrown.getSuppressed().length);
     assertTrue(e.getMessage().contains(NoOutcome.class.getName()), e.getMessage());
+    assertEquals(1, runs.get());
+  }
+
+  /// An outcome of a type the action doesn't declare is a failure, given to failed, as its side effect may have happened
+  @Test
+  public void undeclaredOutcomeOfExecuteGivesTheOutcomeOfFailed() {
+    var action = action(_ -> Mono.just(new InputEvent<>(Misplaced, null)));
+    assertEquals(Unanswered, outcome(action).eventType());
+    assertInstanceOf(UndeclaredOutcome.class, failure);
+    assertTrue(failure.getMessage().contains("Misplaced"), failure.getMessage());
+    assertEquals(1, runs.get());
+  }
+
+  @Test
+  public void noOutcomeStoredIfFailedGivesAnUndeclaredOutcome() {
+    var action = action(Duration.ofMinutes(1), _ -> Mono.empty(), _ -> new InputEvent<>(Misplaced, null));
+    var e = assertThrows(NoOutcomeStored.class, () -> outcome(action));
+    assertTrue(e.getMessage().contains("Misplaced"), e.getMessage());
     assertEquals(1, runs.get());
   }
 
