@@ -79,6 +79,51 @@ public class HttpTransportTest {
     assertEquals(Duration.ofSeconds(5), maxWait.get());
   }
 
+  /// A request without a payload, e.g. a GET request, is sent without a body, whatever the payload type
+  @Test
+  public void requestWithoutPayloadIsSentWithoutBody() {
+    var sent = new AtomicReference<HttpRequest<byte[]>>();
+    var transport = new HttpTransport<>((request, _) -> {
+      sent.set(request);
+      return Mono.just(new HttpResponse<byte[]>(200, "OK"));
+    }, DataType.string());
+    var request = HttpRequest.create(Method.GET, URI.create("http://localhost/"), Headers.of(), (String) null);
+    assertEquals(request, transport.checked(request));
+    var response = transport.send(request, Duration.ofSeconds(5)).block();
+    assertEquals(200, response.statusCode());
+    assertNull(sent.get().body());
+  }
+
+  /// A request whose payload can't be marshalled would fail the same way at every attempt, so it isn't sent
+  @Test
+  public void requestWhosePayloadCantBeMarshalledIsRefused() {
+    var transport = new HttpTransport<>((_, _) -> Mono.empty(), unmarshallable());
+    var request = HttpRequest.create(Method.POST, URI.create("http://localhost/"), "payload");
+    var e = assertThrows(IllegalArgumentException.class, () -> transport.checked(request));
+    assertTrue(e.getMessage().contains("can't be marshalled"), e.getMessage());
+    assertTrue(e.getCause() instanceof IllegalStateException, String.valueOf(e.getCause()));
+  }
+
+  /// A payload type whose marshalling fails
+  static DataType<String> unmarshallable() {
+    return new DataType<>() {
+      @Override
+      public String name() {
+        return "unmarshallable";
+      }
+
+      @Override
+      public String unmarshal(byte[] value) {
+        return new String(value);
+      }
+
+      @Override
+      public byte[] marshal(String value) {
+        throw new IllegalStateException("Can't marshal " + value);
+      }
+    };
+  }
+
   /// A request with a header the client adds itself would be sent with both, so it isn't sent
   @Test
   public void requestWithAHeaderTheClientAddsIsRefused() {

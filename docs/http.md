@@ -364,7 +364,10 @@ event log by [masking](#masking-in-an-inbox), and redeem the code by an at-most-
 `HttpOutbox.atLeastOnce()` and `HttpOutbox.atMostOnce()` build the [outbox](outbox.md) requests of HTTP, which send
 `HttpRequest<RQ>`s and get `HttpResponse`s. The outbox marshals the payload of a request with its `requestPayloadType`
 into the bytes sent, an `HttpRequest<byte[]>`, and the callbacks get the response with the payload parsed by the
-`contentParser`, as an `HttpResponse<RS>`. Their builders are the outbox's, in HTTP's concepts:
+`contentParser`, as an `HttpResponse<RS>`. A request without a payload, such as a GET request, is sent without a body,
+whatever the `requestPayloadType`. A payload that can't be marshalled would fail the same way at every attempt to send
+it, so the transition dispatching the request fails, like one whose functions throw, and the request is neither stored
+nor sent. Their builders are the outbox's, in HTTP's concepts:
 
 | HTTP builder                           | Outbox builder                     |
 |----------------------------------------|------------------------------------|
