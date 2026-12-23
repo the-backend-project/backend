@@ -80,9 +80,7 @@ import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.TransitionModelBuilder.TransitionContext;
 import com.github.thxmasj.backend.core.TransitionModel;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
-import com.github.thxmasj.backend.core.Tuples.Tuple3;
 import com.github.thxmasj.backend.core.Tuples.Tuple4;
-import com.github.thxmasj.backend.core.Tuples.Tuple5;
 import com.github.thxmasj.backend.core.Tuples.Tuple6;
 import com.github.thxmasj.backend.core.Tuples.Tuple7;
 import com.github.thxmasj.backend.core.Tuples.Tuple8;
@@ -98,7 +96,6 @@ import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.Authenticat
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.Authorisation;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.Authorisation.MerchantDetails;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.Capture;
-import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.FailedAuthenticationResult;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.FailedAuthenticationResult.Status;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.Merchant;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.PaymentToken;
@@ -111,34 +108,33 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
+/// The transitions of the payments, with the outbox requests they dispatch. The outbox requests follow the receivers
+/// and the delivery semantics rather than the kinds of message. The authentication and each operation on the acquirer
+/// have one of their own, as each calls its own outcomes back to the payment, and the authorisation, the
+/// preauthorisation and the refund are rolled back by outbox requests of their own. The notifications call nothing
+/// back, and share one outbox request per receiver, with the kind of message in their data: [AcquirerNotification] and
+/// [MerchantNotification].
 public class PaymentTransitions {
-  
+
+  /// The ids of the outbox requests of the payments, and their names, e.g. to build them with
   public enum OutboxRequestTypeIds implements Identifiable {
     Authentication(UUID.fromString("b76903b7-3f2d-4b0b-b77a-f36e7856d066")),
     // Acquirer
     Authorisation(UUID.fromString("7fea89d9-7f31-4650-b3ba-78b6ab9f9921")),
     AuthorisationRollbackOnAccepted(UUID.fromString("05d8ca3b-f4c9-4467-93a1-3c891724f152")),
     AuthorisationRollbackOnUnknown(UUID.fromString("c05fcf10-45f7-413f-bcf9-e618c1d9cf65")),
-    FailedAuthentication(UUID.fromString("bcd191ec-8f2c-4c83-b4a1-f747f41185ea")),
     Preauthorisation(UUID.fromString("8531ecff-1b5f-4f7f-b7fb-e41e96f6e916")),
     PreauthorisationRollbackOnAccepted(UUID.fromString("da7fc4f5-b384-4fbf-adf1-f2c38dd11af4")),
     PreauthorisationRollbackOnUnknown(UUID.fromString("feb595cb-8381-4068-9659-78fe6298d784")),
-    CaptureRequestedTooLate(UUID.fromString("6813cc09-fe41-4c78-baa7-695c21e65f27")),
     Capture(UUID.fromString("316e0d21-bece-4287-905a-b525ee55a1c2")),
     Refund(UUID.fromString("83229476-a644-4bfb-b588-bc0d73353794")),
     RefundRollbackOnAccepted(UUID.fromString("7dbd7353-b175-48a0-ac46-9bcee0d4ff3e")),
     RefundRollbackOnUnknown(UUID.fromString("61e85451-20f5-4ccc-8862-7779df765818")),
+    /// The [AcquirerNotification]s
+    AcquirerNotifications(UUID.fromString("59bf98d0-b976-494c-b2bc-7002bc6487d0")),
     // Merchant
-    RolledBackAuthorisation(UUID.fromString("38228972-a018-4ee1-9224-d307e43dab13")),
-    RolledBackPreauthorisation(UUID.fromString("39aafdeb-4d5c-42f4-a224-9f2c0dcbb973")),
-    ApprovedPreauthorisation(UUID.fromString("e615e8b4-c8dc-4a7f-824f-6aab22a96068")),
-    FailedAuthorisation(UUID.fromString("e77b1661-2c7f-4e1e-9f87-f9bbed5310c6")),
-    ApprovedAuthorisation(UUID.fromString("f20e893a-c2e3-4eb6-8e8e-0c7f0cc04a3f")),
-    DeclinedAuthorisation(UUID.fromString("887b5192-b74e-4bbe-904f-c21d6488c9de")),
-    ApprovedCapture(UUID.fromString("b39d6729-c005-4dfe-ba31-2187c10cf426")),
-    FailedRefund(UUID.fromString("df361ea8-b5f7-4d85-9488-19392f54683e")),
-    ApprovedRefund(UUID.fromString("27b677b6-b717-460f-ac00-f2a27064a675")),
-    DeclinedRefund(UUID.fromString("d21a7276-0b92-4e8a-8284-b7fe40fb79a9"))
+    /// The [MerchantNotification]s
+    MerchantNotifications(UUID.fromString("d424bdf7-b9c9-45ea-b3fe-ebf64f67e535"))
     ;
 
     private final UUID id;
@@ -157,20 +153,7 @@ public class PaymentTransitions {
   private final DispatcherWithRollback<Tuple6<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, UUID>, ?, Tuple4<ReversalData, Merchant, AcquirerBatchNumber, UUID>> authorisation;
   private final Dispatcher<Tuple8<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, AcquirerResponse, Capture, UUID>, ?> capture;
   private final DispatcherWithRollback<Tuple7<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, Refund, UUID>, ?, Tuple4<ReversalData, Merchant, AcquirerBatchNumber, UUID>> refund;
-  private final Dispatcher<Tuple4<Authorisation, Merchant, FailedAuthenticationResult, PaymentToken>, ?> failedAuthentication;
-  private final Dispatcher<Tuple5<Authorisation, Merchant, AuthenticationResult, Capture, PaymentToken>, ?> captureRequestedTooLate;
-
-  // To merchant
-  private final Dispatcher<Tuple3<ReversalData, Merchant, BatchNumber>, ?> rolledBackAuthorisationRequest;
-  private final Dispatcher<Tuple2<ReversalData, Merchant>, ?> rolledBackPreauthorisationRequest;
-  private final Dispatcher<Tuple3<Authorisation, Merchant, AcquirerResponse>, ?> approvedPreauthorisation;
-  private final Dispatcher<Tuple2<Authorisation, Merchant>, ?> failedAuthorisation;
-  private final Dispatcher<Tuple4<Authorisation, Merchant, BatchNumber, AcquirerResponse>, ?> approvedAuthorisation;
-  private final Dispatcher<Tuple3<Authorisation, Merchant, AcquirerResponse>, ?> declinedAuthorisation;
-  private final Dispatcher<Tuple4<Authorisation, Merchant, BatchNumber, AcquirerResponse>, ?> approvedCapture;
-  private final Dispatcher<Tuple2<Authorisation, Merchant>, ?> failedRefund;
-  private final Dispatcher<Tuple5<Authorisation, Merchant, AcquirerResponse, BatchNumber, Refund>, ?> approvedRefund;
-  private final Dispatcher<Tuple3<Authorisation, Merchant, AcquirerResponse>, ?> declinedRefund;
+  private final Dispatcher<AcquirerNotification, ?> acquirerNotification;
 
   public DispatcherWithRollback<Tuple6<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, UUID>, ?, Tuple4<ReversalData, Merchant, AcquirerBatchNumber, UUID>> authorisation() {
     return authorisation;
@@ -181,30 +164,7 @@ public class PaymentTransitions {
   }
 
   public List<OutboxRequest<?>> acquirerOutboxRequestEntityTypes() {
-    return outboxes(authorisation, preauthorisation, capture, refund, failedAuthentication, captureRequestedTooLate);
-  }
-
-  public Dispatcher<Tuple4<Authorisation, Merchant, BatchNumber, AcquirerResponse>, ?> approvedCapture() {
-    return approvedCapture;
-  }
-
-  public List<OutboxRequest<?>> merchantRefundRequestEntityTypes() {
-    return outboxes(approvedRefund, declinedRefund, failedRefund);
-  }
-
-  public List<OutboxRequest<?>> merchantOutboxRequestEntityTypes() {
-    return outboxes(
-        rolledBackAuthorisationRequest,
-        rolledBackPreauthorisationRequest,
-        approvedPreauthorisation,
-        failedAuthorisation,
-        approvedAuthorisation,
-        declinedAuthorisation,
-        approvedCapture,
-        failedRefund,
-        approvedRefund,
-        declinedRefund
-    );
+    return outboxes(authorisation, preauthorisation, capture, refund, acquirerNotification);
   }
 
   public Map<State, List<TransitionModel<?, ?>>> transitions() {
@@ -219,7 +179,7 @@ public class PaymentTransitions {
   ///
   /// @param merchantEntityType   the entity type of the merchants the payments are made to
   /// @param settlementEntityType the entity type of the settlements of the merchants
-  <I1, I2, I3, I4, I5, I6, I7, I8, I9, I10, I11, I12, I13, I14, I15, I16, I17> PaymentTransitions(
+  <I1, I2, I3, I4, I5, I6, I7> PaymentTransitions(
       Function<String, PaymentToken> tokenDecrypter,
       EntityType merchantEntityType,
       EntityType settlementEntityType,
@@ -229,58 +189,27 @@ public class PaymentTransitions {
       DispatcherWithRollback<Tuple6<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, UUID>, I3, Tuple4<ReversalData, Merchant, AcquirerBatchNumber, UUID>> authorisation,
       Dispatcher<Tuple8<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, AcquirerResponse, Capture, UUID>, I4> capture,
       DispatcherWithRollback<Tuple7<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, Refund, UUID>, I5, Tuple4<ReversalData, Merchant, AcquirerBatchNumber, UUID>> refund,
-      Dispatcher<Tuple5<Authorisation, Merchant, AuthenticationResult, Capture, PaymentToken>, I6> captureRequestedTooLate,
-      Dispatcher<Tuple4<Authorisation, Merchant, FailedAuthenticationResult, PaymentToken>, I7> failedAuthentication,
+      Dispatcher<AcquirerNotification, I6> acquirerNotification,
       // To merchant
-      Dispatcher<Tuple3<ReversalData, Merchant, BatchNumber>, I8> rolledBackAuthorisationRequest,
-      Dispatcher<Tuple2<ReversalData, Merchant>, I9> rolledBackPreauthorisationRequest,
-      Dispatcher<Tuple3<Authorisation, Merchant, AcquirerResponse>, I10> approvedPreauthorisation,
-      Dispatcher<Tuple2<Authorisation, Merchant>, I11> failedAuthorisation,
-      Dispatcher<Tuple4<Authorisation, Merchant, BatchNumber, AcquirerResponse>, I12> approvedAuthorisation,
-      Dispatcher<Tuple3<Authorisation, Merchant, AcquirerResponse>, I13> declinedAuthorisation,
-      Dispatcher<Tuple4<Authorisation, Merchant, BatchNumber, AcquirerResponse>, I14> approvedCapture,
-      Dispatcher<Tuple2<Authorisation, Merchant>, I15> failedRefund,
-      Dispatcher<Tuple5<Authorisation, Merchant, AcquirerResponse, BatchNumber, Refund>, I16> approvedRefund,
-      Dispatcher<Tuple3<Authorisation, Merchant, AcquirerResponse>, I17> declinedRefund
+      Dispatcher<MerchantNotification, I7> merchantNotification
   ) {
     this.tokenDecrypter = tokenDecrypter;
     this.merchant = merchantEntityType;
     this.settlement = settlementEntityType;
     this.authorisation = authorisation;
-    this.failedAuthentication = failedAuthentication;
     this.preauthorisation = preauthorisation;
-    this.captureRequestedTooLate = captureRequestedTooLate;
     this.capture = capture;
     this.refund = refund;
-    this.rolledBackAuthorisationRequest = rolledBackAuthorisationRequest;
-    this.rolledBackPreauthorisationRequest = rolledBackPreauthorisationRequest;
-    this.approvedPreauthorisation = approvedPreauthorisation;
-    this.failedAuthorisation = failedAuthorisation;
-    this.approvedAuthorisation = approvedAuthorisation;
-    this.declinedAuthorisation = declinedAuthorisation;
-    this.approvedCapture = approvedCapture;
-    this.failedRefund = failedRefund;
-    this.approvedRefund = approvedRefund;
-    this.declinedRefund = declinedRefund;
+    this.acquirerNotification = acquirerNotification;
 
     List<Dispatcher<?, ?>> dispatchers = List.of(
         authentication,
         authorisation,
-        failedAuthentication,
         preauthorisation,
-        captureRequestedTooLate,
         capture,
         refund,
-        rolledBackAuthorisationRequest,
-        rolledBackPreauthorisationRequest,
-        approvedPreauthorisation,
-        failedAuthorisation,
-        approvedAuthorisation,
-        declinedAuthorisation,
-        approvedCapture,
-        failedRefund,
-        approvedRefund,
-        declinedRefund
+        acquirerNotification,
+        merchantNotification
     );
     this.outboxRequestEntityTypes = dispatchers.stream().<EntityType>map(Dispatcher::outbox).toList();
 
@@ -400,8 +329,8 @@ public class PaymentTransitions {
                                 c.eventReference(),
                                 DispatchContext.of(c)
                             ))
-                            .trigger(failedAuthentication.requestDispatched()).withReactive(d -> failedAuthentication.input(d.t5(), tuple(d.t1(), d.t2(), d.t3(), tokenDecrypter.apply(d.t1().authenticationData()))))
-                            .on(failedAuthentication.outbox())
+                            .trigger(acquirerNotification.requestDispatched()).withReactive(d -> acquirerNotification.input(d.t5(), new AcquirerNotification.FailedAuthentication(d.t1(), d.t2(), d.t3(), tokenDecrypter.apply(d.t1().authenticationData()))))
+                            .on(acquirerNotification.outbox())
                             .identifiedBy(newEntityId())
                             .trigger(InvalidRequestCompleted)
                             .with(d -> tuple("Authentication failed", d.t1().t4()))
@@ -421,8 +350,8 @@ public class PaymentTransitions {
                                 c.eventReference(),
                                 DispatchContext.of(c)
                             ))
-                            .trigger(failedAuthentication.requestDispatched()).withReactive(d -> failedAuthentication.input(d.t6(), tuple(d.t1(), d.t2(), d.t3(), d.t4())))
-                            .on(failedAuthentication.outbox())
+                            .trigger(acquirerNotification.requestDispatched()).withReactive(d -> acquirerNotification.input(d.t6(), new AcquirerNotification.FailedAuthentication(d.t1(), d.t2(), d.t3(), d.t4())))
+                            .on(acquirerNotification.outbox())
                             .identifiedBy(newEntityId())
                             .trigger(InvalidRequestCompleted)
                             .with(d -> tuple("Payment token is not accessible", d.t1().t5()))
@@ -503,14 +432,9 @@ public class PaymentTransitions {
                                     .with(d -> tuple(d.t1().t1().t1(), d.t1().t1().t2(), d.t1().t2().accepted().event().getUnmarshalledData(), d.t2().accepted().event().entityId()))
                                     .on(authorisation.outbox())
                                     .identifiedBy(d -> entityId(d.t1().t1().t3()))
-                                    .trigger(rolledBackAuthorisationRequest.requestDispatched()).withReactive(d -> rolledBackAuthorisationRequest.input(d.t1().t1().t1().t4(), tuple(d.t1().t1().t1().t1(), d.t1().t1().t1().t2(), d.t1().t2().accepted().event().getUnmarshalledData())))
-                                    .on(rolledBackAuthorisationRequest.outbox())
+                                    .trigger(merchantNotification.requestDispatched()).withReactive(d -> merchantNotification.input(d.t1().t1().t1().t4(), new MerchantNotification.RolledBackAuthorisation(d.t1().t1().t1().t1(), d.t1().t1().t1().t2(), d.t1().t2().accepted().event().getUnmarshalledData())))
+                                    .on(merchantNotification.outbox())
                                     .identifiedBy(newEntityId())
-//                                    .trigger(rolledBackAuthorisationRequest())
-//                                    .with(d -> tuple(d.t1().t1(), d.t2().accepted().event().getUnmarshalledData()))
-//                                    .to(Queues.Merchant)
-//                                    .guaranteed()
-                                    //.complete()
                             )
                             .output(d -> new AcquirerAuthorisation(d.t1().t1().t1().t2(), d.t1().t2().accepted().event().entityId())),
                         Tuple2::t2
@@ -552,8 +476,8 @@ public class PaymentTransitions {
                                     .with(d -> tuple(d.t1(), d.t2()))
                                     .on(preauthorisation.outbox())
                                     .identifiedBy(d -> entityId(d.t3()))
-                                    .trigger(rolledBackPreauthorisationRequest.requestDispatched()).withReactive(d -> rolledBackPreauthorisationRequest.input(d.t1().t4(), tuple(d.t1().t1(), d.t1().t2())))
-                                    .on(rolledBackPreauthorisationRequest.outbox())
+                                    .trigger(merchantNotification.requestDispatched()).withReactive(d -> merchantNotification.input(d.t1().t4(), new MerchantNotification.RolledBackPreauthorisation(d.t1().t1(), d.t1().t2())))
+                                    .on(merchantNotification.outbox())
                                     .identifiedBy(newEntityId())
                             )
                             .output(d -> new AcquirerAuthorisation(d.t1().t1().t3(), d.t1().t2().accepted().event().entityId())),
@@ -567,7 +491,7 @@ public class PaymentTransitions {
                     .then(
                         onEvent(PreauthorisationApproved).to(Preauthorised)
                             .assemble(c -> tuple(c.log().one(PaymentRequestValidated).t1(), c.log().one(PaymentRequestValidated).t2(), c.input(), DispatchContext.of(c)))
-                            .trigger(approvedPreauthorisation.requestDispatched()).withReactive(d -> approvedPreauthorisation.input(d.t4(), tuple(d.t1(), d.t2(), d.t3()))).on(approvedPreauthorisation.outbox()).identifiedBy(newEntityId())
+                            .trigger(merchantNotification.requestDispatched()).withReactive(d -> merchantNotification.input(d.t4(), new MerchantNotification.ApprovedPreauthorisation(d.t1(), d.t2(), d.t3()))).on(merchantNotification.outbox()).identifiedBy(newEntityId())
                             .output(d -> d.t1().t3()),
                         d -> d.t1()
                     )
@@ -594,13 +518,13 @@ public class PaymentTransitions {
                             .with(d -> d.t1().t1().amount().requested())
                             .on(settlement)
                             .identifiedBy(d -> entityId(d.t2().accepted().event().entityId()))
-                            .trigger(approvedAuthorisation.requestDispatched()).withReactive(d -> approvedAuthorisation.input(d.t1().t1().t4(), tuple(
+                            .trigger(merchantNotification.requestDispatched()).withReactive(d -> merchantNotification.input(d.t1().t1().t4(), new MerchantNotification.ApprovedAuthorisation(
                                 d.t1().t1().t1(),
                                 d.t1().t1().t2(),
                                 d.t1().t2().accepted().event().getUnmarshalledData(),
                                 d.t1().t1().t3()
                             )))
-                            .on(approvedAuthorisation.outbox())
+                            .on(merchantNotification.outbox())
                             .identifiedBy(newEntityId())
                             .trigger(AcquirerBatchNumberAssigned)
                             .with(d -> new AcquirerBatchNumber(d.t1().t1().t1().t1().merchantId(), d.t1().t1().t1().t3().batchNumber()))
@@ -617,7 +541,7 @@ public class PaymentTransitions {
                     .otherwise(
                         onEvent(AcquirerDeclined).to(AuthorisationFailed)
                             .assemble(c -> tuple(c.log().one(PaymentRequestValidated).t1(), c.log().one(PaymentRequestValidated).t2(), c.input(), DispatchContext.of(c)))
-                            .trigger(declinedAuthorisation.requestDispatched()).withReactive(d -> declinedAuthorisation.input(d.t4(), tuple(d.t1(), d.t2(), d.t3()))).on(declinedAuthorisation.outbox()).identifiedBy(newEntityId())
+                            .trigger(merchantNotification.requestDispatched()).withReactive(d -> merchantNotification.input(d.t4(), new MerchantNotification.DeclinedAuthorisation(d.t1(), d.t2(), d.t3()))).on(merchantNotification.outbox()).identifiedBy(newEntityId())
                             .output(d -> d.t1().t3()),
                         d -> d.t1()
                     ),
@@ -628,7 +552,7 @@ public class PaymentTransitions {
                         c.input(),
                         DispatchContext.of(c)
                     ))
-                    .trigger(failedAuthorisation.requestDispatched()).withReactive(d -> failedAuthorisation.input(d.t4(), tuple(d.t1(), d.t2()))).on(failedAuthorisation.outbox()).identifiedBy(newEntityId())
+                    .trigger(merchantNotification.requestDispatched()).withReactive(d -> merchantNotification.input(d.t4(), new MerchantNotification.FailedAuthorisation(d.t1(), d.t2()))).on(merchantNotification.outbox()).identifiedBy(newEntityId())
                     .output(d -> d.t1().t3()),
                 onEvent(RequestNotSent).to(AuthorisationFailed)
                     .assemble(c -> tuple(
@@ -636,7 +560,7 @@ public class PaymentTransitions {
                         c.log().one(PaymentRequestValidated).t2(),
                         DispatchContext.of(c)
                     ))
-                    .trigger(failedAuthorisation.requestDispatched()).withReactive(d -> failedAuthorisation.input(d.t3(), tuple(d.t1(), d.t2()))).on(failedAuthorisation.outbox()).identifiedBy(newEntityId())
+                    .trigger(merchantNotification.requestDispatched()).withReactive(d -> merchantNotification.input(d.t3(), new MerchantNotification.FailedAuthorisation(d.t1(), d.t2()))).on(merchantNotification.outbox()).identifiedBy(newEntityId())
                     .output()
             ),
             AuthenticationFailed, List.of(),
@@ -655,8 +579,8 @@ public class PaymentTransitions {
                         )
                     .trigger(MerchantCredited).with(d -> d.t1().t3().amount()).on(settlement)
                         .identifiedBy(d -> entityId(d.t2().accepted().event().entityId()))
-                    .trigger(approvedCapture.requestDispatched()).withReactive(d -> approvedCapture.input(d.t1().t1().t4(), tuple(d.t1().t1().t1(), d.t1().t1().t2(), d.t1().t2().accepted().event().getUnmarshalledData(), d.t1().t1().t3())))
-                    .on(approvedCapture.outbox())
+                    .trigger(merchantNotification.requestDispatched()).withReactive(d -> merchantNotification.input(d.t1().t1().t4(), new MerchantNotification.ApprovedCapture(d.t1().t1().t1(), d.t1().t1().t2(), d.t1().t2().accepted().event().getUnmarshalledData(), d.t1().t1().t3())))
+                    .on(merchantNotification.outbox())
                     .identifiedBy(newEntityId())
                     .trigger(AcquirerBatchNumberAssigned)
                     .with(d -> new AcquirerBatchNumber(d.t1().t1().t1().t1().merchantId(), d.t1().t1().t1().t3().batchNumber()))
@@ -666,18 +590,16 @@ public class PaymentTransitions {
             ),
             Preauthorised, List.of(
                 rollbackOn(PaymentCancelled),
-                captureRequestTransition(captureRequestedTooLate, capture)
+                captureRequestTransition(acquirerNotification, capture)
             ),
             Authorised, List.of(
-                captureRequestTransition(captureRequestedTooLate, capture)
+                captureRequestTransition(acquirerNotification, capture)
             )
         ),
         refundTransitions(
             Authorised,
             refund,
-            failedRefund,
-            approvedRefund,
-            declinedRefund
+            merchantNotification
         )
     );
   }
@@ -705,7 +627,7 @@ public class PaymentTransitions {
   }
 
   private <I1, I2> TransitionModel<?, ?> captureRequestTransition(
-      Dispatcher<Tuple5<Authorisation, Merchant, AuthenticationResult, Capture, PaymentToken>, I1> captureRequestedTooLate,
+      Dispatcher<AcquirerNotification, I1> acquirerNotification,
       Dispatcher<Tuple8<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, AcquirerResponse, Capture, UUID>, I2> capture
   ) {
     return onEvent(CaptureRequested).to(ProcessingCapture)
@@ -741,12 +663,9 @@ public class PaymentTransitions {
                     c.eventReference(),
                     DispatchContext.of(c)
                 ))
-                .trigger(captureRequestedTooLate.requestDispatched()).withReactive(d -> captureRequestedTooLate.input(d.t7(), tuple(d.t1(), d.t2(), d.t3(), d.t4(), d.t5())))
-                .on(captureRequestedTooLate.outbox())
+                .trigger(acquirerNotification.requestDispatched()).withReactive(d -> acquirerNotification.input(d.t7(), new AcquirerNotification.CaptureRequestedTooLate(d.t1(), d.t2(), d.t3(), d.t4(), d.t5())))
+                .on(acquirerNotification.outbox())
                 .identifiedBy(newEntityId())
-//                .trigger(captureRequestedTooLate())
-//                .with(d -> tuple(d.t1(), d.t2(), d.t3(), d.t4(), d.t5()))
-//                .to(Acquirer).guaranteed()
                 .trigger(InvalidRequestCompleted)
                 .with(d -> tuple("Capture on expired authorisation", d.t1().t6()))
                 .on(Request)
@@ -777,12 +696,10 @@ public class PaymentTransitions {
         );
   }
 
-  private <I1, I2, I3, I4> Map<State, List<TransitionModel<?, ?>>> refundTransitions(
+  private <I1, I2> Map<State, List<TransitionModel<?, ?>>> refundTransitions(
       State anchor,
       DispatcherWithRollback<Tuple7<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, Refund, UUID>, I1, Tuple4<ReversalData, Merchant, AcquirerBatchNumber, UUID>> refundAuthorisationToAcquirer,
-      Dispatcher<Tuple2<Authorisation, Merchant>, I2> failedRefund,
-      Dispatcher<Tuple5<Authorisation, Merchant, AcquirerResponse, BatchNumber, Refund>, I3> approvedRefund,
-      Dispatcher<Tuple3<Authorisation, Merchant, AcquirerResponse>, I4> declinedRefund
+      Dispatcher<MerchantNotification, I2> merchantNotification
   ) {
     return Map.of(
         anchor,
@@ -859,14 +776,14 @@ public class PaymentTransitions {
         List.of(
             onEvent(InvalidReplyReceived).to(anchor)
                 .assemble(c -> tuple(c.log().one(PaymentRequestValidated), c.input(), DispatchContext.of(c)))
-                .trigger(failedRefund.requestDispatched()).withReactive(d -> failedRefund.input(d.t3(), d.t1()))
-                .on(failedRefund.outbox())
+                .trigger(merchantNotification.requestDispatched()).withReactive(d -> merchantNotification.input(d.t3(), new MerchantNotification.FailedRefund(d.t1().t1(), d.t1().t2())))
+                .on(merchantNotification.outbox())
                 .identifiedBy(newEntityId())
                 .output(d -> d.t1().t2()),
             onEvent(RequestNotSent).to(anchor)
                 .assemble(c -> tuple(c.log().one(PaymentRequestValidated), DispatchContext.of(c)))
-                .trigger(failedRefund.requestDispatched()).withReactive(d -> failedRefund.input(d.t2(), d.t1()))
-                .on(failedRefund.outbox())
+                .trigger(merchantNotification.requestDispatched()).withReactive(d -> merchantNotification.input(d.t2(), new MerchantNotification.FailedRefund(d.t1().t1(), d.t1().t2())))
+                .on(merchantNotification.outbox())
                 .identifiedBy(newEntityId())
                 .output(),
             onEvent(RefundApproved).to(anchor)
@@ -885,8 +802,8 @@ public class PaymentTransitions {
                     )
                 .trigger(MerchantDebited).with(d -> d.t1().t3().amount()).on(settlement)
                     .identifiedBy(d -> entityId(d.t2().accepted().event().entityId()))
-                .trigger(approvedRefund.requestDispatched()).withReactive(d -> approvedRefund.input(d.t1().t1().t5(), tuple(d.t1().t1().t1(), d.t1().t1().t2(), d.t1().t1().t3(), d.t1().t2().accepted().event().getUnmarshalledData(), d.t1().t1().t4())))
-                .on(approvedRefund.outbox())
+                .trigger(merchantNotification.requestDispatched()).withReactive(d -> merchantNotification.input(d.t1().t1().t5(), new MerchantNotification.ApprovedRefund(d.t1().t1().t1(), d.t1().t1().t2(), d.t1().t1().t3(), d.t1().t2().accepted().event().getUnmarshalledData(), d.t1().t1().t4())))
+                .on(merchantNotification.outbox())
                 .identifiedBy(newEntityId())
                 .trigger(AcquirerBatchNumberAssigned)
                 .with(d -> new AcquirerBatchNumber(d.t1().t1().t1().t2().id(), d.t1().t1().t1().t3().batchNumber()))
@@ -900,10 +817,9 @@ public class PaymentTransitions {
                 .output(d -> d.t1().t1().t1().t1().t3()),
             onEvent(AcquirerDeclined).to(anchor)
                 .assemble(c -> tuple(c.log().one(PaymentRequestValidated).t1(), c.log().one(PaymentRequestValidated).t2(), c.input(), DispatchContext.of(c)))
-                .trigger(declinedRefund.requestDispatched()).withReactive(d -> declinedRefund.input(d.t4(), tuple(d.t1(), d.t2(), d.t3())))
-                .on(declinedRefund.outbox())
+                .trigger(merchantNotification.requestDispatched()).withReactive(d -> merchantNotification.input(d.t4(), new MerchantNotification.DeclinedRefund(d.t1(), d.t2(), d.t3())))
+                .on(merchantNotification.outbox())
                 .identifiedBy(newEntityId())
-//                .trigger(declinedRefund()).with(d -> d).to(Queues.Merchant).guaranteed()
                 .output(d -> d.t1().t3())
         )
     );
