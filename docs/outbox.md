@@ -509,7 +509,7 @@ transport implements:
 | Method                   | What it does                                                                                       |
 |--------------------------|----------------------------------------------------------------------------------------------------|
 | `send(message, maxWait)` | Sends the message and gives its reply, or fails                                                    |
-| `checked(message)`       | Fails the transition dispatching a message which can't be sent, e.g. with a header the transport adds itself |
+| `checked(message)`       | Fails the transition dispatching a message which can't be sent, e.g. with a header the transport adds itself or a payload it can't marshal |
 | `notSent()`              | The event types of its failures before which the message certainly wasn't sent                    |
 | `maybeSent()`            | The event types of its failures after which the message may have been sent                         |
 | `failure(throwable)`     | The event type of a failure of `send`, one of the above, `TimeoutExpired`, or null for `SendFailed` |

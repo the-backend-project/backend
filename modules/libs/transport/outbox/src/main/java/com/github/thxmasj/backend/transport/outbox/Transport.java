@@ -30,6 +30,7 @@ public interface Transport<M, W> {
   /// be sent fails the transition, before it is stored or sent
   ///
   /// @throws IllegalArgumentException if the message can't be sent, e.g. as it has a header the transport adds itself
+  ///                                  or a payload it can't marshal
   default M checked(M message) {
     return message;
   }

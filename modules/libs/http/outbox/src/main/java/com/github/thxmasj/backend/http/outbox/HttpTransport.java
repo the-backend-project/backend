@@ -33,11 +33,17 @@ final class HttpTransport<RQ> implements Transport<HttpRequest<RQ>, HttpResponse
     // Without the query and the user info, which may have secrets
     var uri = request.uri();
     Debug.log(ZonedDateTime.now() + ": Forwarding " + request.method() + " " + uri.getHost() + (uri.getPort() >= 0 ? ":" + uri.getPort() : "") + uri.getRawPath());
-    return client.exchange(request.map(requestPayloadType::marshal), maxWait);
+    return client.exchange(request.map(this::marshalled), maxWait);
+  }
+
+  /// The payload marshalled into the body, or no body for no payload, e.g. of a GET request
+  private byte[] marshalled(RQ payload) {
+    return payload != null ? requestPayloadType.marshal(payload) : null;
   }
 
   /// @throws IllegalArgumentException if the request has a header the client adds itself, e.g. `Authorization` of a
-  ///                                  client with an access token, as it would be sent with both
+  ///                                  client with an access token, as it would be sent with both, or if its payload
+  ///                                  can't be marshalled, as it would fail the same way at every attempt to send it
   @Override
   public HttpRequest<RQ> checked(HttpRequest<RQ> request) {
     for (String name : client.fixedHeaders())
@@ -45,6 +51,14 @@ final class HttpTransport<RQ> implements Transport<HttpRequest<RQ>, HttpResponse
         throw new IllegalArgumentException(
             "The request message has the header " + name + ", which the HTTP client of the outbox adds itself: " + request.requestLine()
         );
+    try {
+      marshalled(request.body());
+    } catch (RuntimeException e) {
+      throw new IllegalArgumentException(
+          "The payload of the request message can't be marshalled: " + request.requestLine(),
+          e
+      );
+    }
     return request;
   }
 
