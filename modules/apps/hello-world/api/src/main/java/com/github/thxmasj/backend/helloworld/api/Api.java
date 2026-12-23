@@ -6,6 +6,7 @@ import static com.github.thxmasj.backend.helloworld.Greetings.GreetingResponseCr
 import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.newEntity;
 
 import com.github.thxmasj.backend.http.Headers;
+import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
@@ -19,7 +20,7 @@ public interface Api {
 
   /// A `GET /`, which creates a greeting and is answered with its page
   HttpInboxRequest<Void> GreetingRequest = HttpInboxRequest
-      .matching(m -> m.requestLine().matches("GET /(\\?.*)?"))
+      .matching(Method.GET, "/")
       .noContent()
       .process(GreetingRequested, Greeting, newEntity())
       .response(

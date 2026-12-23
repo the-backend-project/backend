@@ -21,6 +21,8 @@ import static com.github.thxmasj.backend.http.inbox.HttpInbox.RequestCompleted;
 import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.newEntity;
 import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.parseEntityId;
 import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.parseMessageId;
+import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.pathEntityId;
+import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.pathMessageId;
 import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.when;
 import static com.github.thxmasj.backend.http.inbox.HttpInboxTest.States.Off;
 import static com.github.thxmasj.backend.http.inbox.HttpInboxTest.States.On;
@@ -291,25 +293,25 @@ public class HttpInboxTest {
 
   /// One endpoint, whose requests trigger different events by their content, with different inputs and selectors
   static HttpInboxRequest<InternalProcess> ContentRequest = HttpInboxRequest
-      .matching(m -> m.requestLine().matches("PUT .*/content/.*"))
+      .matching(PUT, "/content/{id}")
       .contentParser(HttpInbox.jsonParser(InternalProcess.class, false))
-      .deduplicateOn(parseMessageId("PUT .*/content/(.*)", 1))
+      .deduplicateOn(pathMessageId("id"))
       .process(when("a == internal", p -> p.a().equals("internal")), InternalProcessingRequested, Lamp, newEntity())
       .process(when("a == unavailable", p -> p.a().equals("unavailable")), SubsystemUnavailableProcessingRequested, Lamp, newEntity())
-      .process(when("a == zero", p -> p.a().equals("zero")), ZeroProcessingRequested, Lamp, r -> new Zero(r.body().a()), parseEntityId("PUT .*/content/(.*)", 1))
+      .process(when("a == zero", p -> p.a().equals("zero")), ZeroProcessingRequested, Lamp, r -> new Zero(r.body().a()), pathEntityId("id"))
       .build("ContentRequest", UUID.fromString("a3c94e1d-5f27-4b80-9d6e-1b8f2c7a4e53"));
 
   /// Authorized by its body, which a rollback doesn't have, so the rollback has an authorizer of its own
   static HttpInboxRequest<InternalProcess> OwnedRequest = HttpInboxRequest
-      .matching(m -> m.requestLine().matches("PUT .*/owned/.*"))
+      .matching(PUT, "/owned/{messageId}")
       .contentParser(HttpInbox.jsonParser(InternalProcess.class, false))
-      .deduplicateOn(parseMessageId("PUT .*/owned/(.*)", 1))
+      .deduplicateOn(pathMessageId("messageId"))
       .authorizer((_, body) -> Authorizations.authorized(body.a()))
       .process(InternalProcessingRequested, Lamp, newEntity())
       .rollback(Rollback
-          .matching(m -> m.requestLine().matches("DELETE .*/owned/messages/.*"))
+          .matching(DELETE, "/owned/messages/{messageId}")
           .noContent()
-          .deduplicateOn(parseMessageId("DELETE .*/owned/messages/(.*)", 1))
+          .deduplicateOn(pathMessageId("messageId"))
           .authorizer((m, _) -> Authorizations.authorizedElse(m.headerValue("X-Owner"), "Owner missing")))
       .build("OwnedRequest", UUID.fromString("e2b7d14c-6a93-4f08-8c5e-3d9a1f6b2c47"));
 

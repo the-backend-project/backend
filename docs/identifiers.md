@@ -53,8 +53,8 @@ later in the transition:
 ```
 
 An existing entity is selected by any UUID with `entityId(id)`, so entities created with random UUIDs before the ids
-were time-ordered can still be found. An HTTP inbox request's `parseEntityId` only selects existing entities, as its id comes
-from the request.
+were time-ordered can still be found. An HTTP inbox request's `pathEntityId` and `parseEntityId` only select existing entities, as their id
+comes from the request.
 
 ## Why not random UUIDs
 
