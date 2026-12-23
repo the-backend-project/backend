@@ -1,6 +1,7 @@
 package com.github.thxmasj.backend.mcp;
 
 import com.github.thxmasj.backend.core.EntityType;
+import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
 import com.github.thxmasj.backend.http.outbox.HttpClient;
@@ -21,13 +22,14 @@ import java.util.stream.Collectors;
 /// and so is its rollback, if it has one.
 ///
 /// The MCP server is an application of its own, deployed apart from the application it calls. It is a state machine of
-/// its own, in a schema of its own, whose model this class gives: every request it receives is an inbox request, and
-/// every tool call an entity, `McpToolCall`, which sends the request the call makes to the application's API and
-/// answers with its response. The access token of the agent is passed on to the application, which authorizes the
-/// request as it authorizes any. The MCP server doesn't read the application's schema. [McpServerApp] runs it:
+/// its own, whose model this class gives: every request it receives is an inbox request, and every tool call an entity,
+/// `McpToolCall`, which sends the request the call makes to the application's API and answers with its response. The
+/// access token of the agent is passed on to the application, which authorizes the request as it authorizes any.
+/// Nothing of the model is stored, so the state machine runs without a database (see
+/// [StateMachine#builder(java.util.List)]). [McpServerApp] runs it:
 ///
 /// ```java
-/// McpServerApp.run("Orders", "orders", Api.Inbox, args, System.getenv());
+/// McpServerApp.run("Orders", Api.Inbox, System.getenv());
 /// ```
 public final class McpServer {
 

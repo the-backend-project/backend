@@ -21,7 +21,6 @@ import com.github.thxmasj.backend.http.Headers;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpResponse;
-import com.github.thxmasj.backend.http.Masking;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
 import com.github.thxmasj.backend.http.inbox.ResponseEventType;
@@ -44,13 +43,12 @@ import tools.jackson.databind.node.ObjectNode;
 /// A tool call is an entity, `McpToolCall`, which sends the request the call makes to the application by an outbox
 /// request, `McpToolRequest`, and answers the agent with the application's response. The access token of the agent is
 /// passed on to the application, which authorizes the request as it authorizes any. The other messages, e.g.
-/// `initialize` and `tools/list`, are entities of their own, `McpMessage`, answered at once and not stored.
+/// `initialize` and `tools/list`, are entities of their own, `McpMessage`, answered at once.
 ///
-/// The event log keeps which tool was called with which arguments, and the status of the application's response, but
-/// no access tokens: the `Authorization` header is masked in the stored requests, and left out of the events. The
-/// application's response is kept in its own event log, and in the response to the agent the inbox stores, but not in
-/// the events of the tool call. The request to the application isn't stored either, as the inbox stores the call it is
-/// made from.
+/// Nothing is stored: the tool calls, the messages and their requests are entities of the session only, so the MCP
+/// server runs without a database. The application stores the requests of the tool calls and its responses in its own
+/// event log, as it stores any, and the MCP server's listener writes the outcomes of the tool calls for the monitoring,
+/// without their data, so without the access tokens.
 final class Calls {
 
   enum States implements State {
@@ -70,16 +68,8 @@ final class Calls {
   /// @param id            the id of the JSON-RPC request, by which the response is matched to it
   /// @param tool          the name of the tool
   /// @param arguments     the arguments
-  /// @param authorization the `Authorization` header of the agent's request, passed on to the application, which is
-  ///                      null in the event log
-  record Call(JsonNode id, String tool, JsonNode arguments, String authorization) {
-
-    /// The call as stored, without the access token
-    Call stored() {
-      return new Call(id, tool, arguments, null);
-    }
-
-  }
+  /// @param authorization the `Authorization` header of the agent's request, passed on to the application, or null
+  record Call(JsonNode id, String tool, JsonNode arguments, String authorization) {}
 
   /// A tool call which can't be made: the tool doesn't exist, or the arguments are invalid
   ///
@@ -93,9 +83,8 @@ final class Calls {
   ///                        event log, or null
   /// @param contentType     the `Content-Type` of the response, or null
   /// @param wwwAuthenticate the `WWW-Authenticate` of the response, a challenge for a token, or null
-  /// @param location        the `Location` of the response, e.g. of a resource it created, or null, which is null in
-  ///                        the event log
-  /// @param body            the body, or empty for none, which is null in the event log
+  /// @param location        the `Location` of the response, e.g. of a resource it created, or null
+  /// @param body            the body, or empty for none
   record ToolResponse(
       int status,
       String reasonPhrase,
@@ -105,12 +94,6 @@ final class Calls {
       String location,
       String body
   ) {
-
-    /// The response as stored, without the location and the body, which the application's event log keeps, masked if
-    /// the application masks them
-    ToolResponse stored() {
-      return new ToolResponse(status, reasonPhrase, correlationId, contentType, wwwAuthenticate, null, null);
-    }
 
     /// The status code, and the reason phrase if the response has one
     String statusLine() {
@@ -126,14 +109,14 @@ final class Calls {
   /// @param body    the body, or null for none
   record Message(String method, String path, String origin, String version, String body) {}
 
-  /// A tool call received. It is never stored, as one of its outcomes always is.
+  /// A tool call received. It is never an event of its own, as the transition takes one of its outcomes instead.
   static final EventType<Call, Void> ToolCallReceived = EventType.of(
       "Tool call received",
       UUID.fromString("de91a1b1-ddf9-4332-bb69-c4a7687cb18e"),
       DataType.json(Call.class),
       DataType.none()
   );
-  /// The request of a tool call sent to the application. The access token is left out of the event log.
+  /// The request of a tool call sent to the application
   static final EventType<Call, Call> ToolRequestSent = EventType.of(
       "Tool request sent",
       UUID.fromString("1b3e8cba-dec5-447f-a47e-d8d9b2fab938"),
@@ -145,7 +128,7 @@ final class Calls {
       UUID.fromString("31b4b53b-c1bc-4a6f-b218-7e150b361556"),
       DataType.json(Rejection.class)
   );
-  /// The application responded to the request of a tool call, with any status. The body is left out of the event log.
+  /// The application responded to the request of a tool call, with any status
   static final EventType<ToolResponse, ToolResponse> ToolResponseReceived = EventType.of(
       "Tool response received",
       UUID.fromString("b50fe5d2-2c47-4dfd-9a88-294a013f2f44"),
@@ -161,8 +144,8 @@ final class Calls {
       "Tool response missing",
       UUID.fromString("c35359f8-4eb3-4223-95d3-efda9a9f4ed1")
   );
-  /// Not stored, so a message is an entity of the session only
-  static final EventType.NotStored<Message, Message> MessageReceived = EventType.notStored(
+  /// A message which isn't a tool call received
+  static final EventType<Message, Message> MessageReceived = EventType.of(
       "Message received",
       UUID.fromString("7dcf25bf-7bfb-4cc0-a9e8-5f10f1bffb57"),
       DataType.json(Message.class)
@@ -189,10 +172,10 @@ final class Calls {
     this.service = service;
     this.config = config;
     this.tools = tools;
-    this.toolCall = EntityType.of("McpToolCall", UUID.fromString("21cf74ea-7f8c-4bd6-9c79-9b8c1393f356"), this::toolCallTransitions);
-    this.message = EntityType.of("McpMessage", UUID.fromString("d55b67fc-55ff-40c8-86d1-619cc804c108"), this::messageTransitions);
-    // Not stored, as the inbox stores the call the request is made from, and the application the request and its
-    // response. The tool call is answered in the session of the request, also when the application doesn't respond.
+    // Of the session only, as is everything of the MCP server, which runs without a database
+    this.toolCall = EntityType.notStored("McpToolCall", UUID.fromString("21cf74ea-7f8c-4bd6-9c79-9b8c1393f356"), this::toolCallTransitions);
+    this.message = EntityType.notStored("McpMessage", UUID.fromString("d55b67fc-55ff-40c8-86d1-619cc804c108"), this::messageTransitions);
+    // Not stored, as the application stores the request and its response. The tool call is answered in the session of the request, also when the application doesn't respond.
     this.toolRequest = HttpOutbox.atMostOnce()
         // A request without content has no body, which a string couldn't be
         .requestPayloadType(DataType.binary())
@@ -213,9 +196,7 @@ final class Calls {
     HttpInboxRequest<Call> toolCallRequest = HttpInboxRequest
         .matching(m -> Protocol.isToolCall(m, config.allowedOrigins()))
         .contentParser(Calls::call)
-        // The reply has the application's response, whose body the application's event log keeps, masked if it masks
-        // it, and which this one mustn't keep unmasked
-        .masking(Masking.responseBody())
+        .notStored()
         .process(ToolCallReceived, toolCall, r -> r.body(), HttpInboxRequest.newEntity())
         .response(ReplyCreated, c -> response(c.input(), c.correlationId()))
         .build("McpToolCallRequest", UUID.fromString("80c63e13-14d1-46f3-8087-cf3608595707"));
@@ -256,11 +237,11 @@ final class Calls {
                     d -> new Rejection(d.t1().id(), d.t1().tool(), d.t2().get().request(d.t1().arguments()).invalidReason(), false)
                 )
                 .otherwise(
-                    // The access token is given the request to the application, and left out of the event log
+                    // The access token is given the request to the application
                     onEvent(ToolRequestSent).to(States.Calling)
                         .assemble(c -> tuple(c.input(), tools.named(c.input().tool()).orElseThrow().request(c.input().arguments()).validValue()))
                         .trigger(toolRequest.requestDispatched()).with(d -> request(d.t1(), d.t2())).on(toolRequest).identifiedBy(newEntityId())
-                        .output(d -> d.t1().t1()).masked(Call::stored),
+                        .output(d -> d.t1().t1()),
                     Tuple2::t1
                 )
         ),
@@ -268,7 +249,7 @@ final class Calls {
             onEvent(ToolResponseReceived).to(States.Completed)
                 .assemble(c -> tuple(c.input(), c.log().one(ToolRequestSent).id()))
                 .trigger(ReplyCreated).with(d -> toolResponseReply(d.t2(), d.t1())).on(Request).identifiedBy(entityIdFromSession())
-                .output(d -> d.t1().t1()).masked(ToolResponse::stored),
+                .output(d -> d.t1().t1()),
             onEvent(ToolRequestNotSent).to(States.NotSent).severity(Severity.Warning)
                 .assemble(c -> c.log().one(ToolRequestSent).id())
                 .trigger(ReplyCreated).with(id -> toolError(id, "The application couldn't be reached, so the request wasn't sent. The tool may be called again.")).on(Request).identifiedBy(entityIdFromSession())

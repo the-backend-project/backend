@@ -4,8 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.thxmasj.backend.core.Migration;
 import com.github.thxmasj.backend.core.StateMachine;
-import com.github.thxmasj.backend.core.database.DataSourceBuilder;
-import com.github.thxmasj.backend.core.database.Database;
 import com.github.thxmasj.backend.helloworld.api.Api;
 import com.github.thxmasj.backend.helloworld.api.Config;
 import com.github.thxmasj.backend.helloworld.api.HelloWorld;
@@ -20,20 +18,19 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/// Runs the hello world and its MCP server against the test database the way they are deployed: each migrated as admin
-/// into a schema of its own, and served as an ordinary login, the MCP server calling the hello world over HTTP
+/// Runs the hello world and its MCP server the way they are deployed: the hello world against the test database,
+/// migrated as admin into a schema of its own and served as an ordinary login, and the MCP server without a database,
+/// calling the hello world over HTTP
 public class HelloWorldMcpTest {
 
   private static final JsonMapper mapper = JsonMapper.builder().build();
   private static final String applicationSchema = UUID.randomUUID().toString();
-  private static final String schema = UUID.randomUUID().toString();
   private static StateMachine applicationStateMachine;
   private static Listening application;
   private static StateMachine stateMachine;
@@ -51,11 +48,12 @@ public class HelloWorldMcpTest {
     applicationStateMachine = HelloWorld.stateMachine(applicationConfig);
     application = HelloWorld.serve(applicationStateMachine, applicationConfig.port());
 
-    McpServerApp.migrate(env("testadmin", "Please_hide_me_too!"), "hello_world");
-    var config = McpServerApp.Config.fromEnvironment(env("testlogin", "Please_hide_me!"), "hello_world");
-    DataSource dataSource = new DataSourceBuilder(Database.named(config.database()), config.databaseConfig()).buildPooled();
+    var config = McpServerApp.Config.fromEnvironment(Map.of(
+        "PORT", "0",
+        "APPLICATION_URL", "http://localhost:" + application.port()
+    ));
     var mcpServer = new McpServer("Hello world", config.server(), Api.Inbox.requests());
-    stateMachine = McpServerApp.stateMachine(config, dataSource, mcpServer);
+    stateMachine = McpServerApp.stateMachine(mcpServer);
     server = McpServerApp.serve(config, stateMachine, mcpServer);
   }
 
@@ -76,9 +74,7 @@ public class HelloWorldMcpTest {
     env.put("DATABASE_USER", user);
     env.put("DATABASE_PASSWORD", password);
     env.put("DATABASE_TRUST_SERVER_CERTIFICATE", "true");
-    env.put("DATABASE_SCHEMA", schema);
     env.put("DATABASE_ROLE", "Test");
-    env.put("APPLICATION_URL", application != null ? "http://localhost:" + application.port() : "http://localhost:9");
     return env;
   }
 
@@ -102,12 +98,6 @@ public class HelloWorldMcpTest {
   public void whenHealthRequestedThenOk() throws Exception {
     var response = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + server.port() + "/health")).GET().build(), BodyHandlers.ofString());
     assertThat(response.statusCode()).isEqualTo(200);
-  }
-
-  @Test
-  public void whenMigratedAgainThenSchemaIsVerified() {
-    // The migration of the MCP server can be run again, as with every deploy
-    McpServerApp.migrate(env("testadmin", "Please_hide_me_too!"), "hello_world");
   }
 
   private static JsonNode rpc(String method, String params) throws Exception {

@@ -8,14 +8,16 @@ application as any client of its API does, with an access token, and its request
 and stored by the application's inbox as any are.
 
 The MCP server of an application is an application of its own, packaged and deployed apart from the application it
-calls, as the [backoffice](backoffice.md) is. It is a state machine of its own, in a schema of its own: every request
-it receives is an inbox request, and every tool call an entity, which sends the request the call makes to the
-application's API by an [outbox request](outbox.md) and answers the agent with the application's response.
+calls, as the [backoffice](backoffice.md) is. It is a state machine of its own: every request it receives is an inbox
+request, and every tool call an entity, which sends the request the call makes to the application's API by an
+[outbox request](outbox.md) and answers the agent with the application's response. It stores nothing, so it runs
+[without a database](databases.md#a-state-machine-without-a-database).
 
-Kept apart, the MCP server doesn't add to the footprint or the attack surface of the application. It doesn't read the
-application's schema: it calls the API, so a bug in it can't do more than a client of the API can. It can be deployed
-where only the agents reach it, while the application serves its other clients, and its event log tells which tool was
-called with which arguments, and what the application answered. The application sees ordinary HTTP requests.
+Kept apart, the MCP server doesn't add to the footprint or the attack surface of the application. It has no access to
+the database: it calls the API, so a bug in it can't do more than a client of the API can. It can be deployed where
+only the agents reach it, while the application serves its other clients, and as many instances as needed, as it keeps
+nothing between requests. The application sees ordinary HTTP requests, which it stores in its event log as it stores
+any, so the application's event log is the record of what the agents did.
 
 The [hello world demo](hello-world.md#mcp-server) has one, `modules/apps/hello-world/mcp`.
 
@@ -101,9 +103,12 @@ machine. A client which isn't a browser sends no `Origin`.
 
 | Entity           | Description |
 |------------------|-------------|
-| `McpToolCall`    | A call of a tool: the call, with the tool and its arguments, the request sent, and the status of the application's response, or why there is none. The access token is left out of its events, and the `Location` and the body of the response too, which the application's event log keeps, masked if the application masks them. |
-| `McpToolRequest` | The request of a tool call to the application, an at-most-once [outbox](outbox.md) request which is [not stored](outbox.md#requests-not-stored): the inbox stores the call it is made from, and the application the request and its response. |
-| `McpMessage`     | A request which isn't a tool call: `initialize`, `ping`, `tools/list`, a notification, or the health check. It is an entity of the session only, which is [not stored](entities.md#events-and-entities-not-stored), nor is its inbox request. |
+| `McpToolCall`    | A call of a tool: the call, with the tool and its arguments, the request sent, and the application's response, or why there is none. |
+| `McpToolRequest` | The request of a tool call to the application, an at-most-once [outbox](outbox.md) request which is [not stored](outbox.md#requests-not-stored), as the application stores the request and its response. |
+| `McpMessage`     | A request which isn't a tool call: `initialize`, `ping`, `tools/list`, a notification, or the health check. |
+
+All are [entities of the session only](entities.md#events-and-entities-not-stored), and the inbox requests of the tool
+calls and the messages are [not stored](inbox.md#requests-not-stored) either, so nothing is stored.
 
 <object data="../images/com.github.thxmasj.backend.mcp.McpToolCall.svg" type="image/svg+xml"></object>
 
@@ -113,35 +118,33 @@ The outcomes of a tool call are event types of their own, for the [monitoring](m
 received` with any status the application answers, `Tool call rejected` for a tool which doesn't exist or invalid
 arguments, and, as [warnings](monitoring.md#severity), `Tool request not sent` when the application couldn't be reached
 and `Tool response missing` when it didn't answer within `MCP_TOOL_TIMEOUT`, so whether it processed the request is
-unknown. The agent gets an error of the tool in each case.
-
-The inbox of the MCP server stores the agent's requests and the responses it gave, as every inbox request does, with
-the `Authorization` header [masked](inbox.md#masking), and the body of the response to a tool call too, as it has the
-application's response.
+unknown. The agent gets an error of the tool in each case. The `JsonLinesListener` writes them to stdout, with
+`"stored":false`, as it writes every event (see [The lines](monitoring.md#the-lines)), and without their data, so
+without the arguments and the access tokens.
 
 ## The MCP server of an application
 
 An application's MCP server is a module of its own, which depends on the module of the application's API for its inbox
 requests, and on `mcp` (see [Modules of an app](apps.md#modules-of-an-app)). Its main method runs `McpServerApp` with the
-name of the application, its default schema and its HTTP inbox:
+name of the application and its HTTP inbox:
 
 ```java
 public static void main(String[] args) {
-  McpServerApp.run("Orders", "orders", Api.Inbox, args, System.getenv());
+  McpServerApp.run("Orders", Api.Inbox, System.getenv());
 }
 ```
 
 The API exports the package of its inbox to the module of the MCP server, e.g.
 `exports com.example.orders.api to com.example.orders.mcp;`. The MCP server is built and deployed like the
-[apps](apps.md): a native executable in an image built from `scratch`, with a migrate admin process. It names itself
+[apps](apps.md): a native executable in an image built from `scratch`, but with no migrate admin process, as it has
+no schema. It names itself
 after the application to the agents, e.g. "Orders MCP server". `McpServer` gives the model of its state machine, which
-`McpServerApp` runs with no filter in front of its inbox.
+`McpServerApp` runs without a database and with no filter in front of its inbox.
 
 ## Running
 
-`<app>-mcp` serves the MCP server on `$PORT` until terminated, and `<app>-mcp migrate` creates its schema, and exits. Like
-the migrate admin process of the apps, it reads only the settings of the database, and waits for the database if it is
-not available yet (see [The migrate admin process](schema-creation.md#the-migrate-admin-process)). The Compose file of
+`<app>-mcp` serves the MCP server on `$PORT` until terminated. It connects to nothing when it starts, the application
+included, which it calls only when a tool is called. The Compose file of
 the [hello world demo](hello-world.md#mcp-server) runs its MCP server next to it, on port 8082. Its image is built from
 the repository root:
 
@@ -158,11 +161,6 @@ The MCP server is configured by environment variables:
 | Variable | Default | Description |
 |---|---|---|
 | `PORT` | `8080` | Port to serve HTTP on |
-| `DATABASE` | `mssql` | `mssql` or `pgsql` |
-| `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_AUTHENTICATION`, `DATABASE_USER`, `DATABASE_PASSWORD`, `DATABASE_ACCESS_TOKEN`, `DATABASE_TRUST_SERVER_CERTIFICATE`, `DATABASE_POOL_SIZE`, `DATABASE_QUERY_TIMEOUT_SECONDS` | | The database of the MCP server's schema, and how it logs in to it, as for the [hello world demo](hello-world.md#configuration) |
-| `DATABASE_SCHEMA` | The application's default schema with `_mcp` | The MCP server's own schema, with its tool calls |
-| `DATABASE_ROLE` | | The MCP server's role, given access to its schema. Required by `migrate` only. |
-| `MIGRATE_TIMEOUT_SECONDS` | `180` | How long `migrate` may take, waiting for the database included (see [Waiting for the database](schema-creation.md#waiting-for-the-database)) |
-| `APPLICATION_URL` | | The URL of the application's API, to which the paths of the requests are appended, e.g. `https://orders.example.com`. Required to serve. |
+| `APPLICATION_URL` | | The URL of the application's API, to which the paths of the requests are appended, e.g. `https://orders.example.com`. Required. |
 | `MCP_ALLOWED_ORIGINS` | | The origins of the web pages which may call the tools, separated by commas, e.g. `https://agent.example.com` |
 | `MCP_TOOL_TIMEOUT` | `PT25S` | How long the application may take to answer the request of a tool call, as an ISO 8601 duration. The MCP server answers its requests within this and 5 seconds more. |

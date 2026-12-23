@@ -92,7 +92,8 @@ the build uses (see `bin/start-mssql.sh`).
 The [MCP server](mcp.md) of the demo, `modules/apps/hello-world/mcp`, is an application of its own, which serves the
 request of the API as the tool `GreetingRequest` to agents, and sends their calls to the API. It is the smallest example
 of the MCP server of an application: a main method of one line. Compose runs it with the profile `mcp`, at
-http://localhost:8082/mcp, with a login and role of its own, calling the API at `http://api:8080`:
+http://localhost:8082/mcp, calling the API at `http://api:8080`. It stores nothing, so it has no database login and no
+migrate admin process:
 
 ```shell
 docker compose --profile mcp up --build

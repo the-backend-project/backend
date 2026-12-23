@@ -45,7 +45,6 @@ services:
       HELLO_WORLD_ADMIN_PASSWORD: Hello_W0rld_Admin_Passw0rd
       HELLO_WORLD_PASSWORD: Hello_W0rld_Passw0rd
       HELLO_WORLD_BACKOFFICE_PASSWORD: Hello_W0rld_Backoffice_Passw0rd
-      HELLO_WORLD_MCP_PASSWORD: Hello_W0rld_Mcp_Passw0rd
     entrypoint:
       - bash
       - -c
@@ -115,34 +114,17 @@ services:
       BACKOFFICE_CLAIM: ${BACKOFFICE_CLAIM:-}
       BACKOFFICE_CLAIM_VALUES: ${BACKOFFICE_CLAIM_VALUES:-}
 
-  mcp-migrate:
+  # Stores nothing, so it needs no database
+  mcp:
     profiles: [mcp]
     build:
       context: ../../..
       dockerfile: modules/apps/hello-world/mcp/Dockerfile
     image: hello-world-mcp
-    command: migrate
     depends_on:
-      database-init:
-        condition: service_completed_successfully
-    environment:
-      <<: *database
-      DATABASE_USER: hello_world_admin
-      DATABASE_PASSWORD: Hello_W0rld_Admin_Passw0rd
-      DATABASE_ROLE: HelloWorldMcp
-
-  mcp:
-    profiles: [mcp]
-    image: hello-world-mcp
-    depends_on:
-      mcp-migrate:
-        condition: service_completed_successfully
       api:
         condition: service_started
     ports:
       - "8082:8080"
     environment:
-      <<: *database
-      DATABASE_USER: hello_world_mcp
-      DATABASE_PASSWORD: Hello_W0rld_Mcp_Passw0rd
       APPLICATION_URL: http://api:8080

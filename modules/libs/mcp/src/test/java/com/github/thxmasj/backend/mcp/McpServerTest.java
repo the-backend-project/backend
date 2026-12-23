@@ -15,6 +15,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventType;
+import com.github.thxmasj.backend.core.Listener;
+import com.github.thxmasj.backend.core.Listener.Change;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.TransitionModel;
@@ -122,7 +124,8 @@ public class McpServerTest {
       .build("IssueKey", UUID.fromString("1a7c3e9b-4d2f-4b68-8e15-9f2d6b4a3c71"));
 
   private static final String schema = UUID.randomUUID().toString();
-  private static final String mcpSchema = UUID.randomUUID().toString();
+  /// The events the MCP servers' state machines told their listener, by type, whether stored or not
+  private static final java.util.Queue<String> mcpEvents = new java.util.concurrent.ConcurrentLinkedQueue<>();
   private static StateMachine stateMachine;
   private static StateMachine mcpStateMachine;
   private static HttpServer.Listening application;
@@ -166,29 +169,28 @@ public class McpServerTest {
     application = new NettyHttpServer(stateMachine, inbox).listen(0);
     var config = new McpServer.Config(URI.create("http://localhost:" + application.port() + "/"), Set.of("https://agent.example.com"), Duration.ofSeconds(5));
     var mcpServer = new McpServer("Orders", config, inbox.requests(), new JdkHttpClient());
-    mcpStateMachine = mcpStateMachine(mcpSchema, mcpServer);
+    mcpStateMachine = mcpStateMachine(mcpServer);
     server = new NettyHttpServer(mcpStateMachine, mcpServer.inbox(), McpServerApp.responseTimeout(config)).listen(0);
     // An MCP server of an application which isn't there
     var unreachableConfig = new McpServer.Config(URI.create("http://localhost:" + freePort()), Set.of(), Duration.ofSeconds(5));
     var unreachableServer = new McpServer("Orders", unreachableConfig, inbox.requests(), new JdkHttpClient());
-    unreachableStateMachine = mcpStateMachine(UUID.randomUUID().toString(), unreachableServer);
+    unreachableStateMachine = mcpStateMachine(unreachableServer);
     unreachable = new NettyHttpServer(unreachableStateMachine, unreachableServer.inbox(), McpServerApp.responseTimeout(unreachableConfig)).listen(0);
   }
 
-  /// The state machine of an MCP server, in a schema of its own, with a database client of its own, as when it is
-  /// deployed
-  private static StateMachine mcpStateMachine(String schemaName, McpServer mcpServer) {
-    return new StateMachine(
-        _ -> Mono.empty(),
-        mcpServer.inbox().entityTypes(),
-        Init.database(),
-        Init.newClient(),
-        Init.migrationDataSource(),
-        schemaName,
-        "Test",
-        Clock.systemUTC(),
-        null
-    );
+  /// The state machine of an MCP server, without a database, as when it is deployed, with a listener recording its
+  /// events
+  private static StateMachine mcpStateMachine(McpServer mcpServer) {
+    return StateMachine.builder(mcpServer.inbox().entityTypes())
+        .listener(new Listener() {
+          @Override
+          public void changeAccepted(String correlationId, List<Change> changes) {
+            for (Change change : changes)
+              if (change.event() != null)
+                mcpEvents.add(change.event().type() + (change.event().stored() ? " (stored)" : ""));
+          }
+        })
+        .build();
   }
 
   @AfterAll
@@ -317,13 +319,11 @@ public class McpServerTest {
     assertThat(retry.headers().firstValue("X-Correlation-Id")).isNotEqualTo(response.headers().firstValue("X-Correlation-Id"));
     assertThat(placedOrders(orderNumber)).isEqualTo(1);
 
-    // The access token is in neither event log
-    assertThat(allEventData(mcpSchema)).isNotEmpty().noneSatisfy(data -> assertThat(data).contains("token-of-ada"));
+    // The access token is not in the application's event log
     assertThat(allEventData(schema)).noneSatisfy(data -> assertThat(data).contains("token-of-ada"));
-    // The tool call is in the MCP server's
-    assertThat(eventData(mcpSchema, Calls.ToolRequestSent)).anySatisfy(data -> assertThat(data).contains(orderNumber).contains("PlaceOrder"));
-    // With the application's correlation id of the request, by which it is found in the application's event log
-    assertThat(eventData(mcpSchema, Calls.ToolResponseReceived)).anySatisfy(data -> assertThat(data).contains("201").contains(placed.path("placedBy").asString()));
+    // The MCP server tells the outcomes of the tool calls to its listener, and stores nothing
+    assertThat(mcpEvents).contains(Calls.ToolRequestSent.name(), Calls.ToolResponseReceived.name());
+    assertThat(mcpEvents).noneSatisfy(event -> assertThat(event).endsWith("(stored)"));
   }
 
   @Test
@@ -334,7 +334,6 @@ public class McpServerTest {
     assertThat(secret).startsWith("secret-");
     assertThat(response.text()).matches("201( Created)?\nLocation: /keys/[^\n]+\n\\{\"secret\": \"" + secret + "\"}");
     assertThat(allEventData(schema)).noneSatisfy(data -> assertThat(data).contains(secret));
-    assertThat(allEventData(mcpSchema)).noneSatisfy(data -> assertThat(data).contains(secret));
   }
 
   @Test
@@ -374,7 +373,7 @@ public class McpServerTest {
     Response response = call("PlaceOrder", "{\"content\": {}}", "token-of-ada");
     assertThat(response.result().path("isError").asBoolean()).isTrue();
     assertThat(response.text()).isEqualTo("The argument orderNumber is required");
-    assertThat(eventData(mcpSchema, Calls.ToolCallRejected)).anySatisfy(data -> assertThat(data).contains("The argument orderNumber is required"));
+    assertThat(mcpEvents).contains(Calls.ToolCallRejected.name());
   }
 
   @Test
@@ -390,6 +389,7 @@ public class McpServerTest {
     assertThat(response.status()).isEqualTo(200);
     assertThat(response.result().path("isError").asBoolean()).isTrue();
     assertThat(response.text()).startsWith("The application couldn't be reached");
+    assertThat(mcpEvents).contains(Calls.ToolRequestNotSent.name());
   }
 
   @Test
