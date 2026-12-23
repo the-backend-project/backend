@@ -63,8 +63,16 @@ final class Protocol {
       return new Reply(202, List.of(), "");
     }
 
-    static Reply methodNotAllowed() {
-      return new Reply(405, List.of(new Headers.Field("Allow", "POST")), "");
+    /// A request of a method the path isn't served with
+    ///
+    /// @param allowed the method it is served with
+    static Reply methodNotAllowed(String allowed) {
+      return new Reply(405, List.of(new Headers.Field("Allow", allowed)), "");
+    }
+
+    /// A request without the access token it needs, with the challenge of the `WWW-Authenticate` header
+    static Reply unauthorized(String challenge) {
+      return new Reply(401, List.of(new Headers.Field("Content-Type", "text/plain;charset=UTF-8"), new Headers.Field("WWW-Authenticate", challenge)), "Unauthorized\n");
     }
 
   }

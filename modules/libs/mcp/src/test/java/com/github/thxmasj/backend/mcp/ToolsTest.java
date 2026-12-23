@@ -25,6 +25,7 @@ import com.github.thxmasj.backend.mcp.Tools.Request;
 import com.github.thxmasj.backend.mcp.Tools.Tool;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -180,6 +181,35 @@ public class ToolsTest {
         .isEqualTo("The argument orderId is .., which a path can't have as a segment");
     assertThat(tool.request(mapper.readTree("{\"orderId\": \".\", \"changeId\": \"1\", \"content\": {}}")).invalidReason())
         .isEqualTo("The argument orderId is ., which a path can't have as a segment");
+  }
+
+  @Test
+  public void namesTheScopesTheAccessTokenOfACallMustHave() {
+    var cancelOrder = HttpInboxRequest.matching(PUT, "/orders/{orderId}/cancellation")
+        .noContent()
+        .deduplicateOn(pathMessageId("orderId"))
+        .authorizer(HttpInbox.bearerToken(_ -> Optional.empty(), null, (_, t) -> Optional.of(t.subject()), "orders", "orders:cancel"))
+        .process(OrderCancelled, Orders, pathEntityId("orderId"))
+        .rollback(Rollback.matching(DELETE, "/orders/{orderId}/cancellation")
+            .noContent()
+            .deduplicateOn(pathMessageId("orderId"))
+            .authorizer(HttpInbox.bearerToken(_ -> Optional.empty(), null, (_, t) -> Optional.of(t.subject()), "orders")))
+        .build("CancelOrder", UUID.randomUUID());
+    var lookUpOrder = HttpInboxRequest.matching(GET, "/orders/{orderId}/status")
+        .noContent()
+        .authorizer(HttpInbox.bearerToken(_ -> Optional.empty(), null, (_, t) -> Optional.of(t.subject())))
+        .process(OrderCancelled, Orders, pathEntityId("orderId"))
+        .build("LookUpOrder", UUID.randomUUID());
+    var authorized = Tools.of(List.of(cancelOrder, lookUpOrder, GetOrder));
+
+    assertThat(authorized.named("CancelOrder").orElseThrow().description())
+        .endsWith(" It requires an access token with the scopes orders, orders:cancel.");
+    assertThat(authorized.named("RollbackCancelOrder").orElseThrow().description())
+        .endsWith(" It requires an access token with the scope orders.");
+    assertThat(authorized.named("LookUpOrder").orElseThrow().description()).endsWith(" It requires an access token.");
+    assertThat(authorized.named("Get_order").orElseThrow().description()).doesNotContain("access token");
+    assertThat(authorized.scopes()).containsExactly("orders", "orders:cancel");
+    assertThat(tools.scopes()).isEmpty();
   }
 
   @Test

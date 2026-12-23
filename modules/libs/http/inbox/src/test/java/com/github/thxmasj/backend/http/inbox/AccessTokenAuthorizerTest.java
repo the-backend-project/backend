@@ -30,6 +30,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiFunction;
 import org.junit.jupiter.api.Test;
 
@@ -45,7 +46,7 @@ public class AccessTokenAuthorizerTest {
   private static final String algs = "algs=\"RS256 PS256 ES256\"";
 
   private final Clock clock = Clock.fixed(now, ZoneOffset.UTC);
-  private final AccessTokenVerifier verifier = new AccessTokenVerifier(new JWKSet(signingKey).toPublicJWKSet().toString(), issuer, null, clock);
+  private final AccessTokenVerifier verifier = new AccessTokenVerifier(new JWKSet(signingKey).toPublicJWKSet().toString(), issuer, Set.of(), clock);
   private final DPoPProofs proofs = new DPoPProofs(URI.create("https://api.example.com"), clock);
 
   private final BiFunction<HttpRequest<byte[]>, Void, Authorization<Refused>> bearer = HttpInbox.bearerToken(verifier, "payments");

@@ -8,6 +8,7 @@ import com.github.thxmasj.backend.core.Validated;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
 import com.github.thxmasj.backend.http.inbox.RequestDescription;
+import com.github.thxmasj.backend.http.inbox.RequestDescription.Authorization;
 import com.github.thxmasj.backend.http.inbox.RequestDescription.Content;
 import com.github.thxmasj.backend.http.inbox.RequestDescription.Endpoint;
 import com.github.thxmasj.backend.http.inbox.RequestDescription.Entity;
@@ -17,6 +18,7 @@ import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -52,6 +54,7 @@ final class Tools {
   ///                    a `DELETE`, a deduplicated request and a rollback may
   /// @param endpoint    the method and path of the request
   /// @param content     the content of the request, which is none or JSON
+  /// @param scopes      the scopes the access token of a call must have, as far as the application says
   record Tool(
       String name,
       String description,
@@ -59,8 +62,13 @@ final class Tools {
       boolean readOnly,
       boolean idempotent,
       Endpoint endpoint,
-      Content content
+      Content content,
+      List<String> scopes
   ) {
+
+    Tool {
+      scopes = List.copyOf(scopes);
+    }
 
     /// The tool as `tools/list` lists it
     ObjectNode definition() {
@@ -152,6 +160,13 @@ final class Tools {
     return List.copyOf(tools.values());
   }
 
+  /// The scopes the tools require, in the order of the tools, each once
+  List<String> scopes() {
+    var scopes = new LinkedHashSet<String>();
+    tools.values().forEach(tool -> scopes.addAll(tool.scopes()));
+    return List.copyOf(scopes);
+  }
+
   /// The tools as `tools/list` lists them
   ArrayNode definitions() {
     ArrayNode array = nodes.arrayNode();
@@ -179,7 +194,8 @@ final class Tools {
           method == Method.GET,
           method == Method.PUT || method == Method.DELETE || messageId != null,
           request.endpoint(),
-          request.content()
+          request.content(),
+          scopes(request.authorization())
       ));
     }
     if (rollbackName != null) {
@@ -191,12 +207,14 @@ final class Tools {
       tools.add(new Tool(
           rollbackName,
           "Rolls back a request of the tool " + name + ". Sends " + endpoint.method() + " " + endpoint.pathTemplate()
-              + " to the application. Rolling back the same request again does nothing more.",
+              + " to the application. Rolling back the same request again does nothing more."
+              + authorization(rollback.authorization()),
           inputSchema(endpoint, rollback.content(), descriptions),
           false,
           true,
           endpoint,
-          rollback.content()
+          rollback.content(),
+          scopes(rollback.authorization())
       ));
     }
     return tools;
@@ -231,7 +249,23 @@ final class Tools {
               + " a timeout, so that it isn't processed twice.");
     if (rollbackName != null)
       text.append(" It can be rolled back with the tool ").append(rollbackName).append('.');
+    text.append(authorization(request.authorization()));
     return text.toString();
+  }
+
+  /// What a call needs to be authorized, as a sentence of the description, or empty if the application doesn't say
+  private static String authorization(Authorization authorization) {
+    return switch (authorization) {
+      case Authorization.AccessToken(List<String> scopes) when scopes.isEmpty() -> " It requires an access token.";
+      case Authorization.AccessToken(List<String> scopes) when scopes.size() == 1 -> " It requires an access token with the scope " + scopes.getFirst() + ".";
+      case Authorization.AccessToken(List<String> scopes) -> " It requires an access token with the scopes " + String.join(", ", scopes) + ".";
+      case Authorization.None(), Authorization.Undescribed() -> "";
+    };
+  }
+
+  /// The scopes an access token must have, or none if the application doesn't say
+  private static List<String> scopes(Authorization authorization) {
+    return authorization instanceof Authorization.AccessToken(List<String> scopes) ? scopes : List.of();
   }
 
   private static String process(Process process) {

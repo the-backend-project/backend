@@ -132,6 +132,13 @@ public class McpServerTest {
   private static HttpServer.Listening server;
   private static HttpServer.Listening unreachable;
   private static StateMachine unreachableStateMachine;
+  private static HttpServer.Listening protectedServer;
+  private static StateMachine protectedStateMachine;
+  private static final McpServer.ProtectedResource resource = new McpServer.ProtectedResource(
+      URI.create("https://mcp.example.com/orders/mcp"),
+      List.of(URI.create("https://idp.example.com"))
+  );
+  private static final String metadataUrl = "https://mcp.example.com/.well-known/oauth-protected-resource/orders/mcp";
   private static final HttpClient http = HttpClient.newHttpClient();
   private static final AtomicInteger ids = new AtomicInteger();
 
@@ -167,15 +174,20 @@ public class McpServerTest {
     HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder, LookUpOrder, IssueKey));
     stateMachine = Init.stateMachine(schema, inbox.entityTypes());
     application = new NettyHttpServer(stateMachine, inbox).listen(0);
-    var config = new McpServer.Config(URI.create("http://localhost:" + application.port() + "/"), Set.of("https://agent.example.com"), Duration.ofSeconds(5));
+    var config = new McpServer.Config(URI.create("http://localhost:" + application.port() + "/"), Set.of("https://agent.example.com"), Duration.ofSeconds(5), Optional.empty());
     var mcpServer = new McpServer("Orders", config, inbox.requests(), new JdkHttpClient());
     mcpStateMachine = mcpStateMachine(mcpServer);
     server = new NettyHttpServer(mcpStateMachine, mcpServer.inbox(), McpServerApp.responseTimeout(config)).listen(0);
     // An MCP server of an application which isn't there
-    var unreachableConfig = new McpServer.Config(URI.create("http://localhost:" + freePort()), Set.of(), Duration.ofSeconds(5));
+    var unreachableConfig = new McpServer.Config(URI.create("http://localhost:" + freePort()), Set.of(), Duration.ofSeconds(5), Optional.empty());
     var unreachableServer = new McpServer("Orders", unreachableConfig, inbox.requests(), new JdkHttpClient());
     unreachableStateMachine = mcpStateMachine(unreachableServer);
     unreachable = new NettyHttpServer(unreachableStateMachine, unreachableServer.inbox(), McpServerApp.responseTimeout(unreachableConfig)).listen(0);
+    // An MCP server which is a protected resource, telling the agents where to get their tokens
+    var protectedConfig = new McpServer.Config(config.applicationUrl(), Set.of(), Duration.ofSeconds(5), Optional.of(resource));
+    var protectedMcpServer = new McpServer("Orders", protectedConfig, inbox.requests(), new JdkHttpClient());
+    protectedStateMachine = mcpStateMachine(protectedMcpServer);
+    protectedServer = new NettyHttpServer(protectedStateMachine, protectedMcpServer.inbox(), McpServerApp.responseTimeout(protectedConfig)).listen(0);
   }
 
   /// The state machine of an MCP server, without a database, as when it is deployed, with a listener recording its
@@ -197,6 +209,8 @@ public class McpServerTest {
   static void tearDown() throws Exception {
     server.close();
     unreachable.close();
+    protectedServer.close();
+    protectedStateMachine.close();
     application.close();
     unreachableStateMachine.close();
     mcpStateMachine.close();
@@ -412,6 +426,62 @@ public class McpServerTest {
     assertThat(get.status()).isEqualTo(405);
     var health = send(HttpRequest.newBuilder(URI.create("http://localhost:" + server.port() + "/health")).GET().build());
     assertThat(health.status()).isEqualTo(200);
+  }
+
+  @Test
+  public void servesTheMetadataOfTheResource() {
+    Response metadata = get(protectedServer, "/.well-known/oauth-protected-resource/orders/mcp");
+    assertThat(metadata.status()).isEqualTo(200);
+    assertThat(metadata.headers().firstValue("Content-Type")).contains("application/json");
+    assertThat(metadata.json()).isEqualTo(mapper.readTree("""
+        {
+          "resource": "https://mcp.example.com/orders/mcp",
+          "authorization_servers": ["https://idp.example.com"],
+          "scopes_supported": ["orders"],
+          "bearer_methods_supported": ["header"],
+          "resource_name": "Orders MCP server"
+        }
+        """));
+    // At the well-known path without the path of the resource too, as a proxy in front may serve the server at another
+    assertThat(get(protectedServer, "/.well-known/oauth-protected-resource").json()).isEqualTo(metadata.json());
+    // Without a token, as the client reads it to get one
+    var post = send(HttpRequest.newBuilder(URI.create("http://localhost:" + protectedServer.port() + "/.well-known/oauth-protected-resource")).POST(BodyPublishers.noBody()).build());
+    assertThat(post.status()).isEqualTo(405);
+    // An MCP server which isn't a protected resource has none
+    assertThat(get(server, "/.well-known/oauth-protected-resource").status()).isEqualTo(404);
+  }
+
+  @Test
+  public void asksForATokenPointingToTheMetadata() {
+    Response initialize = rpc(protectedServer, "initialize", "{\"protocolVersion\": \"2025-11-25\"}");
+    assertThat(initialize.status()).isEqualTo(401);
+    assertThat(initialize.headers().firstValue("WWW-Authenticate")).contains("Bearer resource_metadata=\"" + metadataUrl + "\"");
+    Response toolCall = call(protectedServer, "LookUpOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", null);
+    assertThat(toolCall.status()).isEqualTo(401);
+    assertThat(toolCall.headers().firstValue("WWW-Authenticate")).contains("Bearer resource_metadata=\"" + metadataUrl + "\"");
+    // With a token, which the application verifies when a tool is called
+    assertThat(rpc(protectedServer, "tools/list", "{}", "Authorization", "Bearer token-of-ada").status()).isEqualTo(200);
+  }
+
+  @Test
+  public void pointsTheChallengesOfTheApplicationToTheMetadata() {
+    String arguments = "{\"orderNumber\": \"" + UUID.randomUUID() + "\", \"content\": {\"item\": \"Tea\", \"quantity\": 1}}";
+    Response invalid = call(protectedServer, "PlaceOrder", arguments, "nonsense");
+    assertThat(invalid.status()).isEqualTo(401);
+    assertThat(invalid.headers().firstValue("WWW-Authenticate").orElseThrow())
+        .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", realm=\"orders\"")
+        .contains("error=\"invalid_token\"");
+    Response withoutScope = call(protectedServer, "PlaceOrder", arguments, "token-of-bob");
+    assertThat(withoutScope.status()).isEqualTo(403);
+    assertThat(withoutScope.headers().firstValue("WWW-Authenticate").orElseThrow())
+        .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", ")
+        .contains("error=\"insufficient_scope\"", "scope=\"orders\"");
+    Response placed = call(protectedServer, "PlaceOrder", arguments, "token-of-ada");
+    assertThat(placed.result().path("isError").asBoolean()).as(placed.body()).isFalse();
+  }
+
+  private static Response get(HttpServer.Listening server, String path) {
+    return send(HttpRequest.newBuilder(URI.create("http://localhost:" + server.port() + path)).GET().build());
   }
 
   /// The requests of the application with the order number in their path, which it accepted and processed

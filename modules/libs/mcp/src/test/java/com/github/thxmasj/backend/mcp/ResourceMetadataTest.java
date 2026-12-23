@@ -1,0 +1,76 @@
+package com.github.thxmasj.backend.mcp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.net.URI;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+
+/// The MCP server as a protected resource: where its metadata is, the challenges pointing to it, and its configuration
+public class ResourceMetadataTest {
+
+  private static McpServer.ProtectedResource resource(String identifier) {
+    return new McpServer.ProtectedResource(URI.create(identifier), List.of(URI.create("https://idp.example.com")));
+  }
+
+  private static final McpServer.ProtectedResource resource = resource("https://mcp.example.com/mcp");
+  private static final String parameter = "resource_metadata=\"https://mcp.example.com/.well-known/oauth-protected-resource/mcp\"";
+
+  @Test
+  public void insertsTheWellKnownPathBetweenTheHostAndThePath() {
+    assertThat(resource.metadataUrl()).hasToString("https://mcp.example.com/.well-known/oauth-protected-resource/mcp");
+    assertThat(resource("https://mcp.example.com:8443/orders/mcp").metadataUrl())
+        .hasToString("https://mcp.example.com:8443/.well-known/oauth-protected-resource/orders/mcp");
+    assertThat(resource("https://mcp.example.com/").metadataUrl()).hasToString("https://mcp.example.com/.well-known/oauth-protected-resource");
+    assertThat(resource("http://localhost:8082").metadataUrl()).hasToString("http://localhost:8082/.well-known/oauth-protected-resource");
+  }
+
+  @Test
+  public void servesTheMetadataAtTheWellKnownPathAndBelow() {
+    assertThat(ResourceMetadata.isPath("/.well-known/oauth-protected-resource")).isTrue();
+    assertThat(ResourceMetadata.isPath("/.well-known/oauth-protected-resource/mcp")).isTrue();
+    assertThat(ResourceMetadata.isPath("/.well-known/oauth-protected-resources")).isFalse();
+    assertThat(ResourceMetadata.isPath("/mcp")).isFalse();
+  }
+
+  @Test
+  public void addsTheMetadataToTheBearerChallengeOfTheApplication() {
+    assertThat(ResourceMetadata.withMetadata("Bearer", resource)).isEqualTo("Bearer " + parameter);
+    assertThat(ResourceMetadata.withMetadata("Bearer realm=\"orders\", error=\"invalid_token\"", resource))
+        .isEqualTo("Bearer " + parameter + ", realm=\"orders\", error=\"invalid_token\"");
+    // Followed by the challenge of another scheme, with parameters of its own or none
+    assertThat(ResourceMetadata.withMetadata("Bearer error=\"invalid_token\", DPoP algs=\"ES256\"", resource))
+        .isEqualTo("Bearer " + parameter + ", error=\"invalid_token\", DPoP algs=\"ES256\"");
+    assertThat(ResourceMetadata.withMetadata("Bearer, DPoP algs=\"ES256\"", resource))
+        .isEqualTo("Bearer " + parameter + ", DPoP algs=\"ES256\"");
+    assertThat(ResourceMetadata.withMetadata("bearer realm=\"orders\"", resource))
+        .isEqualTo("Bearer " + parameter + ", realm=\"orders\"");
+    // A challenge of another scheme first is kept as it is
+    assertThat(ResourceMetadata.withMetadata("DPoP algs=\"ES256\"", resource)).isEqualTo("DPoP algs=\"ES256\"");
+    assertThat(ResourceMetadata.withMetadata("BearerX realm=\"orders\"", resource)).isEqualTo("BearerX realm=\"orders\"");
+  }
+
+  @Test
+  public void isConfiguredByTheResourceAndItsAuthorizationServers() {
+    var config = McpServer.Config.fromEnvironment(Map.of(
+        "APPLICATION_URL", "https://orders.example.com",
+        "MCP_RESOURCE", "https://mcp.example.com/mcp",
+        "MCP_AUTHORIZATION_SERVERS", "https://idp.example.com, https://login.example.com"
+    ));
+    assertThat(config.protectedResource()).contains(new McpServer.ProtectedResource(
+        URI.create("https://mcp.example.com/mcp"),
+        List.of(URI.create("https://idp.example.com"), URI.create("https://login.example.com"))
+    ));
+    assertThat(McpServer.Config.fromEnvironment(Map.of("APPLICATION_URL", "https://orders.example.com")).protectedResource())
+        .isEqualTo(Optional.empty());
+    assertThatThrownBy(() -> McpServer.Config.fromEnvironment(Map.of("APPLICATION_URL", "https://orders.example.com", "MCP_RESOURCE", "https://mcp.example.com/mcp")))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Environment variables MCP_RESOURCE and MCP_AUTHORIZATION_SERVERS are required together");
+    assertThatThrownBy(() -> resource("mcp.example.com/mcp")).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> resource("https://mcp.example.com/mcp#tools")).isInstanceOf(IllegalArgumentException.class);
+  }
+
+}

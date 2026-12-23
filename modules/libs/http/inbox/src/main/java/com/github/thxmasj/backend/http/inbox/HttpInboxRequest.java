@@ -160,6 +160,7 @@ public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInbo
         new RequestDescription.Endpoint(method, path.toString(), path.parameters()),
         describeContent(builder.contentParser),
         Optional.ofNullable(builder.deduplicateOn).map(HttpInboxRequest::describeMessageId),
+        describeAuthorization(builder.authorizer),
         builder.processes.stream()
             .map(p -> new RequestDescription.Process(
                 Optional.ofNullable(p.content()).map(Content::description),
@@ -181,6 +182,14 @@ public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInbo
       case NoContent _ -> new RequestDescription.Content.None();
       case JsonParser<?> parser -> new RequestDescription.Content.Json(parser.contentType(), parser.validates());
       default -> new RequestDescription.Content.Undescribed();
+    };
+  }
+
+  private static RequestDescription.Authorization describeAuthorization(BiFunction<HttpRequest<byte[]>, ?, Authorization<Refused>> authorizer) {
+    return switch (authorizer) {
+      case null -> new RequestDescription.Authorization.None();
+      case AccessTokenAuthorizer<?> accessToken -> new RequestDescription.Authorization.AccessToken(accessToken.requiredScopes());
+      default -> new RequestDescription.Authorization.Undescribed();
     };
   }
 
@@ -444,7 +453,8 @@ public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInbo
           ? new RequestDescription.Rollback(
               new RequestDescription.Endpoint(method, path.toString(), path.parameters()),
               describeContent(builder.contentParser),
-              describeMessageId(builder.deduplicateOn)
+              describeMessageId(builder.deduplicateOn),
+              describeAuthorization(builder.authorizer)
           )
           : null;
     }

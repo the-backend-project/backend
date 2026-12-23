@@ -107,6 +107,8 @@ of:
 - its content: none, JSON of the content type of `HttpInbox.jsonParser(..)` and whether it is validated, or
   undescribed for another parser,
 - where its message id is, if it is deduplicated,
+- how it is authorized: not at all, by an access token and the scopes it must have, if one of the [authorizers of
+  access tokens](#access-tokens) authorizes it, or by another authorizer, which doesn't say how,
 - its processes: the `when(..)` description, the event type, the entity type, and whether the entity is new, has the
   id in a parameter of the path, or is selected by a function, which doesn't say how,
 - its rollback, if it has one, described alike.
@@ -206,20 +208,20 @@ Inbox requests requiring an access token, e.g. one issued by the
 [identity provider](https://github.com/the-backend-project/identity-provider/blob/main/docs/identity-provider.md#signing-users-in), take
 `HttpInbox.bearerToken(verifier, scopes...)` as their authorizer, which authorizes the `sub` of the bearer token if the
 verifier finds it valid and it has the scopes. The `AccessTokenVerifier` is given the keys of the issuer, its issuer
-URI and optionally the audience the tokens must have:
+URI and the audiences of which the tokens must have one, or none to accept tokens of any audience:
 
 ```java
 var verifier = AccessTokenVerifier.fetchingKeys(
     URI.create("https://idp.example.com/.well-known/jwks.json"),
     URI.create("https://idp.example.com"),
-    "payments-api",
+    Set.of("payments-api"),
     Clock.systemUTC()
 );
 var authorizer = HttpInbox.bearerToken(verifier, "payments");
 ```
 
 The verifier accepts JWT access tokens as profiled by [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068): of type
-`at+jwt`, signed with RS256 by a key of the issuer, of the issuer, not expired, for the audience if one is given, and
+`at+jwt`, signed with RS256 by a key of the issuer, of the issuer, not expired, for one of the audiences if any are given, and
 with the claims `sub` and `client_id`. A refused request is answered as
 [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#section-3) says, with a `WWW-Authenticate` header: 401 and the
 challenge `Bearer` without a bearer token, 401 and the error `invalid_token` with a token that is invalid or expired,
@@ -243,7 +245,11 @@ tokens of random key ids can't make it fetch more often. Verifying a token never
 again which are not valid, e.g. none, are not used, and the keys fetched before are kept. As the first token signed
 with a new key may be refused, an issuer should publish a new key before signing with it, as the
 [identity provider](https://github.com/the-backend-project/identity-provider/blob/main/docs/identity-provider.md#running) is rotated. A verifier created with a JWK set,
-`new AccessTokenVerifier(jwkSet, issuer, audience, clock)`, only knows those keys.
+`new AccessTokenVerifier(jwkSet, issuer, audiences, clock)`, only knows those keys.
+
+An application with an [MCP server](mcp.md#authorization) accepts the tokens the agents get for the MCP server too,
+whose audience is the MCP server's resource identifier, e.g. with
+`Set.of("payments-api", "https://mcp.payments.example.com/mcp")`.
 
 ### DPoP-bound access tokens
 

@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /// Verifies access tokens issued by an OAuth 2.0 authorization server such as the
@@ -30,7 +31,7 @@ public final class AccessTokenVerifier {
   private final Supplier<JWKSet> keys;
   private final Runnable onUnknownKey;
   private final String issuer;
-  private final String audience;
+  private final Set<String> audiences;
   private final Clock clock;
 
   /// The claims of a verified access token
@@ -48,20 +49,22 @@ public final class AccessTokenVerifier {
     }
   }
 
-  /// @param jwkSet   the JWK set of the issuer, e.g. as served from its `jwks_uri`. Private keys are only used for
-  ///                 their public parts.
-  /// @param issuer   the `iss` the tokens must have
-  /// @param audience the `aud` the tokens must have, or null to accept tokens of any or no audience
-  public AccessTokenVerifier(String jwkSet, URI issuer, String audience, Clock clock) {
+  /// @param jwkSet    the JWK set of the issuer, e.g. as served from its `jwks_uri`. Private keys are only used for
+  ///                  their public parts.
+  /// @param issuer    the `iss` the tokens must have
+  /// @param audiences the audiences of which the `aud` of a token must have one, e.g. the API's and that of its
+  ///                  [MCP server](https://the-backend-project.github.io/backend/mcp/), or none to accept tokens of
+  ///                  any or no audience
+  public AccessTokenVerifier(String jwkSet, URI issuer, Set<String> audiences, Clock clock) {
     JWKSet keys = validated(parse(jwkSet)).toPublicJWKSet();
-    this(() -> keys, () -> {}, issuer, audience, clock);
+    this(() -> keys, () -> {}, issuer, audiences, clock);
   }
 
-  private AccessTokenVerifier(Supplier<JWKSet> keys, Runnable onUnknownKey, URI issuer, String audience, Clock clock) {
+  private AccessTokenVerifier(Supplier<JWKSet> keys, Runnable onUnknownKey, URI issuer, Set<String> audiences, Clock clock) {
     this.keys = keys;
     this.onUnknownKey = onUnknownKey;
     this.issuer = issuer.toString();
-    this.audience = audience;
+    this.audiences = Set.copyOf(audiences);
     this.clock = clock;
   }
 
@@ -73,14 +76,14 @@ public final class AccessTokenVerifier {
   /// and makes the verifier fetch the keys again in the background, but at most every 30 seconds, so that tokens
   /// signed with the issuer's new key are accepted once they have been fetched. Verifying never waits for a fetch.
   /// Keys fetched again which are not valid are not used, and the keys fetched before are kept.
-  public static AccessTokenVerifier fetchingKeys(URI jwksUri, URI issuer, String audience, Clock clock) {
+  public static AccessTokenVerifier fetchingKeys(URI jwksUri, URI issuer, Set<String> audiences, Clock clock) {
     var keys = new RemoteKeys(jwksUri, HttpClient.newBuilder().connectTimeout(RemoteKeys.timeout).build(), clock, AccessTokenVerifier::validated);
     try {
       keys.fetch();
     } catch (KeySourceException e) {
       throw new IllegalStateException(e.getMessage(), e);
     }
-    return new AccessTokenVerifier(keys::current, keys::refreshInBackground, issuer, audience, clock);
+    return new AccessTokenVerifier(keys::current, keys::refreshInBackground, issuer, audiences, clock);
   }
 
   private static JWKSet parse(String jwkSet) {
@@ -101,9 +104,10 @@ public final class AccessTokenVerifier {
     return keys;
   }
 
-  /// The claims of the token if it is valid: signed by a key of the issuer, issued by the issuer, for the audience if
-  /// one is required, not expired, and with a subject and a client id. A token with a `cnf` claim is valid only if it
-  /// has a `jkt`, a string, as a token bound to a key in a way not known here can't be told apart from a bearer token.
+  /// The claims of the token if it is valid: signed by a key of the issuer, issued by the issuer, for one of the
+  /// audiences if any are required, not expired, and with a subject and a client id. A token with a `cnf` claim is
+  /// valid only if it has a `jkt`, a string, as a token bound to a key in a way not known here can't be told apart from
+  /// a bearer token.
   public Optional<AccessToken> verify(String token) {
     try {
       SignedJWT jwt = SignedJWT.parse(token);
@@ -119,7 +123,7 @@ public final class AccessTokenVerifier {
       if (!issuer.equals(claims.getIssuer())
           || claims.getExpirationTime() == null
           || !claims.getExpirationTime().toInstant().isAfter(clock.instant())
-          || (audience != null && (claims.getAudience() == null || !claims.getAudience().contains(audience)))
+          || (!audiences.isEmpty() && (claims.getAudience() == null || claims.getAudience().stream().noneMatch(audiences::contains)))
           || claims.getSubject() == null
           || claims.getStringClaim("client_id") == null)
         return Optional.empty();

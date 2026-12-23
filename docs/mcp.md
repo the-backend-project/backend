@@ -28,7 +28,7 @@ A tool is made from the `RequestDescription` of an inbox request (see [Describin
 | Of the tool        | Made from                                                                                                    |
 |--------------------|--------------------------------------------------------------------------------------------------------------|
 | Name               | The name of the inbox request, e.g. `PlaceOrder`, with any character MCP doesn't allow in a name replaced by `_` |
-| Description        | The method and path, the events the processes trigger on which entities, with their `when(..)` descriptions, and, if the request is deduplicated, how to choose its message id |
+| Description        | The method and path, the events the processes trigger on which entities, with their `when(..)` descriptions, if the request is deduplicated, how to choose its message id, and, if its authorizer is one of [access tokens](http.md#access-tokens), that it requires a token, and with which scopes |
 | Input schema       | A string for each parameter of the path, and `content`, the JSON content, if it has any                     |
 | Annotations        | `readOnlyHint` for a `GET`, and `idempotentHint` for a `PUT`, a `DELETE` and a deduplicated request          |
 
@@ -91,9 +91,44 @@ itself, with the challenge, rather than an error of the tool, so that the MCP cl
 scope, and calls again. The tokens must therefore be ones the application accepts. A DPoP proof is bound to the URL it
 is sent to, which isn't the application's, so the tools take bearer tokens.
 
-The MCP server doesn't serve the metadata of a protected resource (RFC 9728), by which an MCP client finds the
-authorization server to get a token from, yet
-([#605](https://github.com/the-backend-project/backend/issues/605)).
+An MCP client gets a token by itself, as the [authorization of
+MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) describes, from an MCP server
+configured as a protected resource of OAuth 2.0 with `MCP_RESOURCE` and `MCP_AUTHORIZATION_SERVERS`:
+
+- It serves the metadata of the resource ([RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)) at the well-known URL
+  of its resource identifier, the well-known path inserted between the host and the path, e.g.
+  `https://mcp.orders.example.com/.well-known/oauth-protected-resource/mcp` for
+  `https://mcp.orders.example.com/mcp`. The metadata has the resource identifier, the authorization servers, the
+  scopes the tools require, of the descriptions of their inbox requests, that the tokens are sent in the
+  `Authorization` header, and the name of the server, e.g. "Orders MCP server". It is served at the well-known path
+  followed by any path, or none, as a proxy in front may serve the server under a path of its own, and to any client,
+  without a token.
+- It answers a request to `/mcp` without an `Authorization` header, `initialize` included, with 401 Unauthorized and the
+  challenge `Bearer resource_metadata="…"`, the URL of the metadata, so that the client gets a token when it connects
+  rather than when it first calls a tool. It doesn't verify the token itself, which the application does, when a tool
+  is called.
+- It adds the URL of the metadata to the `Bearer` challenge of a refusal of the application, e.g.
+  `Bearer resource_metadata="…", realm="orders", error="insufficient_scope", scope="orders"`, so that the client finds
+  where to get a token with more scope.
+
+The client asks the authorization server for a token for the resource identifier, its `resource`
+([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)), so the tokens have it as their audience. MCP says a server only
+accepts tokens issued for it, and doesn't pass a token on to another API. The MCP server and the application together are
+the resource the tokens are for: the MCP server is a front of the application's API, which stores nothing and has no
+access of its own. So the application accepts the resource identifier as an audience too, with an
+`AccessTokenVerifier` of both its own audience and the MCP server's (see [Access tokens](http.md#access-tokens)):
+
+```java
+var verifier = AccessTokenVerifier.fetchingKeys(
+    URI.create("https://idp.example.com/.well-known/jwks.json"),
+    URI.create("https://idp.example.com"),
+    Set.of("orders-api", "https://mcp.orders.example.com/mcp"),
+    Clock.systemUTC()
+);
+```
+
+An MCP server without `MCP_RESOURCE` is not a protected resource. It serves no metadata, and passes on requests without
+a token, which suits an application whose requests need none, such as the [hello world demo](hello-world.md#mcp-server).
 
 A request with an `Origin` header, which a browser sends, is refused with 403 Forbidden unless the origin is one of
 `MCP_ALLOWED_ORIGINS`, so a web page the user visits can't call the tools, e.g. of an MCP server on the user's own
@@ -105,7 +140,7 @@ machine. A client which isn't a browser sends no `Origin`.
 |------------------|-------------|
 | `McpToolCall`    | A call of a tool: the call, with the tool and its arguments, the request sent, and the application's response, or why there is none. |
 | `McpToolRequest` | The request of a tool call to the application, an at-most-once [outbox](outbox.md) request which is [not stored](outbox.md#requests-not-stored), as the application stores the request and its response. |
-| `McpMessage`     | A request which isn't a tool call: `initialize`, `ping`, `tools/list`, a notification, or the health check. |
+| `McpMessage`     | A request which isn't a tool call: `initialize`, `ping`, `tools/list`, a notification, the health check, the metadata of the resource, or a request without the access token a protected resource needs. |
 
 All are [entities of the session only](entities.md#events-and-entities-not-stored), and the inbox requests of the tool
 calls and the messages are [not stored](inbox.md#requests-not-stored) either, so nothing is stored.
@@ -163,4 +198,6 @@ The MCP server is configured by environment variables:
 | `PORT` | `8080` | Port to serve HTTP on |
 | `APPLICATION_URL` | | The URL of the application's API, to which the paths of the requests are appended, e.g. `https://orders.example.com`. Required. |
 | `MCP_ALLOWED_ORIGINS` | | The origins of the web pages which may call the tools, separated by commas, e.g. `https://agent.example.com` |
+| `MCP_RESOURCE` | | The resource identifier of the MCP server as a [protected resource](#authorization): the URL the agents connect to it at, e.g. `https://mcp.orders.example.com/mcp`, which the access tokens are issued for. Requires `MCP_AUTHORIZATION_SERVERS`. |
+| `MCP_AUTHORIZATION_SERVERS` | | The issuer identifiers of the authorization servers the agents get their access tokens from, separated by commas, e.g. `https://idp.example.com`. Requires `MCP_RESOURCE`. |
 | `MCP_TOOL_TIMEOUT` | `PT25S` | How long the application may take to answer the request of a tool call, as an ISO 8601 duration. The MCP server answers its requests within this and 5 seconds more. |

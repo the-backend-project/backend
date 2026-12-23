@@ -104,10 +104,12 @@ final class Calls {
 
   /// A message which isn't a tool call
   ///
-  /// @param origin  the `Origin` header, or null
-  /// @param version the `MCP-Protocol-Version` header, or null
-  /// @param body    the body, or null for none
-  record Message(String method, String path, String origin, String version, String body) {}
+  /// @param origin           the `Origin` header, or null
+  /// @param version          the `MCP-Protocol-Version` header, or null
+  /// @param hasAuthorization whether the message has an `Authorization` header, which isn't kept, as the message has
+  ///                         nothing to pass it on to
+  /// @param body             the body, or null for none
+  record Message(String method, String path, String origin, String version, boolean hasAuthorization, String body) {}
 
   /// A tool call received. It is never an event of its own, as the transition takes one of its outcomes instead.
   static final EventType<Call, Void> ToolCallReceived = EventType.of(
@@ -194,13 +196,15 @@ final class Calls {
         .notStored()
         .build("McpToolRequest", UUID.fromString("5f6ded08-e6c2-405a-806e-7e41cf459352"));
     HttpInboxRequest<Call> toolCallRequest = HttpInboxRequest
-        .matching(m -> Protocol.isToolCall(m, config.allowedOrigins()))
+        // A call without an access token to a protected resource is a message, answered with a challenge of the MCP
+        // server's own
+        .matching(m -> Protocol.isToolCall(m, config.allowedOrigins()) && (config.protectedResource().isEmpty() || m.headerValue("Authorization") != null))
         .contentParser(Calls::call)
         .notStored()
         .process(ToolCallReceived, toolCall, r -> r.body(), HttpInboxRequest.newEntity())
         .response(ReplyCreated, c -> response(c.input(), c.correlationId()))
         .build("McpToolCallRequest", UUID.fromString("80c63e13-14d1-46f3-8087-cf3608595707"));
-    // Any other request, e.g. initialize, tools/list or the health check
+    // Any other request, e.g. initialize, tools/list, the health check or the metadata of the resource
     HttpInboxRequest<Message> messageRequest = HttpInboxRequest
         .matching(_ -> true)
         .contentParser(Calls::message)
@@ -323,22 +327,32 @@ final class Calls {
         request.uri().getRawPath(),
         request.headerValue("Origin"),
         request.headerValue("MCP-Protocol-Version"),
+        request.headerValue("Authorization") != null,
         request.body() != null ? new String(request.body(), UTF_8) : null
     ));
   }
 
   /// The reply to a message which isn't a tool call: a JSON-RPC response to a request, 202 Accepted to a notification
-  /// or a response of the client, and the health check
+  /// or a response of the client, the health check, and the metadata of the resource. A message without an access token
+  /// to a protected resource is answered with 401 and a challenge pointing to the metadata, so that the client gets a
+  /// token before it calls a tool. The token itself is verified by the application, when a tool is called.
   private Reply reply(Message message) {
     if (message.path().equals("/health"))
-      return message.method().equals("GET") ? Reply.text(200, "OK") : Reply.methodNotAllowed();
+      return message.method().equals("GET") ? Reply.text(200, "OK") : Reply.methodNotAllowed("GET");
+    Optional<McpServer.ProtectedResource> resource = config.protectedResource();
+    if (resource.isPresent() && ResourceMetadata.isPath(message.path()))
+      return message.method().equals("GET")
+          ? Reply.json(200, ResourceMetadata.of(resource.get(), service, tools.scopes()))
+          : Reply.methodNotAllowed("GET");
     if (!message.path().equals(Protocol.Path))
       return Reply.text(404, "Not Found\n");
     if (!Protocol.isAllowed(message.origin(), config.allowedOrigins()))
       return Reply.text(403, "Forbidden\n");
+    if (resource.isPresent() && !message.hasAuthorization())
+      return Reply.unauthorized(ResourceMetadata.challenge(resource.get()));
     // The server opens no stream of messages to the client, and has no sessions to delete
     if (!message.method().equals(Method.POST.name()))
-      return Reply.methodNotAllowed();
+      return Reply.methodNotAllowed("POST");
     if (!Protocol.isSpoken(message.version()))
       return Reply.json(400, Protocol.error(null, Protocol.invalidRequest, "Unsupported protocol version: " + message.version()));
     Optional<ObjectNode> parsed = message.body() != null ? Protocol.message(message.body()) : Optional.empty();
@@ -379,16 +393,20 @@ final class Calls {
   }
 
   /// The reply to a tool call with the application's response. A refusal of the access token is the response to the
-  /// agent's request itself, with the challenge, so that the client gets a token, or one with more scope. Any other
+  /// agent's request itself, with the challenge, so that the client gets a token, or one with more scope, pointing to
+  /// the metadata of the resource, if the MCP server is a protected resource. Any other
   /// response is the result of the tool, an error if its status is 400 or more, with the body of a JSON object as the
   /// structured content. The text is the body, after the status line and the `Location`, if there is one, if the
   /// response is an error, has no body or has a location.
-  private static Reply toolResponseReply(JsonNode id, ToolResponse response) {
+  private Reply toolResponseReply(JsonNode id, ToolResponse response) {
     String statusLine = response.statusLine();
     if ((response.status() == 401 || response.status() == 403) && response.wwwAuthenticate() != null) {
+      String challenge = config.protectedResource()
+          .map(resource -> ResourceMetadata.withMetadata(response.wwwAuthenticate(), resource))
+          .orElse(response.wwwAuthenticate());
       var headers = List.of(
           new Headers.Field("Content-Type", "application/json"),
-          new Headers.Field("WWW-Authenticate", response.wwwAuthenticate())
+          new Headers.Field("WWW-Authenticate", challenge)
       );
       return new Reply(response.status(), headers, Protocol.result(id, Protocol.toolResult(statusLine, null, true)).toString());
     }
