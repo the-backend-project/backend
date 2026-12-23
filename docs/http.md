@@ -141,11 +141,18 @@ An inbox request without a description, e.g. one matched by a predicate, isn't i
 requests the path template of a request before it with the same method matches, e.g. `GET /orders/{orderId}` or
 `GET /orders/new` after `GET /orders/{id}`, as the inbox routes a request to the first one matching it. A path of the
 same literal segments and parameters as one before it, e.g. `DELETE /orders/{orderId}` after `GET /orders/{id}`, is
-spelled as that one, with its parameters renamed, as OpenAPI doesn't allow both spellings. The description is made once, when `openApi` is
-called, and doesn't change while the application runs.
+spelled as that one, with its parameters renamed, as OpenAPI doesn't allow both spellings. A request left out has its
+rollback left out too, and a request whose rollback is left out doesn't refer to it.
+
+The ids of the operations must differ, as OpenAPI requires, so `openApi` fails if a request is named as another, or as
+`Rollback` and the name of one with a rollback. The description is made of the schemas of the content types when it
+is first requested, rather than when `openApi` is called, so that an inbox serving it may be a constant: a content
+type Jackson can't describe fails the requests of the description only, with 500 Internal Server Error, rather than
+the initialization of the constant. Once made, it doesn't change while the application runs.
 
 `OpenApiRequest` is matched before the requests of the inbox, so it takes the requests of the path even from a request
-matched by a predicate that would match them too. It is a request like any other, routed by `RequestRouting`, but not
+matched by a predicate that would match them too, and a request with a description which it takes the requests of
+isn't in the description. It is a request like any other, routed by `RequestRouting`, but not
 stored: it triggers `OpenAPI description requested` on an `OpenApi` entity, also not stored, which responds with
 `OpenAPI description served`, 200 OK. Serving the description thereby needs no database. It is matched by a
 predicate, so it has no description of its own: it isn't one of the requests of the API, so it is neither in the

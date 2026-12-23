@@ -20,13 +20,15 @@ import com.github.thxmasj.backend.http.inbox.RequestDescription.Process;
 import com.github.thxmasj.backend.http.inbox.RequestDescription.Value;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import tools.jackson.databind.json.JsonMapper;
@@ -76,15 +78,15 @@ final class OpenApi {
   /// by a predicate, so that it has no [HttpInboxRequest#description()] of its own: it isn't one of the requests of the
   /// API, so it is neither in the description nor a tool of the MCP server.
   ///
-  /// @param description the OpenAPI description, as JSON
+  /// @param description the OpenAPI description, as JSON, made when it is first asked for
   /// @throws IllegalArgumentException if the path is not a valid path template
-  static HttpInboxRequest<Void> request(String path, String description) {
+  static HttpInboxRequest<Void> request(String path, Supplier<String> description) {
     Objects.requireNonNull(description);
     PathTemplate template = PathTemplate.parse(Objects.requireNonNull(path, "path"));
     EntityType openApi = EntityType.notStored("OpenApi", entityTypeId, () -> Map.<State, List<TransitionModel<?, ?>>>of(
         Begin, List.of(
             onEvent(DescriptionRequested).to(States.Served)
-                .assemble(_ -> description)
+                .assemble(_ -> description.get())
                 .trigger(DescriptionServed).with(d -> d).on(HttpInbox.Request).identifiedBy(entityIdFromSession())
                 .output()
         ),
@@ -108,21 +110,51 @@ final class OpenApi {
   /// `GET /orders/new` after `GET /orders/{id}`, as the inbox routes a request to the first one matching it. A path
   /// with the same literal segments and parameters as one before it, e.g. `DELETE /orders/{orderId}` after
   /// `GET /orders/{id}`, is spelled as that one, with its parameters renamed, as OpenAPI doesn't allow both.
-  static String description(List<HttpInboxRequest<?>> requests, String title, String apiVersion) {
+  ///
+  /// The path of the description itself, which the inbox request serving it takes the `GET` requests of before any
+  /// other, is taken as a path before them. A request left out has its rollback left out too, and a request whose
+  /// rollback is left out doesn't refer to it.
+  ///
+  /// @param path the path the description is served at
+  static String description(List<HttpInboxRequest<?>> requests, String path, String title, String apiVersion) {
     ObjectNode document = nodes.objectNode().put("openapi", version);
     document.putObject("info")
         .put("title", Objects.requireNonNull(title, "title"))
         .put("version", Objects.requireNonNull(apiVersion, "version"));
     var paths = new Paths(document.putObject("paths"));
+    paths.place(new Endpoint(Method.GET, path, List.of()));
     for (HttpInboxRequest<?> request : requests) {
       var description = request.description();
       if (description.isEmpty())
         continue;
       RequestDescription d = description.get();
-      paths.add(d.endpoint(), rename -> operation(d, rename));
-      d.rollback().ifPresent(rollback -> paths.add(rollback.endpoint(), rename -> rollbackOperation(d.name(), rollback, rename)));
+      var placement = paths.place(d.endpoint());
+      if (placement.isEmpty())
+        continue;
+      var rollbackPlacement = d.rollback().flatMap(rollback -> paths.place(rollback.endpoint()));
+      paths.put(placement.get(), operation(d, placement.get().rename(), rollbackPlacement.isPresent()));
+      rollbackPlacement.ifPresent(p -> paths.put(p, rollbackOperation(d.name(), d.rollback().get(), p.rename())));
     }
     return mapper.writeValueAsString(document);
+  }
+
+  /// Checks that the operations of the description of the requests have different ids, as OpenAPI requires: the name
+  /// of each request with a description, and `Rollback` and the name of its rollback
+  ///
+  /// @throws IllegalArgumentException if two operations would have the same id
+  static void checkOperationIds(List<HttpInboxRequest<?>> requests) {
+    var ids = new HashSet<String>();
+    for (HttpInboxRequest<?> request : requests) {
+      var description = request.description();
+      if (description.isEmpty())
+        continue;
+      var names = new ArrayList<String>();
+      names.add(description.get().name());
+      description.get().rollback().ifPresent(_ -> names.add("Rollback" + description.get().name()));
+      for (String name : names)
+        if (!ids.add(name))
+          throw new IllegalArgumentException("Two operations of the OpenAPI description are named " + name);
+    }
   }
 
   /// The paths of the description, and the endpoints of the operations in them
@@ -141,13 +173,19 @@ final class OpenApi {
       this.paths = paths;
     }
 
-    /// Adds the operation of the endpoint, made with the parameters of its path renamed as the path it is put in names
-    /// them, unless an endpoint before it with the method takes all its requests
-    void add(Endpoint endpoint, Function<UnaryOperator<String>, ObjectNode> operation) {
+    /// Where the operation of an endpoint goes
+    ///
+    /// @param key    the path the operation is in
+    /// @param rename renames the parameters of the endpoint as the path names them
+    record Placement(Method method, String key, UnaryOperator<String> rename) {}
+
+    /// Where the operation of the endpoint goes, which is then taken, or empty if an endpoint before it with the method
+    /// takes all its requests
+    Optional<Placement> place(Endpoint endpoint) {
       List<String> segments = segments(endpoint.pathTemplate());
       for (Added earlier : added)
         if (earlier.method() == endpoint.method() && covers(earlier.segments(), segments))
-          return;
+          return Optional.empty();
       String key = endpoint.pathTemplate();
       UnaryOperator<String> rename = UnaryOperator.identity();
       for (Added earlier : added) {
@@ -164,8 +202,14 @@ final class OpenApi {
         }
       }
       added.add(new Added(endpoint.method(), segments, key));
+      return Optional.of(new Placement(endpoint.method(), key, rename));
+    }
+
+    /// Puts the operation where it goes
+    void put(Placement placement, ObjectNode operation) {
+      String key = placement.key();
       ObjectNode path = paths.has(key) ? (ObjectNode) paths.get(key) : paths.putObject(key);
-      path.set(endpoint.method().name().toLowerCase(Locale.ROOT), operation.apply(rename));
+      path.set(placement.method().name().toLowerCase(Locale.ROOT), operation);
     }
 
     /// Whether every path the segments match is matched by the earlier ones, whose parameters match any segment
@@ -195,7 +239,8 @@ final class OpenApi {
 
   }
 
-  private static ObjectNode operation(RequestDescription request, UnaryOperator<String> rename) {
+  /// @param rollback whether the operation of the rollback is in the description
+  private static ObjectNode operation(RequestDescription request, UnaryOperator<String> rename, boolean rollback) {
     String messageId = request.messageId().map(OpenApi::parameter).orElse(null);
     var descriptions = new LinkedHashMap<String, String>();
     for (Process process : request.processes())
@@ -212,7 +257,7 @@ final class OpenApi {
           .append(messageId != null ? rename.apply(messageId) : "message id")
           .append(": a request with the message id of an earlier one gets the response of the first, so that a retry,"
               + " e.g. after a timeout, isn't processed twice.");
-    if (request.rollback().isPresent())
+    if (rollback)
       text.append(text.isEmpty() ? "" : " ").append("It can be rolled back with Rollback").append(request.name()).append('.');
     ObjectNode operation = nodes.objectNode().put("operationId", request.name());
     if (!text.isEmpty())

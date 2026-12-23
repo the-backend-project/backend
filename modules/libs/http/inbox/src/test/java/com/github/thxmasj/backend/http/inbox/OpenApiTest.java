@@ -15,6 +15,7 @@ import static com.github.thxmasj.backend.http.inbox.HttpInboxRequestDescriptionT
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.Validated;
 import com.github.thxmasj.backend.http.Headers;
@@ -74,7 +75,7 @@ public class OpenApiTest {
 
   @Test
   public void describesTheRequestsWithADescription() {
-    String description = OpenApi.description(List.of(PlaceOrder, ChangeOrder, CancelOrders, ImportOrders, PlaceOrderAgain), "Orders", "1.0");
+    String description = OpenApi.description(List.of(PlaceOrder, ChangeOrder, CancelOrders, ImportOrders, PlaceOrderAgain), "/openapi.json", "Orders", "1.0");
 
     assertThat(mapper.readTree(description)).isEqualTo(mapper.readTree("""
         {
@@ -160,7 +161,7 @@ public class OpenApiTest {
         // Only some of whose requests GetItem's path takes, so both are in it
         request("GetNewItem", GET, "/items/new", null),
         request("GetItem", GET, "/items/{id}", "id")
-    ), "Orders", "1.0");
+    ), "/openapi.json", "Orders", "1.0");
 
     JsonNode paths = mapper.readTree(description).path("paths");
     assertThat(paths.propertyNames()).containsExactly("/orders/{id}", "/items/new", "/items/{id}");
@@ -173,6 +174,82 @@ public class OpenApiTest {
     assertThat(cancel.path("description").asString()).isEqualTo("Triggers Order cancelled on the Order id.");
     assertThat(paths.path("/items/new").path("get").path("operationId").asString()).isEqualTo("GetNewItem");
     assertThat(paths.path("/items/{id}").path("get").path("operationId").asString()).isEqualTo("GetItem");
+  }
+
+  @Test
+  public void leavesOutTheRollbackOfARequestLeftOutAndDoesNotReferToARollbackLeftOut() {
+    var rollbackCovered = HttpInboxRequest.matching(PUT, "/orders/{orderId}")
+        .noContent()
+        .deduplicateOn(pathMessageId("orderId"))
+        .process(OrderCancelled, Orders, newEntity())
+        .rollback(Rollback.matching(DELETE, "/orders/{orderId}").noContent().deduplicateOn(pathMessageId("orderId")))
+        .build("PutOrder", UUID.randomUUID());
+    var covered = HttpInboxRequest.matching(PUT, "/items/{itemId}")
+        .noContent()
+        .deduplicateOn(pathMessageId("itemId"))
+        .process(OrderCancelled, Orders, newEntity())
+        .rollback(Rollback.matching(DELETE, "/item-reversals/{itemId}").noContent().deduplicateOn(pathMessageId("itemId")))
+        .build("PutItem", UUID.randomUUID());
+    String description = OpenApi.description(List.of(
+        request("DeleteOrder", DELETE, "/orders/{id}", "id"),
+        rollbackCovered,
+        request("PutAnyItem", PUT, "/items/{id}", null),
+        covered
+    ), "/openapi.json", "Orders", "1.0");
+
+    JsonNode paths = mapper.readTree(description).path("paths");
+    assertThat(paths.path("/orders/{id}").propertyNames()).containsExactly("delete", "put");
+    assertThat(paths.path("/orders/{id}").path("delete").path("operationId").asString()).isEqualTo("DeleteOrder");
+    assertThat(paths.path("/orders/{id}").path("put").path("description").asString()).doesNotContain("RollbackPutOrder");
+    // PutItem is left out, as PutAnyItem takes its requests, so its rollback is too
+    assertThat(paths.propertyNames()).containsExactly("/orders/{id}", "/items/{id}");
+    assertThat(description).doesNotContain("PutItem");
+  }
+
+  @Test
+  public void leavesOutARequestOfThePathOfTheDescription() {
+    String description = OpenApi.description(List.of(
+        request("Spec", GET, "/openapi.json", null),
+        request("PostSpec", POST, "/openapi.json", null)
+    ), "/openapi.json", "Orders", "1.0");
+
+    JsonNode paths = mapper.readTree(description).path("paths");
+    assertThat(paths.path("/openapi.json").propertyNames()).containsExactly("post");
+    assertThat(description).doesNotContain("\"Spec\"");
+  }
+
+  @Test
+  public void refusesTwoOperationsWithTheSameId() {
+    var rollbackNamed = request("RollbackChangeOrder", POST, "/order-reversals", null);
+    assertThatThrownBy(() -> HttpInbox.of(List.of(ChangeOrder, rollbackNamed)).openApi("/openapi.json", "Orders", "1.0"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Two operations of the OpenAPI description are named RollbackChangeOrder");
+  }
+
+  /// Two properties of the same name, which Jackson can't make a deserializer of
+  record Conflicting(@JsonProperty("a") String x, @JsonProperty("a") String y) {}
+
+  @Test
+  public void makesTheDescriptionWhenItIsFirstRequested() throws Exception {
+    var conflicting = HttpInboxRequest.matching(POST, "/conflicts")
+        .contentParser(HttpInbox.jsonParser(Conflicting.class))
+        .notStored()
+        .process(HttpInboxWithoutDatabaseTest.ArticleRequested, HttpInboxWithoutDatabaseTest.Article, newEntity())
+        .build("PostConflict", UUID.randomUUID());
+    assertThatThrownBy(() -> OpenApi.description(List.of(conflicting), "/openapi.json", "Orders", "1.0"))
+        .isInstanceOf(RuntimeException.class);
+    // The inbox, e.g. a constant, is created all the same, as the description is made when it is first requested
+    var inbox = HttpInbox.of(List.of(conflicting, HttpInboxWithoutDatabaseTest.ArticleRequest)).openApi("/openapi.json", "Orders", "1.0");
+    try (var stateMachine = StateMachine.builder(inbox.entityTypes()).build()) {
+      Listening listener = new NettyHttpServer(stateMachine, inbox).listen(0);
+      try {
+        assertThat(get(listener, "/openapi.json").statusCode()).isEqualTo(500);
+        // The other requests are answered
+        assertThat(get(listener, "/articles/hello").statusCode()).isEqualTo(201);
+      } finally {
+        listener.close();
+      }
+    }
   }
 
   @Test
