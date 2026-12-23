@@ -112,8 +112,11 @@ final class OpenApi {
   /// `GET /orders/{id}`, is spelled as that one, with its parameters renamed, as OpenAPI doesn't allow both.
   ///
   /// The path of the description itself, which the inbox request serving it takes the `GET` requests of before any
-  /// other, is taken as a path before them. A request left out has its rollback left out too, and a request whose
-  /// rollback is left out doesn't refer to it.
+  /// other, is taken as a path before them, as are the paths of the requests without a description which are matched
+  /// by a path template, e.g. as their rollbacks are matched by a predicate. A request or rollback matched by a
+  /// predicate isn't taken into account, as what it matches can't be told, so a request after it which it takes the
+  /// requests of is in the description. A request left out has its rollback left out too, and a request whose rollback
+  /// is left out doesn't refer to it.
   ///
   /// @param path the path the description is served at
   static String description(List<HttpInboxRequest<?>> requests, String path, String title, String apiVersion) {
@@ -124,14 +127,14 @@ final class OpenApi {
     var paths = new Paths(document.putObject("paths"));
     paths.place(new Endpoint(Method.GET, path, List.of()));
     for (HttpInboxRequest<?> request : requests) {
+      // The endpoints of every request are placed, in the order the inbox routes to them, also of one which is left
+      // out or has no description, as they take the requests a later one would take
+      var placement = request.endpoint().flatMap(paths::place);
+      var rollbackPlacement = request.rollbackEndpoint().flatMap(paths::place);
       var description = request.description();
-      if (description.isEmpty())
+      if (description.isEmpty() || placement.isEmpty())
         continue;
       RequestDescription d = description.get();
-      var placement = paths.place(d.endpoint());
-      if (placement.isEmpty())
-        continue;
-      var rollbackPlacement = d.rollback().flatMap(rollback -> paths.place(rollback.endpoint()));
       paths.put(placement.get(), operation(d, placement.get().rename(), rollbackPlacement.isPresent()));
       rollbackPlacement.ifPresent(p -> paths.put(p, rollbackOperation(d.name(), d.rollback().get(), p.rename())));
     }
@@ -212,13 +215,17 @@ final class OpenApi {
       path.set(placement.method().name().toLowerCase(Locale.ROOT), operation);
     }
 
-    /// Whether every path the segments match is matched by the earlier ones, whose parameters match any segment
+    /// Whether every path the segments match is matched by the earlier ones, whose parameters match any segment but
+    /// an empty one
     private static boolean covers(List<String> earlier, List<String> segments) {
       if (earlier.size() != segments.size())
         return false;
-      for (int i = 0; i < earlier.size(); i++)
-        if (earlier.get(i) != null && !earlier.get(i).equals(segments.get(i)))
+      for (int i = 0; i < earlier.size(); i++) {
+        String segment = segments.get(i);
+        boolean matches = earlier.get(i) == null ? !"".equals(segment) : earlier.get(i).equals(segment);
+        if (!matches)
           return false;
+      }
       return true;
     }
 

@@ -207,6 +207,50 @@ public class OpenApiTest {
   }
 
   @Test
+  public void takesIntoAccountTheRollbackOfARequestLeftOut() {
+    var leftOut = HttpInboxRequest.matching(POST, "/orders/{orderId}")
+        .noContent()
+        .deduplicateOn(pathMessageId("orderId"))
+        .process(OrderCancelled, Orders, newEntity())
+        .rollback(Rollback.matching(DELETE, "/orders/{orderId}").noContent().deduplicateOn(pathMessageId("orderId")))
+        .build("PostOrderAgain", UUID.randomUUID());
+    String description = OpenApi.description(List.of(
+        request("PostOrder", POST, "/orders/{id}", null),
+        leftOut,
+        // Its rollback takes the requests of this one
+        request("DeleteOrder", DELETE, "/orders/{x}", null)
+    ), "/openapi.json", "Orders", "1.0");
+
+    assertThat(mapper.readTree(description).path("paths").path("/orders/{id}").propertyNames()).containsExactly("post");
+    assertThat(description).doesNotContain("DeleteOrder").doesNotContain("PostOrderAgain");
+  }
+
+  @Test
+  public void describesAPathWithAnEmptySegmentAfterAParameterWhichDoesNotMatchIt() {
+    String description = OpenApi.description(List.of(
+        request("GetOrder", GET, "/orders/{id}", null),
+        request("ListOrders", GET, "/orders/", null)
+    ), "/openapi.json", "Orders", "1.0");
+
+    assertThat(mapper.readTree(description).path("paths").propertyNames()).containsExactly("/orders/{id}", "/orders/");
+  }
+
+  @Test
+  public void takesIntoAccountARequestWithoutADescriptionMatchedByAPathTemplate() {
+    var undescribed = HttpInboxRequest.matching(POST, "/orders")
+        .noContent()
+        .deduplicateOn((_, _) -> Validated.valid("1"))
+        .process(OrderCancelled, Orders, newEntity())
+        .rollback(Rollback.matching(r -> r.requestLine().startsWith("DELETE /orders")).noContent().deduplicateOn((_, _) -> Validated.valid("1")))
+        .build("Undescribed", UUID.randomUUID());
+    assertThat(undescribed.description()).isEmpty();
+
+    String description = OpenApi.description(List.of(undescribed, PlaceOrder), "/openapi.json", "Orders", "1.0");
+
+    assertThat(mapper.readTree(description).path("paths").propertyNames()).isEmpty();
+  }
+
+  @Test
   public void leavesOutARequestOfThePathOfTheDescription() {
     String description = OpenApi.description(List.of(
         request("Spec", GET, "/openapi.json", null),

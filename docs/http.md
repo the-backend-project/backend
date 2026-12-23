@@ -142,7 +142,10 @@ requests the path template of a request before it with the same method matches, 
 `GET /orders/new` after `GET /orders/{id}`, as the inbox routes a request to the first one matching it. A path of the
 same literal segments and parameters as one before it, e.g. `DELETE /orders/{orderId}` after `GET /orders/{id}`, is
 spelled as that one, with its parameters renamed, as OpenAPI doesn't allow both spellings. A request left out has its
-rollback left out too, and a request whose rollback is left out doesn't refer to it.
+rollback left out too, and a request whose rollback is left out doesn't refer to it. The paths of the requests and
+rollbacks without a description which are matched by a path template are taken into account too, but not those
+matched by a predicate, as what a predicate matches can't be told: a request after one which takes its requests, e.g.
+after a request matching every request, is in the description.
 
 The ids of the operations must differ, as OpenAPI requires, so `openApi` fails if a request is named as another, or as
 `Rollback` and the name of one with a rollback. The description is made of the schemas of the content types when it
