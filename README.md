@@ -81,6 +81,10 @@ Both have a [backoffice](modules/libs/backoffice), an application of its own bui
 Connect look up the entities of the application and follow the graph of an entity, with its inbox and outbox requests.
 See [Backoffice](docs/backoffice.md).
 
+The hello world demo also has an [MCP server](modules/libs/mcp), an application of its own which serves the requests of
+the application's API as tools to agents, and sends their calls to the API with the agent's access token. See
+[MCP server](docs/mcp.md).
+
 [deploy-azure](https://github.com/the-backend-project/deploy-azure), a repository of its own, deploys either of them, or any
 application built the same way, to Azure Functions with a serverless Azure SQL database. See
 [Deploying the applications](docs/deployment.md) for the conventions it relies on.

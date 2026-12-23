@@ -40,6 +40,7 @@ nav = [
     { "Overview" = "apps.md" },
     { "Hello world demo" = "hello-world.md" },
     { "Backoffice" = "backoffice.md" },
+    { "MCP server" = "mcp.md" },
     { "Deploying the applications" = "deployment.md" },
   ] },
   { "Contributing" = [

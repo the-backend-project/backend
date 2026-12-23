@@ -5,7 +5,8 @@ The apps are complete applications built with the HTTP inbox and the state machi
 principles of the twelve-factor app. It is compiled with GraalVM to a native executable, packaged in a container
 image built from `scratch`, and runs on SQL Server with Docker Compose. It has a [backoffice](backoffice.md), an
 application of its own in which users signed in with OpenID Connect look into its entities:
-`modules/apps/hello-world/backoffice`.
+`modules/apps/hello-world/backoffice`, and an [MCP server](mcp.md), an application of its own which serves the requests
+of its API as tools to agents: `modules/apps/hello-world/mcp`.
 
 The other apps live in repositories of their own, built on the released libraries from
 [GitHub Packages](getting-started.md#getting-the-libraries-from-github-packages) with `backend-parent` as their parent
@@ -35,6 +36,7 @@ modules/apps/hello-world/
   domain/       hello-world-domain: the entity types and their transitions, a library without a main class
   api/          hello-world-api: native image serving the HTTP API, the routes of its requests to the domain
   backoffice/   hello-world-backoffice: native image of the backoffice
+  mcp/          hello-world-mcp: native image of the MCP server
 ```
 
 - **domain** holds the entity types of the app, their transitions and the events they answer requests with, and nothing
@@ -48,6 +50,8 @@ modules/apps/hello-world/
 - **backoffice** depends on the API, as the requests are entities too, stored in the schema with the entities of the
   domain, and the backoffice shows both. Its image therefore also has what the API needs, such as the endpoints and
   their dependencies, though the backoffice doesn't run them. The API doesn't depend on the backoffice.
+- **mcp** depends on the API, whose inbox requests are its tools, and calls the API over HTTP rather than running them.
+  Its image has what the API needs too, as the backoffice's has. The API doesn't depend on the MCP server.
 
 The artifact ids follow the directories, as `hello-world-api`, and so do the names of the images and of the executables
 in them. The Java modules can't share a package, so the domain keeps the package of the app, e.g.

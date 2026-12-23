@@ -111,7 +111,7 @@ of:
   id in a parameter of the path, or is selected by a function, which doesn't say how,
 - its rollback, if it has one, described alike.
 
-A tool for agents or an OpenAPI description of the inbox can be made from it. `matching(predicate)` still takes requests
+The [MCP server](mcp.md) makes a tool for agents of it, and an OpenAPI description of the inbox could be made from it too. `matching(predicate)` still takes requests
 a template can't express, such as the paths with a prefix, but an inbox request matched so, or with a rollback matched
 so, has no description.
 

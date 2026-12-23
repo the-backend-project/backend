@@ -29,6 +29,7 @@ What the modules contain, with the pages that describe them:
 | [transport-outbox](outbox.md#transports)                              | Outboxes: entity types sending messages at least once or at most once with any transport, and their dispatchers |
 | [http-outbox](http.md#outboxes)                                       | The HTTP outbox: the outboxes of transport-outbox sending HTTP requests, and the HTTP clients sending them |
 | [backoffice](backoffice.md)                                           | A web application for users signed in with OpenID Connect to look into the entities of an application |
+| [mcp](mcp.md)                                                         | An MCP server serving the requests of an application's API as tools to agents, and calling the API for them |
 | [test-api](testing.md)                                                | An API for tests to look into and manipulate the database of a state machine                   |
 | [diagram](diagrams.md)                                                | State diagrams of entity types, ER diagrams of bounded contexts, sequence diagrams of logs     |
 | [templates](cardpayments.md)                                          | Ready-made entity types of a domain, such as card payments                                     |
@@ -36,7 +37,8 @@ What the modules contain, with the pages that describe them:
 An application depends on core, the database module of its database, and http-inbox and http-outbox if it receives or
 sends HTTP requests. Its domain, the entity types, goes in a module of its own, which each of its processes depends
 on: the API, which routes its HTTP requests to the domain, and the [backoffice](backoffice.md), an application of its
-own, which depends on the API, whose requests it shows too, and on backoffice. See the [apps](apps.md#modules-of-an-app)
+own, which depends on the API, whose requests it shows too, and on backoffice. The [MCP server](mcp.md) is one too,
+which depends on the API, whose requests are its tools, and on mcp. See the [apps](apps.md#modules-of-an-app)
 for complete applications built this way.
 
 ## Layers

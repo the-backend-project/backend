@@ -5,7 +5,7 @@ aims at following the principles of [the twelve-factor app](https://12factor.net
 executable which boots in a few tens of milliseconds, and is packaged in a container image built from `scratch`.
 
 It has the [modules of an app](apps.md#modules-of-an-app): `domain` holds the greeting, `api` the request creating it, the
-page it is answered with and the main class, and `backoffice` the backoffice.
+page it is answered with and the main class, `backoffice` the backoffice, and `mcp` the MCP server.
 
 ## Model
 
@@ -86,6 +86,26 @@ To run the demo in Azure, see
 
 The API without native compilation is an ordinary Maven module, `hello-world-api`. `HelloWorldTest` runs it against the test database
 the build uses (see `bin/start-mssql.sh`).
+
+### MCP server
+
+The [MCP server](mcp.md) of the demo, `modules/apps/hello-world/mcp`, is an application of its own, which serves the
+request of the API as the tool `GreetingRequest` to agents, and sends their calls to the API. It is the smallest example
+of the MCP server of an application: a main method of one line. Compose runs it with the profile `mcp`, at
+http://localhost:8082/mcp, calling the API at `http://api:8080`. It stores nothing, so it has no database login and no
+migrate admin process:
+
+```shell
+docker compose --profile mcp up --build
+```
+
+The demo's request needs no access token, so any MCP client can call the tool, e.g. with `curl`:
+
+```shell
+curl -s -H 'Content-Type: application/json' \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "GreetingRequest", "arguments": {}}}' \
+  http://localhost:8082/mcp
+```
 
 ### Reachability metadata
 

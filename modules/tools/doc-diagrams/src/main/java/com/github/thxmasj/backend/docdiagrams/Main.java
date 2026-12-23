@@ -15,6 +15,7 @@ import com.github.thxmasj.backend.diagram.SequenceDiagramFormatter;
 import com.github.thxmasj.backend.helloworld.Greetings;
 import com.github.thxmasj.backend.helloworld.api.Api;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
+import com.github.thxmasj.backend.mcp.McpServer;
 import com.github.thxmasj.backend.templates.cardpayment.DummyTransitions;
 import com.github.thxmasj.backend.templates.cardpayment.Identifiers;
 import com.github.thxmasj.backend.templates.cardpayment.MerchantState;
@@ -50,6 +51,7 @@ public class Main {
     cardPayments();
     helloWorld();
     backoffice();
+    mcp();
     modules();
   }
 
@@ -152,6 +154,13 @@ public class Main {
     var config = new Backoffice.Config(URI.create("https://backoffice.example.com"), URI.create("https://login.example.com"), "backoffice", null, "openid", "roles", Set.of("backoffice"), Duration.ofHours(8));
     var backoffice = new Backoffice("Example", config, null, "example", List.of());
     stateDiagram("com.github.thxmasj.backend.backoffice.BackofficeSession", backoffice.sessionEntityType(), Backoffice.class);
+  }
+
+  private static void mcp() throws IOException {
+    // The entity type doesn't depend on the configuration nor the tools, which are only used when a request is handled
+    var config = new McpServer.Config(URI.create("https://orders.example.com"), Set.of(), Duration.ofSeconds(25));
+    var mcpServer = new McpServer("Example", config, List.of());
+    stateDiagram("com.github.thxmasj.backend.mcp.McpToolCall", mcpServer.toolCallEntityType(), McpServer.class);
   }
 
   /// The graph of the modules of the library, from the modules on the class path

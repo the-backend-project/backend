@@ -12,6 +12,11 @@
 #   docker compose --profile backoffice up --build
 #
 # and visit http://localhost:8081/backoffice/.
+#
+# Its MCP server is started with the profile mcp, serving the requests of the API as tools to agents at
+# http://localhost:8082/mcp:
+#
+#   docker compose --profile mcp up --build
 
 x-database: &database
   DATABASE_HOST: database
@@ -108,3 +113,18 @@ services:
       BACKOFFICE_CLIENT_SECRET: ${BACKOFFICE_CLIENT_SECRET:-}
       BACKOFFICE_CLAIM: ${BACKOFFICE_CLAIM:-}
       BACKOFFICE_CLAIM_VALUES: ${BACKOFFICE_CLAIM_VALUES:-}
+
+  # Stores nothing, so it needs no database
+  mcp:
+    profiles: [mcp]
+    build:
+      context: ../../..
+      dockerfile: modules/apps/hello-world/mcp/Dockerfile
+    image: hello-world-mcp
+    depends_on:
+      api:
+        condition: service_started
+    ports:
+      - "8082:8080"
+    environment:
+      APPLICATION_URL: http://api:8080
