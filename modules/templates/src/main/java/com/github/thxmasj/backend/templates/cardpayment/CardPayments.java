@@ -6,7 +6,6 @@ import com.github.thxmasj.backend.core.TransitionModel;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import com.github.thxmasj.backend.core.Tuples.Tuple3;
 import com.github.thxmasj.backend.core.Tuples.Tuple4;
-import com.github.thxmasj.backend.core.Tuples.Tuple5;
 import com.github.thxmasj.backend.core.Tuples.Tuple6;
 import com.github.thxmasj.backend.core.Tuples.Tuple7;
 import com.github.thxmasj.backend.core.Tuples.Tuple8;
@@ -17,7 +16,6 @@ import com.github.thxmasj.backend.templates.cardpayment.AuthenticationDataCreato
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.AuthenticationResult;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.Authorisation;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.Capture;
-import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.FailedAuthenticationResult;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.Merchant;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.PaymentToken;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.Refund;
@@ -34,7 +32,9 @@ import java.util.function.Function;
 ///
 /// The outbox requests of a payment or a settlement are sent back their outcomes on the payment or the settlement, so
 /// each dispatcher is given as a factory of the entity type it is dispatched from, its process entity type, which the
-/// factory builds the outbox request with (see `processType` of the outbox request builders).
+/// factory builds the outbox request with (see `processType` of the outbox request builders). The notifications of a
+/// payment, which call nothing back, go through one outbox request per receiver, [AcquirerNotification] and
+/// [MerchantNotification], whose dispatchers create the message of each kind of notification.
 public final class CardPayments {
 
   private final EntityType merchant;
@@ -51,20 +51,10 @@ public final class CardPayments {
       Function<EntityType, ? extends DispatcherWithRollback<Tuple6<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, UUID>, ?, Tuple4<ReversalData, Merchant, AcquirerBatchNumber, UUID>>> authorisation,
       Function<EntityType, ? extends Dispatcher<Tuple8<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, AcquirerResponse, Capture, UUID>, ?>> capture,
       Function<EntityType, ? extends DispatcherWithRollback<Tuple7<Authorisation, Merchant, AuthenticationResult, PaymentToken, AcquirerBatchNumber, Refund, UUID>, ?, Tuple4<ReversalData, Merchant, AcquirerBatchNumber, UUID>>> refund,
-      Function<EntityType, ? extends Dispatcher<Tuple5<Authorisation, Merchant, AuthenticationResult, Capture, PaymentToken>, ?>> captureRequestedTooLate,
-      Function<EntityType, ? extends Dispatcher<Tuple4<Authorisation, Merchant, FailedAuthenticationResult, PaymentToken>, ?>> failedAuthentication,
+      Function<EntityType, ? extends Dispatcher<AcquirerNotification, ?>> acquirerNotification,
       Function<EntityType, ? extends Dispatcher<Tuple3<BatchNumber, AcquirerBatchNumber, Merchant>, ?>> reconciliation,
       // To merchant
-      Function<EntityType, ? extends Dispatcher<Tuple3<ReversalData, Merchant, BatchNumber>, ?>> rolledBackAuthorisation,
-      Function<EntityType, ? extends Dispatcher<Tuple2<ReversalData, Merchant>, ?>> rolledBackPreauthorisation,
-      Function<EntityType, ? extends Dispatcher<Tuple3<Authorisation, Merchant, AcquirerResponse>, ?>> approvedPreauthorisation,
-      Function<EntityType, ? extends Dispatcher<Tuple2<Authorisation, Merchant>, ?>> failedAuthorisation,
-      Function<EntityType, ? extends Dispatcher<Tuple4<Authorisation, Merchant, BatchNumber, AcquirerResponse>, ?>> approvedAuthorisation,
-      Function<EntityType, ? extends Dispatcher<Tuple3<Authorisation, Merchant, AcquirerResponse>, ?>> declinedAuthorisation,
-      Function<EntityType, ? extends Dispatcher<Tuple4<Authorisation, Merchant, BatchNumber, AcquirerResponse>, ?>> approvedCapture,
-      Function<EntityType, ? extends Dispatcher<Tuple2<Authorisation, Merchant>, ?>> failedRefund,
-      Function<EntityType, ? extends Dispatcher<Tuple5<Authorisation, Merchant, AcquirerResponse, BatchNumber, Refund>, ?>> approvedRefund,
-      Function<EntityType, ? extends Dispatcher<Tuple3<Authorisation, Merchant, AcquirerResponse>, ?>> declinedRefund,
+      Function<EntityType, ? extends Dispatcher<MerchantNotification, ?>> merchantNotification,
       Function<EntityType, ? extends Dispatcher<Tuple2<CutOff, ReconciliationValues>, ?>> approvedCutOff
   ) {
     // The transitions are created when the state machine first asks for them, after the entity types are all created
@@ -80,18 +70,8 @@ public final class CardPayments {
         authorisation.apply(payment),
         capture.apply(payment),
         refund.apply(payment),
-        captureRequestedTooLate.apply(payment),
-        failedAuthentication.apply(payment),
-        rolledBackAuthorisation.apply(payment),
-        rolledBackPreauthorisation.apply(payment),
-        approvedPreauthorisation.apply(payment),
-        failedAuthorisation.apply(payment),
-        approvedAuthorisation.apply(payment),
-        declinedAuthorisation.apply(payment),
-        approvedCapture.apply(payment),
-        failedRefund.apply(payment),
-        approvedRefund.apply(payment),
-        declinedRefund.apply(payment)
+        acquirerNotification.apply(payment),
+        merchantNotification.apply(payment)
     );
     this.settlementTransitions = new SettlementTransitions(
         merchant,

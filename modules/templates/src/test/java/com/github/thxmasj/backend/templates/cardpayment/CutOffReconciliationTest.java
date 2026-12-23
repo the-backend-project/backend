@@ -7,28 +7,18 @@ import static com.github.thxmasj.backend.core.Validated.valid;
 import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.newEntity;
 import static com.github.thxmasj.backend.http.HttpRequest.Method.POST;
 import static com.github.thxmasj.backend.templates.cardpayment.Identifiers.BatchNumberClaimed;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.ApprovedAuthorisation;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.ApprovedCapture;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.ApprovedPreauthorisation;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.ApprovedRefund;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.AcquirerNotifications;
 import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.Authentication;
 import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.AuthorisationRollbackOnAccepted;
 import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.AuthorisationRollbackOnUnknown;
 import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.Capture;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.CaptureRequestedTooLate;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.DeclinedAuthorisation;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.DeclinedRefund;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.FailedAuthentication;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.FailedAuthorisation;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.FailedRefund;
+import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.MerchantNotifications;
 import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.Preauthorisation;
 import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.PreauthorisationRollbackOnAccepted;
 import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.PreauthorisationRollbackOnUnknown;
 import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.Refund;
 import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.RefundRollbackOnAccepted;
 import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.RefundRollbackOnUnknown;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.RolledBackAuthorisation;
-import static com.github.thxmasj.backend.templates.cardpayment.PaymentTransitions.OutboxRequestTypeIds.RolledBackPreauthorisation;
 import static com.github.thxmasj.backend.templates.cardpayment.SettlementTransitions.OutboxRequestTypeIds.ApprovedCutOff;
 import static com.github.thxmasj.backend.templates.cardpayment.SettlementTransitions.OutboxRequestTypeIds.Reconciliation;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -62,6 +52,7 @@ import com.github.thxmasj.backend.templates.cardpayment.AuthenticationDataCreato
 import com.github.thxmasj.backend.templates.cardpayment.DummyTransitions.Request;
 import com.github.thxmasj.backend.templates.cardpayment.DummyTransitions.Response;
 import com.github.thxmasj.backend.templates.cardpayment.AcquirerAuthorisationRequest;
+import com.github.thxmasj.backend.templates.cardpayment.MerchantNotification.ApprovedAuthorisation;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.Amount;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.AuthenticationResult;
 import com.github.thxmasj.backend.templates.cardpayment.PaymentEvent.Authorisation;
@@ -133,7 +124,7 @@ public class CutOffReconciliationTest {
     await("payment authorisation to be sent to the acquirer", () -> receivedPaths.contains(authorisationPath()));
     // The approved authorisation is notified once the acquirer response is processed, so the authorisation request has
     // its final event
-    await("approved authorisation to be notified", () -> receivedPaths.contains(ApprovedAuthorisation.name()));
+    await("approved authorisation to be notified", () -> receivedPaths.contains(ApprovedAuthorisation.class.getSimpleName()));
 
     // Cut-off
     receivedPaths.clear();
@@ -220,19 +211,9 @@ public class CutOffReconciliationTest {
         CutOffReconciliationTest::acquirerAuthorisationDispatcher,
         p -> DummyTransitions.dispatcher(DummyTransitions.atLeastOnce(Capture, p)),
         p -> DummyTransitions.reversibleDispatcher(Refund, RefundRollbackOnAccepted, RefundRollbackOnUnknown, p),
-        p -> DummyTransitions.dispatcher(DummyTransitions.atLeastOnce(CaptureRequestedTooLate, p)),
-        p -> DummyTransitions.dispatcher(DummyTransitions.atLeastOnce(FailedAuthentication, p)),
+        p -> DummyTransitions.dispatcher(DummyTransitions.atLeastOnce(AcquirerNotifications, p)),
         _ -> dispatcher(Reconciliation, reconciliationInput::set),
-        p -> DummyTransitions.dispatcher(DummyTransitions.atLeastOnce(RolledBackAuthorisation, p)),
-        p -> DummyTransitions.dispatcher(DummyTransitions.atLeastOnce(RolledBackPreauthorisation, p)),
-        p -> DummyTransitions.dispatcher(DummyTransitions.atLeastOnce(ApprovedPreauthorisation, p)),
-        p -> DummyTransitions.dispatcher(DummyTransitions.atLeastOnce(FailedAuthorisation, p)),
-        _ -> dispatcher(ApprovedAuthorisation),
-        p -> DummyTransitions.dispatcher(DummyTransitions.atLeastOnce(DeclinedAuthorisation, p)),
-        p -> DummyTransitions.dispatcher(DummyTransitions.atLeastOnce(ApprovedCapture, p)),
-        p -> DummyTransitions.dispatcher(DummyTransitions.atLeastOnce(FailedRefund, p)),
-        p -> DummyTransitions.dispatcher(DummyTransitions.atLeastOnce(ApprovedRefund, p)),
-        p -> DummyTransitions.dispatcher(DummyTransitions.atLeastOnce(DeclinedRefund, p)),
+        _ -> merchantNotificationDispatcher(),
         s -> DummyTransitions.dispatcher(DummyTransitions.atLeastOnce(ApprovedCutOff, s))
     );
 
@@ -334,10 +315,22 @@ public class CutOffReconciliationTest {
   }
 
   private static HttpRequest<Request> request(Identifiable id) {
+    return request(id.name());
+  }
+
+  private static HttpRequest<Request> request(String path) {
     return HttpRequest.create(
         POST,
-        URI.create("http://localhost:" + acquirer.getAddress().getPort() + "/" + id.name()),
+        URI.create("http://localhost:" + acquirer.getAddress().getPort() + "/" + path),
         new Request()
+    );
+  }
+
+  /// The notifications to the merchant, each sent to the path named after its kind
+  private static Dispatcher<MerchantNotification, HttpRequest<Request>> merchantNotificationDispatcher() {
+    return AtLeastOnceDispatcher.of(
+        atLeastOnce(MerchantNotifications),
+        notification -> request(notification.getClass().getSimpleName())
     );
   }
 

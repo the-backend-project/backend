@@ -166,19 +166,9 @@ final class DocExamples {
       ),
       p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.Capture, p)),
       p -> reversibleDispatcher(OutboxRequestTypeIds.Refund, OutboxRequestTypeIds.RefundRollbackOnAccepted, OutboxRequestTypeIds.RefundRollbackOnUnknown, p),
-      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.CaptureRequestedTooLate, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.FailedAuthentication, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.AcquirerNotifications, p)),
       s -> dispatcher(atLeastOnce(SettlementTransitions.OutboxRequestTypeIds.Reconciliation, s)),
-      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.RolledBackAuthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.RolledBackPreauthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.ApprovedPreauthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.FailedAuthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.ApprovedAuthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.DeclinedAuthorisation, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.ApprovedCapture, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.FailedRefund, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.ApprovedRefund, p)),
-      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.DeclinedRefund, p)),
+      p -> dispatcher(atLeastOnce(OutboxRequestTypeIds.MerchantNotifications, p)),
       s -> dispatcher(atLeastOnce(SettlementTransitions.OutboxRequestTypeIds.ApprovedCutOff, s))
   );
 
