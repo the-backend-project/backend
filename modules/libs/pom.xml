@@ -21,6 +21,7 @@
         <module>http</module>
         <module>database</module>
         <module>backoffice</module>
+        <module>mcp</module>
         <module>test-api</module>
         <module>diagram</module>
     </modules>

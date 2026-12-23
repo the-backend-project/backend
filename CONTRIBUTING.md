@@ -33,11 +33,12 @@ stay as they were: `modules/libs/http/inbox` is `http-inbox`, for example.
 | [modules/libs/transport](modules/libs/transport)                            | The inbox and the outbox, independent of the transport their messages are received and sent with (`transport-inbox`, `transport-outbox`) |
 | [modules/libs/http](modules/libs/http)                                      | HTTP messages shared by the inbox and the outbox (`http`, in `common`), and receiving and sending HTTP requests as entities, with the HTTP server and the clients (`http-inbox`, `http-outbox`) |
 | [modules/libs/backoffice](modules/libs/backoffice)                          | The web application for looking into the entities of an application              |
+| [modules/libs/mcp](modules/libs/mcp)                                        | The MCP server serving the requests of an application's API as tools to agents   |
 | [modules/libs/test-api](modules/libs/test-api)                              | The API for tests to look into and manipulate the database of a state machine    |
 | [modules/libs/diagram](modules/libs/diagram)                                | State, ER and sequence diagrams of entity types, bounded contexts and event logs |
 | [modules/templates](modules/templates)                                      | Ready-made models of a domain, such as card payments                             |
 | [modules/tests/core-database](modules/tests/core-database)                  | `core-database-tests`: runs the tests of core that need a database, on the database of `-Ddatabase` |
-| [modules/apps](modules/apps)                                                | The hello world demo, with its domain and a module per process, the API and the backoffice, compiled to native executables |
+| [modules/apps](modules/apps)                                                | The hello world demo, with its domain and a module per process, the API, the backoffice and the MCP server, compiled to native executables |
 | [modules/tools/doc-diagrams](modules/tools/doc-diagrams)                    | Generates the diagrams of the documentation, from the templates, the apps and the modules |
 | [docs](docs)                                                                | The documentation site, see [Documentation](#documentation)                      |
 | [bin](bin), [test](test)                                                    | Scripts to start the test databases and serve the docs, and the databases' setup |
@@ -69,9 +70,9 @@ SQL Database, it can't switch to another database with `USE`, so a script that s
 as `test/mssql/init-database.sql` does.
 
 To run the tests on PostgreSQL, start it with `bin/start-postgres.sh` and run the build with
-`-Ddatabase=pgsql-jdbc -pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams'`, or with
+`-Ddatabase=pgsql-jdbc -pl '!:hello-world-api,!:hello-world-backoffice,!:hello-world-mcp,!:doc-diagrams'`, or with
 `-Ddatabase=pgsql-r2dbc` or `-Ddatabase=pgsql-vertx` for its reactive drivers. The hello world demo runs on SQL Server
-only, and its backoffice and the doc-diagrams module depend on it, so all three are left out. The tests of the core module that
+only, and its backoffice, its MCP server and the doc-diagrams module depend on it, so all four are left out. The tests of the core module that
 need a database are run by the core-database-tests module, on the database `-Ddatabase` names. No module depends on
 it, so the other modules don't wait for these tests, the longest of the build. Its test classes run at the same time,
 the methods of a class one after the other, so a new test class of core that needs a database must not share tables or

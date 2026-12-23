@@ -37,6 +37,7 @@ and are named after the app and the process, tagged with the release's version:
 |---|---|
 | `ghcr.io/the-backend-project/hello-world-api:<version>` | `modules/apps/hello-world/api` |
 | `ghcr.io/the-backend-project/hello-world-backoffice:<version>` | `modules/apps/hello-world/backoffice` |
+| `ghcr.io/the-backend-project/hello-world-mcp:<version>` | `modules/apps/hello-world/mcp` |
 
 The apps in repositories of their own publish their images the same way on their own releases, such as
 `ghcr.io/the-backend-project/identity-provider-api` and `ghcr.io/the-backend-project/identity-provider-backoffice` of

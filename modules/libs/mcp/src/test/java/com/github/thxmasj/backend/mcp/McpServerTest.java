@@ -1,0 +1,401 @@
+package com.github.thxmasj.backend.mcp;
+
+import static com.github.thxmasj.backend.core.BuiltinEventTypes.EventsRolledBack;
+import static com.github.thxmasj.backend.core.EntityType.Begin;
+import static com.github.thxmasj.backend.core.EntitySelector.entityIdFromSession;
+import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
+import static com.github.thxmasj.backend.core.Tuples.tuple;
+import static com.github.thxmasj.backend.http.inbox.HttpInbox.Request;
+import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.newEntity;
+import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.pathEntityId;
+import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.pathMessageId;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.github.thxmasj.backend.core.DataType;
+import com.github.thxmasj.backend.core.EntityType;
+import com.github.thxmasj.backend.core.EventType;
+import com.github.thxmasj.backend.core.State;
+import com.github.thxmasj.backend.core.StateMachine;
+import com.github.thxmasj.backend.core.TransitionModel;
+import com.github.thxmasj.backend.core.test.Init;
+import com.github.thxmasj.backend.http.Headers;
+import com.github.thxmasj.backend.http.HttpRequest.Method;
+import com.github.thxmasj.backend.http.HttpResponse;
+import com.github.thxmasj.backend.http.inbox.AccessTokenVerifier.AccessToken;
+import com.github.thxmasj.backend.http.inbox.HttpInbox;
+import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
+import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Rollback;
+import com.github.thxmasj.backend.http.inbox.HttpServer;
+import com.github.thxmasj.backend.http.inbox.NettyHttpServer;
+import com.github.thxmasj.backend.http.inbox.ResponseEventType;
+import com.github.thxmasj.backend.http.outbox.JdkHttpClient;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/// Runs an application and its MCP server against the test database, with an agent calling the tools over HTTP
+@Tag("database")
+public class McpServerTest {
+
+  private static final JsonMapper mapper = JsonMapper.builder().build();
+
+  /// An application placing orders, by a `PUT` with the order number, which a `DELETE` rolls back, for the users of
+  /// access tokens with the scope `orders`
+  enum OrderStates implements State {Placed, Cancelled}
+
+  record Order(String item, int quantity) {}
+
+  record Placed(String orderNumber, String item, int quantity, String placedBy) {}
+
+  static final EntityType Orders = EntityType.of("Order", UUID.fromString("6c0f2d8e-3a51-4b7c-9e24-1d8f5a3c7b90"), McpServerTest::orderTransitions);
+  static final EventType<Order, Order> OrderPlaced = EventType.of("Order placed", UUID.fromString("0b7e4c2a-9d63-4f18-a5e1-7c3b9d2f6e84"), DataType.json(Order.class));
+  static final EventType<Void, Void> OrderLookedUp = EventType.of("Order looked up", UUID.fromString("4e2a8f6c-1b9d-4c37-8a05-3f7d1e9b2c68"));
+  static final ResponseEventType<Placed> OrderPlacedResponse = new ResponseEventType<>("Order placed response", UUID.fromString("9a3d7b1e-5c2f-4e86-b0d4-6f1a8c3e5d27"), DataType.json(Placed.class));
+
+  private static final String ordersScope = "orders";
+  private static final AccessToken ada = new AccessToken("ada", "agent", List.of(ordersScope), null);
+  private static final AccessToken bob = new AccessToken("bob", "agent", List.of("profile"), null);
+  private static final Map<String, AccessToken> accessTokens = Map.of("token-of-ada", ada, "token-of-bob", bob);
+
+  static final HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest
+      .matching(Method.PUT, "/orders/{orderNumber}")
+      .contentParser(HttpInbox.jsonParser(Order.class))
+      .deduplicateOn(pathMessageId("orderNumber"))
+      .authorizer(HttpInbox.bearerToken(t -> Optional.ofNullable(accessTokens.get(t)), "orders", (_, t) -> Optional.of(t.subject()), ordersScope))
+      .process(OrderPlaced, Orders, r -> r.body(), newEntity())
+      .response(OrderPlacedResponse, c -> new HttpResponse<>(
+          201,
+          "Created",
+          Headers.of("Content-Type", "application/json", "X-Correlation-Id", c.correlationId()),
+          mapper.writeValueAsBytes(c.input())
+      ))
+      .rollback(Rollback
+          .matching(Method.DELETE, "/orders/{orderNumber}")
+          .noContent()
+          .deduplicateOn(pathMessageId("orderNumber"))
+          .authorizer(HttpInbox.bearerToken(t -> Optional.ofNullable(accessTokens.get(t)), "orders", (_, t) -> Optional.of(t.subject()), ordersScope)))
+      .build("PlaceOrder", UUID.fromString("2f6c9a3e-8d14-4b70-9e5a-1c7b3d8f0e26"));
+  /// Answered with a body which isn't JSON, and not authorized
+  static final HttpInboxRequest<Void> LookUpOrder = HttpInboxRequest
+      .matching(Method.GET, "/orders/{orderId}")
+      .noContent()
+      .process(OrderLookedUp, Orders, pathEntityId("orderId"))
+      .build("LookUpOrder", UUID.fromString("7d1b5e9f-2a6c-4f38-8b07-4e9c2a6d1f53"));
+
+  private static final String schema = UUID.randomUUID().toString();
+  private static final String mcpSchema = UUID.randomUUID().toString();
+  private static StateMachine stateMachine;
+  private static StateMachine mcpStateMachine;
+  private static HttpServer.Listening application;
+  private static HttpServer.Listening server;
+  private static HttpServer.Listening unreachable;
+  private static StateMachine unreachableStateMachine;
+  private static final HttpClient http = HttpClient.newHttpClient();
+  private static final AtomicInteger ids = new AtomicInteger();
+
+  private static Map<State, List<TransitionModel<?, ?>>> orderTransitions() {
+    return Map.of(
+        Begin, List.of(
+            onEvent(OrderPlaced).to(OrderStates.Placed)
+                .assemble(c -> tuple(c.input(), c.correlationId()))
+                .trigger(OrderPlacedResponse).with(d -> new Placed("?", d.t1().item(), d.t1().quantity(), d.t2())).on(Request).identifiedBy(entityIdFromSession())
+                .output(d -> d.t1().t1())
+        ),
+        OrderStates.Placed, List.of(
+            onEvent(EventsRolledBack).to(OrderStates.Cancelled).assembleInput().output(d -> d)
+        ),
+        OrderStates.Cancelled, List.of()
+    );
+  }
+
+  @BeforeAll
+  static void setUp() {
+    HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder, LookUpOrder));
+    stateMachine = Init.stateMachine(schema, inbox.entityTypes());
+    application = new NettyHttpServer(stateMachine, inbox).listen(0);
+    var config = new McpServer.Config(URI.create("http://localhost:" + application.port() + "/"), Set.of("https://agent.example.com"), Duration.ofSeconds(5));
+    var mcpServer = new McpServer("Orders", config, inbox.requests(), new JdkHttpClient());
+    mcpStateMachine = mcpStateMachine(mcpSchema, mcpServer);
+    server = new NettyHttpServer(mcpStateMachine, mcpServer.inbox(), McpServerApp.responseTimeout(config)).listen(0);
+    // An MCP server of an application which isn't there
+    var unreachableConfig = new McpServer.Config(URI.create("http://localhost:" + freePort()), Set.of(), Duration.ofSeconds(5));
+    var unreachableServer = new McpServer("Orders", unreachableConfig, inbox.requests(), new JdkHttpClient());
+    unreachableStateMachine = mcpStateMachine(UUID.randomUUID().toString(), unreachableServer);
+    unreachable = new NettyHttpServer(unreachableStateMachine, unreachableServer.inbox(), McpServerApp.responseTimeout(unreachableConfig)).listen(0);
+  }
+
+  /// The state machine of an MCP server, in a schema of its own, with a database client of its own, as when it is
+  /// deployed
+  private static StateMachine mcpStateMachine(String schemaName, McpServer mcpServer) {
+    return new StateMachine(
+        _ -> Mono.empty(),
+        mcpServer.inbox().entityTypes(),
+        Init.database(),
+        Init.newClient(),
+        Init.migrationDataSource(),
+        schemaName,
+        "Test",
+        Clock.systemUTC(),
+        null
+    );
+  }
+
+  @AfterAll
+  static void tearDown() throws Exception {
+    server.close();
+    unreachable.close();
+    application.close();
+    unreachableStateMachine.close();
+    mcpStateMachine.close();
+    stateMachine.close();
+  }
+
+  private static int freePort() {
+    try (var socket = new java.net.ServerSocket(0)) {
+      return socket.getLocalPort();
+    } catch (java.io.IOException e) {
+      throw new java.io.UncheckedIOException(e);
+    }
+  }
+
+  /// A response of the MCP server, with its body as JSON, or null if it has none or it isn't JSON
+  record Response(int status, java.net.http.HttpHeaders headers, String body) {
+
+    JsonNode json() {
+      return Protocol.message(body).map(JsonNode.class::cast).orElse(null);
+    }
+
+    JsonNode result() {
+      return json().path("result");
+    }
+
+    String text() {
+      return result().path("content").path(0).path("text").asString();
+    }
+
+  }
+
+  private static Response post(HttpServer.Listening server, String body, String... headers) {
+    var request = HttpRequest.newBuilder(URI.create("http://localhost:" + server.port() + "/mcp"))
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .POST(BodyPublishers.ofString(body));
+    for (int i = 0; i < headers.length; i += 2)
+      request.header(headers[i], headers[i + 1]);
+    return send(request.build());
+  }
+
+  private static Response send(HttpRequest request) {
+    try {
+      var response = http.send(request, BodyHandlers.ofString());
+      return new Response(response.statusCode(), response.headers(), response.body());
+    } catch (java.io.IOException e) {
+      throw new java.io.UncheckedIOException(e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static Response rpc(HttpServer.Listening server, String method, String params, String... headers) {
+    return post(server, """
+        {"jsonrpc": "2.0", "id": %d, "method": "%s", "params": %s}
+        """.formatted(ids.incrementAndGet(), method, params), headers);
+  }
+
+  private static Response call(HttpServer.Listening server, String tool, String arguments, String token) {
+    String params = "{\"name\": \"" + tool + "\", \"arguments\": " + arguments + "}";
+    return token != null ? rpc(server, "tools/call", params, "Authorization", "Bearer " + token) : rpc(server, "tools/call", params);
+  }
+
+  private static Response call(String tool, String arguments, String token) {
+    return call(server, tool, arguments, token);
+  }
+
+  @Test
+  public void initializes() {
+    Response response = rpc(server, "initialize", """
+        {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}
+        """);
+    assertThat(response.status()).isEqualTo(200);
+    assertThat(response.headers().firstValue("Content-Type")).contains("application/json");
+    assertThat(response.result().path("protocolVersion").asString()).isEqualTo("2025-06-18");
+    assertThat(response.result().path("capabilities").path("tools").isObject()).isTrue();
+    assertThat(response.result().path("serverInfo").path("name").asString()).isEqualTo("orders-mcp");
+    assertThat(response.headers().firstValue("Mcp-Session-Id")).isEmpty();
+    // A version the server doesn't speak is answered with the latest it speaks
+    Response other = rpc(server, "initialize", "{\"protocolVersion\": \"2024-11-05\"}");
+    assertThat(other.result().path("protocolVersion").asString()).isEqualTo(Protocol.versions.getFirst());
+    // The client's notification that it is initialized is accepted
+    Response initialized = post(server, "{\"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\"}");
+    assertThat(initialized.status()).isEqualTo(202);
+    assertThat(initialized.body()).isEmpty();
+    assertThat(rpc(server, "ping", "{}").result().isObject()).isTrue();
+  }
+
+  @Test
+  public void listsTheTools() {
+    Response response = rpc(server, "tools/list", "{}", "MCP-Protocol-Version", "2025-11-25");
+    assertThat(response.status()).isEqualTo(200);
+    assertThat(response.result().path("tools").valueStream().map(t -> t.path("name").asString()))
+        .containsExactly("PlaceOrder", "RollbackPlaceOrder", "LookUpOrder");
+  }
+
+  @Test
+  public void callsTheApplicationWithTheTokenOfTheAgent() {
+    String orderNumber = UUID.randomUUID().toString();
+    Response response = call("PlaceOrder", """
+        {"orderNumber": "%s", "content": {"item": "Tea", "quantity": 2}}
+        """.formatted(orderNumber), "token-of-ada");
+    assertThat(response.status()).isEqualTo(200);
+    assertThat(response.result().path("isError").asBoolean()).isFalse();
+    JsonNode placed = response.result().path("structuredContent");
+    assertThat(placed.path("item").asString()).isEqualTo("Tea");
+    assertThat(placed.path("quantity").asInt()).isEqualTo(2);
+    assertThat(mapper.readTree(response.text())).isEqualTo(placed);
+
+    // Retried with the same order number, the request is processed once, and the retry gets the same response
+    Response retry = call("PlaceOrder", """
+        {"orderNumber": "%s", "content": {"item": "Tea", "quantity": 2}}
+        """.formatted(orderNumber), "token-of-ada");
+    assertThat(retry.result().path("structuredContent")).as(retry.body()).isEqualTo(placed);
+    assertThat(retry.headers().firstValue("X-Correlation-Id")).isNotEqualTo(response.headers().firstValue("X-Correlation-Id"));
+    assertThat(placedOrders(orderNumber)).isEqualTo(1);
+
+    // The access token is in neither event log
+    assertThat(allEventData(mcpSchema)).isNotEmpty().noneSatisfy(data -> assertThat(data).contains("token-of-ada"));
+    assertThat(allEventData(schema)).noneSatisfy(data -> assertThat(data).contains("token-of-ada"));
+    // The tool call is in the MCP server's
+    assertThat(eventData(mcpSchema, Calls.ToolRequestSent)).anySatisfy(data -> assertThat(data).contains(orderNumber).contains("PlaceOrder"));
+    // With the application's correlation id of the request, by which it is found in the application's event log
+    assertThat(eventData(mcpSchema, Calls.ToolResponseReceived)).anySatisfy(data -> assertThat(data).contains("201").contains(placed.path("placedBy").asString()));
+  }
+
+  @Test
+  public void rollsBackARequest() {
+    String orderNumber = UUID.randomUUID().toString();
+    call("PlaceOrder", "{\"orderNumber\": \"" + orderNumber + "\", \"content\": {\"item\": \"Tea\", \"quantity\": 1}}", "token-of-ada");
+    Response rollback = call("RollbackPlaceOrder", "{\"orderNumber\": \"" + orderNumber + "\"}", "token-of-ada");
+    assertThat(rollback.result().path("isError").asBoolean()).as(rollback.body()).isFalse();
+    assertThat(rollback.text()).contains("Rolled back");
+  }
+
+  @Test
+  public void passesARefusalOfTheTokenOnWithItsChallenge() {
+    String arguments = "{\"orderNumber\": \"" + UUID.randomUUID() + "\", \"content\": {\"item\": \"Tea\", \"quantity\": 1}}";
+    Response withoutToken = call("PlaceOrder", arguments, null);
+    assertThat(withoutToken.status()).isEqualTo(401);
+    assertThat(withoutToken.headers().firstValue("WWW-Authenticate").orElseThrow()).startsWith("Bearer");
+    assertThat(withoutToken.result().path("isError").asBoolean()).isTrue();
+
+    Response withoutScope = call("PlaceOrder", arguments, "token-of-bob");
+    assertThat(withoutScope.status()).isEqualTo(403);
+    assertThat(withoutScope.headers().firstValue("WWW-Authenticate").orElseThrow()).contains("insufficient_scope").contains("orders");
+  }
+
+  @Test
+  public void answersAnErrorOfTheApplicationAsAnErrorOfTheTool() {
+    // Invalid content, as the application parses it
+    Response response = call("PlaceOrder", "{\"orderNumber\": \"" + UUID.randomUUID() + "\", \"content\": {\"item\": \"Tea\", \"colour\": \"green\"}}", "token-of-ada");
+    assertThat(response.status()).isEqualTo(200);
+    assertThat(response.result().path("isError").asBoolean()).isTrue();
+    assertThat(response.text()).startsWith("400\n").contains("Bad Request");
+    assertThat(response.result().has("structuredContent")).isFalse();
+  }
+
+  @Test
+  public void answersInvalidArgumentsAsAnErrorOfTheTool() {
+    Response response = call("PlaceOrder", "{\"content\": {}}", "token-of-ada");
+    assertThat(response.result().path("isError").asBoolean()).isTrue();
+    assertThat(response.text()).isEqualTo("The argument orderNumber is required");
+    assertThat(eventData(mcpSchema, Calls.ToolCallRejected)).anySatisfy(data -> assertThat(data).contains("The argument orderNumber is required"));
+  }
+
+  @Test
+  public void answersAnUnknownToolWithAnError() {
+    Response response = call("DeleteEverything", "{}", "token-of-ada");
+    assertThat(response.json().path("error").path("code").asInt()).isEqualTo(Protocol.invalidParams);
+    assertThat(response.json().path("error").path("message").asString()).isEqualTo("Unknown tool: DeleteEverything");
+  }
+
+  @Test
+  public void answersAnApplicationWhichCantBeReachedAsAnErrorOfTheTool() {
+    Response response = call(unreachable, "LookUpOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", null);
+    assertThat(response.status()).isEqualTo(200);
+    assertThat(response.result().path("isError").asBoolean()).isTrue();
+    assertThat(response.text()).startsWith("The application couldn't be reached");
+  }
+
+  @Test
+  public void refusesARequestFromAnOriginItDoesNotAllow() {
+    String arguments = "{\"orderId\": \"" + UUID.randomUUID() + "\"}";
+    Response refused = post(server, "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/call\", \"params\": {\"name\": \"LookUpOrder\", \"arguments\": " + arguments + "}}", "Origin", "https://evil.example.com");
+    assertThat(refused.status()).isEqualTo(403);
+    Response allowed = post(server, "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/list\"}", "Origin", "https://agent.example.com");
+    assertThat(allowed.status()).isEqualTo(200);
+  }
+
+  @Test
+  public void answersWhatIsNotAJsonRpcRequest() {
+    assertThat(post(server, "not json").status()).isEqualTo(400);
+    assertThat(post(server, "not json").json().path("error").path("code").asInt()).isEqualTo(Protocol.parseError);
+    assertThat(rpc(server, "resources/list", "{}").json().path("error").path("code").asInt()).isEqualTo(Protocol.methodNotFound);
+    assertThat(rpc(server, "tools/list", "{}", "MCP-Protocol-Version", "1999-01-01").status()).isEqualTo(400);
+    // The server opens no stream to the client
+    var get = send(HttpRequest.newBuilder(URI.create("http://localhost:" + server.port() + "/mcp")).header("Accept", "text/event-stream").GET().build());
+    assertThat(get.status()).isEqualTo(405);
+    var health = send(HttpRequest.newBuilder(URI.create("http://localhost:" + server.port() + "/health")).GET().build());
+    assertThat(health.status()).isEqualTo(200);
+  }
+
+  /// The requests of the application with the order number in their path, which it accepted and processed
+  private static long placedOrders(String orderNumber) {
+    return eventData(schema, HttpInbox.RequestAccepted).stream()
+        .filter(data -> data.contains("/orders/" + orderNumber))
+        .count();
+  }
+
+  /// The data of all the events in a schema, as text
+  private static List<String> allEventData(String schemaName) {
+    return Init.client().sql("SELECT Data FROM \"" + schemaName + "\".\"Event\"")
+        .name("Test.AllEventData")
+        .map(row -> {
+          byte[] data = row.get("Data", byte[].class);
+          return data != null ? new String(data, UTF_8) : "";
+        })
+        .all()
+        .collectList()
+        .block();
+  }
+
+  /// The data of the events of a type in a schema, as text
+  private static List<String> eventData(String schemaName, EventType<?, ?> type) {
+    return Init.client().sql("SELECT Data FROM \"" + schemaName + "\".\"Event\" WHERE Type=:type")
+        .name("Test.EventData")
+        .bind("type", type.id())
+        .map(row -> row.get("Data", byte[].class))
+        .all()
+        .map(data -> data != null ? new String(data, UTF_8) : "")
+        .collectList()
+        .block();
+  }
+
+}

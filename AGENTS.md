@@ -16,7 +16,7 @@ user-level instructions or memory.
 - Run the tests of the modules a change affects before opening a pull request. They need a database: SQL Server
   (`bin/start-mssql.sh`, port 11433) by default, or PostgreSQL (`bin/start-postgres.sh`, port 15432) with
   `-Ddatabase=pgsql-jdbc`, `pgsql-r2dbc` or `pgsql-vertx` and
-  `-pl '!:hello-world-api,!:hello-world-backoffice,!:doc-diagrams'`. Check whether the port already answers before
+  `-pl '!:hello-world-api,!:hello-world-backoffice,!:hello-world-mcp,!:doc-diagrams'`. Check whether the port already answers before
   starting a database. In a Docker sandbox, where `HTTPS_PROXY` points to `gateway.docker.internal`, the databases run
   in the sandbox's own Docker (see [Working with coding agents](docs/coding-agents.md#the-test-databases)): start
   them there with the scripts. If SQL Server exits at once, the sandbox wasn't created with 4K pages: test with

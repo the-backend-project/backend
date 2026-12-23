@@ -71,6 +71,11 @@
       <artifactId>backoffice</artifactId>
       <version>${project.version}</version>
     </dependency>
+    <dependency>
+      <groupId>com.github.thxmasj.backend</groupId>
+      <artifactId>mcp</artifactId>
+      <version>${project.version}</version>
+    </dependency>
     <!-- Not used by the diagrams of entity types, but a module of the library, which the graph of the modules shows -->
     <dependency>
       <groupId>com.github.thxmasj.backend</groupId>

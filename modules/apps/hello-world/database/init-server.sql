@@ -8,6 +8,8 @@ IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = 'hello_world')
     CREATE LOGIN [hello_world] WITH PASSWORD = '$(HELLO_WORLD_PASSWORD)'
 IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = 'hello_world_backoffice')
     CREATE LOGIN [hello_world_backoffice] WITH PASSWORD = '$(HELLO_WORLD_BACKOFFICE_PASSWORD)'
+IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = 'hello_world_mcp')
+    CREATE LOGIN [hello_world_mcp] WITH PASSWORD = '$(HELLO_WORLD_MCP_PASSWORD)'
 IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = 'hello_world_admin')
     CREATE LOGIN [hello_world_admin] WITH PASSWORD = '$(HELLO_WORLD_ADMIN_PASSWORD)'
 GO

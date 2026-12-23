@@ -28,7 +28,7 @@ jobs:
     # The hello world demo runs on SQL Server only, and the generator of the diagrams of the documentation depends on it
     env:
       CONTAINER: ${{ matrix.database == 'mssql' && 'mssql' || 'postgres' }}
-      MODULES: ${{ matrix.database != 'mssql' && '-pl !:hello-world-api,!:hello-world-backoffice,!:doc-diagrams' || '' }}
+      MODULES: ${{ matrix.database != 'mssql' && '-pl !:hello-world-api,!:hello-world-backoffice,!:hello-world-mcp,!:doc-diagrams' || '' }}
     runs-on: ubuntu-latest
     # Fails a hanging build, e.g. a database that doesn't start, rather than waiting for GitHub's limit of 6 hours
     timeout-minutes: 30
@@ -70,7 +70,7 @@ jobs:
           [[ $CHANGES == success && $BUILD =~ ^(success|skipped)$ ]]
 
   # Finds out which jobs the pull request affects. Changes to documentation only (docs/, Markdown files, the Zensical
-  # configuration) skip the Maven builds. Only changes to modules the hello world demo and its backoffice do not depend on
+  # configuration) skip the Maven builds. Only changes to modules the hello world demo, its backoffice and its MCP server do not depend on
   # (documentation, templates, doc-diagrams, test-api) skip its native image build.
   changes:
     runs-on: ubuntu-latest
@@ -91,7 +91,7 @@ jobs:
           echo "$files"
           if grep -qvE '^(docs/|zensical\.toml$)|\.md$' <<< "$files"; then code=true; else code=false; fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
-          shared='^(pom\.xml|\.mvn/|\.dockerignore|\.github/workflows/build-verify\.yml|modules/pom\.xml|modules/libs/(pom\.xml|core/|database/|http/|backoffice/|diagram/)|modules/apps/pom\.xml)'
+          shared='^(pom\.xml|\.mvn/|\.dockerignore|\.github/workflows/build-verify\.yml|modules/pom\.xml|modules/libs/(pom\.xml|core/|database/|http/|backoffice/|mcp/|diagram/)|modules/apps/pom\.xml)'
           if grep -qE "$shared|^modules/apps/hello-world/" <<< "$files"; then affected=true; else affected=false; fi
           echo "hello-world=$affected" | tee -a "$GITHUB_OUTPUT"
 
@@ -107,15 +107,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Build the native images of hello world and its backoffice
+      - name: Build the native images of hello world, its backoffice and its MCP server
         working-directory: modules/apps/hello-world
-        run: docker compose --profile backoffice build --build-arg NATIVE_IMAGE_OPTS="-Ob -H:+ReportExceptionStackTraces" migrate backoffice-migrate
+        run: docker compose --profile backoffice --profile mcp build --build-arg NATIVE_IMAGE_OPTS="-Ob -H:+ReportExceptionStackTraces" migrate backoffice-migrate mcp-migrate
       # The backoffice has no provider to sign in with here, which it discovers only when a user signs in
       - name: Run them with their database
         working-directory: modules/apps/hello-world
         run: |
           export BACKOFFICE_ISSUER=http://localhost:9 BACKOFFICE_CLIENT_ID=backoffice BACKOFFICE_CLAIM=roles BACKOFFICE_CLAIM_VALUES=backoffice
-          docker compose --profile backoffice up --detach --no-build
+          docker compose --profile backoffice --profile mcp up --detach --no-build
       - name: Check that it says hello
         run: |
           for i in $(seq 1 120); do curl -sf localhost:8080/health && break; sleep 1; done
@@ -139,7 +139,21 @@ jobs:
           docker compose --profile backoffice logs --no-log-prefix backoffice > backoffice.log
           grep -q 'Listening on port' backoffice.log
           ! jq -Rce 'fromjson? | objects | select(.severity == "ERROR")' backoffice.log
+      # A tool call goes through the MCP server to the API and back, which checks the reachability metadata of the MCP
+      # server, as its tool calls are stored
+      - name: Check that the MCP server calls the API
+        working-directory: modules/apps/hello-world
+        run: |
+          for i in $(seq 1 120); do curl -sf localhost:8082/health && break; sleep 1; done
+          curl -sf -H 'Content-Type: application/json' \
+            -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}' localhost:8082/mcp | grep -q GreetingRequest
+          curl -sf -H 'Content-Type: application/json' \
+            -d '{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "GreetingRequest", "arguments": {}}}' \
+            localhost:8082/mcp | grep 'Hello, world!'
+          docker compose --profile mcp logs --no-log-prefix mcp > mcp.log
+          grep -q 'Listening on port' mcp.log
+          ! jq -Rce 'fromjson? | objects | select(.severity == "ERROR")' mcp.log
       - name: Show the logs
         if: always()
         working-directory: modules/apps/hello-world
-        run: docker compose --profile backoffice logs
+        run: docker compose --profile backoffice --profile mcp logs

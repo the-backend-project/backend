@@ -47,6 +47,7 @@ jobs:
         process:
           - hello-world/api
           - hello-world/backoffice
+          - hello-world/mcp
     env:
       VERSION: ${{ github.event.release.tag_name }}
       PROCESS: ${{ matrix.process }}
