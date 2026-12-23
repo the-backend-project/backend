@@ -22,6 +22,7 @@ import com.github.thxmasj.backend.core.test.Init;
 import com.github.thxmasj.backend.http.Headers;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpResponse;
+import com.github.thxmasj.backend.http.Masking;
 import com.github.thxmasj.backend.http.inbox.AccessTokenVerifier.AccessToken;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
@@ -100,6 +101,26 @@ public class McpServerTest {
       .process(OrderLookedUp, Orders, pathEntityId("orderId"))
       .build("LookUpOrder", UUID.fromString("7d1b5e9f-2a6c-4f38-8b07-4e9c2a6d1f53"));
 
+  /// Answered with a secret, which the application masks in its event log, and the location of the key
+  enum KeyStates implements State {Issued}
+
+  static final EntityType Keys = EntityType.of("Key", UUID.fromString("3c8e1a5f-7b2d-4e96-a1c4-5d9f2b7e3a08"), McpServerTest::keyTransitions);
+  static final EventType<Void, Void> KeyIssued = EventType.of("Key issued", UUID.fromString("8f4b2d6a-1e9c-4a75-b3d8-2c6e9f1a4b57"));
+  static final ResponseEventType<String> KeyIssuedResponse = new ResponseEventType<>("Key issued response", UUID.fromString("5b1e9d3c-6a2f-4c84-9e07-8d3a1f5c2b96"), DataType.string());
+
+  static final HttpInboxRequest<Void> IssueKey = HttpInboxRequest
+      .matching(Method.POST, "/keys")
+      .noContent()
+      .masking(Masking.responseBody())
+      .process(KeyIssued, Keys, newEntity())
+      .response(KeyIssuedResponse, c -> new HttpResponse<>(
+          201,
+          "Created",
+          Headers.of("Content-Type", "application/json", "Location", "/keys/" + c.correlationId()),
+          ("{\"secret\": \"" + c.input() + "\"}").getBytes(UTF_8)
+      ))
+      .build("IssueKey", UUID.fromString("1a7c3e9b-4d2f-4b68-8e15-9f2d6b4a3c71"));
+
   private static final String schema = UUID.randomUUID().toString();
   private static final String mcpSchema = UUID.randomUUID().toString();
   private static StateMachine stateMachine;
@@ -126,9 +147,21 @@ public class McpServerTest {
     );
   }
 
+  private static Map<State, List<TransitionModel<?, ?>>> keyTransitions() {
+    return Map.of(
+        Begin, List.of(
+            onEvent(KeyIssued).to(KeyStates.Issued)
+                .assemble(_ -> "secret-" + UUID.randomUUID())
+                .trigger(KeyIssuedResponse).with(secret -> secret).on(Request).identifiedBy(entityIdFromSession())
+                .output()
+        ),
+        KeyStates.Issued, List.of()
+    );
+  }
+
   @BeforeAll
   static void setUp() {
-    HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder, LookUpOrder));
+    HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder, LookUpOrder, IssueKey));
     stateMachine = Init.stateMachine(schema, inbox.entityTypes());
     application = new NettyHttpServer(stateMachine, inbox).listen(0);
     var config = new McpServer.Config(URI.create("http://localhost:" + application.port() + "/"), Set.of("https://agent.example.com"), Duration.ofSeconds(5));
@@ -244,6 +277,10 @@ public class McpServerTest {
     // A version the server doesn't speak is answered with the latest it speaks
     Response other = rpc(server, "initialize", "{\"protocolVersion\": \"2024-11-05\"}");
     assertThat(other.result().path("protocolVersion").asString()).isEqualTo(Protocol.versions.getFirst());
+    // So is a request without a version, or without parameters
+    assertThat(rpc(server, "initialize", "{}").result().path("protocolVersion").asString()).isEqualTo(Protocol.versions.getFirst());
+    Response withoutParams = post(server, "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\"}");
+    assertThat(withoutParams.result().path("protocolVersion").asString()).as(withoutParams.body()).isEqualTo(Protocol.versions.getFirst());
     // The client's notification that it is initialized is accepted
     Response initialized = post(server, "{\"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\"}");
     assertThat(initialized.status()).isEqualTo(202);
@@ -256,7 +293,7 @@ public class McpServerTest {
     Response response = rpc(server, "tools/list", "{}", "MCP-Protocol-Version", "2025-11-25");
     assertThat(response.status()).isEqualTo(200);
     assertThat(response.result().path("tools").valueStream().map(t -> t.path("name").asString()))
-        .containsExactly("PlaceOrder", "RollbackPlaceOrder", "LookUpOrder");
+        .containsExactly("PlaceOrder", "RollbackPlaceOrder", "LookUpOrder", "IssueKey");
   }
 
   @Test
@@ -287,6 +324,17 @@ public class McpServerTest {
     assertThat(eventData(mcpSchema, Calls.ToolRequestSent)).anySatisfy(data -> assertThat(data).contains(orderNumber).contains("PlaceOrder"));
     // With the application's correlation id of the request, by which it is found in the application's event log
     assertThat(eventData(mcpSchema, Calls.ToolResponseReceived)).anySatisfy(data -> assertThat(data).contains("201").contains(placed.path("placedBy").asString()));
+  }
+
+  @Test
+  public void givesTheLocationAndKeepsWhatTheApplicationMasksOutOfTheEventLog() {
+    Response response = call("IssueKey", "{}", null);
+    assertThat(response.result().path("isError").asBoolean()).as(response.body()).isFalse();
+    String secret = response.result().path("structuredContent").path("secret").asString();
+    assertThat(secret).startsWith("secret-");
+    assertThat(response.text()).matches("201( Created)?\nLocation: /keys/[^\n]+\n\\{\"secret\": \"" + secret + "\"}");
+    assertThat(allEventData(schema)).noneSatisfy(data -> assertThat(data).contains(secret));
+    assertThat(allEventData(mcpSchema)).noneSatisfy(data -> assertThat(data).contains(secret));
   }
 
   @Test

@@ -1,15 +1,17 @@
 package com.github.thxmasj.backend.mcp;
 
 import java.lang.annotation.Annotation;
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import tools.jackson.databind.BeanProperty;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationContext;
 import tools.jackson.databind.ValueSerializer;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.deser.SettableBeanProperty;
+import tools.jackson.databind.deser.bean.BeanDeserializerBase;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.jsonFormatVisitors.JsonAnyFormatVisitor;
 import tools.jackson.databind.jsonFormatVisitors.JsonArrayFormatVisitor;
@@ -28,9 +30,11 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
-/// The JSON Schema of the JSON a class is read from, made with Jackson's own introspection of the class, so that the
-/// names, types and formats of its properties are those Jackson gives them, its annotations included. An object takes
-/// no properties but its own, as the content of a request is parsed failing on unknown properties.
+/// The JSON Schema of the JSON a class is read from, made with Jackson's own introspection of the class, configured as
+/// the inbox parses the content of a request, so that the names, types and formats of its properties, and the values of
+/// its enums, are those Jackson reads, its annotations included. The properties of an object are those its deserializer
+/// sets, so that one Jackson only writes, e.g. a getter without a setter, is left out, and one it only reads is in. An
+/// object takes no properties but its own, as the content of a request is parsed failing on unknown properties.
 ///
 /// A property is required if Jackson's `@JsonProperty(required = true)` or one of the Bean Validation constraints
 /// `@NotNull`, `@NotEmpty` and `@NotBlank` says so. Where the application has Bean Validation, its constraints on the
@@ -39,8 +43,12 @@ import tools.jackson.databind.node.ObjectNode;
 final class JsonSchemas {
 
   private static final JsonNodeFactory nodes = JsonNodeFactory.instance;
-  // Dates as text, as a client sends them, rather than as the numbers Jackson 2's defaults would describe them as
-  private static final ObjectMapper mapper = JsonMapper.builder().build();
+  // The defaults of the inbox's parser, e.g. enums by name rather than by toString, but dates as text, as a client sends
+  // them, rather than as the numbers Jackson 2's defaults would describe them as
+  private static final ObjectMapper mapper = JsonMapper.builderWithJackson2Defaults()
+      .disable(DateTimeFeature.ADJUST_DATES_TO_CONTEXT_TIME_ZONE)
+      .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+      .build();
   private static final boolean beanValidation = beanValidationPresent();
 
   private JsonSchemas() {}
@@ -120,7 +128,22 @@ final class JsonSchemas {
         return null;
       object = type;
       ObjectNode properties = schema.putObject("properties");
-      List<String> required = new ArrayList<>();
+      ArrayNode required = nodes.arrayNode();
+      BeanDeserializerBase deserializer = beanDeserializer(type);
+      if (deserializer != null) {
+        // The properties the deserializer sets, rather than those the serializer writes, which it is told of
+        for (var iterator = deserializer.properties(); iterator.hasNext(); ) {
+          SettableBeanProperty property = iterator.next();
+          properties.set(property.getName(), schema(property));
+          if (property.isRequired() || (beanValidation && Constraints.required(property)))
+            required.add(property.getName());
+        }
+        if (!required.isEmpty())
+          schema.set("required", required);
+        // An any setter takes the other properties
+        schema.put("additionalProperties", deserializer.hasAnySetter());
+        return null;
+      }
       schema.put("additionalProperties", false);
       return new JsonObjectFormatVisitor.Base(context) {
         @Override
@@ -137,7 +160,7 @@ final class JsonSchemas {
         public void property(String name, JsonFormatVisitable handler, JavaType propertyType) {
           properties.set(name, schema(handler, propertyType));
           required.add(name);
-          requiredChanged();
+          schema.set("required", required);
         }
 
         @Override
@@ -149,15 +172,16 @@ final class JsonSchemas {
           properties.set(property.getName(), schema(property));
           if (isRequired || (beanValidation && Constraints.required(property))) {
             required.add(property.getName());
-            requiredChanged();
+            schema.set("required", required);
           }
         }
-
-        private void requiredChanged() {
-          ArrayNode array = schema.putArray("required");
-          required.forEach(array::add);
-        }
       };
+    }
+
+    /// The deserializer of a type read as a bean, or null if it is read otherwise, e.g. by a creator taking one value
+    private static BeanDeserializerBase beanDeserializer(JavaType type) {
+      ValueDeserializer<Object> deserializer = mapper._deserializationContext().findRootValueDeserializer(type);
+      return deserializer instanceof BeanDeserializerBase bean ? bean : null;
     }
 
     @Override

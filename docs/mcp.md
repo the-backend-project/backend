@@ -31,14 +31,18 @@ A tool is made from the `RequestDescription` of an inbox request (see [Describin
 | Annotations        | `readOnlyHint` for a `GET`, and `idempotentHint` for a `PUT`, a `DELETE` and a deduplicated request          |
 
 The schema of `content` is made from the content type of `HttpInbox.jsonParser(..)` with Jackson's own introspection of
-the class, so the names, types and formats of its properties are those Jackson reads, its annotations included, e.g.
-`@JsonProperty`. An object takes no properties but its own, as the content is parsed failing on unknown properties. A
+the class, configured as the parser is, so the names, types and formats of its properties, and the values of its enums,
+are those Jackson reads, its annotations included, e.g. `@JsonProperty`. The properties of an object are those Jackson
+sets when it reads one: a property it only writes, such as a getter without a setter, isn't in the schema, and one it
+only reads, such as one with `@JsonProperty(access = WRITE_ONLY)`, is. An object takes no properties but its own, as the
+content is parsed failing on unknown properties, unless the class has a `@JsonAnySetter`. A
 property is required if `@JsonProperty(required = true)`, `@NotNull`, `@NotEmpty` or `@NotBlank` says so, and the Bean
 Validation constraints on sizes, patterns and bounds, e.g. `@Size`, `@Pattern` and `@Min`, are in the schema too, where
 the application has Bean Validation. A class which refers to itself is an object of any properties where it recurs.
 
 An inbox request whose content is parsed by a function of its own, which doesn't say what it takes, isn't a tool, nor is
-one matched by a predicate, which has no description. The tools are listed in the order of the inbox requests, and two
+one matched by a predicate, which has no description. Nor is a request deduplicated by a message id read otherwise than
+from a parameter of its path, e.g. from a header, or a rollback given the message id so, as a call couldn't give it. The tools are listed in the order of the inbox requests, and two
 tools of the same name are refused when the server is created.
 
 The rollback of a request is the tool `Rollback` followed by the name of the request, e.g. `RollbackPlaceOrder`, which
@@ -52,8 +56,9 @@ tool, which the description tells the agent to give a new unique value for a new
 retries one. The application then processes the request once, and answers a retry with the response of the first
 request (see [Deduplication](inbox.md#deduplication)).
 
-As the inbox compares a retry with the first request, headers included, the requests of the tool calls carry nothing
-which differs between calls, such as a correlation id. The application gives each request a correlation id of its own,
+As the inbox compares a retry with the first request, headers and body included, the requests of the tool calls carry
+nothing which differs between calls, such as a correlation id, and the JSON body is written with its properties sorted,
+so that a retry with the same content, its properties in another order, is sent as the same body. The application gives each request a correlation id of its own,
 which the MCP server keeps from the response, by which a tool call is found in the application's event log.
 
 ## A tool call
@@ -65,13 +70,15 @@ no sessions, so any instance can answer any request. It serves tools only.
 1. The agent posts `tools/call` with the name of the tool and its arguments, which is an inbox request of the MCP
    server, `McpToolCallRequest`, on a new `McpToolCall`.
 2. The tool call makes the request: its method, the path filled in from the arguments, each encoded as a segment of
-   the path, and `content` as its JSON body. A tool which doesn't exist is answered with a JSON-RPC error, and invalid
+   the path, and `content` as its JSON body. An argument `.` or `..` is refused, as a server or proxy normalizing the
+   path would make it another one. A tool which doesn't exist is answered with a JSON-RPC error, and invalid
    arguments with an error of the tool, which the agent can correct.
 3. An at-most-once outbox request, `McpToolRequest`, sends the request to the application at `APPLICATION_URL`, with the
    `Authorization` header of the agent's request.
 4. The application's response is the result of the tool: its body as text, and as structured content too if it is a
    JSON object. A response of status 400 or more is an error of the tool, with the status in the text, so the agent
-   sees e.g. why the application found the content invalid.
+   sees e.g. why the application found the content invalid. The status is in the text too if the response has no
+   body, and so is its `Location`, if it has one, e.g. of a resource the request created.
 
 ### Authorization
 
@@ -94,7 +101,7 @@ machine. A client which isn't a browser sends no `Origin`.
 
 | Entity           | Description |
 |------------------|-------------|
-| `McpToolCall`    | A call of a tool: the call, with the tool and its arguments, the request sent, and the status of the application's response, or why there is none. The access token is left out of its events, and the body of the response too, which the application's event log keeps. |
+| `McpToolCall`    | A call of a tool: the call, with the tool and its arguments, the request sent, and the status of the application's response, or why there is none. The access token is left out of its events, and the `Location` and the body of the response too, which the application's event log keeps, masked if the application masks them. |
 | `McpToolRequest` | The request of a tool call to the application, an at-most-once [outbox](outbox.md) request which is [not stored](outbox.md#requests-not-stored): the inbox stores the call it is made from, and the application the request and its response. |
 | `McpMessage`     | A request which isn't a tool call: `initialize`, `ping`, `tools/list`, a notification, or the health check. It is an entity of the session only, which is [not stored](entities.md#events-and-entities-not-stored), nor is its inbox request. |
 
@@ -109,7 +116,8 @@ and `Tool response missing` when it didn't answer within `MCP_TOOL_TIMEOUT`, so 
 unknown. The agent gets an error of the tool in each case.
 
 The inbox of the MCP server stores the agent's requests and the responses it gave, as every inbox request does, with
-the `Authorization` header [masked](inbox.md#masking).
+the `Authorization` header [masked](inbox.md#masking), and the body of the response to a tool call too, as it has the
+application's response.
 
 ## The MCP server of an application
 

@@ -64,11 +64,27 @@ public class ToolsTest {
       .process(OrderCancelled, Orders, newEntity())
       .build("Anything", UUID.randomUUID());
 
-  private static final Tools tools = Tools.of(List.of(ChangeOrder, GetOrder, Undescribed, Predicate));
+  // The message id is in a header, which a call couldn't give
+  static final HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest.matching(POST, "/orders")
+      .contentParser(HttpInbox.jsonParser(Order.class))
+      .deduplicateOn((r, _) -> valid(r.headerValue("Idempotency-Key")))
+      .process(OrderPlaced, Orders, r -> r.body(), newEntity())
+      .build("PlaceOrder", UUID.randomUUID());
+  // The rollback is given the message id in a header, which a call couldn't give
+  static final HttpInboxRequest<Order> AmendOrder = HttpInboxRequest.matching(PUT, "/orders/{orderId}/amendments/{amendmentId}")
+      .contentParser(HttpInbox.jsonParser(Order.class))
+      .deduplicateOn(pathMessageId("amendmentId"))
+      .process(OrderChanged, Orders, r -> r.body(), pathEntityId("orderId"))
+      .rollback(Rollback.matching(DELETE, "/orders/{orderId}/amendments")
+          .noContent()
+          .deduplicateOn((r, _) -> valid(r.headerValue("Amendment-Id"))))
+      .build("AmendOrder", UUID.randomUUID());
+
+  private static final Tools tools = Tools.of(List.of(ChangeOrder, GetOrder, Undescribed, Predicate, PlaceOrder, AmendOrder));
 
   @Test
   public void isAToolForEachRequestWithDescribedContentAndForItsRollback() {
-    assertThat(tools.all()).extracting(Tool::name).containsExactly("ChangeOrder", "RollbackChangeOrder", "Get_order");
+    assertThat(tools.all()).extracting(Tool::name).containsExactly("ChangeOrder", "RollbackChangeOrder", "Get_order", "AmendOrder");
   }
 
   @Test
@@ -139,6 +155,18 @@ public class ToolsTest {
   }
 
   @Test
+  public void sendsTheSameContentInAnyOrderAsTheSameBody() {
+    Tool tool = tools.named("ChangeOrder").orElseThrow();
+    Request first = tool.request(mapper.readTree("""
+        {"orderId": "1", "changeId": "2", "content": {"quantity": 2, "item": "Tea"}}
+        """)).validValue();
+    Request retry = tool.request(mapper.readTree("""
+        {"content": {"item": "Tea", "quantity": 2}, "changeId": "2", "orderId": "1"}
+        """)).validValue();
+    assertThat(retry).isEqualTo(first);
+  }
+
+  @Test
   public void refusesInvalidArguments() {
     Tool tool = tools.named("ChangeOrder").orElseThrow();
     assertThat(tool.request(mapper.readTree("[]")).invalidReason()).isEqualTo("The arguments are not an object");
@@ -148,6 +176,10 @@ public class ToolsTest {
     assertThat(tool.request(mapper.readTree("{\"orderId\": \"1\", \"changeId\": \"1\"}")).invalidReason()).isEqualTo("The argument content is required");
     assertThat(tool.request(mapper.readTree("{\"orderId\": \"1\", \"changeId\": \"1\", \"content\": {}, \"dryRun\": true}")).invalidReason()).isEqualTo("The tool ChangeOrder takes no argument dryRun");
     assertThat(tool.request(null).invalidReason()).isEqualTo("The argument orderId is required");
+    assertThat(tool.request(mapper.readTree("{\"orderId\": \"..\", \"changeId\": \"1\", \"content\": {}}")).invalidReason())
+        .isEqualTo("The argument orderId is .., which a path can't have as a segment");
+    assertThat(tool.request(mapper.readTree("{\"orderId\": \".\", \"changeId\": \"1\", \"content\": {}}")).invalidReason())
+        .isEqualTo("The argument orderId is ., which a path can't have as a segment");
   }
 
   @Test

@@ -22,13 +22,15 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.cfg.JsonNodeFeature;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 /// The tools of an MCP server: one for every inbox request of the application which has a [RequestDescription] whose
-/// content is described, and one more for its rollback, if it has one. A tool call is made into a request of the
+/// content is described, and one more for its rollback, if it has one. A request or rollback whose message id is read
+/// otherwise than from a path parameter, e.g. from a header, has no tool, as a call couldn't give the message id. A tool call is made into a request of the
 /// inbox request, by filling its path in from the arguments and taking its content from the argument `content`.
 final class Tools {
 
@@ -36,7 +38,9 @@ final class Tools {
   static final String contentArgument = "content";
 
   private static final JsonNodeFactory nodes = JsonNodeFactory.instance;
-  private static final JsonMapper mapper = JsonMapper.builder().build();
+  // The properties sorted, so that a retry with the same content, its properties in another order, is sent as the same
+  // body, which the application's inbox compares a retry with the first request by
+  private static final JsonMapper mapper = JsonMapper.builder().enable(JsonNodeFeature.WRITE_PROPERTIES_SORTED).build();
 
   /// A tool
   ///
@@ -93,6 +97,9 @@ final class Tools {
         String text = value.asString();
         if (text.isEmpty())
           return invalid("The argument " + parameter + " is empty");
+        // A dot segment would make the path another one, as a server or proxy normalizing it resolves it
+        if (text.equals(".") || text.equals(".."))
+          return invalid("The argument " + parameter + " is " + text + ", which a path can't have as a segment");
         path = path.replace("{" + parameter + "}", segment(text));
       }
       String body = null;
@@ -156,12 +163,14 @@ final class Tools {
   private static List<Tool> tools(RequestDescription request) {
     List<Tool> tools = new ArrayList<>();
     String name = name(request.name());
+    // A deduplicated request whose message id a call couldn't give would be refused, every time
+    boolean messageIdGiven = request.messageId().map(v -> parameter(v) != null).orElse(true);
     String messageId = request.messageId().map(Tools::parameter).orElse(null);
     String rollbackName = request.rollback()
-        .filter(r -> described(r.content()))
+        .filter(r -> described(r.content()) && parameter(r.messageId()) != null)
         .map(_ -> name("Rollback" + request.name()))
         .orElse(null);
-    if (described(request.content())) {
+    if (described(request.content()) && messageIdGiven) {
       Method method = request.endpoint().method();
       tools.add(new Tool(
           name,
@@ -178,12 +187,11 @@ final class Tools {
       String parameter = parameter(rollback.messageId());
       Endpoint endpoint = rollback.endpoint();
       var descriptions = new LinkedHashMap<String, String>();
-      if (parameter != null)
-        descriptions.put(parameter, "The message id of the " + name + " request to roll back, as it was given to " + name);
+      descriptions.put(parameter, "The message id of the " + name + " request to roll back, as it was given to " + name);
       tools.add(new Tool(
           rollbackName,
           "Rolls back a request of the tool " + name + ". Sends " + endpoint.method() + " " + endpoint.pathTemplate()
-              + " to the application." + (parameter != null ? " Rolling back the same request again does nothing more." : ""),
+              + " to the application. Rolling back the same request again does nothing more.",
           inputSchema(endpoint, rollback.content(), descriptions),
           false,
           true,

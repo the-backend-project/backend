@@ -137,8 +137,10 @@ final class Protocol {
   /// The result of `initialize`, in the version of the protocol the client asked for if the server speaks it, and
   /// otherwise the latest the server speaks
   static ObjectNode initializeResult(JsonNode params, String service) {
-    String requested = params.path("protocolVersion").asString(null);
-    ObjectNode result = nodes.objectNode().put("protocolVersion", versions.contains(requested) ? requested : versions.getFirst());
+    JsonNode requested = params != null ? params.path("protocolVersion") : null;
+    // Without a version the client speaks, or none at all, the latest the server speaks, which the client may refuse
+    boolean spoken = requested != null && requested.isString() && versions.contains(requested.asString());
+    ObjectNode result = nodes.objectNode().put("protocolVersion", spoken ? requested.asString() : versions.getFirst());
     result.putObject("capabilities").putObject("tools").put("listChanged", false);
     String version = Protocol.class.getPackage().getImplementationVersion();
     result.putObject("serverInfo")

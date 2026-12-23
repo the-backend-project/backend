@@ -21,6 +21,7 @@ import com.github.thxmasj.backend.http.Headers;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpResponse;
+import com.github.thxmasj.backend.http.Masking;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
 import com.github.thxmasj.backend.http.inbox.ResponseEventType;
@@ -92,12 +93,23 @@ final class Calls {
   ///                        event log, or null
   /// @param contentType     the `Content-Type` of the response, or null
   /// @param wwwAuthenticate the `WWW-Authenticate` of the response, a challenge for a token, or null
+  /// @param location        the `Location` of the response, e.g. of a resource it created, or null, which is null in
+  ///                        the event log
   /// @param body            the body, or empty for none, which is null in the event log
-  record ToolResponse(int status, String reasonPhrase, String correlationId, String contentType, String wwwAuthenticate, String body) {
+  record ToolResponse(
+      int status,
+      String reasonPhrase,
+      String correlationId,
+      String contentType,
+      String wwwAuthenticate,
+      String location,
+      String body
+  ) {
 
-    /// The response as stored, without the body, which the application's event log keeps
+    /// The response as stored, without the location and the body, which the application's event log keeps, masked if
+    /// the application masks them
     ToolResponse stored() {
-      return new ToolResponse(status, reasonPhrase, correlationId, contentType, wwwAuthenticate, null);
+      return new ToolResponse(status, reasonPhrase, correlationId, contentType, wwwAuthenticate, null, null);
     }
 
     /// The status code, and the reason phrase if the response has one
@@ -201,6 +213,9 @@ final class Calls {
     HttpInboxRequest<Call> toolCallRequest = HttpInboxRequest
         .matching(m -> Protocol.isToolCall(m, config.allowedOrigins()))
         .contentParser(Calls::call)
+        // The reply has the application's response, whose body the application's event log keeps, masked if it masks
+        // it, and which this one mustn't keep unmasked
+        .masking(Masking.responseBody())
         .process(ToolCallReceived, toolCall, r -> r.body(), HttpInboxRequest.newEntity())
         .response(ReplyCreated, c -> response(c.input(), c.correlationId()))
         .build("McpToolCallRequest", UUID.fromString("80c63e13-14d1-46f3-8087-cf3608595707"));
@@ -310,6 +325,7 @@ final class Calls {
         response.headers().firstValue("X-Correlation-Id").orElse(null),
         response.headers().firstValue("Content-Type").orElse(null),
         response.headers().firstValue("WWW-Authenticate").orElse(null),
+        response.headers().firstValue("Location").orElse(null),
         response.body() != null ? response.body() : ""
     );
   }
@@ -384,7 +400,8 @@ final class Calls {
   /// The reply to a tool call with the application's response. A refusal of the access token is the response to the
   /// agent's request itself, with the challenge, so that the client gets a token, or one with more scope. Any other
   /// response is the result of the tool, an error if its status is 400 or more, with the body of a JSON object as the
-  /// structured content.
+  /// structured content. The text is the body, after the status line and the `Location`, if there is one, if the
+  /// response is an error, has no body or has a location.
   private static Reply toolResponseReply(JsonNode id, ToolResponse response) {
     String statusLine = response.statusLine();
     if ((response.status() == 401 || response.status() == 403) && response.wwwAuthenticate() != null) {
@@ -398,8 +415,16 @@ final class Calls {
     JsonNode structured = !isError && response.contentType() != null && response.contentType().contains("json")
         ? Protocol.message(response.body()).orElse(null)
         : null;
-    String text = response.body().isEmpty() ? statusLine : isError ? statusLine + "\n" + response.body() : response.body();
-    return Reply.json(Protocol.result(id, Protocol.toolResult(text, structured, isError)));
+    var text = new StringBuilder();
+    if (isError || response.body().isEmpty() || response.location() != null) {
+      text.append(statusLine);
+      if (response.location() != null)
+        text.append("\nLocation: ").append(response.location());
+      if (!response.body().isEmpty())
+        text.append('\n');
+    }
+    text.append(response.body());
+    return Reply.json(Protocol.result(id, Protocol.toolResult(text.toString(), structured, isError)));
   }
 
   private static HttpResponse<byte[]> response(Reply reply, String correlationId) {

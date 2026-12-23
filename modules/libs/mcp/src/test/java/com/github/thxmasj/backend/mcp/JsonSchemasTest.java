@@ -2,6 +2,7 @@ package com.github.thxmasj.backend.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import jakarta.validation.constraints.Email;
@@ -59,6 +60,50 @@ public class JsonSchemasTest {
   ) {}
 
   record Node(String name, List<Node> children) {}
+
+  enum Colour {
+    RED;
+
+    @Override
+    public String toString() {
+      return "red";
+    }
+  }
+
+  record Painted(Colour colour) {}
+
+  /// A class Jackson reads otherwise than it writes it
+  public static final class Account {
+    private String name;
+    private String password;
+
+    public String getName() {
+      return name;
+    }
+
+    public void setName(String name) {
+      this.name = name;
+    }
+
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    @NotBlank
+    public void setPassword(String password) {
+      this.password = password;
+    }
+
+    // Written, but not read
+    public int getTotal() {
+      return 0;
+    }
+  }
+
+  /// A class which takes any other properties too
+  public static final class Extensible {
+    public String name;
+
+    @JsonAnySetter
+    public void set(String name, Object value) {}
+  }
 
   private static String schema(Class<?> type) {
     return mapper.writeValueAsString(JsonSchemas.of(type));
@@ -133,6 +178,32 @@ public class JsonSchemasTest {
           "additionalProperties": false
         }
         """));
+  }
+
+  @Test
+  public void describesEnumsByTheValuesTheParserReads() {
+    assertThat(mapper.readTree(schema(Painted.class)).path("properties").path("colour").path("enum"))
+        .isEqualTo(mapper.readTree("[\"RED\"]"));
+  }
+
+  @Test
+  public void describesThePropertiesJacksonReads() {
+    assertThat(mapper.readTree(schema(Account.class))).isEqualTo(mapper.readTree("""
+        {
+          "type": "object",
+          "properties": {
+            "name": {"type": "string"},
+            "password": {"type": "string", "minLength": 1, "pattern": ".*\\\\S.*"}
+          },
+          "additionalProperties": false,
+          "required": ["password"]
+        }
+        """));
+  }
+
+  @Test
+  public void takesOtherPropertiesOfAClassWithAnAnySetter() {
+    assertThat(mapper.readTree(schema(Extensible.class)).path("additionalProperties").asBoolean()).isTrue();
   }
 
 }
