@@ -78,6 +78,43 @@ reply with `HttpResponse<byte[]>`s, and calls the replies responses. Its builder
 
 The responses of each kind of reply are in [responses](#responses).
 
+### Describing inbox requests
+
+`matching(method, pathTemplate)` takes the requests with the method and a path matching the template, e.g.
+`/orders/{orderId}`. Each segment of the template is either literal or a parameter, `{name}`, which matches any
+non-empty segment. The query string is ignored. `pathEntityId(name)` selects the existing entity with the id in a
+parameter, and `pathMessageId(name)` takes the message id from one, for the request and for its rollback. Building
+an inbox request whose selector names a parameter its template doesn't have, or that is matched by a predicate,
+fails.
+
+```java
+HttpInboxRequest<Change> ChangeOrder = HttpInboxRequest
+    .matching(Method.PUT, "/orders/{orderId}/changes/{changeId}")
+    .contentParser(HttpInbox.jsonParser(Change.class, true))
+    .deduplicateOn(pathMessageId("changeId"))
+    .process(OrderChanged, Orders, RoutedRequest::body, pathEntityId("orderId"))
+    .rollback(Rollback
+        .matching(Method.DELETE, "/orders/{orderId}/changes/{changeId}")
+        .noContent()
+        .deduplicateOn(pathMessageId("changeId")))
+    .build("ChangeOrder", UUID.fromString("..."));
+```
+
+An inbox request matched so can tell a client how to send its requests. Its `description()` is a `RequestDescription`
+of:
+
+- its name, method, path template and the parameters of the path,
+- its content: none, JSON of the content type of `HttpInbox.jsonParser(..)` and whether it is validated, or
+  undescribed for another parser,
+- where its message id is, if it is deduplicated,
+- its processes: the `when(..)` description, the event type, the entity type, and whether the entity is new, has the
+  id in a parameter of the path, or is selected by a function, which doesn't say how,
+- its rollback, if it has one, described alike.
+
+A tool for agents or an OpenAPI description of the inbox can be made from it. `matching(predicate)` still takes requests
+a template can't express, such as the paths with a prefix, but an inbox request matched so, or with a rollback matched
+so, has no description.
+
 ### The HTTP server
 
 The `HttpServer` receives HTTP requests and passes them to the [inbox](inbox.md), which is created of the inbox
@@ -149,7 +186,7 @@ response, other headers (`responseHeaders`) or the whole body:
 
 ```java
 HttpInboxRequest<Callback> SignInCallback = HttpInboxRequest
-    .matching(m -> m.uri().getPath().equals("/callback"))
+    .matching(Method.GET, "/callback")
     .contentParser(Callback::parse)
     .masking(Masking.queryParameters("code").andResponseBody())
     .process(CallbackReceived, Sessions, RoutedRequest::body, (_, callback) -> entityId(callback.state()))
@@ -221,9 +258,9 @@ given the URL the clients call the server at:
 var proofs = new DPoPProofs(URI.create("https://payments.example.com"), Clock.systemUTC());
 
 HttpInboxRequest<Payment> PayInvoice = HttpInboxRequest
-    .matching(m -> m.method() == Method.PUT && m.uri().getPath().startsWith("/payments/"))
+    .matching(Method.PUT, "/payments/{paymentId}")
     .contentParser(HttpInbox.jsonParser(Payment.class))
-    .deduplicateOn(parseMessageId("PUT /payments/(.*)", 1))
+    .deduplicateOn(pathMessageId("paymentId"))
     .authorizer(HttpInbox.dpopToken(verifier, proofs, "payments"))
     .process(PaymentRequested, Payments, RoutedRequest::body, newEntity())
     .build("PayInvoice", UUID.fromString("..."));

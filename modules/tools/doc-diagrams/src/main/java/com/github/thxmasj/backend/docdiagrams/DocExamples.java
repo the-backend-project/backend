@@ -5,7 +5,7 @@ import static com.github.thxmasj.backend.core.Tuples.tuple;
 import static com.github.thxmasj.backend.core.Validated.valid;
 import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.entityId;
 import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.newEntity;
-import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.parseMessageId;
+import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.pathMessageId;
 import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.when;
 import static com.github.thxmasj.backend.templates.cardpayment.DummyTransitions.atLeastOnce;
 import static com.github.thxmasj.backend.templates.cardpayment.DummyTransitions.dispatcher;
@@ -80,23 +80,23 @@ final class DocExamples {
   );
 
   static final HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest
-      .matching(m -> m.method() == Method.PUT && m.uri().getPath().startsWith("/orders/"))
+      .matching(Method.PUT, "/orders/{orderId}")
       .contentParser(HttpInbox.jsonParser(Order.class))
-      .deduplicateOn(parseMessageId("PUT /orders/(.*)", 1))
+      .deduplicateOn(pathMessageId("orderId"))
       .authorizer(bearerToken())
       .process(OrderPlaced, Orders, RoutedRequest::body, newEntity())
       .build("PlaceOrder", UUID.fromString("2b7c9e14-5d3f-4a68-8e0b-7f1a6c3d9e52"));
 
   static final HttpInboxRequest<Order> PlaceOrderWithRollback = HttpInboxRequest
-      .matching(m -> m.method() == Method.PUT && m.uri().getPath().startsWith("/orders/"))
+      .matching(Method.PUT, "/orders/{orderId}")
       .contentParser(HttpInbox.jsonParser(Order.class))
-      .deduplicateOn(parseMessageId("PUT /orders/(.*)", 1))
+      .deduplicateOn(pathMessageId("orderId"))
       .authorizer(bearerToken())
       .process(OrderPlaced, Orders, RoutedRequest::body, newEntity())
       .rollback(Rollback
-          .matching(m -> m.method() == Method.DELETE && m.uri().getPath().startsWith("/orders/"))
+          .matching(Method.DELETE, "/orders/{orderId}")
           .noContent()
-          .deduplicateOn(parseMessageId("DELETE /orders/(.*)", 1))
+          .deduplicateOn(pathMessageId("orderId"))
           .authorizer(bearerToken()))
       .build("PlaceOrder", UUID.fromString("2b7c9e14-5d3f-4a68-8e0b-7f1a6c3d9e52"));
 
@@ -114,9 +114,9 @@ final class DocExamples {
   );
 
   static final HttpInboxRequest<Payment> PayInvoice = HttpInboxRequest
-      .matching(m -> m.method() == Method.PUT && m.uri().getPath().startsWith("/payments/"))
+      .matching(Method.PUT, "/payments/{paymentId}")
       .contentParser(HttpInbox.jsonParser(Payment.class))
-      .deduplicateOn(parseMessageId("PUT /payments/(.*)", 1))
+      .deduplicateOn(pathMessageId("paymentId"))
       .authorizer(dpopToken())
       .process(PaymentRequested, Payments, RoutedRequest::body, newEntity())
       .build("PayInvoice", UUID.fromString("e2a9c7d4-6b31-4f8e-95c0-3d7f1a8b4e26"));
@@ -137,7 +137,7 @@ final class DocExamples {
   static final EventType<Void, Void> Reject = EventType.of("Reject", UUID.fromString("e7b3d2a6-9c4f-4a18-b5e0-6d1f8c2a7e95"));
 
   static final HttpInboxRequest<EnrolmentResult> EnrolmentResultReceived = HttpInboxRequest
-      .matching(m -> m.requestLine().matches("POST /enrolments"))
+      .matching(Method.POST, "/enrolments")
       .contentParser(HttpInbox.jsonParser(EnrolmentResult.class))
       .deduplicateOn((_, result) -> valid(result.messageId()))
       .process(
@@ -220,7 +220,7 @@ final class DocExamples {
   }
 
   static final HttpInboxRequest<PaymentEvent.Authorisation> PaymentRequest = HttpInboxRequest
-      .matching(m -> m.requestLine().matches("POST /payments"))
+      .matching(Method.POST, "/payments")
       .contentParser(HttpInbox.jsonParser(PaymentEvent.Authorisation.class))
       .authorizer(bearerToken())
       .process(PaymentEvent.PaymentRequested, CardPayments.payment(), r -> tuple(r.body(), new byte[0]), newEntity())

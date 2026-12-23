@@ -359,7 +359,7 @@ final class Sessions {
     this.tokenRequests = AtMostOnceDispatcher.reactive(tokenRequest, (_, r) -> provider.tokenRequest(r.code(), r.secret()));
     // The user returning from the provider, with the session as state
     HttpInboxRequest<Callback> callbackRequest = HttpInboxRequest
-        .matching(m -> m.method() == Method.GET && m.uri().getPath().equals(Path + "/callback"))
+        .matching(Method.GET, Path + "/callback")
         .contentParser(Sessions::callback)
         // The code and the cookie with the secret of the sign-in, which every cookie is, are masked. The pages are not
         // kept in the event log, as for every request of a session.
@@ -369,7 +369,7 @@ final class Sessions {
         .build("BackofficeCallbackRequest", UUID.fromString("6b2e9c4f-3a7d-4f15-9e80-1c5d8a3f7b62"));
     // A user signing out
     HttpInboxRequest<Void> signOutRequest = HttpInboxRequest
-        .matching(m -> m.method() == Method.POST && m.uri().getPath().equals(Path + "/signout"))
+        .matching(Method.POST, Path + "/signout")
         .noContent()
         .masking(Masking.responseBody())
         .process(UserSignedOut, session, (m, _) -> valid(session(m)))

@@ -12,6 +12,7 @@ import com.github.thxmasj.backend.core.TransitionModel;
 import com.github.thxmasj.backend.core.TransitionModelBuilder.TransitionContext;
 import com.github.thxmasj.backend.core.Validated;
 import com.github.thxmasj.backend.http.HttpRequest;
+import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.Masking;
 import com.github.thxmasj.backend.transport.inbox.Authorization;
@@ -28,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -42,12 +44,27 @@ import java.util.regex.Pattern;
 ///
 /// ```java
 /// HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest
-///     .matching(m -> m.method() == Method.POST && m.uri().getPath().equals("/orders"))
+///     .matching(Method.POST, "/orders")
 ///     .contentParser(HttpInbox.jsonParser(Order.class))
 ///     .authorizer(HttpInbox.bearerToken(verifier, "orders"))
 ///     .process(OrderPlaced, Orders, RoutedRequest::body, newEntity())
 ///     .build("PlaceOrder", UUID.fromString("..."));
 /// ```
+///
+/// An inbox request matching its requests by a method and a path template, and parsing them with
+/// [HttpInbox#jsonParser(Class)], can tell a client how to send them: see [#description()]. The path template names
+/// the segments which vary, which [#pathEntityId(String)] and [#pathMessageId(String)] take the ids from:
+///
+/// ```java
+/// HttpInboxRequest<Order> ChangeOrder = HttpInboxRequest
+///     .matching(Method.PUT, "/orders/{orderId}/changes/{changeId}")
+///     .contentParser(HttpInbox.jsonParser(Order.class))
+///     .deduplicateOn(pathMessageId("changeId"))
+///     .process(OrderChanged, Orders, RoutedRequest::body, pathEntityId("orderId"))
+///     .build("ChangeOrder", UUID.fromString("..."));
+/// ```
+///
+/// [#matching(Predicate)] takes requests a template can't express, which can't be described.
 ///
 /// The event can depend on the content of the request: with several processes, each chosen by a predicate on the
 /// parsed body ([#when(String, Predicate)]), the first one whose predicate matches is taken, and a request matching
@@ -55,7 +72,7 @@ import java.util.regex.Pattern;
 ///
 /// ```java
 /// HttpInboxRequest<Enrolment> EnrolmentResult = HttpInboxRequest
-///     .matching(m -> m.requestLine().matches("POST /enrolments"))
+///     .matching(Method.POST, "/enrolments")
 ///     .contentParser(HttpInbox.jsonParser(Enrolment.class))
 ///     .deduplicateOn((_, enrolment) -> valid(enrolment.messageId()))
 ///     .process(when("status == Accepted", e -> e.status() == ACCEPTED), Activate, Tokens, RoutedRequest::body, tokenOf())
@@ -73,6 +90,7 @@ public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInbo
   private final Masking masking;
   private final RequestDefinition<HttpRequest<byte[]>, HttpResponse<byte[]>, Refused, T> definition;
   private final Map<State, List<TransitionModel<?, ?>>> transitions;
+  private final RequestDescription description;
 
   private HttpInboxRequest(Steps<T, ?> builder, String name, UUID id) {
     this.name = Objects.requireNonNull(name);
@@ -80,8 +98,12 @@ public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInbo
     this.matcher = builder.matcher;
     this.rollback = builder.rollback;
     this.masking = Masking.CREDENTIALS.and(builder.masking);
-    var deduplicateOn = builder.deduplicateOn;
-    List<Process<T, ?>> processes = List.copyOf(builder.processes);
+    this.description = describe(builder, name);
+    String subject = "The request " + name;
+    var deduplicateOn = resolveMessageId(subject, matcher, builder.deduplicateOn);
+    List<Process<T, ?>> processes = builder.processes.stream()
+        .<Process<T, ?>>map(p -> resolveEntityId(subject, matcher, p))
+        .toList();
     if (deduplicateOn != null && masking.wholeResponseBody())
       throw new IllegalArgumentException("The request " + name + " masks the body of its response, so it can't be deduplicated, as a retry gets the response of the first request as stored");
     if (deduplicateOn != null && masking.masksMoreOfRequestsThan(Masking.CREDENTIALS))
@@ -124,9 +146,167 @@ public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInbo
     return new InboxRollback<>(rollback.matcher(), rollback.checks(), rollback.normalizer()::apply);
   }
 
-  /// Starts building an inbox request taking the requests the matcher matches, e.g. by their method and path
+  private static RequestDescription describe(Steps<?, ?> builder, String name) {
+    if (!(builder.matcher instanceof PathMatcher(Method method, PathTemplate path)))
+      return null;
+    Optional<RequestDescription.Rollback> rollback = Optional.empty();
+    if (builder.rollback != null) {
+      if (builder.rollback.description == null)
+        return null;
+      rollback = Optional.of(builder.rollback.description);
+    }
+    return new RequestDescription(
+        name,
+        new RequestDescription.Endpoint(method, path.toString(), path.parameters()),
+        describeContent(builder.contentParser),
+        Optional.ofNullable(builder.deduplicateOn).map(HttpInboxRequest::describeMessageId),
+        builder.processes.stream()
+            .map(p -> new RequestDescription.Process(
+                Optional.ofNullable(p.content()).map(Content::description),
+                p.eventType(),
+                p.entityType(),
+                switch (p.selector()) {
+                  case NewEntity<?> _ -> new RequestDescription.Entity.New();
+                  case PathEntityId<?>(String parameter) -> new RequestDescription.Entity.Existing(new RequestDescription.Value.PathParameter(parameter));
+                  default -> new RequestDescription.Entity.Undescribed();
+                }
+            ))
+            .toList(),
+        rollback
+    );
+  }
+
+  private static RequestDescription.Content describeContent(Function<HttpRequest<byte[]>, ?> contentParser) {
+    return switch (contentParser) {
+      case NoContent _ -> new RequestDescription.Content.None();
+      case JsonParser<?> parser -> new RequestDescription.Content.Json(parser.contentType(), parser.validates());
+      default -> new RequestDescription.Content.Undescribed();
+    };
+  }
+
+  private static RequestDescription.Value describeMessageId(BiFunction<HttpRequest<byte[]>, ?, Validated<String>> deduplicateOn) {
+    return deduplicateOn instanceof PathMessageId<?>(String parameter)
+        ? new RequestDescription.Value.PathParameter(parameter)
+        : new RequestDescription.Value.Undescribed();
+  }
+
+  /// The message id as `deduplicateOn` gives it, with one of [#pathMessageId(String)] taken from the path of the
+  /// matcher
+  private static <T> BiFunction<HttpRequest<byte[]>, T, Validated<String>> resolveMessageId(
+      String subject,
+      Predicate<HttpRequest<byte[]>> matcher,
+      BiFunction<HttpRequest<byte[]>, T, Validated<String>> deduplicateOn
+  ) {
+    if (!(deduplicateOn instanceof PathMessageId<?>(String parameter)))
+      return deduplicateOn;
+    var pathMatcher = pathMatcher(subject, "message id", parameter, matcher);
+    return (request, _) -> {
+      String value = pathMatcher.parameter(request, parameter);
+      return value == null ? invalid("Unable to extract message id from path") : valid(value);
+    };
+  }
+
+  /// The process with a selector of [#pathEntityId(String)] taking the id from the path of the matcher
+  private static <T, U> Process<T, U> resolveEntityId(String subject, Predicate<HttpRequest<byte[]>> matcher, Process<T, U> process) {
+    if (!(process.selector() instanceof PathEntityId<?>(String parameter)))
+      return process;
+    var pathMatcher = pathMatcher(subject, "entity id", parameter, matcher);
+    return new Process<>(
+        process.content(),
+        process.eventType(),
+        process.entityType(),
+        process.input(),
+        (request, _) -> entityId(pathMatcher.parameter(request, parameter))
+    );
+  }
+
+  private static PathMatcher pathMatcher(String subject, String value, String parameter, Predicate<HttpRequest<byte[]>> matcher) {
+    if (matcher instanceof PathMatcher pathMatcher && pathMatcher.path().hasParameter(parameter))
+      return pathMatcher;
+    throw new IllegalArgumentException(subject + " takes its " + value + " from the path parameter " + parameter + ", which "
+        + (matcher instanceof PathMatcher(_, PathTemplate path)
+            ? "its path template " + path + " doesn't have"
+            : "it can't, as it matches requests by a predicate rather than a path template"));
+  }
+
+  /// Starts building an inbox request taking the requests the matcher matches, e.g. by their method and path. Such a
+  /// request has no [#description()]: [#matching(Method, String)] matches requests in a way which can be described.
   public static ContentStep matching(Predicate<HttpRequest<byte[]>> matcher) {
     return new ContentStep(Objects.requireNonNull(matcher));
+  }
+
+  /// Starts building an inbox request taking the requests with the method and a path matching the template, e.g.
+  /// `/orders/{orderId}`: each segment is either literal or a parameter, `{name}`, which matches any non-empty
+  /// segment, and which [#pathEntityId(String)] and [#pathMessageId(String)] can take an id from. The query string of
+  /// a request is ignored.
+  ///
+  /// @throws IllegalArgumentException if the template doesn't start with `/`, has a segment with a brace which isn't
+  ///                                  a whole parameter, or has two parameters with the same name
+  public static ContentStep matching(Method method, String pathTemplate) {
+    return new ContentStep(new PathMatcher(Objects.requireNonNull(method), PathTemplate.parse(pathTemplate)));
+  }
+
+  /// What a client needs to know to send the requests: their method and path, their content and where their ids are.
+  /// It is empty if the requests, or the rollbacks, are matched by a predicate ([#matching(Predicate)]) rather than by
+  /// a method and a path template ([#matching(Method, String)]).
+  public Optional<RequestDescription> description() {
+    return Optional.ofNullable(description);
+  }
+
+  /// Matches requests by their method and path
+  private record PathMatcher(Method method, PathTemplate path) implements Predicate<HttpRequest<byte[]>> {
+
+    @Override
+    public boolean test(HttpRequest<byte[]> request) {
+      return request.method() == method && path.match(request.uri()) != null;
+    }
+
+    /// The value of the parameter in the path of the request, or null if the path doesn't match
+    String parameter(HttpRequest<byte[]> request, String name) {
+      Map<String, String> values = path.match(request.uri());
+      return values == null ? null : values.get(name);
+    }
+
+  }
+
+  /// The content parser of `noContent()`
+  private record NoContent() implements Function<HttpRequest<byte[]>, Validated<Void>> {
+
+    @Override
+    public Validated<Void> apply(HttpRequest<byte[]> request) {
+      return valid(null);
+    }
+
+  }
+
+  /// The selector of [#newEntity()]
+  private record NewEntity<T>() implements BiFunction<HttpRequest<byte[]>, T, Validated<EntitySelector>> {
+
+    @Override
+    public Validated<EntitySelector> apply(HttpRequest<byte[]> request, T content) {
+      return valid(EntitySelector.newEntity());
+    }
+
+  }
+
+  /// The selector of [#pathEntityId(String)], which the inbox request replaces by one reading its path
+  private record PathEntityId<T>(String parameter) implements BiFunction<HttpRequest<byte[]>, T, Validated<EntitySelector>> {
+
+    @Override
+    public Validated<EntitySelector> apply(HttpRequest<byte[]> request, T content) {
+      throw new IllegalStateException("The path parameter " + parameter + " is only read by an inbox request");
+    }
+
+  }
+
+  /// The message id of [#pathMessageId(String)], which the inbox request replaces by one reading its path
+  private record PathMessageId<T>(String parameter) implements BiFunction<HttpRequest<byte[]>, T, Validated<String>> {
+
+    @Override
+    public Validated<String> apply(HttpRequest<byte[]> request, T content) {
+      throw new IllegalStateException("The path parameter " + parameter + " is only read by an inbox request");
+    }
+
   }
 
   @Override
@@ -224,13 +404,13 @@ public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInbo
   /// Requests rolling back a request of an inbox request, given to [DeduplicatedBuilder#rollback(Rollback.Builder)].
   /// A rollback is built like the inbox request, with content of a type of its own, and its `deduplicateOn` gives the
   /// message id of the request it rolls back, the same one the `deduplicateOn` of the request gives. The message id may
-  /// be in the request line:
+  /// be in the path:
   ///
   /// ```java
   /// .rollback(Rollback
-  ///     .matching(m -> m.method() == Method.DELETE)
+  ///     .matching(Method.DELETE, "/orders/{orderId}")
   ///     .noContent()
-  ///     .deduplicateOn(parseMessageId("DELETE /orders/(.*)", 1))
+  ///     .deduplicateOn(pathMessageId("orderId"))
   ///     .authorizer(HttpInbox.bearerToken(verifier, "orders")))
   /// ```
   ///
@@ -238,7 +418,7 @@ public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInbo
   ///
   /// ```java
   /// .rollback(Rollback
-  ///     .matching(m -> m.requestLine().equals("POST /order-reversals"))
+  ///     .matching(Method.POST, "/order-reversals")
   ///     .contentParser(HttpInbox.jsonParser(OrderReversal.class))
   ///     .deduplicateOn((_, reversal) -> valid(reversal.orderId()))
   ///     .authorizer(HttpInbox.bearerToken(verifier, "orders")))
@@ -252,18 +432,35 @@ public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInbo
     private final BiFunction<HttpRequest<byte[]>, R, Validated<String>> deduplicateOn;
     private final BiFunction<HttpRequest<byte[]>, R, Authorization<Refused>> authorizer;
     private final Function<HttpRequest<byte[]>, HttpRequest<byte[]>> normalizer;
+    private final RequestDescription.Rollback description;
 
     private Rollback(Builder<R> builder) {
       this.matcher = builder.matcher;
       this.contentParser = builder.contentParser;
-      this.deduplicateOn = builder.deduplicateOn;
+      this.deduplicateOn = resolveMessageId("The rollback", builder.matcher, builder.deduplicateOn);
       this.authorizer = builder.authorizer;
       this.normalizer = builder.normalizer;
+      this.description = builder.matcher instanceof PathMatcher(Method method, PathTemplate path)
+          ? new RequestDescription.Rollback(
+              new RequestDescription.Endpoint(method, path.toString(), path.parameters()),
+              describeContent(builder.contentParser),
+              describeMessageId(builder.deduplicateOn)
+          )
+          : null;
     }
 
-    /// Starts building a rollback taking the requests the matcher matches, e.g. by their method and path
+    /// Starts building a rollback taking the requests the matcher matches, e.g. by their method and path. The request
+    /// it rolls back then has no [HttpInboxRequest#description()].
     public static ContentStep matching(Predicate<HttpRequest<byte[]>> matcher) {
       return new ContentStep(Objects.requireNonNull(matcher));
+    }
+
+    /// Starts building a rollback taking the requests with the method and a path matching the template, as
+    /// [HttpInboxRequest#matching(Method, String)] does
+    ///
+    /// @throws IllegalArgumentException if the template is invalid, see [HttpInboxRequest#matching(Method, String)]
+    public static ContentStep matching(Method method, String pathTemplate) {
+      return new ContentStep(new PathMatcher(Objects.requireNonNull(method), PathTemplate.parse(pathTemplate)));
     }
 
     Predicate<HttpRequest<byte[]>> matcher() {return matcher;}
@@ -289,7 +486,7 @@ public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInbo
 
       /// The content of a rollback is ignored
       public DeduplicationStep<Void> noContent() {
-        return new DeduplicationStep<>(matcher, _ -> valid(null));
+        return new DeduplicationStep<>(matcher, new NoContent());
       }
 
     }
@@ -371,7 +568,7 @@ public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInbo
 
     /// The body of a request is ignored
     public Builder<Void> noContent() {
-      return new Builder<>(matcher, _ -> valid(null));
+      return new Builder<>(matcher, new NoContent());
     }
 
   }
@@ -657,7 +854,21 @@ public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInbo
 
   /// A new entity for every request
   public static <T> BiFunction<HttpRequest<byte[]>, T, Validated<EntitySelector>> newEntity() {
-    return (_, _) -> valid(EntitySelector.newEntity());
+    return new NewEntity<>();
+  }
+
+  /// The existing entity with the id in the parameter of the path, e.g. `orderId` of `/orders/{orderId}`. The inbox
+  /// request must be matched by a path template with the parameter, see [#matching(Method, String)], and the building
+  /// of it fails otherwise. An entity can't be created with an id from a request, as it would not be time-ordered.
+  public static <T> BiFunction<HttpRequest<byte[]>, T, Validated<EntitySelector>> pathEntityId(String parameter) {
+    return new PathEntityId<>(Objects.requireNonNull(parameter));
+  }
+
+  /// The message id in the parameter of the path, e.g. `orderId` of `/orders/{orderId}`. The inbox request or rollback
+  /// must be matched by a path template with the parameter, see [#matching(Method, String)], and the building of it
+  /// fails otherwise.
+  public static <T> BiFunction<HttpRequest<byte[]>, T, Validated<String>> pathMessageId(String parameter) {
+    return new PathMessageId<>(Objects.requireNonNull(parameter));
   }
 
   /// The existing entity with the id in the request line. An entity can't be created with an id from a request, as

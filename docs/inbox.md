@@ -21,9 +21,9 @@ the replies responses (see [HTTP inboxes](http.md#inbox-requests)).
 
 ```java
 HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest
-    .matching(m -> m.method() == Method.PUT && m.uri().getPath().startsWith("/orders/"))
+    .matching(Method.PUT, "/orders/{orderId}")
     .contentParser(HttpInbox.jsonParser(Order.class))
-    .deduplicateOn(parseMessageId("PUT /orders/(.*)", 1))
+    .deduplicateOn(pathMessageId("orderId"))
     .authorizer(HttpInbox.bearerToken(verifier, "orders"))
     .process(OrderPlaced, Orders, RoutedRequest::body, newEntity())
     .build("PlaceOrder", UUID.fromString("..."));
@@ -35,9 +35,9 @@ HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest
 
 | Setting           | Required | What it does                                                                                     |
 |-------------------|----------|--------------------------------------------------------------------------------------------------|
-| `matching`        | Yes      | Tells which requests are of this type, e.g. by method and path                                    |
+| `matching`        | Yes      | Tells which requests are of this type, e.g. by method and path template (see [describing inbox requests](http.md#describing-inbox-requests)) |
 | `contentParser`   | Yes      | Parses the content, or `noContent()` to ignore it. Invalid content is rejected as an invalid request |
-| `process`         | Yes      | The event type the request triggers, the entity type and the entity, e.g. `newEntity()` or `parseEntityId(...)`, and the event's data, which an event without data leaves out. Repeated with a content predicate for [content routing](#content-routing) |
+| `process`         | Yes      | The event type the request triggers, the entity type and the entity, e.g. `newEntity()` or `pathEntityId(...)`, and the event's data, which an event without data leaves out. Repeated with a content predicate for [content routing](#content-routing) |
 | `deduplicateOn`   | No       | The id of the request, by which a retried request is recognised. Without it, nothing is deduplicated, and the request can't be rolled back |
 | `authorizer`      | No       | Authorizes the request, e.g. with a bearer token (see [access tokens](http.md#access-tokens))     |
 | `response`        | No       | A response of the application of its own, made from a `ResponseEventType` the application triggers |
@@ -179,7 +179,7 @@ it is about, or rejects it, by its status:
 
 ```java
 HttpInboxRequest<EnrolmentResult> EnrolmentResultReceived = HttpInboxRequest
-    .matching(m -> m.requestLine().matches("POST /enrolments"))
+    .matching(Method.POST, "/enrolments")
     .contentParser(HttpInbox.jsonParser(EnrolmentResult.class))
     .deduplicateOn((_, result) -> valid(result.messageId()))
     .process(
@@ -211,15 +211,15 @@ builder `deduplicateOn` returns. Here `PlaceOrder` is rolled back by a `DELETE` 
 
 ```java
 HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest
-    .matching(m -> m.method() == Method.PUT && m.uri().getPath().startsWith("/orders/"))
+    .matching(Method.PUT, "/orders/{orderId}")
     .contentParser(HttpInbox.jsonParser(Order.class))
-    .deduplicateOn(parseMessageId("PUT /orders/(.*)", 1))
+    .deduplicateOn(pathMessageId("orderId"))
     .authorizer(HttpInbox.bearerToken(verifier, "orders"))
     .process(OrderPlaced, Orders, RoutedRequest::body, newEntity())
     .rollback(Rollback
-        .matching(m -> m.method() == Method.DELETE && m.uri().getPath().startsWith("/orders/"))
+        .matching(Method.DELETE, "/orders/{orderId}")
         .noContent()
-        .deduplicateOn(parseMessageId("DELETE /orders/(.*)", 1))
+        .deduplicateOn(pathMessageId("orderId"))
         .authorizer(HttpInbox.bearerToken(verifier, "orders")))
     .build("PlaceOrder", UUID.fromString("..."));
 ```
@@ -283,7 +283,7 @@ id can be in the content instead of the path, e.g. a reversal posted with the id
 
 ```java
 .rollback(Rollback
-    .matching(m -> m.requestLine().equals("POST /order-reversals"))
+    .matching(Method.POST, "/order-reversals")
     .contentParser(HttpInbox.jsonParser(OrderReversal.class))
     .deduplicateOn((_, reversal) -> valid(reversal.orderId()))
     .authorizer(HttpInbox.bearerToken(verifier, "orders")))
@@ -356,7 +356,7 @@ health checks, pages rendered from other entities, and the like:
 
 ```java
 HttpInboxRequest<Void> HealthCheck = HttpInboxRequest
-    .matching(m -> m.requestLine().equals("GET /health"))
+    .matching(Method.GET, "/health")
     .noContent()
     .notStored()
     .process(HealthChecked, Status, HttpInboxRequest.newEntity())

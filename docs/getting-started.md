@@ -138,7 +138,7 @@ apart from its model, which doesn't know which requests reach it:
 
 ```java
 HttpInboxRequest<Void> GreetingRequest = HttpInboxRequest
-    .matching(m -> m.requestLine().matches("GET /(\\?.*)?"))
+    .matching(Method.GET, "/")
     .noContent()
     .process(GreetingRequested, Greeting, newEntity())
     .response(
