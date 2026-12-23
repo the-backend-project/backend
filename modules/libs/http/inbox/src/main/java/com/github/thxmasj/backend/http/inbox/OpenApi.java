@@ -38,7 +38,7 @@ import tools.jackson.databind.node.ObjectNode;
 /// path, and its request body the JSON Schema of the content (see [Content.Json#schema()]). An operation has only a
 /// `default` response, as the application creates its responses with functions, which don't say what they give.
 ///
-/// The inbox request is not stored. It triggers `OpenAPI description requested` on an `OpenApi` entity, which is not
+/// The inbox request is not stored, and has no description, so it isn't in the description itself. It triggers `OpenAPI description requested` on an `OpenApi` entity, which is not
 /// stored either, and which responds with `OpenAPI description served`, so that serving the description needs no
 /// database.
 final class OpenApi {
@@ -68,11 +68,15 @@ final class OpenApi {
 
   private OpenApi() {}
 
-  /// The inbox request answering `GET` requests of the path with the description, which is not stored
+  /// The inbox request answering `GET` requests of the path with the description, which is not stored. It is matched
+  /// by a predicate, so that it has no [HttpInboxRequest#description()] of its own: it isn't one of the requests of the
+  /// API, so it is neither in the description nor a tool of the MCP server.
   ///
   /// @param description the OpenAPI description, as JSON
+  /// @throws IllegalArgumentException if the path is not a valid path template
   static HttpInboxRequest<Void> request(String path, String description) {
     Objects.requireNonNull(description);
+    PathTemplate template = PathTemplate.parse(Objects.requireNonNull(path, "path"));
     EntityType openApi = EntityType.notStored("OpenApi", entityTypeId, () -> Map.<State, List<TransitionModel<?, ?>>>of(
         Begin, List.of(
             onEvent(DescriptionRequested).to(States.Served)
@@ -82,7 +86,7 @@ final class OpenApi {
         ),
         States.Served, List.of()
     ));
-    return HttpInboxRequest.matching(Method.GET, path)
+    return HttpInboxRequest.matching(r -> r.method() == Method.GET && template.match(r.uri()) != null)
         .noContent()
         .notStored()
         .process(DescriptionRequested, openApi, HttpInboxRequest.newEntity())

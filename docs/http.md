@@ -144,8 +144,10 @@ called, and doesn't change while the application runs.
 `OpenApiRequest` is matched before the requests of the inbox, so it takes the requests of the path even from a request
 matched by a predicate that would match them too. It is a request like any other, routed by `RequestRouting`, but not
 stored: it triggers `OpenAPI description requested` on an `OpenApi` entity, also not stored, which responds with
-`OpenAPI description served`, 200 OK. Serving the description thereby needs no database. It has no authorizer, as the
-description tells no more than how to send the requests. An inbox serves one description, so calling `openApi` on an
+`OpenAPI description served`, 200 OK. Serving the description thereby needs no database. It is matched by a
+predicate, so it has no description of its own: it isn't one of the requests of the API, so it is neither in the
+description nor a tool of the [MCP server](mcp.md). It has no authorizer, as the description tells no more than how to
+send the requests. An inbox serves one description, so calling `openApi` on an
 inbox that already serves one fails.
 
 ### The HTTP server

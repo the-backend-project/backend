@@ -170,6 +170,8 @@ public class OpenApiTest {
   public void servesOneDescription() {
     var inbox = HttpInbox.of(List.of(PlaceOrder)).openApi("/openapi.json", "Orders", "1.0");
     assertThat(inbox.requests()).extracting(HttpInboxRequest::name).containsExactly("OpenApiRequest", "PlaceOrder");
+    // Not a request of the API, so neither in the description nor a tool of an MCP server
+    assertThat(inbox.requests().getFirst().description()).isEmpty();
     assertThatThrownBy(() -> inbox.openApi("/other.json", "Orders", "1.0"))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("The inbox already serves an OpenAPI description");

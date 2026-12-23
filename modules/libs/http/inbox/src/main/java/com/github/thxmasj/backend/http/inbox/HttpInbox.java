@@ -127,7 +127,9 @@ public interface HttpInbox {
   ///
   /// `OpenApiRequest` is matched before the requests of this inbox, so it takes the requests of the path, and it is
   /// not stored: it triggers `OpenAPI description requested` on an entity of the session only, which responds with
-  /// `OpenAPI description served`, so serving the description needs no database. It has no authorizer, as the
+  /// `OpenAPI description served`, so serving the description needs no database. It has no description of its own, as
+  /// it isn't one of the requests of the API, so it is neither in the description nor a tool of the MCP server. It
+  /// has no authorizer, as the
   /// description tells nothing but how to send the requests. The returned inbox takes the correlation id from the same
   /// header as this one.
   ///
