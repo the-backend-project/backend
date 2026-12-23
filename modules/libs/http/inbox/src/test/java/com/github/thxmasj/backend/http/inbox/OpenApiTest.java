@@ -1,0 +1,186 @@
+package com.github.thxmasj.backend.http.inbox;
+
+import static com.github.thxmasj.backend.http.HttpRequest.Method.DELETE;
+import static com.github.thxmasj.backend.http.HttpRequest.Method.GET;
+import static com.github.thxmasj.backend.http.HttpRequest.Method.POST;
+import static com.github.thxmasj.backend.http.HttpRequest.Method.PUT;
+import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.newEntity;
+import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.pathEntityId;
+import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.pathMessageId;
+import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.when;
+import static com.github.thxmasj.backend.http.inbox.HttpInboxRequestDescriptionTest.OrderCancelled;
+import static com.github.thxmasj.backend.http.inbox.HttpInboxRequestDescriptionTest.OrderChanged;
+import static com.github.thxmasj.backend.http.inbox.HttpInboxRequestDescriptionTest.OrderPlaced;
+import static com.github.thxmasj.backend.http.inbox.HttpInboxRequestDescriptionTest.Orders;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.github.thxmasj.backend.core.StateMachine;
+import com.github.thxmasj.backend.core.Validated;
+import com.github.thxmasj.backend.http.Headers;
+import com.github.thxmasj.backend.http.HttpRequest;
+import com.github.thxmasj.backend.http.HttpResponse;
+import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Rollback;
+import com.github.thxmasj.backend.http.inbox.HttpInboxRequestDescriptionTest.Order;
+import com.github.thxmasj.backend.http.inbox.HttpServer.Listening;
+import com.github.thxmasj.backend.http.outbox.NettyHttpClient;
+import com.github.thxmasj.backend.http.outbox.NettyHttpClientBuilder;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/// The OpenAPI description an inbox serves of its requests
+public class OpenApiTest {
+
+  private static final JsonMapper mapper = JsonMapper.builder().build();
+
+  static final HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest.matching(POST, "/orders")
+      .contentParser(HttpInbox.jsonParser(Order.class))
+      .process(OrderPlaced, Orders, r -> r.body(), newEntity())
+      .build("PlaceOrder", UUID.fromString("7d2e4b1a-6c3f-4e58-9a07-1b5d8f2c3e01"));
+
+  static final HttpInboxRequest<Order> ChangeOrder = HttpInboxRequest.matching(PUT, "/orders/{orderId}/changes/{changeId}")
+      .contentParser(HttpInbox.jsonParser(Order.class))
+      .deduplicateOn(pathMessageId("changeId"))
+      .process(when("quantity == 0", o -> o.quantity() == 0), OrderCancelled, Orders, pathEntityId("orderId"))
+      .process(OrderChanged, Orders, r -> r.body(), pathEntityId("orderId"))
+      .rollback(Rollback.matching(DELETE, "/orders/{orderId}/changes/{changeId}")
+          .noContent()
+          .deduplicateOn(pathMessageId("changeId")))
+      .build("ChangeOrder", UUID.fromString("7d2e4b1a-6c3f-4e58-9a07-1b5d8f2c3e02"));
+
+  /// A request matched by a predicate, which has no description
+  static final HttpInboxRequest<Void> CancelOrders = HttpInboxRequest.matching(r -> r.requestLine().startsWith("DELETE /orders"))
+      .noContent()
+      .process(OrderCancelled, Orders, newEntity())
+      .build("CancelOrders", UUID.fromString("7d2e4b1a-6c3f-4e58-9a07-1b5d8f2c3e03"));
+
+  /// A request whose content is parsed by a function, which doesn't say what it takes
+  static final HttpInboxRequest<byte[]> ImportOrders = HttpInboxRequest.matching(POST, "/imports")
+      .contentParser(r -> Validated.valid(r.body()))
+      .process(OrderCancelled, Orders, newEntity())
+      .build("ImportOrders", UUID.fromString("7d2e4b1a-6c3f-4e58-9a07-1b5d8f2c3e04"));
+
+  /// A request with the method and path of one before it, which takes its requests
+  static final HttpInboxRequest<Void> PlaceOrderAgain = HttpInboxRequest.matching(POST, "/orders")
+      .noContent()
+      .process(OrderCancelled, Orders, newEntity())
+      .build("PlaceOrderAgain", UUID.fromString("7d2e4b1a-6c3f-4e58-9a07-1b5d8f2c3e05"));
+
+  @Test
+  public void describesTheRequestsWithADescription() {
+    String description = OpenApi.description(List.of(PlaceOrder, ChangeOrder, CancelOrders, ImportOrders, PlaceOrderAgain), "Orders", "1.0");
+
+    assertThat(mapper.readTree(description)).isEqualTo(mapper.readTree("""
+        {
+          "openapi": "3.1.0",
+          "info": {"title": "Orders", "version": "1.0"},
+          "paths": {
+            "/orders": {
+              "post": {
+                "operationId": "PlaceOrder",
+                "description": "Triggers Order placed on a new Order.",
+                "requestBody": {
+                  "required": true,
+                  "content": {"application/json": {"schema": {
+                    "type": "object",
+                    "properties": {"item": {"type": "string"}, "quantity": {"type": "integer"}},
+                    "additionalProperties": false
+                  }}}
+                },
+                "responses": {"default": {"description": "The response of the application"}}
+              }
+            },
+            "/orders/{orderId}/changes/{changeId}": {
+              "put": {
+                "operationId": "ChangeOrder",
+                "description": "Triggers Order cancelled on the Order orderId when quantity == 0; otherwise Order changed on the Order orderId. The request is processed once for each changeId: a request with the message id of an earlier one gets the response of the first, so that a retry, e.g. after a timeout, isn't processed twice. It can be rolled back with RollbackChangeOrder.",
+                "parameters": [
+                  {"name": "orderId", "in": "path", "required": true, "description": "The id of the Order", "schema": {"type": "string", "minLength": 1}},
+                  {"name": "changeId", "in": "path", "required": true, "description": "The message id of the request: a new unique value for a new request, the same when retrying it", "schema": {"type": "string", "minLength": 1}}
+                ],
+                "requestBody": {
+                  "required": true,
+                  "content": {"application/json": {"schema": {
+                    "type": "object",
+                    "properties": {"item": {"type": "string"}, "quantity": {"type": "integer"}},
+                    "additionalProperties": false
+                  }}}
+                },
+                "responses": {"default": {"description": "The response of the application"}}
+              },
+              "delete": {
+                "operationId": "RollbackChangeOrder",
+                "description": "Rolls back a request of ChangeOrder. Rolling back the same request again does nothing more.",
+                "parameters": [
+                  {"name": "orderId", "in": "path", "required": true, "description": "The parameter orderId of the path", "schema": {"type": "string", "minLength": 1}},
+                  {"name": "changeId", "in": "path", "required": true, "description": "The message id of the ChangeOrder request to roll back", "schema": {"type": "string", "minLength": 1}}
+                ],
+                "responses": {"default": {"description": "The response of the application"}}
+              }
+            },
+            "/imports": {
+              "post": {
+                "operationId": "ImportOrders",
+                "description": "Triggers Order cancelled on a new Order.",
+                "requestBody": {
+                  "description": "The content of the request, which its description doesn't give",
+                  "content": {"*/*": {}}
+                },
+                "responses": {"default": {"description": "The response of the application"}}
+              }
+            }
+          }
+        }
+        """));
+  }
+
+  @Test
+  public void servesTheDescriptionWithoutADatabase() throws Exception {
+    var described = HttpInboxRequest.matching(GET, "/articles/{articleId}")
+        .noContent()
+        .notStored()
+        .process(HttpInboxWithoutDatabaseTest.ArticleRequested, HttpInboxWithoutDatabaseTest.Article, newEntity())
+        .build("GetArticle", UUID.fromString("7d2e4b1a-6c3f-4e58-9a07-1b5d8f2c3e06"));
+    var inbox = HttpInbox.of(List.of(described, HttpInboxWithoutDatabaseTest.ArticleRequest)).openApi("/openapi.json", "Articles", "2.0");
+    try (var stateMachine = StateMachine.builder(inbox.entityTypes()).build()) {
+      Listening listener = new NettyHttpServer(stateMachine, inbox).listen(0);
+      try {
+        HttpResponse<byte[]> response = get(listener, "/openapi.json");
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type")).contains("application/json");
+        JsonNode description = mapper.readTree(new String(response.body(), StandardCharsets.UTF_8));
+        assertThat(description.path("info").path("title").asString()).isEqualTo("Articles");
+        assertThat(description.path("paths").propertyNames()).containsExactly("/articles/{articleId}");
+        assertThat(description.path("paths").path("/articles/{articleId}").path("get").path("operationId").asString()).isEqualTo("GetArticle");
+        // The other requests are routed as before
+        assertThat(get(listener, "/articles/hello").statusCode()).isEqualTo(201);
+      } finally {
+        listener.close();
+      }
+    }
+  }
+
+  @Test
+  public void servesOneDescription() {
+    var inbox = HttpInbox.of(List.of(PlaceOrder)).openApi("/openapi.json", "Orders", "1.0");
+    assertThat(inbox.requests()).extracting(HttpInboxRequest::name).containsExactly("OpenApiRequest", "PlaceOrder");
+    assertThatThrownBy(() -> inbox.openApi("/other.json", "Orders", "1.0"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("The inbox already serves an OpenAPI description");
+    assertThatThrownBy(() -> HttpInbox.of(List.of(PlaceOrder)).openApi("openapi.json", "Orders", "1.0"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private static HttpResponse<byte[]> get(Listening listener, String path) {
+    return new NettyHttpClient(new NettyHttpClientBuilder().build())
+        .exchange(new HttpRequest<>(GET, URI.create("http://localhost:" + listener.port() + path), Headers.of(), null), Duration.ofSeconds(5))
+        .block(Duration.ofSeconds(5));
+  }
+
+}

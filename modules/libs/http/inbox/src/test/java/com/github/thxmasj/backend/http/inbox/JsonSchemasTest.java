@@ -1,4 +1,4 @@
-package com.github.thxmasj.backend.mcp;
+package com.github.thxmasj.backend.http.inbox;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

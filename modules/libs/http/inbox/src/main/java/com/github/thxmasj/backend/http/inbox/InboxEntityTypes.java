@@ -24,6 +24,10 @@ final class InboxEntityTypes implements HttpInbox {
   private final EventTrigger.Immediate<HttpRequest<byte[]>, HttpRequest<byte[]>, ?> trigger;
 
   private InboxEntityTypes(List<HttpInboxRequest<?>> requests) {
+    this(requests, "X-Correlation-Id");
+  }
+
+  private InboxEntityTypes(List<HttpInboxRequest<?>> requests, String correlationIdHeader) {
     this.requestRouting = new InboxRouting<>(
         "RequestRouting",
         UUID.fromString("20755705-fc81-4228-a1a7-5e13d6e3c153"),
@@ -32,7 +36,7 @@ final class InboxEntityTypes implements HttpInbox {
     );
     this.requests = List.copyOf(requests);
     this.entityTypes = new Memoized<>(this::checkedEntityTypes, "entity types of the inbox");
-    this.correlationIdHeader = "X-Correlation-Id";
+    this.correlationIdHeader = correlationIdHeader;
     this.trigger = trigger(requestRouting, correlationIdHeader);
   }
 
@@ -68,6 +72,16 @@ final class InboxEntityTypes implements HttpInbox {
   @Override
   public HttpInbox correlationIdHeader(String correlationIdHeader) {
     return new InboxEntityTypes(this, correlationIdHeader);
+  }
+
+  @Override
+  public HttpInbox openApi(String path, String title, String version) {
+    if (requests.stream().anyMatch(r -> r.id().equals(OpenApi.requestId)))
+      throw new IllegalArgumentException("The inbox already serves an OpenAPI description");
+    var withOpenApi = new ArrayList<HttpInboxRequest<?>>();
+    withOpenApi.add(OpenApi.request(path, OpenApi.description(requests, title, version)));
+    withOpenApi.addAll(requests);
+    return new InboxEntityTypes(withOpenApi, correlationIdHeader);
   }
 
   @Override

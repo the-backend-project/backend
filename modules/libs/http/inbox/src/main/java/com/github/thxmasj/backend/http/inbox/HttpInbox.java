@@ -117,6 +117,27 @@ public interface HttpInbox {
   /// types of either runs both.
   HttpInbox correlationIdHeader(String correlationIdHeader);
 
+  /// Returns the inbox with one more inbox request, `OpenApiRequest`, answering `GET` requests of the path, e.g.
+  /// `/openapi.json`, with an OpenAPI 3.1 description of the requests of this inbox, as JSON. The description has an
+  /// operation for every inbox request with a [HttpInboxRequest#description()], with the name of the request as its
+  /// `operationId`, the parameters of its path, and the JSON Schema of its content as its request body (see
+  /// [RequestDescription.Content.Json#schema()]), and one for its rollback, `Rollback` and the name. A request without
+  /// a description, e.g. one matched by a predicate, is left out, and an operation has only a `default` response, as a
+  /// response is created by a function, which doesn't say what it gives.
+  ///
+  /// `OpenApiRequest` is matched before the requests of this inbox, so it takes the requests of the path, and it is
+  /// not stored: it triggers `OpenAPI description requested` on an entity of the session only, which responds with
+  /// `OpenAPI description served`, so serving the description needs no database. It has no authorizer, as the
+  /// description tells nothing but how to send the requests. The returned inbox takes the correlation id from the same
+  /// header as this one.
+  ///
+  /// @param title   the title of the API in the description
+  /// @param version the version of the API in the description
+  /// @throws IllegalArgumentException if the path is not a valid path template (see
+  ///                                  [HttpInboxRequest#matching(com.github.thxmasj.backend.http.HttpRequest.Method, String)]),
+  ///                                  or this inbox already serves an OpenAPI description
+  HttpInbox openApi(String path, String title, String version);
+
   /// Parses JSON content of the type, without checking its Bean Validation constraints, see
   /// [#jsonParser(Class, boolean)].
   static <T> JsonParser<T> jsonParser(Class<T> contentType) {
