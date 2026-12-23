@@ -110,7 +110,7 @@ the authentication provider or the issuer.
   window for replaying old requests.
 
 **Gap:** The decrypted `PaymentToken` is part of the input of the acquirer outbox requests (`Authorisation`,
-`Preauthorisation`, `Capture`, `Refund`, `FailedAuthentication`, `CaptureRequestedTooLate`), and outbox input is
+`Preauthorisation`, `Capture`, `Refund` and the `AcquirerNotifications`), and outbox input is
 stored in the outbox entity's event log. This means card data is stored unencrypted in the database. Operators must
 encrypt this data at rest, or change the template so that the token is decrypted inside the message creator and
 never stored.

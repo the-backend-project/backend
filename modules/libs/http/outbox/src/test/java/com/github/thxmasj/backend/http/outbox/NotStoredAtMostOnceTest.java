@@ -6,6 +6,7 @@ import static com.github.thxmasj.backend.core.EventTrigger.trigger;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
 import static com.github.thxmasj.backend.core.Validated.invalid;
 import static com.github.thxmasj.backend.core.Validated.valid;
+import static com.github.thxmasj.backend.http.HttpRequest.Method.GET;
 import static com.github.thxmasj.backend.http.HttpRequest.Method.POST;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -20,6 +21,7 @@ import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.TransitionModel;
 import com.github.thxmasj.backend.core.test.Init;
+import com.github.thxmasj.backend.http.Headers;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.Masking;
@@ -42,6 +44,7 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import reactor.core.publisher.Mono;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -74,14 +77,19 @@ public class NotStoredAtMostOnceTest {
   private record Fixture(StateMachine machine, String schema, EntityType process, AtMostOnce.NotStored<HttpRequest<String>> exchange, List<String> lines) {
 
     static Fixture create() {
+      return create(DataType.string(), NotStoredAtMostOnceTest::request);
+    }
+
+    /// @param request the request message made of the URI the process is started with
+    static Fixture create(DataType<String> requestPayloadType, Function<String, HttpRequest<String>> request) {
       var processTransitions = new AtomicReference<Map<State, List<TransitionModel<?, ?>>>>();
       EntityType process = EntityType.of("Process", UUID.randomUUID(), processTransitions::get);
-      AtMostOnce.NotStored<HttpRequest<String>> exchange = builder(process).notStored().build("Fetch", UUID.randomUUID());
+      AtMostOnce.NotStored<HttpRequest<String>> exchange = builder(process, requestPayloadType).notStored().build("Fetch", UUID.randomUUID());
       processTransitions.set(Map.of(
           Begin, List.of(
               onEvent(Started).to(States.Waiting)
                   .assembleInput()
-                  .trigger(exchange.requestDispatched()).with(NotStoredAtMostOnceTest::request)
+                  .trigger(exchange.requestDispatched()).with(request)
                   .on(exchange).identifiedBy(newEntityId())
                   .output()
           ),
@@ -156,8 +164,12 @@ public class NotStoredAtMostOnceTest {
   }
 
   private static HttpAtMostOnceBuilder.RollbackOnAcceptedOutboxStep<String> builder(EntityType process) {
+    return builder(process, DataType.string());
+  }
+
+  private static HttpAtMostOnceBuilder.RollbackOnAcceptedOutboxStep<String> builder(EntityType process, DataType<String> requestPayloadType) {
     return HttpOutbox.atMostOnce()
-        .requestPayloadType(DataType.string())
+        .requestPayloadType(requestPayloadType)
         .responsePayloadType(DataType.string())
         .forwarder(new NettyHttpClient(new NettyHttpClientBuilder().build()))
         .inflightTimeout(Duration.ofMillis(500))
@@ -233,6 +245,42 @@ public class NotStoredAtMostOnceTest {
     Event<?> unknown = other.dispatch(respond(200, "garbage"));
     assertEquals(InvalidUnknown, unknown.type());
     other.assertNothingOfTheRequestIsStored(unknown.entityId());
+  }
+
+  /// A request without a payload, e.g. a GET request, is sent without a body by an outbox with a payload type which
+  /// can't marshal null, such as `DataType.string()`
+  @Test
+  public void aRequestWithoutAPayloadIsSentWithoutABody() {
+    var received = new CopyOnWriteArrayList<String>();
+    String path = "/" + UUID.randomUUID();
+    server.createContext(path, exchange -> {
+      received.add(exchange.getRequestMethod() + " " + exchange.getRequestBody().readAllBytes().length);
+      byte[] bytes = "world".getBytes();
+      exchange.sendResponseHeaders(200, bytes.length);
+      exchange.getResponseBody().write(bytes);
+      exchange.close();
+    });
+    var fixture = Fixture.create(DataType.string(), uri -> HttpRequest.create(GET, URI.create(uri), Headers.of(), (String) null));
+    Event<?> callback = fixture.dispatch(uri(path));
+    assertEquals(Accepted, callback.type());
+    assertThat(received).containsExactly("GET 0");
+  }
+
+  /// A request whose payload can't be marshalled fails the transition dispatching it, as it would fail the same way
+  /// at every attempt to send it, rather than being told the process as one which may have been sent
+  @Test
+  public void aRequestWhosePayloadCantBeMarshalledFailsTheDispatch() {
+    var received = new CopyOnWriteArrayList<String>();
+    String path = "/" + UUID.randomUUID();
+    server.createContext(path, exchange -> {
+      received.add(exchange.getRequestMethod());
+      exchange.sendResponseHeaders(200, -1);
+      exchange.close();
+    });
+    var fixture = Fixture.create(HttpTransportTest.unmarshallable(), NotStoredAtMostOnceTest::request);
+    assertThatThrownBy(() -> fixture.dispatch(uri(path)))
+        .hasStackTraceContaining("The payload of the request message can't be marshalled");
+    assertThat(received).isEmpty();
   }
 
   @Test
