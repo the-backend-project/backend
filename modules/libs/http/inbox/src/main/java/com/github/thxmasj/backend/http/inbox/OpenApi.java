@@ -18,12 +18,16 @@ import com.github.thxmasj.backend.http.inbox.RequestDescription.Endpoint;
 import com.github.thxmasj.backend.http.inbox.RequestDescription.Entity;
 import com.github.thxmasj.backend.http.inbox.RequestDescription.Process;
 import com.github.thxmasj.backend.http.inbox.RequestDescription.Value;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -99,36 +103,99 @@ final class OpenApi {
         .build("OpenApiRequest", requestId);
   }
 
-  /// The OpenAPI description of the requests, as JSON. A request without a description is left out, as is a request
-  /// with the method and path of one before it, which the inbox never routes a request to.
+  /// The OpenAPI description of the requests, as JSON. A request without a description is left out, as is one whose
+  /// requests all match the path template of one before it with the same method, e.g. `GET /orders/{orderId}` or
+  /// `GET /orders/new` after `GET /orders/{id}`, as the inbox routes a request to the first one matching it. A path
+  /// with the same literal segments and parameters as one before it, e.g. `DELETE /orders/{orderId}` after
+  /// `GET /orders/{id}`, is spelled as that one, with its parameters renamed, as OpenAPI doesn't allow both.
   static String description(List<HttpInboxRequest<?>> requests, String title, String apiVersion) {
     ObjectNode document = nodes.objectNode().put("openapi", version);
     document.putObject("info")
         .put("title", Objects.requireNonNull(title, "title"))
         .put("version", Objects.requireNonNull(apiVersion, "version"));
-    ObjectNode paths = document.putObject("paths");
+    var paths = new Paths(document.putObject("paths"));
     for (HttpInboxRequest<?> request : requests) {
       var description = request.description();
       if (description.isEmpty())
         continue;
       RequestDescription d = description.get();
-      add(paths, d.endpoint(), operation(d));
-      d.rollback().ifPresent(rollback -> add(paths, rollback.endpoint(), rollbackOperation(d.name(), rollback)));
+      paths.add(d.endpoint(), rename -> operation(d, rename));
+      d.rollback().ifPresent(rollback -> paths.add(rollback.endpoint(), rename -> rollbackOperation(d.name(), rollback, rename)));
     }
     return mapper.writeValueAsString(document);
   }
 
-  private static void add(ObjectNode paths, Endpoint endpoint, ObjectNode operation) {
-    ObjectNode path = paths.has(endpoint.pathTemplate())
-        ? (ObjectNode) paths.get(endpoint.pathTemplate())
-        : paths.putObject(endpoint.pathTemplate());
-    String method = endpoint.method().name().toLowerCase(Locale.ROOT);
-    // The first request with the method and path takes them, as the inbox routes requests to the first one matching
-    if (!path.has(method))
-      path.set(method, operation);
+  /// The paths of the description, and the endpoints of the operations in them
+  private static final class Paths {
+
+    /// An endpoint of an operation in the description
+    ///
+    /// @param segments the segments of its path, with null for a parameter
+    /// @param key      the path the operation is in
+    private record Added(Method method, List<String> segments, String key) {}
+
+    private final ObjectNode paths;
+    private final List<Added> added = new ArrayList<>();
+
+    Paths(ObjectNode paths) {
+      this.paths = paths;
+    }
+
+    /// Adds the operation of the endpoint, made with the parameters of its path renamed as the path it is put in names
+    /// them, unless an endpoint before it with the method takes all its requests
+    void add(Endpoint endpoint, Function<UnaryOperator<String>, ObjectNode> operation) {
+      List<String> segments = segments(endpoint.pathTemplate());
+      for (Added earlier : added)
+        if (earlier.method() == endpoint.method() && covers(earlier.segments(), segments))
+          return;
+      String key = endpoint.pathTemplate();
+      UnaryOperator<String> rename = UnaryOperator.identity();
+      for (Added earlier : added) {
+        if (earlier.segments().equals(segments)) {
+          key = earlier.key();
+          var names = new HashMap<String, String>();
+          List<String> earlierNames = segments(earlier.key(), true);
+          List<String> ownNames = segments(endpoint.pathTemplate(), true);
+          for (int i = 0; i < ownNames.size(); i++)
+            if (segments.get(i) == null)
+              names.put(ownNames.get(i), earlierNames.get(i));
+          rename = name -> names.getOrDefault(name, name);
+          break;
+        }
+      }
+      added.add(new Added(endpoint.method(), segments, key));
+      ObjectNode path = paths.has(key) ? (ObjectNode) paths.get(key) : paths.putObject(key);
+      path.set(endpoint.method().name().toLowerCase(Locale.ROOT), operation.apply(rename));
+    }
+
+    /// Whether every path the segments match is matched by the earlier ones, whose parameters match any segment
+    private static boolean covers(List<String> earlier, List<String> segments) {
+      if (earlier.size() != segments.size())
+        return false;
+      for (int i = 0; i < earlier.size(); i++)
+        if (earlier.get(i) != null && !earlier.get(i).equals(segments.get(i)))
+          return false;
+      return true;
+    }
+
+    private static List<String> segments(String template) {
+      return segments(template, false);
+    }
+
+    /// The segments of a path template: a literal segment as it is, and a parameter as null, or as its name if
+    /// `names`. A segment with a brace is a whole parameter, as the template is valid.
+    private static List<String> segments(String template, boolean names) {
+      var segments = new ArrayList<String>();
+      for (String segment : template.substring(1).split("/", -1)) {
+        boolean parameter = segment.startsWith("{");
+        segments.add(!parameter ? segment : names ? segment.substring(1, segment.length() - 1) : null);
+      }
+      return segments;
+    }
+
   }
 
-  private static ObjectNode operation(RequestDescription request) {
+  private static ObjectNode operation(RequestDescription request, UnaryOperator<String> rename) {
     String messageId = request.messageId().map(OpenApi::parameter).orElse(null);
     var descriptions = new LinkedHashMap<String, String>();
     for (Process process : request.processes())
@@ -137,12 +204,12 @@ final class OpenApi {
     if (messageId != null)
       descriptions.put(messageId, "The message id of the request: a new unique value for a new request, the same when retrying it");
     var text = new StringBuilder();
-    String processes = request.processes().stream().map(OpenApi::process).collect(Collectors.joining("; otherwise "));
+    String processes = request.processes().stream().map(p -> process(p, rename)).collect(Collectors.joining("; otherwise "));
     if (!processes.isEmpty())
       text.append("Triggers ").append(processes).append('.');
     if (request.messageId().isPresent())
       text.append(text.isEmpty() ? "" : " ").append("The request is processed once for each ")
-          .append(messageId != null ? messageId : "message id")
+          .append(messageId != null ? rename.apply(messageId) : "message id")
           .append(": a request with the message id of an earlier one gets the response of the first, so that a retry,"
               + " e.g. after a timeout, isn't processed twice.");
     if (request.rollback().isPresent())
@@ -150,10 +217,10 @@ final class OpenApi {
     ObjectNode operation = nodes.objectNode().put("operationId", request.name());
     if (!text.isEmpty())
       operation.put("description", text.toString());
-    return withRequest(operation, request.endpoint(), request.content(), descriptions);
+    return withRequest(operation, request.endpoint(), request.content(), descriptions, rename);
   }
 
-  private static ObjectNode rollbackOperation(String name, RequestDescription.Rollback rollback) {
+  private static ObjectNode rollbackOperation(String name, RequestDescription.Rollback rollback, UnaryOperator<String> rename) {
     var descriptions = new LinkedHashMap<String, String>();
     String messageId = parameter(rollback.messageId());
     if (messageId != null)
@@ -161,19 +228,26 @@ final class OpenApi {
     ObjectNode operation = nodes.objectNode()
         .put("operationId", "Rollback" + name)
         .put("description", "Rolls back a request of " + name + ". Rolling back the same request again does nothing more.");
-    return withRequest(operation, rollback.endpoint(), rollback.content(), descriptions);
+    return withRequest(operation, rollback.endpoint(), rollback.content(), descriptions, rename);
   }
 
-  /// The operation with the parameters of the path, the request body of the content, and the default response
-  private static ObjectNode withRequest(ObjectNode operation, Endpoint endpoint, Content content, Map<String, String> descriptions) {
+  /// The operation with the parameters of the path, renamed as the path it is in names them, the request body of the
+  /// content, and the default response
+  private static ObjectNode withRequest(
+      ObjectNode operation,
+      Endpoint endpoint,
+      Content content,
+      Map<String, String> descriptions,
+      UnaryOperator<String> rename
+  ) {
     if (!endpoint.pathParameters().isEmpty()) {
       ArrayNode parameters = operation.putArray("parameters");
       for (String name : endpoint.pathParameters()) {
         ObjectNode parameter = parameters.addObject()
-            .put("name", name)
+            .put("name", rename.apply(name))
             .put("in", "path")
             .put("required", true)
-            .put("description", descriptions.getOrDefault(name, "The parameter " + name + " of the path"));
+            .put("description", descriptions.getOrDefault(name, "The parameter " + rename.apply(name) + " of the path"));
         parameter.putObject("schema").put("type", "string").put("minLength", 1);
       }
     }
@@ -197,10 +271,10 @@ final class OpenApi {
     return value instanceof Value.PathParameter(String name) ? name : null;
   }
 
-  private static String process(Process process) {
+  private static String process(Process process, UnaryOperator<String> rename) {
     String entity = switch (process.entity()) {
       case Entity.New() -> "a new " + process.entityType().name();
-      case Entity.Existing(Value.PathParameter(String parameter)) -> "the " + process.entityType().name() + " " + parameter;
+      case Entity.Existing(Value.PathParameter(String parameter)) -> "the " + process.entityType().name() + " " + rename.apply(parameter);
       case Entity.Existing(Value.Undescribed()), Entity.Undescribed() -> "a " + process.entityType().name();
     };
     return process.eventType().name() + " on " + entity + process.condition().map(c -> " when " + c).orElse("");

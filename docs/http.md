@@ -137,8 +137,11 @@ The description has an operation for every inbox request with a description, and
 | `requestBody`   | The JSON Schema of the content type, as the [MCP server](mcp.md#tools) makes it; any content for an undescribed parser |
 | `responses`     | Only `default`, as a `response(..)` creates its response with a function, which doesn't say what it gives |
 
-An inbox request without a description, e.g. one matched by a predicate, isn't in it, and neither is one with the
-method and path of a request before it, which takes its requests. The description is made once, when `openApi` is
+An inbox request without a description, e.g. one matched by a predicate, isn't in it, and neither is one all of whose
+requests the path template of a request before it with the same method matches, e.g. `GET /orders/{orderId}` or
+`GET /orders/new` after `GET /orders/{id}`, as the inbox routes a request to the first one matching it. A path of the
+same literal segments and parameters as one before it, e.g. `DELETE /orders/{orderId}` after `GET /orders/{id}`, is
+spelled as that one, with its parameters renamed, as OpenAPI doesn't allow both spellings. The description is made once, when `openApi` is
 called, and doesn't change while the application runs.
 
 `OpenApiRequest` is matched before the requests of the inbox, so it takes the requests of the path even from a request

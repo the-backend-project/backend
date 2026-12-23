@@ -140,6 +140,41 @@ public class OpenApiTest {
         """));
   }
 
+  private static HttpInboxRequest<Void> request(String name, HttpRequest.Method method, String pathTemplate, String parameter) {
+    var builder = HttpInboxRequest.matching(method, pathTemplate).noContent();
+    return (parameter == null
+        ? builder.process(OrderCancelled, Orders, newEntity())
+        : builder.process(OrderCancelled, Orders, pathEntityId(parameter))
+    ).build(name, UUID.randomUUID());
+  }
+
+  @Test
+  public void leavesOutARequestWhichAPathBeforeItTakesAllTheRequestsOfAndSpellsAPathOfTheSameShapeAsTheOneBeforeIt() {
+    String description = OpenApi.description(List.of(
+        request("GetOrder", GET, "/orders/{id}", "id"),
+        // Routed to GetOrder, every one of them
+        request("GetOrderAgain", GET, "/orders/{orderId}", "orderId"),
+        request("GetNewOrder", GET, "/orders/new", null),
+        // Of the same shape as GetOrder's path, which OpenAPI doesn't allow two spellings of
+        request("CancelOrder", DELETE, "/orders/{orderId}", "orderId"),
+        // Only some of whose requests GetItem's path takes, so both are in it
+        request("GetNewItem", GET, "/items/new", null),
+        request("GetItem", GET, "/items/{id}", "id")
+    ), "Orders", "1.0");
+
+    JsonNode paths = mapper.readTree(description).path("paths");
+    assertThat(paths.propertyNames()).containsExactly("/orders/{id}", "/items/new", "/items/{id}");
+    assertThat(paths.path("/orders/{id}").propertyNames()).containsExactly("get", "delete");
+    assertThat(paths.path("/orders/{id}").path("get").path("operationId").asString()).isEqualTo("GetOrder");
+    JsonNode cancel = paths.path("/orders/{id}").path("delete");
+    assertThat(cancel.path("operationId").asString()).isEqualTo("CancelOrder");
+    assertThat(cancel.path("parameters").path(0).path("name").asString()).isEqualTo("id");
+    assertThat(cancel.path("parameters").path(0).path("description").asString()).isEqualTo("The id of the Order");
+    assertThat(cancel.path("description").asString()).isEqualTo("Triggers Order cancelled on the Order id.");
+    assertThat(paths.path("/items/new").path("get").path("operationId").asString()).isEqualTo("GetNewItem");
+    assertThat(paths.path("/items/{id}").path("get").path("operationId").asString()).isEqualTo("GetItem");
+  }
+
   @Test
   public void servesTheDescriptionWithoutADatabase() throws Exception {
     var described = HttpInboxRequest.matching(GET, "/articles/{articleId}")
