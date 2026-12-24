@@ -130,7 +130,7 @@ The description has an operation for every inbox request with a description, and
 
 | OpenAPI         | From the description                                                                              |
 |-----------------|---------------------------------------------------------------------------------------------------|
-| `info.version`  | The first 8 hexadecimal digits of the SHA-256 digest of the paths, so it changes when they change |
+| `info.version`  | The first 8 hexadecimal digits of the SHA-256 digest of the paths, with the properties and the required properties of the schemas sorted, so it changes when they change and not with the order Jackson finds the properties in |
 | Path and method | The path template and method of `matching(method, pathTemplate)`                                  |
 | `operationId`   | The name of the inbox request, or `Rollback` and the name for its rollback                        |
 | `description`   | The processes, with their `when(..)` descriptions, and the message id a retry gives again          |

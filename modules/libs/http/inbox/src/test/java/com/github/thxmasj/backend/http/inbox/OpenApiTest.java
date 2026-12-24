@@ -166,6 +166,26 @@ public class OpenApiTest {
     assertThat(version(List.of(PlaceOrder, ChangeOrder, CancelOrders), "Orders")).isEqualTo(version);
   }
 
+  @Test
+  public void makesTheVersionOfThePathsWhateverTheOrderOfThePropertiesAndOfTheRequiredOnes() {
+    // As Jackson may find the properties of a content type in another order in another run
+    String version = OpenApi.documentVersion(paths("""
+        {"properties": {"item": {"type": "string"}, "quantity": {"type": "integer"}}, "required": ["item", "quantity"]}"""));
+
+    assertThat(OpenApi.documentVersion(paths("""
+        {"required": ["quantity", "item"], "properties": {"quantity": {"type": "integer"}, "item": {"type": "string"}}}""")))
+        .isEqualTo(version);
+    assertThat(OpenApi.documentVersion(paths("""
+        {"properties": {"item": {"type": "string"}, "quantity": {"type": "integer"}}, "required": ["item"]}""")))
+        .isNotEqualTo(version);
+  }
+
+  private static ObjectNode paths(String schema) {
+    return (ObjectNode) mapper.readTree("""
+        {"/orders": {"post": {"requestBody": {"required": true, "content": {"application/json": {"schema": %s}}}}}}
+        """.formatted(schema));
+  }
+
   private static String version(List<HttpInboxRequest<?>> requests, String title) {
     return mapper.readTree(OpenApi.description(requests, "/openapi.json", title)).path("info").path("version").asString();
   }

@@ -137,8 +137,10 @@ public interface HttpInbox {
   /// a constant: a content type Jackson can't describe fails the requests of the description only.
   ///
   /// The version of the description, its `info.version`, is made of its paths: the first 8 hexadecimal digits of the
-  /// SHA-256 digest of their JSON. It changes when the requests the description shows change, and stays the same
-  /// across builds and deployments which don't change them.
+  /// SHA-256 digest of their JSON, with the properties of the objects and the names of the required properties of the
+  /// schemas sorted, as Jackson may find the properties of a content type in another order in another run. It changes
+  /// when the requests the description shows change, and stays the same across builds and deployments which don't
+  /// change them.
   ///
   /// @param title the title of the API in the description
   /// @throws IllegalArgumentException if the path is not a valid path template (see

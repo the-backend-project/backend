@@ -34,6 +34,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -145,16 +146,45 @@ final class OpenApi {
     return mapper.writeValueAsString(document);
   }
 
-  /// The version of a description with the paths: the first 8 hexadecimal digits of the SHA-256 digest of their JSON.
-  /// OpenAPI's `info.version` is the version of the description, rather than of the application, so it changes when
-  /// the paths change, and stays the same across builds and deployments of an application whose paths don't change.
-  private static String documentVersion(ObjectNode paths) {
+  /// The version of a description with the paths: the first 8 hexadecimal digits of the SHA-256 digest of their
+  /// canonical JSON (see [#canonical(JsonNode)]). OpenAPI's `info.version` is the version of the description, rather
+  /// than of the application, so it changes when the paths change, and stays the same across builds and deployments
+  /// of an application whose paths don't change.
+  static String documentVersion(ObjectNode paths) {
     try {
-      byte[] digest = MessageDigest.getInstance("SHA-256").digest(mapper.writeValueAsBytes(paths));
+      byte[] digest = MessageDigest.getInstance("SHA-256").digest(mapper.writeValueAsBytes(canonical(paths)));
       return HexFormat.of().formatHex(digest, 0, 4);
     } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException("Every Java platform has SHA-256", e);
     }
+  }
+
+  /// A copy of the JSON in which the order of nothing depends on the order Jackson finds the properties of a content
+  /// type in, which the JVM doesn't guarantee to be the same from run to run, e.g. for properties set by methods: the
+  /// properties of every object are sorted by name, and so are the names in the `required` arrays of the schemas,
+  /// which JSON Schema takes as a set. Every other array keeps its order, which means something, e.g. of the parameters
+  /// of a path or the constants of an enum.
+  private static JsonNode canonical(JsonNode node) {
+    if (node instanceof ObjectNode object) {
+      ObjectNode copy = nodes.objectNode();
+      object.propertyNames().stream().sorted().forEach(name -> {
+        JsonNode value = object.get(name);
+        copy.set(name, name.equals("required") && value instanceof ArrayNode names ? sorted(names) : canonical(value));
+      });
+      return copy;
+    }
+    if (node instanceof ArrayNode array) {
+      ArrayNode copy = nodes.arrayNode();
+      array.forEach(element -> copy.add(canonical(element)));
+      return copy;
+    }
+    return node;
+  }
+
+  private static ArrayNode sorted(ArrayNode names) {
+    ArrayNode copy = nodes.arrayNode();
+    names.valueStream().map(JsonNode::asString).sorted().forEach(copy::add);
+    return copy;
   }
 
   /// Checks that the operations of the description of the requests have different ids, as OpenAPI requires: the name
