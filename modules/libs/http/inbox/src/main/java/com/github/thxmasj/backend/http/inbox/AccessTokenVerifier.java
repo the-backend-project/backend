@@ -51,7 +51,9 @@ public final class AccessTokenVerifier {
   /// @param jwkSet   the JWK set of the issuer, e.g. as served from its `jwks_uri`. Private keys are only used for
   ///                 their public parts.
   /// @param issuer   the `iss` the tokens must have
-  /// @param audience the `aud` the tokens must have, or null to accept tokens of any or no audience
+  /// @param audience the `aud` the tokens must have, or null to accept tokens of any or no audience. It is compared with
+  ///                 the values of `aud` with both normalized as [Resources#normalized(String)] does, so that e.g.
+  ///                 `https://orders.example.com/` accepts a token for `https://orders.example.com`.
   public AccessTokenVerifier(String jwkSet, URI issuer, String audience, Clock clock) {
     JWKSet keys = validated(parse(jwkSet)).toPublicJWKSet();
     this(() -> keys, () -> {}, issuer, audience, clock);
@@ -61,7 +63,7 @@ public final class AccessTokenVerifier {
     this.keys = keys;
     this.onUnknownKey = onUnknownKey;
     this.issuer = issuer.toString();
-    this.audience = audience;
+    this.audience = Resources.normalized(audience);
     this.clock = clock;
   }
 
@@ -102,8 +104,9 @@ public final class AccessTokenVerifier {
   }
 
   /// The claims of the token if it is valid: signed by a key of the issuer, issued by the issuer, for the audience if
-  /// one is required, not expired, and with a subject and a client id. A token with a `cnf` claim is valid only if it
-  /// has a `jkt`, a string, as a token bound to a key in a way not known here can't be told apart from a bearer token.
+  /// one is required, compared as resources normalized, not expired, and with a subject and a client id. A token with a
+  /// `cnf` claim is valid only if it has a `jkt`, a string, as a token bound to a key in a way not known here can't be
+  /// told apart from a bearer token.
   public Optional<AccessToken> verify(String token) {
     try {
       SignedJWT jwt = SignedJWT.parse(token);
@@ -119,7 +122,7 @@ public final class AccessTokenVerifier {
       if (!issuer.equals(claims.getIssuer())
           || claims.getExpirationTime() == null
           || !claims.getExpirationTime().toInstant().isAfter(clock.instant())
-          || (audience != null && (claims.getAudience() == null || !claims.getAudience().contains(audience)))
+          || (audience != null && !isForAudience(claims.getAudience()))
           || claims.getSubject() == null
           || claims.getStringClaim("client_id") == null)
         return Optional.empty();
@@ -135,6 +138,11 @@ public final class AccessTokenVerifier {
     } catch (ParseException | JOSEException e) {
       return Optional.empty();
     }
+  }
+
+  /// Whether one of the values of `aud`, normalized, is the audience
+  private boolean isForAudience(List<String> aud) {
+    return aud != null && aud.stream().map(Resources::normalized).anyMatch(audience::equals);
   }
 
   private static List<String> scopes(String scope) {

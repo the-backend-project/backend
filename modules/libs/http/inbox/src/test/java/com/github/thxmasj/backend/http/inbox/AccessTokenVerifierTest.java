@@ -97,6 +97,17 @@ public class AccessTokenVerifierTest {
   }
 
   @Test
+  public void whenAudienceIsAResourceThenItIsComparedNormalized() {
+    var verifier = verifier("https://orders.example.com/");
+    assertThat(verifier.verify(token(key, c -> c.audience("https://orders.example.com")))).isPresent();
+    assertThat(verifier.verify(token(key, c -> c.audience("HTTPS://Orders.Example.com:443/")))).isPresent();
+    assertThat(verifier.verify(token(key, c -> c.audience(List.of("other", "https://orders.example.com:0443"))))).isPresent();
+    assertThat(verifier.verify(token(key, c -> c.audience("https://orders.example.com/v2")))).isEmpty();
+    assertThat(verifier.verify(token(key, c -> c.audience("https://orders.example.com:8443")))).isEmpty();
+    assertThat(verifier("https://orders.example.com").verify(token(key, c -> c.audience("https://orders.example.com/")))).isPresent();
+  }
+
+  @Test
   public void whenNotAnAccessTokenThenRejected() throws JOSEException {
     var plainJwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(), claims().build());
     plainJwt.sign(new RSASSASigner(key));
