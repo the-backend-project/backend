@@ -24,5 +24,15 @@ onEvent(MerchantCreated).to(Active)
 ```
 
 If a step before the trigger was rejected, all the steps are executed again, since whether a rejection is handled is
-decided by the steps after it. The changes are not calculated again if the id is not triggered by any step, or if it
+decided by the steps after it.
+
+All the steps are executed again too if another id is claimed before the trigger. Replaying that claim would store it
+along with the steps that handle the taken id, although the transaction might not have claimed it had it known, and
+the id would be claimed for good by a transaction that was refused. A transition that claims several ids can then read
+whether the later ones are taken before it claims the first, and take a branch that claims nothing when one is: the
+read is executed again, and finds the id the other transaction stored. Two registrations of a client with the same
+resource and different client ids, for example, both claim their client ids and then the resource. The one that finds
+the resource taken calculates its changes again from the start, reads the resource as taken, and claims no client id.
+
+The changes are not calculated again if the id is not triggered by any step, or if it
 is found to exist even after they were calculated with it existing; the event then fails.
