@@ -206,6 +206,26 @@ final class OpenApi {
     }
   }
 
+  /// Checks that the path of the description takes the requests of no inbox request or rollback which is matched by a
+  /// path template, i.e. that none of them is a `GET` all of whose requests the path matches, as `OpenApiRequest` is
+  /// matched first: it would never be routed to, but the MCP server would still make a tool of it. One matched by a
+  /// predicate isn't checked, as what a predicate matches can't be told.
+  ///
+  /// @param path the path the description is served at, a valid path template
+  /// @throws IllegalArgumentException if the path takes the requests of an inbox request or rollback
+  static void checkNotTaken(List<HttpInboxRequest<?>> requests, String path) {
+    List<String> served = Paths.segments(path);
+    for (HttpInboxRequest<?> request : requests) {
+      for (var endpoint : List.of(request.endpoint(), request.rollbackEndpoint())) {
+        if (endpoint.isPresent() && endpoint.get().method() == Method.GET
+            && Paths.covers(served, Paths.segments(endpoint.get().pathTemplate())))
+          throw new IllegalArgumentException(
+              "The OpenAPI description at " + path + " takes the requests of " + request.name() + " ("
+                  + endpoint.get().method() + " " + endpoint.get().pathTemplate() + ")");
+      }
+    }
+  }
+
   /// The paths of the description, and the endpoints of the operations in them
   private static final class Paths {
 

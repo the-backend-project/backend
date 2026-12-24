@@ -155,14 +155,23 @@ type Jackson can't describe fails the requests of the description only, with 500
 the initialization of the constant. Once made, it doesn't change while the application runs.
 
 `OpenApiRequest` is matched before the requests of the inbox, so it takes the requests of the path even from a request
-matched by a predicate that would match them too, and a request with a description which it takes the requests of
-isn't in the description. It is a request like any other, routed by `RequestRouting`, but not
-stored: it triggers `OpenAPI description requested` on an `OpenApi` entity, also not stored, which responds with
-`OpenAPI description served`, 200 OK. Serving the description thereby needs no database. It is matched by a
-predicate, so it has no description of its own: it isn't one of the requests of the API, so it is neither in the
-description nor a tool of the [MCP server](mcp.md). It has no authorizer, as the description tells no more than how to
-send the requests. An inbox serves one description, so calling `openApi` on an
-inbox that already serves one fails.
+matched by a predicate that would match them too. `openApi` fails if it would take all the requests of an inbox
+request or rollback matched by a path template, i.e. a `GET` whose path template the path matches, e.g. `GET
+/openapi.json` or `GET /{name}` with the path `/{name}`, as that request would never be routed to, while the
+[MCP server](mcp.md) would still make a tool of it. A request matched by a predicate isn't checked. It is a request
+like any other, routed by `RequestRouting`, but not stored: it triggers `OpenAPI description requested` on an `OpenApi`
+entity, also not stored, which responds with `OpenAPI description served`, 200 OK. Serving the description thereby
+needs no database. It is matched by a predicate, so it has no description of its own: it isn't one of the requests of
+the API, so it is neither in the description nor a tool of the MCP server. An inbox serves one description, so calling
+`openApi` on an inbox that already serves one fails.
+
+!!! warning "The description is public"
+
+    `OpenApiRequest` has no authorizer, and `openApi` takes none, so anyone who can reach the inbox can read the
+    description, even if every request of the API requires a bearer token. Besides how to send the requests, the
+    description tells the names of the entity types, the `when(..)` descriptions of the processes and the rollback
+    endpoints. Serve it only from an inbox whose requests may be told so, e.g. one behind a gateway which authorizes
+    the requests of the path, or leave `openApi` out.
 
 ### The HTTP server
 

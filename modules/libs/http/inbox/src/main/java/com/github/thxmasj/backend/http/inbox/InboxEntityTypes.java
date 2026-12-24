@@ -85,8 +85,11 @@ final class InboxEntityTypes implements HttpInbox {
     // which may be a constant, so that a content type Jackson can't describe fails the requests of the description
     // only
     var description = new Memoized<>(() -> OpenApi.description(requests, path, title), "OpenAPI description");
+    // Checks the path, which the check of the requests it takes needs to be valid
+    var openApiRequest = OpenApi.request(path, description);
+    OpenApi.checkNotTaken(requests, path);
     var withOpenApi = new ArrayList<HttpInboxRequest<?>>();
-    withOpenApi.add(OpenApi.request(path, description));
+    withOpenApi.add(openApiRequest);
     withOpenApi.addAll(requests);
     return new InboxEntityTypes(withOpenApi, correlationIdHeader);
   }

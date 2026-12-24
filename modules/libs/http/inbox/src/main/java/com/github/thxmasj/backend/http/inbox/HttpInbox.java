@@ -128,10 +128,12 @@ public interface HttpInbox {
   /// `OpenApiRequest` is matched before the requests of this inbox, so it takes the requests of the path, and it is
   /// not stored: it triggers `OpenAPI description requested` on an entity of the session only, which responds with
   /// `OpenAPI description served`, so serving the description needs no database. It has no description of its own, as
-  /// it isn't one of the requests of the API, so it is neither in the description nor a tool of the MCP server. It
-  /// has no authorizer, as the
-  /// description tells nothing but how to send the requests. The returned inbox takes the correlation id from the same
-  /// header as this one.
+  /// it isn't one of the requests of the API, so it is neither in the description nor a tool of the MCP server. The
+  /// returned inbox takes the correlation id from the same header as this one.
+  ///
+  /// `OpenApiRequest` has no authorizer, so anyone who can reach the inbox can read the description, even if every
+  /// request of the API is authorized. Besides how to send the requests, it tells the names of the entity types, the
+  /// `when(..)` descriptions of the processes and the rollback endpoints.
   ///
   /// The description is made of the schemas of the content types when it is first requested, so that the inbox may be
   /// a constant: a content type Jackson can't describe fails the requests of the description only.
@@ -145,8 +147,10 @@ public interface HttpInbox {
   /// @param title the title of the API in the description
   /// @throws IllegalArgumentException if the path is not a valid path template (see
   ///                                  [HttpInboxRequest#matching(com.github.thxmasj.backend.http.HttpRequest.Method, String)]),
-  ///                                  two operations of the description would have the same id, or this inbox
-  ///                                  already serves an OpenAPI description
+  ///                                  the path takes all the requests of an inbox request or rollback matched by a
+  ///                                  path template, which would then never be routed to, two operations of the
+  ///                                  description would have the same id, or this inbox already serves an OpenAPI
+  ///                                  description
   HttpInbox openApi(String path, String title);
 
   /// Parses JSON content of the type, without checking its Bean Validation constraints, see

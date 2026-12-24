@@ -304,6 +304,22 @@ public class OpenApiTest {
   }
 
   @Test
+  public void refusesARequestWhichThePathOfTheDescriptionTakesAllTheRequestsOf() {
+    // Which the MCP server would otherwise make a tool of, though it would never be routed to
+    assertThatThrownBy(() -> HttpInbox.of(List.of(request("Spec", GET, "/openapi.json", null))).openApi("/openapi.json", "Orders"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("The OpenAPI description at /openapi.json takes the requests of Spec (GET /openapi.json)");
+    assertThatThrownBy(() -> HttpInbox.of(List.of(request("GetFile", GET, "/files/{name}", "name"))).openApi("/files/{file}", "Orders"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("The OpenAPI description at /files/{file} takes the requests of GetFile (GET /files/{name})");
+    // Only some of whose requests, or of another method, it takes
+    HttpInbox.of(List.of(
+        request("GetFile", GET, "/files/{name}", "name"),
+        request("PostSpec", POST, "/files/openapi.json", null)
+    )).openApi("/files/openapi.json", "Orders");
+  }
+
+  @Test
   public void refusesTwoOperationsWithTheSameId() {
     var rollbackNamed = request("RollbackChangeOrder", POST, "/order-reversals", null);
     assertThatThrownBy(() -> HttpInbox.of(List.of(ChangeOrder, rollbackNamed)).openApi("/openapi.json", "Orders"))
