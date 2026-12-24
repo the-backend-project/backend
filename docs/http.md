@@ -287,6 +287,14 @@ returns an `Authorization<Refused>`, either authorized with the subject, as `Aut
 with a `Refused` giving the status code, challenge and reason of the response; `Authorizations.refused(reason)` refuses with 400.
 A token bound to a key by [DPoP](#dpop-bound-access-tokens) is refused as invalid, as it is only accepted with a proof.
 
+The audience is compared with each value of `aud` with both normalized as resources of
+[RFC 8707](https://www.rfc-editor.org/rfc/rfc8707), by `Resources.normalized(value)`: the scheme and host in lower
+case, without a default port, which is read as a number, so `:0443` is one too, and without trailing slashes or an
+empty query. An API configured with `https://orders.example.com/` thus accepts a token for `https://orders.example.com`,
+the form the identity provider puts in `aud`, and one configured with `https://orders.example.com` accepts a token of
+a provider which puts the resource in `aud` as it was registered, with a trailing slash. A value which is not an
+absolute URI, such as `payments-api`, is compared as it is.
+
 `HttpInbox.bearerToken(verify, realm, subject, scopes...)` does the same with a function verifying the token, e.g. with
 the keys of an issuer the application is itself, a realm for the challenge, and the subject the request is authorized
 for, of the token and its claims, which refuses the token as invalid if it is empty. The
