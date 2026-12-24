@@ -4,10 +4,10 @@ HTTP is a transport of the [inbox](inbox.md) and the [outbox](outbox.md). Its in
 `HttpServer` receives, and its outbox requests HTTP requests an `HttpClient` sends, whose replies are HTTP responses.
 This page describes what is particular to HTTP; the inbox and outbox pages describe the rest.
 
-| Module      | What it has                                                                                    |
-|-------------|------------------------------------------------------------------------------------------------|
-| http-inbox  | `HttpInbox`, `HttpInboxRequest`, `HttpServer`, `NettyHttpServer`, access tokens, OpenID Connect |
-| http-outbox | `HttpOutbox`, `HttpClient`, `NettyHttpClient`, `JdkHttpClient`, `HttpEventTypes`                |
+| Module      | What it has                                                                                             |
+|-------------|---------------------------------------------------------------------------------------------------------|
+| http-inbox  | `HttpInbox`, `HttpInboxRequest`, `HttpServer`, `NettyHttpServer`, access tokens, OpenID Connect, OpenAPI |
+| http-outbox | `HttpOutbox`, `HttpClient`, `NettyHttpClient`, `JdkHttpClient`, `HttpEventTypes`                         |
 
 ## Messages
 
@@ -111,9 +111,67 @@ of:
   id in a parameter of the path, or is selected by a function, which doesn't say how,
 - its rollback, if it has one, described alike.
 
-The [MCP server](mcp.md) makes a tool for agents of it, and an OpenAPI description of the inbox could be made from it too. `matching(predicate)` still takes requests
+The inbox serves an [OpenAPI description](#serving-an-openapi-description) made of it, and the [MCP server](mcp.md)
+makes a tool for agents of it. `matching(predicate)` still takes requests
 a template can't express, such as the paths with a prefix, but an inbox request matched so, or with a rollback matched
 so, has no description.
+
+### Serving an OpenAPI description
+
+`inbox.openApi(path, title)` returns the inbox with one more inbox request, `OpenApiRequest`, which answers
+`GET` requests of the path with an OpenAPI 3.1 description of the inbox requests, as JSON:
+
+```java
+HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder, ChangeOrder)).openApi("/openapi.json", "Orders");
+StateMachine stateMachine = new StateMachine(inbox.entityTypes(), dataSource, schemaName);
+```
+
+The description has an operation for every inbox request with a description, and one for its rollback:
+
+| OpenAPI         | From the description                                                                              |
+|-----------------|---------------------------------------------------------------------------------------------------|
+| `info.version`  | The first 8 hexadecimal digits of the SHA-256 digest of the paths, with the properties and the required properties of the schemas sorted, so it changes when they change and not with the order Jackson finds the properties in |
+| Path and method | The path template and method of `matching(method, pathTemplate)`                                  |
+| `operationId`   | The name of the inbox request, or `Rollback` and the name for its rollback                        |
+| `description`   | The processes, with their `when(..)` descriptions, and the message id a retry gives again          |
+| `parameters`    | A string for each parameter of the path, described as the id of an entity or the message id       |
+| `requestBody`   | The JSON Schema of the content type, as the [MCP server](mcp.md#tools) makes it; any content for an undescribed parser |
+| `responses`     | Only `default`, as a `response(..)` creates its response with a function, which doesn't say what it gives |
+
+An inbox request without a description, e.g. one matched by a predicate, isn't in it, and neither is one all of whose
+requests the path template of a request before it with the same method matches, e.g. `GET /orders/{orderId}` or
+`GET /orders/new` after `GET /orders/{id}`, as the inbox routes a request to the first one matching it. A path of the
+same literal segments and parameters as one before it, e.g. `DELETE /orders/{orderId}` after `GET /orders/{id}`, is
+spelled as that one, with its parameters renamed, as OpenAPI doesn't allow both spellings. A request left out has its
+rollback left out too, and a request whose rollback is left out doesn't refer to it. The paths of the requests and
+rollbacks without a description which are matched by a path template are taken into account too, but not those
+matched by a predicate, as what a predicate matches can't be told: a request after one which takes its requests, e.g.
+after a request matching every request, is in the description.
+
+The ids of the operations must differ, as OpenAPI requires, so `openApi` fails if a request is named as another, or as
+`Rollback` and the name of one with a rollback. The description is made of the schemas of the content types when it
+is first requested, rather than when `openApi` is called, so that an inbox serving it may be a constant: a content
+type Jackson can't describe fails the requests of the description only, with 500 Internal Server Error, rather than
+the initialization of the constant. Once made, it doesn't change while the application runs.
+
+`OpenApiRequest` is matched before the requests of the inbox, so it takes the requests of the path even from a request
+matched by a predicate that would match them too. `openApi` fails if it would take all the requests of an inbox
+request or rollback matched by a path template, i.e. a `GET` whose path template the path matches, e.g. `GET
+/openapi.json` or `GET /{name}` with the path `/{name}`, as that request would never be routed to, while the
+[MCP server](mcp.md) would still make a tool of it. A request matched by a predicate isn't checked. It is a request
+like any other, routed by `RequestRouting`, but not stored: it triggers `OpenAPI description requested` on an `OpenApi`
+entity, also not stored, which responds with `OpenAPI description served`, 200 OK. Serving the description thereby
+needs no database. It is matched by a predicate, so it has no description of its own: it isn't one of the requests of
+the API, so it is neither in the description nor a tool of the MCP server. An inbox serves one description, so calling
+`openApi` on an inbox that already serves one fails.
+
+!!! warning "The description is public"
+
+    `OpenApiRequest` has no authorizer, and `openApi` takes none, so anyone who can reach the inbox can read the
+    description, even if every request of the API requires a bearer token. Besides how to send the requests, the
+    description tells the names of the entity types, the `when(..)` descriptions of the processes and the rollback
+    endpoints. Serve it only from an inbox whose requests may be told so, e.g. one behind a gateway which authorizes
+    the requests of the path, or leave `openApi` out.
 
 ### The HTTP server
 

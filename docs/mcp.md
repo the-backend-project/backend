@@ -32,8 +32,9 @@ A tool is made from the `RequestDescription` of an inbox request (see [Describin
 | Input schema       | A string for each parameter of the path, and `content`, the JSON content, if it has any                     |
 | Annotations        | `readOnlyHint` for a `GET`, and `idempotentHint` for a `PUT`, a `DELETE` and a deduplicated request          |
 
-The schema of `content` is made from the content type of `HttpInbox.jsonParser(..)` with Jackson's own introspection of
-the class, configured as the parser is, so the names, types and formats of its properties, and the values of its enums,
+The schema of `content` is the `schema()` of the content in the request's description, which the inbox's
+[OpenAPI description](http.md#serving-an-openapi-description) has too. It is made from the content type of
+`HttpInbox.jsonParser(..)` with Jackson's own introspection of the class, configured as the parser is, so the names, types and formats of its properties, and the values of its enums,
 are those Jackson reads, its annotations included, e.g. `@JsonProperty`. The properties of an object are those Jackson
 sets when it reads one: a property it only writes, such as a getter without a setter, isn't in the schema, and one it
 only reads, such as one with `@JsonProperty(access = WRITE_ONLY)`, is. An object takes no properties but its own, as the

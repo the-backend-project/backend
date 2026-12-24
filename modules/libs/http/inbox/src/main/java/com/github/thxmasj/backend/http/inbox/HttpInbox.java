@@ -117,6 +117,42 @@ public interface HttpInbox {
   /// types of either runs both.
   HttpInbox correlationIdHeader(String correlationIdHeader);
 
+  /// Returns the inbox with one more inbox request, `OpenApiRequest`, answering `GET` requests of the path, e.g.
+  /// `/openapi.json`, with an OpenAPI 3.1 description of the requests of this inbox, as JSON. The description has an
+  /// operation for every inbox request with a [HttpInboxRequest#description()], with the name of the request as its
+  /// `operationId`, the parameters of its path, and the JSON Schema of its content as its request body (see
+  /// [RequestDescription.Content.Json#schema()]), and one for its rollback, `Rollback` and the name. A request without
+  /// a description, e.g. one matched by a predicate, is left out, and an operation has only a `default` response, as a
+  /// response is created by a function, which doesn't say what it gives.
+  ///
+  /// `OpenApiRequest` is matched before the requests of this inbox, so it takes the requests of the path, and it is
+  /// not stored: it triggers `OpenAPI description requested` on an entity of the session only, which responds with
+  /// `OpenAPI description served`, so serving the description needs no database. It has no description of its own, as
+  /// it isn't one of the requests of the API, so it is neither in the description nor a tool of the MCP server. The
+  /// returned inbox takes the correlation id from the same header as this one.
+  ///
+  /// `OpenApiRequest` has no authorizer, so anyone who can reach the inbox can read the description, even if every
+  /// request of the API is authorized. Besides how to send the requests, it tells the names of the entity types, the
+  /// `when(..)` descriptions of the processes and the rollback endpoints.
+  ///
+  /// The description is made of the schemas of the content types when it is first requested, so that the inbox may be
+  /// a constant: a content type Jackson can't describe fails the requests of the description only.
+  ///
+  /// The version of the description, its `info.version`, is made of its paths: the first 8 hexadecimal digits of the
+  /// SHA-256 digest of their JSON, with the properties of the objects and the names of the required properties of the
+  /// schemas sorted, as Jackson may find the properties of a content type in another order in another run. It changes
+  /// when the requests the description shows change, and stays the same across builds and deployments which don't
+  /// change them.
+  ///
+  /// @param title the title of the API in the description
+  /// @throws IllegalArgumentException if the path is not a valid path template (see
+  ///                                  [HttpInboxRequest#matching(com.github.thxmasj.backend.http.HttpRequest.Method, String)]),
+  ///                                  the path takes all the requests of an inbox request or rollback matched by a
+  ///                                  path template, which would then never be routed to, two operations of the
+  ///                                  description would have the same id, or this inbox already serves an OpenAPI
+  ///                                  description
+  HttpInbox openApi(String path, String title);
+
   /// Parses JSON content of the type, without checking its Bean Validation constraints, see
   /// [#jsonParser(Class, boolean)].
   static <T> JsonParser<T> jsonParser(Class<T> contentType) {

@@ -14,6 +14,8 @@ module com.github.thxmasj.backend.http.inbox {
   requires io.netty.common;
   requires io.netty.transport;
   requires static jakarta.annotation;
+  // The constraints of a content class are put in its schema if the application has Bean Validation
+  requires static jakarta.validation;
 
   exports com.github.thxmasj.backend.http.inbox;
 }

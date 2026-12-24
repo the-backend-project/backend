@@ -4,8 +4,6 @@ module com.github.thxmasj.backend.mcp {
   requires transitive com.github.thxmasj.backend.http.inbox;
   // A tool call is sent to the application by an outbox request
   requires com.github.thxmasj.backend.http.outbox;
-  // The constraints of a content class are put in its schema if the application has Bean Validation
-  requires static jakarta.validation;
 
   exports com.github.thxmasj.backend.mcp;
   // The data of the events of the tool calls are records of the package, which Jackson reads and writes

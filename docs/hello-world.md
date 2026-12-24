@@ -17,6 +17,9 @@ The request itself is an entity of the [HTTP inbox](inbox.md), of the inbox requ
 the transition of the greeting triggers the response event `GreetingResponseCreated` with the greeting's id on the
 request, whichever it is, and the request makes the page of it, which the HTTP server sends to the client.
 
+The inbox also serves its OpenAPI description, with the inbox request `OpenApiRequest` and the entity type `OpenApi`
+of the HTTP inbox, neither of which is stored.
+
 The [state diagram](diagrams.md#state-diagrams-of-entity-types) is generated from the model. Hover over the name of an event for its details.
 
 `Greeting`:
@@ -36,6 +39,7 @@ The entity types, with those of the HTTP inbox, and how they relate through trig
 | Endpoint | Description |
 |---|---|
 | `GET /` | Creates a greeting and responds with a page saying hello. |
+| `GET /openapi.json` | Responds with the [OpenAPI description](http.md#serving-an-openapi-description) of the endpoints that create greetings. It is not stored, so it does not involve the database. |
 | `GET /health` | Responds `200 OK` as long as the process is able to serve HTTP. It does not involve the database. |
 
 ## Running
