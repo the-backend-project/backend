@@ -34,6 +34,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /// The OpenAPI description an inbox serves of its requests
 public class OpenApiTest {
@@ -75,12 +76,16 @@ public class OpenApiTest {
 
   @Test
   public void describesTheRequestsWithADescription() {
-    String description = OpenApi.description(List.of(PlaceOrder, ChangeOrder, CancelOrders, ImportOrders, PlaceOrderAgain), "/openapi.json", "Orders", "1.0");
+    String description = OpenApi.description(List.of(PlaceOrder, ChangeOrder, CancelOrders, ImportOrders, PlaceOrderAgain), "/openapi.json", "Orders");
 
-    assertThat(mapper.readTree(description)).isEqualTo(mapper.readTree("""
+    var document = (ObjectNode) mapper.readTree(description);
+    // Made of the paths, which the test of the version shows
+    assertThat(document.path("info").path("version").asString()).matches("[0-9a-f]{8}");
+    document.withObject("info").remove("version");
+    assertThat(document).isEqualTo(mapper.readTree("""
         {
           "openapi": "3.1.0",
-          "info": {"title": "Orders", "version": "1.0"},
+          "info": {"title": "Orders"},
           "paths": {
             "/orders": {
               "post": {
@@ -150,6 +155,22 @@ public class OpenApiTest {
   }
 
   @Test
+  public void makesTheVersionOfThePaths() {
+    String version = version(List.of(PlaceOrder, ChangeOrder), "Orders");
+
+    assertThat(version(List.of(PlaceOrder, ChangeOrder), "Orders")).isEqualTo(version);
+    assertThat(version(List.of(PlaceOrder, ChangeOrder), "Other title")).isEqualTo(version);
+    assertThat(version(List.of(PlaceOrder), "Orders")).isNotEqualTo(version);
+    assertThat(version(List.of(PlaceOrder, ChangeOrder, request("GetOrder", GET, "/orders/{id}", "id")), "Orders")).isNotEqualTo(version);
+    // Not in the description, as it is matched by a predicate
+    assertThat(version(List.of(PlaceOrder, ChangeOrder, CancelOrders), "Orders")).isEqualTo(version);
+  }
+
+  private static String version(List<HttpInboxRequest<?>> requests, String title) {
+    return mapper.readTree(OpenApi.description(requests, "/openapi.json", title)).path("info").path("version").asString();
+  }
+
+  @Test
   public void leavesOutARequestWhichAPathBeforeItTakesAllTheRequestsOfAndSpellsAPathOfTheSameShapeAsTheOneBeforeIt() {
     String description = OpenApi.description(List.of(
         request("GetOrder", GET, "/orders/{id}", "id"),
@@ -161,7 +182,7 @@ public class OpenApiTest {
         // Only some of whose requests GetItem's path takes, so both are in it
         request("GetNewItem", GET, "/items/new", null),
         request("GetItem", GET, "/items/{id}", "id")
-    ), "/openapi.json", "Orders", "1.0");
+    ), "/openapi.json", "Orders");
 
     JsonNode paths = mapper.readTree(description).path("paths");
     assertThat(paths.propertyNames()).containsExactly("/orders/{id}", "/items/new", "/items/{id}");
@@ -195,7 +216,7 @@ public class OpenApiTest {
         rollbackCovered,
         request("PutAnyItem", PUT, "/items/{id}", null),
         covered
-    ), "/openapi.json", "Orders", "1.0");
+    ), "/openapi.json", "Orders");
 
     JsonNode paths = mapper.readTree(description).path("paths");
     assertThat(paths.path("/orders/{id}").propertyNames()).containsExactly("delete", "put");
@@ -219,7 +240,7 @@ public class OpenApiTest {
         leftOut,
         // Its rollback takes the requests of this one
         request("DeleteOrder", DELETE, "/orders/{x}", null)
-    ), "/openapi.json", "Orders", "1.0");
+    ), "/openapi.json", "Orders");
 
     assertThat(mapper.readTree(description).path("paths").path("/orders/{id}").propertyNames()).containsExactly("post");
     assertThat(description).doesNotContain("DeleteOrder").doesNotContain("PostOrderAgain");
@@ -230,7 +251,7 @@ public class OpenApiTest {
     String description = OpenApi.description(List.of(
         request("GetOrder", GET, "/orders/{id}", null),
         request("ListOrders", GET, "/orders/", null)
-    ), "/openapi.json", "Orders", "1.0");
+    ), "/openapi.json", "Orders");
 
     assertThat(mapper.readTree(description).path("paths").propertyNames()).containsExactly("/orders/{id}", "/orders/");
   }
@@ -245,7 +266,7 @@ public class OpenApiTest {
         .build("Undescribed", UUID.randomUUID());
     assertThat(undescribed.description()).isEmpty();
 
-    String description = OpenApi.description(List.of(undescribed, PlaceOrder), "/openapi.json", "Orders", "1.0");
+    String description = OpenApi.description(List.of(undescribed, PlaceOrder), "/openapi.json", "Orders");
 
     assertThat(mapper.readTree(description).path("paths").propertyNames()).isEmpty();
   }
@@ -255,7 +276,7 @@ public class OpenApiTest {
     String description = OpenApi.description(List.of(
         request("Spec", GET, "/openapi.json", null),
         request("PostSpec", POST, "/openapi.json", null)
-    ), "/openapi.json", "Orders", "1.0");
+    ), "/openapi.json", "Orders");
 
     JsonNode paths = mapper.readTree(description).path("paths");
     assertThat(paths.path("/openapi.json").propertyNames()).containsExactly("post");
@@ -265,7 +286,7 @@ public class OpenApiTest {
   @Test
   public void refusesTwoOperationsWithTheSameId() {
     var rollbackNamed = request("RollbackChangeOrder", POST, "/order-reversals", null);
-    assertThatThrownBy(() -> HttpInbox.of(List.of(ChangeOrder, rollbackNamed)).openApi("/openapi.json", "Orders", "1.0"))
+    assertThatThrownBy(() -> HttpInbox.of(List.of(ChangeOrder, rollbackNamed)).openApi("/openapi.json", "Orders"))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("Two operations of the OpenAPI description are named RollbackChangeOrder");
   }
@@ -280,10 +301,10 @@ public class OpenApiTest {
         .notStored()
         .process(HttpInboxWithoutDatabaseTest.ArticleRequested, HttpInboxWithoutDatabaseTest.Article, newEntity())
         .build("PostConflict", UUID.randomUUID());
-    assertThatThrownBy(() -> OpenApi.description(List.of(conflicting), "/openapi.json", "Orders", "1.0"))
+    assertThatThrownBy(() -> OpenApi.description(List.of(conflicting), "/openapi.json", "Orders"))
         .isInstanceOf(RuntimeException.class);
     // The inbox, e.g. a constant, is created all the same, as the description is made when it is first requested
-    var inbox = HttpInbox.of(List.of(conflicting, HttpInboxWithoutDatabaseTest.ArticleRequest)).openApi("/openapi.json", "Orders", "1.0");
+    var inbox = HttpInbox.of(List.of(conflicting, HttpInboxWithoutDatabaseTest.ArticleRequest)).openApi("/openapi.json", "Orders");
     try (var stateMachine = StateMachine.builder(inbox.entityTypes()).build()) {
       Listening listener = new NettyHttpServer(stateMachine, inbox).listen(0);
       try {
@@ -303,7 +324,7 @@ public class OpenApiTest {
         .notStored()
         .process(HttpInboxWithoutDatabaseTest.ArticleRequested, HttpInboxWithoutDatabaseTest.Article, newEntity())
         .build("GetArticle", UUID.fromString("7d2e4b1a-6c3f-4e58-9a07-1b5d8f2c3e06"));
-    var inbox = HttpInbox.of(List.of(described, HttpInboxWithoutDatabaseTest.ArticleRequest)).openApi("/openapi.json", "Articles", "2.0");
+    var inbox = HttpInbox.of(List.of(described, HttpInboxWithoutDatabaseTest.ArticleRequest)).openApi("/openapi.json", "Articles");
     try (var stateMachine = StateMachine.builder(inbox.entityTypes()).build()) {
       Listening listener = new NettyHttpServer(stateMachine, inbox).listen(0);
       try {
@@ -324,14 +345,14 @@ public class OpenApiTest {
 
   @Test
   public void servesOneDescription() {
-    var inbox = HttpInbox.of(List.of(PlaceOrder)).openApi("/openapi.json", "Orders", "1.0");
+    var inbox = HttpInbox.of(List.of(PlaceOrder)).openApi("/openapi.json", "Orders");
     assertThat(inbox.requests()).extracting(HttpInboxRequest::name).containsExactly("OpenApiRequest", "PlaceOrder");
     // Not a request of the API, so neither in the description nor a tool of an MCP server
     assertThat(inbox.requests().getFirst().description()).isEmpty();
-    assertThatThrownBy(() -> inbox.openApi("/other.json", "Orders", "1.0"))
+    assertThatThrownBy(() -> inbox.openApi("/other.json", "Orders"))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("The inbox already serves an OpenAPI description");
-    assertThatThrownBy(() -> HttpInbox.of(List.of(PlaceOrder)).openApi("openapi.json", "Orders", "1.0"))
+    assertThatThrownBy(() -> HttpInbox.of(List.of(PlaceOrder)).openApi("openapi.json", "Orders"))
         .isInstanceOf(IllegalArgumentException.class);
   }
 

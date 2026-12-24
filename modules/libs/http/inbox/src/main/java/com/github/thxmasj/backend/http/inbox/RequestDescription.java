@@ -11,7 +11,7 @@ import tools.jackson.databind.node.ObjectNode;
 /// What a client needs to know to send the requests of an inbox request, given by [HttpInboxRequest#description()]:
 /// its method and path, its content and where its message id and the ids of the entities its processes trigger events
 /// on are in the request. The inbox makes an OpenAPI description of the requests of it (see
-/// [HttpInbox#openApi(String, String, String)]), and the MCP server a tool an agent calls.
+/// [HttpInbox#openApi(String, String)]), and the MCP server a tool an agent calls.
 ///
 /// @param name      the name of the inbox request
 /// @param endpoint  the method and path of its requests

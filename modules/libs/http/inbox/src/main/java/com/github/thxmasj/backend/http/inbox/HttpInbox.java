@@ -136,13 +136,16 @@ public interface HttpInbox {
   /// The description is made of the schemas of the content types when it is first requested, so that the inbox may be
   /// a constant: a content type Jackson can't describe fails the requests of the description only.
   ///
-  /// @param title   the title of the API in the description
-  /// @param version the version of the API in the description
+  /// The version of the description, its `info.version`, is made of its paths: the first 8 hexadecimal digits of the
+  /// SHA-256 digest of their JSON. It changes when the requests the description shows change, and stays the same
+  /// across builds and deployments which don't change them.
+  ///
+  /// @param title the title of the API in the description
   /// @throws IllegalArgumentException if the path is not a valid path template (see
   ///                                  [HttpInboxRequest#matching(com.github.thxmasj.backend.http.HttpRequest.Method, String)]),
   ///                                  two operations of the description would have the same id, or this inbox
   ///                                  already serves an OpenAPI description
-  HttpInbox openApi(String path, String title, String version);
+  HttpInbox openApi(String path, String title);
 
   /// Parses JSON content of the type, without checking its Bean Validation constraints, see
   /// [#jsonParser(Class, boolean)].

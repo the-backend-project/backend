@@ -18,9 +18,12 @@ import com.github.thxmasj.backend.http.inbox.RequestDescription.Endpoint;
 import com.github.thxmasj.backend.http.inbox.RequestDescription.Entity;
 import com.github.thxmasj.backend.http.inbox.RequestDescription.Process;
 import com.github.thxmasj.backend.http.inbox.RequestDescription.Value;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -37,7 +40,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 /// The OpenAPI description of an inbox, and the inbox request serving it, see
-/// [HttpInbox#openApi(String, String, String)].
+/// [HttpInbox#openApi(String, String)].
 ///
 /// The description has an operation for every inbox request with a [RequestDescription], and one for its rollback,
 /// identified by the name of the request, and `Rollback` and the name for the rollback. Its parameters are those of the
@@ -118,12 +121,12 @@ final class OpenApi {
   /// requests of is in the description. A request left out has its rollback left out too, and a request whose rollback
   /// is left out doesn't refer to it.
   ///
+  /// The version of the description, in `info`, is made of its paths (see [#documentVersion(ObjectNode)]).
+  ///
   /// @param path the path the description is served at
-  static String description(List<HttpInboxRequest<?>> requests, String path, String title, String apiVersion) {
+  static String description(List<HttpInboxRequest<?>> requests, String path, String title) {
     ObjectNode document = nodes.objectNode().put("openapi", version);
-    document.putObject("info")
-        .put("title", Objects.requireNonNull(title, "title"))
-        .put("version", Objects.requireNonNull(apiVersion, "version"));
+    ObjectNode info = document.putObject("info").put("title", Objects.requireNonNull(title, "title"));
     var paths = new Paths(document.putObject("paths"));
     paths.place(new Endpoint(Method.GET, path, List.of()));
     for (HttpInboxRequest<?> request : requests) {
@@ -138,7 +141,20 @@ final class OpenApi {
       paths.put(placement.get(), operation(d, placement.get().rename(), rollbackPlacement.isPresent()));
       rollbackPlacement.ifPresent(p -> paths.put(p, rollbackOperation(d.name(), d.rollback().get(), p.rename())));
     }
+    info.put("version", documentVersion(document.withObject("paths")));
     return mapper.writeValueAsString(document);
+  }
+
+  /// The version of a description with the paths: the first 8 hexadecimal digits of the SHA-256 digest of their JSON.
+  /// OpenAPI's `info.version` is the version of the description, rather than of the application, so it changes when
+  /// the paths change, and stays the same across builds and deployments of an application whose paths don't change.
+  private static String documentVersion(ObjectNode paths) {
+    try {
+      byte[] digest = MessageDigest.getInstance("SHA-256").digest(mapper.writeValueAsBytes(paths));
+      return HexFormat.of().formatHex(digest, 0, 4);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("Every Java platform has SHA-256", e);
+    }
   }
 
   /// Checks that the operations of the description of the requests have different ids, as OpenAPI requires: the name

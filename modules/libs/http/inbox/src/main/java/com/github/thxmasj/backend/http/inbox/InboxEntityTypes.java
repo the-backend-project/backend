@@ -76,16 +76,15 @@ final class InboxEntityTypes implements HttpInbox {
   }
 
   @Override
-  public HttpInbox openApi(String path, String title, String version) {
+  public HttpInbox openApi(String path, String title) {
     if (requests.stream().anyMatch(r -> r.id().equals(OpenApi.requestId)))
       throw new IllegalArgumentException("The inbox already serves an OpenAPI description");
     Objects.requireNonNull(title, "title");
-    Objects.requireNonNull(version, "version");
     OpenApi.checkOperationIds(requests);
     // Made of the schemas of the content types when it is first requested, rather than when the inbox is created,
     // which may be a constant, so that a content type Jackson can't describe fails the requests of the description
     // only
-    var description = new Memoized<>(() -> OpenApi.description(requests, path, title, version), "OpenAPI description");
+    var description = new Memoized<>(() -> OpenApi.description(requests, path, title), "OpenAPI description");
     var withOpenApi = new ArrayList<HttpInboxRequest<?>>();
     withOpenApi.add(OpenApi.request(path, description));
     withOpenApi.addAll(requests);

@@ -37,7 +37,7 @@ public interface Api {
   /// The inbox of the application, whose entity types are those to create the state machine with: the requests, and the
   /// greetings they trigger events on. The backoffice reads the entities with them too. It serves an OpenAPI
   /// description of the requests at `GET /openapi.json`.
-  HttpInbox Inbox = HttpInbox.of(List.of(GreetingRequest)).openApi("/openapi.json", "Hello world", "1");
+  HttpInbox Inbox = HttpInbox.of(List.of(GreetingRequest)).openApi("/openapi.json", "Hello world");
 
   private static String page(String greetingId, String correlationId) {
     return """
