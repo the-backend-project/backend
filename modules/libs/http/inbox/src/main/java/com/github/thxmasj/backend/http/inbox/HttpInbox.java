@@ -8,6 +8,7 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.Tuples.Tuple2;
 import com.github.thxmasj.backend.core.Tuples.Tuple3;
 import com.github.thxmasj.backend.core.Validated;
+import com.github.thxmasj.backend.core.database.DatabaseWakeup;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.transport.inbox.Authorization;
@@ -15,6 +16,7 @@ import com.github.thxmasj.backend.transport.inbox.Authorizer;
 import com.github.thxmasj.backend.transport.inbox.ReplyEventType;
 import com.github.thxmasj.backend.transport.inbox.RoutedRequest;
 import com.github.thxmasj.backend.http.inbox.PresentedToken.Scheme;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -152,6 +154,32 @@ public interface HttpInbox {
   ///                                  description would have the same id, or this inbox already serves an OpenAPI
   ///                                  description
   HttpInbox openApi(String path, String title);
+
+  /// Returns the inbox with one more inbox request, `WakeupPageRequest`, answering a browser with a page of the
+  /// application while the database wakes up (see [DatabaseWakeup]), instead of leaving it to wait for the database.
+  /// It takes a `GET` request accepting `text/html`, as a navigation of a browser does, while the database hasn't
+  /// answered, and answers it with `503 Service Unavailable`, `Retry-After`, `Cache-Control: no-store` and the page.
+  /// Other requests, e.g. of an API client or a health check, and every request once the database has answered, are
+  /// routed to the requests of this inbox as before.
+  ///
+  /// The page and its wording belong to the application, which renders it from how much longer the database is
+  /// expected to take, [DatabaseWakeup#remaining()], e.g. to say that the system is starting up again, with the
+  /// seconds left, and to reload itself after `retryAfter` with `<meta http-equiv="refresh">`:
+  ///
+  /// ```java
+  /// HttpInbox inbox = HttpInbox.of(requests).wakeupPage(wakeup, Duration.ofSeconds(5), remaining -> Pages.startingUp(remaining));
+  /// ```
+  ///
+  /// `WakeupPageRequest` is matched before the requests of this inbox, and it is not stored: it triggers
+  /// `Wake-up page requested` on an entity of the session only, which responds with `Wake-up page served`, so serving
+  /// the page needs no database. It has no description, so it is neither in the OpenAPI description nor a tool of the
+  /// MCP server. The returned inbox takes the correlation id from the same header as this one.
+  ///
+  /// @param retryAfter how long a browser should wait before it asks again, in whole seconds, for `Retry-After`
+  /// @param page       the page, as HTML, of how much longer the database is expected to take
+  /// @throws IllegalArgumentException if `retryAfter` is less than a second, or this inbox already serves a wake-up
+  ///                                  page
+  HttpInbox wakeupPage(DatabaseWakeup wakeup, Duration retryAfter, Function<Duration, String> page);
 
   /// Parses JSON content of the type, without checking its Bean Validation constraints, see
   /// [#jsonParser(Class, boolean)].

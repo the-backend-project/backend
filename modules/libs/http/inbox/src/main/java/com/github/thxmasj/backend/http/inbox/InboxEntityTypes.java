@@ -2,16 +2,19 @@ package com.github.thxmasj.backend.http.inbox;
 
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventTrigger;
+import com.github.thxmasj.backend.core.database.DatabaseWakeup;
 import com.github.thxmasj.backend.core.internal.Memoized;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.transport.inbox.InboxRouting;
 import com.github.thxmasj.backend.transport.inbox.RequestDefinition;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Function;
 
 /// The entity types of an inbox. The responses of the requests are checked when the entity types are first asked
 /// for, e.g. by the state machine, rather than when the inbox is created, which asks for no transitions, so that the
@@ -92,6 +95,16 @@ final class InboxEntityTypes implements HttpInbox {
     withOpenApi.add(openApiRequest);
     withOpenApi.addAll(requests);
     return new InboxEntityTypes(withOpenApi, correlationIdHeader);
+  }
+
+  @Override
+  public HttpInbox wakeupPage(DatabaseWakeup wakeup, Duration retryAfter, Function<Duration, String> page) {
+    if (requests.stream().anyMatch(r -> r.id().equals(WakeupPage.requestId)))
+      throw new IllegalArgumentException("The inbox already serves a wake-up page");
+    var withWakeupPage = new ArrayList<HttpInboxRequest<?>>();
+    withWakeupPage.add(WakeupPage.request(wakeup, retryAfter, page));
+    withWakeupPage.addAll(requests);
+    return new InboxEntityTypes(withWakeupPage, correlationIdHeader);
   }
 
   @Override
