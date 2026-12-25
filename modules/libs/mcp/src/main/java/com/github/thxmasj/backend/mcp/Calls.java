@@ -445,7 +445,7 @@ final class Calls {
                 // the answer to a token the policy of the authorization server doesn't take, e.g. as one not for the MCP
                 // server's client, for which another token doesn't help, so the refusal is a warning, which a
                 // configuration that doesn't agree raises for every call.
-                .when(d -> refusesTheSubjectToken.contains(d.t1().error())).then(
+                .when(d -> d.t1().error() != null && refusesTheSubjectToken.contains(d.t1().error())).then(
                     accessTokenRefused(),
                     d -> tokenRefusal(d.t2(), d.t1())
                 )
@@ -464,7 +464,7 @@ final class Calls {
         ),
         States.Calling, List.of(
             onEvent(ToolResponseReceived).to(States.Completed)
-                .assemble(c -> tuple(c.input(), c.log().one(ToolRequestSent).id()))
+                .assemble(c -> tuple(c.input(), c.log().one(ToolRequestSent)))
                 .trigger(ReplyCreated).with(d -> toolResponseReply(d.t2(), d.t1())).on(Request).identifiedBy(entityIdFromSession())
                 .output(d -> d.t1().t1()),
             onEvent(ToolRequestNotSent).to(States.NotSent).severity(Severity.Warning)
@@ -741,16 +741,19 @@ final class Calls {
   }
 
   /// The reply to a tool call with the application's response. Of a protected resource, a refusal of the token for
-  /// lack of scope, 403 with the error `insufficient_scope`, is the response to the agent's request itself, with the
-  /// challenge pointing to the metadata of the resource, so that the client gets a token with more scope, as the token
-  /// exchanged has the scopes of the agent's. Any other
+  /// lack of scope, 403 with the error `insufficient_scope`, of a tool which names no scopes, is the response to the
+  /// agent's request itself, with the challenge pointing to the metadata of the resource, so that the client gets a
+  /// token with more scope, as the token exchanged has all the scopes of the agent's. Of a tool which names scopes, the
+  /// token exchanged has those only, whatever the agent's has, so another token of the agent doesn't change it. Any other
   /// response is the result of the tool, an error if its status is 400 or more, with the body of a JSON object as the
   /// structured content, also another refusal of the token, which the agent can't correct, as the token is the MCP
   /// server's. The text is the body, after the status line and the `Location`, if there is one, if the
   /// response is an error, has no body or has a location.
-  private Reply toolResponseReply(JsonNode id, ToolResponse response) {
+  private Reply toolResponseReply(Call call, ToolResponse response) {
+    JsonNode id = call.id();
     String statusLine = response.statusLine();
     if (config.protectedResource().isPresent()
+        && tools.named(call.tool()).orElseThrow().scopes().isEmpty()
         && response.status() == 403
         && response.wwwAuthenticate() != null
         && response.wwwAuthenticate().contains("insufficient_scope")) {

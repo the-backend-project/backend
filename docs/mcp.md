@@ -136,8 +136,8 @@ so that the MCP client gets a token, or one with more scope, and calls again:
 - If the agent's token lacks the scopes of the tool, the authorization server refuses to exchange it for one with
   them, and the call is answered with 403 and the error `insufficient_scope`, with the scopes of the tool, e.g.
   `Bearer resource_metadata="…", error="insufficient_scope", error_description="…", scope="orders"`.
-- If the application refuses the token for lack of scope, as for a tool which names none, the response is the
-  application's 403, with the URL of the metadata added to its `Bearer` challenge, e.g.
+- If the application refuses the token for lack of scope, of a tool which names none, so that the token exchanged
+  has all the scopes of the agent's, the response is the application's 403, with the URL of the metadata added to its `Bearer` challenge, e.g.
   `Bearer resource_metadata="…", realm="orders", error="insufficient_scope", scope="orders"`. A `resource_metadata` of
   the application's own, as a protected resource itself, is replaced by the MCP server's, as the client gets its tokens
   for the MCP server.
@@ -145,6 +145,8 @@ so that the MCP client gets a token, or one with more scope, and calls again:
 Any other refusal is an error of the tool, which the agent can't correct with another token: of the token exchange,
 e.g. as the MCP server may not exchange tokens for the application, and of the application, e.g. a 401 for the token
 the MCP server got, and `invalid_scope` for a tool which names no scopes, as the client can't tell which to ask for.
+So is the application's refusal for lack of scope of a tool which names scopes, as the token exchanged has those of
+the tool only, whatever another token of the agent has.
 The text of the error has the status, the error and its description, e.g. `400 invalid_target: …`. An authorization
 server which answers 5xx or 429, e.g. a proxy in front while it restarts, is unavailable, and the error
 says the tool may be called again.

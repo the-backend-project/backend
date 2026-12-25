@@ -25,6 +25,24 @@
       "allDeclaredConstructors": true
     },
     {
+      "type": "com.github.thxmasj.backend.mcp.Calls$TokenResponse",
+      "allDeclaredFields": true,
+      "allDeclaredMethods": true,
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.github.thxmasj.backend.mcp.Calls$TokenRefusal",
+      "allDeclaredFields": true,
+      "allDeclaredMethods": true,
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.github.thxmasj.backend.mcp.Calls$ExchangeFailure",
+      "allDeclaredFields": true,
+      "allDeclaredMethods": true,
+      "allDeclaredConstructors": true
+    },
+    {
       "type": "com.github.thxmasj.backend.mcp.Protocol$Reply",
       "allDeclaredFields": true,
       "allDeclaredMethods": true,
