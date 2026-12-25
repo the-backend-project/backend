@@ -5,7 +5,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 /// The MCP server as an OAuth 2.0 protected resource, as the authorization of MCP describes it: the metadata of RFC 9728,
-/// by which an MCP client finds the authorization servers to get a token from, and the challenges pointing to it.
+/// by which an MCP client finds the authorization server to get a token from, and the challenges pointing to it.
 final class ResourceMetadata {
 
   /// The well-known path of the metadata (RFC 9728 section 3), after which the path of the resource identifier may
@@ -29,27 +29,21 @@ final class ResourceMetadata {
   /// @param scopes  the scopes the tools require, of which the client may ask for those it needs
   static ObjectNode of(McpServer.ProtectedResource resource, String service, Collection<String> scopes) {
     ObjectNode metadata = nodes.objectNode().put("resource", resource.resource().toString());
-    var servers = metadata.putArray("authorization_servers");
-    resource.authorizationServers().forEach(server -> servers.add(server.toString()));
+    metadata.putArray("authorization_servers").add(resource.authorizationServer().toString());
     if (!scopes.isEmpty()) {
       var supported = metadata.putArray("scopes_supported");
       scopes.forEach(supported::add);
     }
-    // The tokens are bearer tokens in the Authorization header, as the MCP server passes the header on
+    // The tokens are bearer tokens in the Authorization header, as the authorization of MCP requires
     metadata.putArray("bearer_methods_supported").add("header");
     metadata.put("resource_name", service + " MCP server");
     return metadata;
   }
 
-  /// The challenge of a request without an access token, pointing to the metadata (RFC 9728 section 5.1)
-  static String challenge(McpServer.ProtectedResource resource) {
-    return "Bearer " + parameter(resource);
-  }
-
-  /// The challenge of the application with the metadata in its `Bearer` challenge, so that the client finds the
-  /// authorization servers to get a token, or one with more scope, from. A challenge which doesn't start with a `Bearer`
-  /// challenge, as those of the authorizers of access tokens of the application do, is kept as it is, as the MCP server
-  /// passes bearer tokens only.
+  /// The challenge with the metadata in its `Bearer` challenge (RFC 9728 section 5.1), so that the client finds the
+  /// authorization server to get a token, or one with more scope, from. A challenge which doesn't start with a `Bearer`
+  /// challenge, as those of the authorizers of access tokens do, is kept as it is, as the MCP server accepts bearer
+  /// tokens only.
   static String withMetadata(String challenge, McpServer.ProtectedResource resource) {
     String scheme = "Bearer";
     if (!challenge.regionMatches(true, 0, scheme, 0, scheme.length()))

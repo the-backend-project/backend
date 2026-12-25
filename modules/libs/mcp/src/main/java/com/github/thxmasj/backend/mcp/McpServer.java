@@ -2,11 +2,13 @@ package com.github.thxmasj.backend.mcp;
 
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.StateMachine;
+import com.github.thxmasj.backend.http.inbox.AccessTokenVerifier;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
 import com.github.thxmasj.backend.http.outbox.HttpClient;
 import com.github.thxmasj.backend.http.outbox.JdkHttpClient;
 import java.net.URI;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
@@ -15,6 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 /// The MCP server of an application built with the HTTP inbox: it serves the requests of the application's API as
 /// tools to agents, by the Model Context Protocol, and calls the API when an agent calls a tool. Every inbox request of
@@ -23,9 +26,9 @@ import java.util.Set;
 ///
 /// The MCP server is an application of its own, deployed apart from the application it calls. It is a state machine of
 /// its own, whose model this class gives: every request it receives is an inbox request, and every tool call an entity,
-/// `McpToolCall`, which sends the request the call makes to the application's API and answers with its response. The
-/// access token of the agent is passed on to the application, which authorizes the request as it authorizes any. As a
-/// [ProtectedResource], the server tells the agents where to get the tokens.
+/// `McpToolCall`, which sends the request the call makes to the application's API and answers with its response. As a
+/// [ProtectedResource], the server tells the agents where to get their access tokens, verifies them, and exchanges the
+/// token of a tool call for one for the application, which authorizes the request as it authorizes any.
 /// Nothing of the model is stored, so the state machine runs without a database (see
 /// [StateMachine#builder(java.util.List)]). [McpServerApp] runs it:
 ///
@@ -43,15 +46,39 @@ public final class McpServer {
   /// @param applicationRequests the inbox requests of the application, of which those with a description are tools
   /// @throws IllegalArgumentException if two tools have the same name
   public McpServer(String service, Config config, Collection<? extends HttpInboxRequest<?>> applicationRequests) {
-    this(service, config, applicationRequests, new JdkHttpClient());
+    this(
+        service,
+        config,
+        applicationRequests,
+        new JdkHttpClient(),
+        config.protectedResource().map(McpServer::verifier).orElse(_ -> Optional.empty())
+    );
   }
 
-  /// @param forwarder the HTTP client the requests to the application are sent with
-  McpServer(String service, Config config, Collection<? extends HttpInboxRequest<?>> applicationRequests, HttpClient forwarder) {
+  /// @param forwarder the HTTP client the requests to the application and the authorization server are sent with
+  /// @param verify    the claims of an access token of an agent, or empty if it is invalid or expired
+  McpServer(
+      String service,
+      Config config,
+      Collection<? extends HttpInboxRequest<?>> applicationRequests,
+      HttpClient forwarder,
+      Function<String, Optional<AccessTokenVerifier.AccessToken>> verify
+  ) {
     Objects.requireNonNull(service, "service");
     Objects.requireNonNull(config, "config");
     this.tools = Tools.of(applicationRequests);
-    this.calls = new Calls(service, config, tools, forwarder);
+    this.calls = new Calls(service, config, tools, forwarder, verify);
+  }
+
+  /// Verifies the tokens of the agents with the keys of the authorization server, fetched when they are needed, as
+  /// tokens of the authorization server for the resource
+  private static Function<String, Optional<AccessTokenVerifier.AccessToken>> verifier(ProtectedResource resource) {
+    return AccessTokenVerifier.fetchingKeys(
+        resource.jwksUri(),
+        resource.authorizationServer(),
+        resource.resource().toString(),
+        Clock.systemUTC()
+    )::verify;
   }
 
   /// The inbox of the MCP server's state machine, whose entity types the state machine is created with. Its requests
@@ -65,7 +92,7 @@ public final class McpServer {
     return calls.toolCall();
   }
 
-  /// Where the application is, who may call the tools, and where the agents get their access tokens
+  /// Where the application is, who may call the tools, and how the tool calls are authorized
   ///
   /// @param applicationUrl the URL of the application's API, to which the paths of the requests are appended, e.g.
   ///                       `https://orders.example.com`
@@ -74,9 +101,9 @@ public final class McpServer {
   ///                       mustn't call them. A client which isn't a browser sends no `Origin`.
   /// @param toolTimeout    how long the application may take to respond to the request of a tool call, after which
   ///                       the call is answered as an error, as whether the request was processed is unknown
-  /// @param protectedResource the MCP server as a protected resource, whose metadata tells the agents where to get
-  ///                          their access tokens, or empty if it isn't one, e.g. as the application's requests need
-  ///                          no token
+  /// @param protectedResource the MCP server as a protected resource, which requires an access token of the agents
+  ///                          and exchanges it for one for the application, or empty if it isn't one, as the
+  ///                          application's requests need no token
   public record Config(URI applicationUrl, Set<String> allowedOrigins, Duration toolTimeout, Optional<ProtectedResource> protectedResource) {
 
     public Config {
@@ -88,23 +115,47 @@ public final class McpServer {
       Objects.requireNonNull(protectedResource, "protectedResource");
     }
 
+    /// The names of the environment variables of a protected resource, which are given all or none
+    private static final List<String> protectedResourceVariables = List.of(
+        "MCP_RESOURCE",
+        "MCP_AUTHORIZATION_SERVER",
+        "MCP_JWKS_URI",
+        "MCP_TOKEN_ENDPOINT",
+        "MCP_CLIENT_ID",
+        "MCP_CLIENT_SECRET",
+        "MCP_APPLICATION_AUDIENCE"
+    );
+
     /// The configuration of the environment variables `APPLICATION_URL` and `MCP_*`
     public static Config fromEnvironment(Map<String, String> env) {
       String url = env.get("APPLICATION_URL");
       if (url == null || url.isBlank())
         throw new IllegalArgumentException("Environment variable APPLICATION_URL is required");
-      String resource = env.getOrDefault("MCP_RESOURCE", "").trim();
-      List<String> authorizationServers = list(env.get("MCP_AUTHORIZATION_SERVERS"));
-      if (resource.isEmpty() != authorizationServers.isEmpty())
-        throw new IllegalArgumentException("Environment variables MCP_RESOURCE and MCP_AUTHORIZATION_SERVERS are required together");
+      List<String> given = protectedResourceVariables.stream().filter(name -> !value(env, name).isEmpty()).toList();
+      if (!given.isEmpty() && given.size() < protectedResourceVariables.size())
+        throw new IllegalArgumentException("Environment variables " + String.join(", ", protectedResourceVariables) + " are required together");
       return new Config(
           URI.create(url),
           Set.copyOf(list(env.get("MCP_ALLOWED_ORIGINS"))),
           Duration.parse(env.getOrDefault("MCP_TOOL_TIMEOUT", "PT25S")),
-          resource.isEmpty()
+          given.isEmpty()
               ? Optional.empty()
-              : Optional.of(new ProtectedResource(URI.create(resource), authorizationServers.stream().map(URI::create).toList()))
+              : Optional.of(new ProtectedResource(
+                  URI.create(value(env, "MCP_RESOURCE")),
+                  URI.create(value(env, "MCP_AUTHORIZATION_SERVER")),
+                  URI.create(value(env, "MCP_JWKS_URI")),
+                  new TokenExchange(
+                      URI.create(value(env, "MCP_TOKEN_ENDPOINT")),
+                      value(env, "MCP_CLIENT_ID"),
+                      value(env, "MCP_CLIENT_SECRET"),
+                      value(env, "MCP_APPLICATION_AUDIENCE")
+                  )
+              ))
       );
+    }
+
+    private static String value(Map<String, String> env, String name) {
+      return env.getOrDefault(name, "").trim();
     }
 
     private static List<String> list(String commaSeparated) {
@@ -116,19 +167,23 @@ public final class McpServer {
   }
 
   /// The MCP server as an OAuth 2.0 protected resource (RFC 9728), as the authorization of MCP describes it. The server
-  /// serves the metadata of the resource, by which an agent finds the authorization servers to get an access token
-  /// from, and answers a request without a token with 401 and a challenge pointing to the metadata.
+  /// serves the metadata of the resource, by which an agent finds the authorization server to get an access token
+  /// from, and requires the token of every request to the MCP endpoint, answering a request without a valid one with
+  /// 401 and a challenge pointing to the metadata.
   ///
-  /// An agent asks for a token for the resource identifier (RFC 8707), so the tokens have it as their audience. The
-  /// application, to which the MCP server passes them on, then accepts the audience too, e.g. with an
-  /// [com.github.thxmasj.backend.http.inbox.AccessTokenVerifier] of both its own audience and the resource identifier:
-  /// the MCP server and the application together are the resource the token is for.
+  /// An agent asks for a token for the resource identifier (RFC 8707), so the tokens have it as their audience, and the
+  /// server accepts only those. It never passes a token on, as the authorization of MCP forbids: a tool call exchanges
+  /// the agent's token for a token for the application, on behalf of the same user, by the token exchange of RFC 8693
+  /// (see [TokenExchange]).
   ///
-  /// @param resource             the resource identifier: the URL the agents connect to the MCP server at, e.g.
-  ///                             `https://mcp.orders.example.com/mcp`
-  /// @param authorizationServers the issuer identifiers of the authorization servers the tokens are got from, e.g.
-  ///                             `https://idp.example.com`
-  public record ProtectedResource(URI resource, List<URI> authorizationServers) {
+  /// @param resource            the resource identifier: the URL the agents connect to the MCP server at, e.g.
+  ///                            `https://mcp.orders.example.com/mcp`
+  /// @param authorizationServer the issuer identifier of the authorization server the tokens are got from, e.g.
+  ///                            `https://idp.example.com`
+  /// @param jwksUri             where the keys of the authorization server are, which the tokens are verified with, e.g.
+  ///                            `https://idp.example.com/.well-known/jwks.json`
+  /// @param tokenExchange       how the tokens of the tool calls are exchanged for tokens for the application
+  public record ProtectedResource(URI resource, URI authorizationServer, URI jwksUri, TokenExchange tokenExchange) {
 
     public ProtectedResource {
       Objects.requireNonNull(resource, "resource");
@@ -136,9 +191,9 @@ public final class McpServer {
         throw new IllegalArgumentException("The resource identifier must be an http or https URL: " + resource);
       if (resource.getRawFragment() != null)
         throw new IllegalArgumentException("The resource identifier must not have a fragment: " + resource);
-      authorizationServers = List.copyOf(authorizationServers);
-      if (authorizationServers.isEmpty())
-        throw new IllegalArgumentException("The resource needs an authorization server");
+      Objects.requireNonNull(authorizationServer, "authorizationServer");
+      Objects.requireNonNull(jwksUri, "jwksUri");
+      Objects.requireNonNull(tokenExchange, "tokenExchange");
     }
 
     /// The URL of the metadata: the well-known path inserted between the host and the path of the resource
@@ -147,6 +202,34 @@ public final class McpServer {
       String path = resource.getRawPath() == null || resource.getRawPath().equals("/") ? "" : resource.getRawPath();
       String query = resource.getRawQuery() != null ? "?" + resource.getRawQuery() : "";
       return URI.create(resource.getScheme() + "://" + resource.getRawAuthority() + ResourceMetadata.Path + path + query);
+    }
+
+  }
+
+  /// How the MCP server exchanges the access token of a tool call for one for the application, at the token endpoint of
+  /// the authorization server, by the token exchange grant of RFC 8693: as a client of its own, authenticated with its
+  /// secret by HTTP Basic, which may exchange tokens for the audience. The token for the application is of the same
+  /// user, has the scopes the tool requires, or all of those of the agent's token if the tool names none, and names the
+  /// MCP server as its actor, `act`.
+  ///
+  /// @param tokenEndpoint the token endpoint of the authorization server, e.g. `https://idp.example.com/token`
+  /// @param clientId      the client id of the MCP server at the authorization server
+  /// @param clientSecret  the secret of the MCP server
+  /// @param audience      the audience of the tokens the application accepts: its resource identifier or client id,
+  ///                      e.g. `https://orders.example.com`
+  public record TokenExchange(URI tokenEndpoint, String clientId, String clientSecret, String audience) {
+
+    public TokenExchange {
+      Objects.requireNonNull(tokenEndpoint, "tokenEndpoint");
+      for (var value : Map.of("clientId", clientId, "clientSecret", clientSecret, "audience", audience).entrySet())
+        if (value.getValue().isBlank())
+          throw new IllegalArgumentException("The " + value.getKey() + " of the token exchange must not be blank");
+    }
+
+    /// Without the secret, which mustn't be logged
+    @Override
+    public String toString() {
+      return "TokenExchange[tokenEndpoint=" + tokenEndpoint + ", clientId=" + clientId + ", clientSecret=***, audience=" + audience + "]";
     }
 
   }

@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
-import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -12,8 +12,20 @@ import org.junit.jupiter.api.Test;
 /// The MCP server as a protected resource: where its metadata is, the challenges pointing to it, and its configuration
 public class ResourceMetadataTest {
 
+  private static final McpServer.TokenExchange exchange = new McpServer.TokenExchange(
+      URI.create("https://idp.example.com/token"),
+      "mcp-server",
+      "secret",
+      "https://orders.example.com"
+  );
+
   private static McpServer.ProtectedResource resource(String identifier) {
-    return new McpServer.ProtectedResource(URI.create(identifier), List.of(URI.create("https://idp.example.com")));
+    return new McpServer.ProtectedResource(
+        URI.create(identifier),
+        URI.create("https://idp.example.com"),
+        URI.create("https://idp.example.com/.well-known/jwks.json"),
+        exchange
+    );
   }
 
   private static final McpServer.ProtectedResource resource = resource("https://mcp.example.com/mcp");
@@ -54,23 +66,30 @@ public class ResourceMetadataTest {
   }
 
   @Test
-  public void isConfiguredByTheResourceAndItsAuthorizationServers() {
-    var config = McpServer.Config.fromEnvironment(Map.of(
+  public void isConfiguredByTheResourceItsAuthorizationServerAndTheTokenExchange() {
+    var env = Map.of(
         "APPLICATION_URL", "https://orders.example.com",
         "MCP_RESOURCE", "https://mcp.example.com/mcp",
-        "MCP_AUTHORIZATION_SERVERS", "https://idp.example.com, https://login.example.com"
-    ));
-    assertThat(config.protectedResource()).contains(new McpServer.ProtectedResource(
-        URI.create("https://mcp.example.com/mcp"),
-        List.of(URI.create("https://idp.example.com"), URI.create("https://login.example.com"))
-    ));
+        "MCP_AUTHORIZATION_SERVER", "https://idp.example.com",
+        "MCP_JWKS_URI", "https://idp.example.com/.well-known/jwks.json",
+        "MCP_TOKEN_ENDPOINT", "https://idp.example.com/token",
+        "MCP_CLIENT_ID", "mcp-server",
+        "MCP_CLIENT_SECRET", "secret",
+        "MCP_APPLICATION_AUDIENCE", "https://orders.example.com"
+    );
+    assertThat(McpServer.Config.fromEnvironment(env).protectedResource()).contains(resource);
     assertThat(McpServer.Config.fromEnvironment(Map.of("APPLICATION_URL", "https://orders.example.com")).protectedResource())
         .isEqualTo(Optional.empty());
-    assertThatThrownBy(() -> McpServer.Config.fromEnvironment(Map.of("APPLICATION_URL", "https://orders.example.com", "MCP_RESOURCE", "https://mcp.example.com/mcp")))
+    var withoutSecret = new HashMap<>(env);
+    withoutSecret.remove("MCP_CLIENT_SECRET");
+    assertThatThrownBy(() -> McpServer.Config.fromEnvironment(withoutSecret))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("Environment variables MCP_RESOURCE and MCP_AUTHORIZATION_SERVERS are required together");
+        .hasMessageStartingWith("Environment variables MCP_RESOURCE, MCP_AUTHORIZATION_SERVER, ")
+        .hasMessageEndingWith(" are required together");
     assertThatThrownBy(() -> resource("mcp.example.com/mcp")).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> resource("https://mcp.example.com/mcp#tools")).isInstanceOf(IllegalArgumentException.class);
+    // The secret is never written out, e.g. in a log of the configuration
+    assertThat(exchange.toString()).doesNotContain("secret=secret").contains("clientSecret=***");
   }
 
 }

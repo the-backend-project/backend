@@ -70,11 +70,6 @@ final class Protocol {
       return new Reply(405, List.of(new Headers.Field("Allow", allowed)), "");
     }
 
-    /// A request without the access token it needs, with the challenge of the `WWW-Authenticate` header
-    static Reply unauthorized(String challenge) {
-      return new Reply(401, List.of(new Headers.Field("Content-Type", "text/plain;charset=UTF-8"), new Headers.Field("WWW-Authenticate", challenge)), "Unauthorized\n");
-    }
-
   }
 
   /// The JSON-RPC message of a request, if it is an object
