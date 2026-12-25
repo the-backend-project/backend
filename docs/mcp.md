@@ -130,8 +130,6 @@ it, and the application as a target it may exchange tokens for:
 The agent learns of a refusal by the challenge of the response to its request, rather than by an error of the tool,
 so that the MCP client gets a token, or one with more scope, and calls again:
 
-- If the authorization server refuses to exchange the agent's token, as invalid or expired, the call is answered with
-  401 and the error `invalid_token`.
 - If the agent's token lacks the scopes of the tool, the authorization server refuses to exchange it for one with
   them, and the call is answered with 403 and the error `insufficient_scope`, with the scopes of the tool, e.g.
   `Bearer resource_metadata="…", error="insufficient_scope", error_description="…", scope="orders"`.
@@ -141,7 +139,12 @@ so that the MCP client gets a token, or one with more scope, and calls again:
 
 Any other refusal is an error of the tool, which the agent can't correct with another token: of the token exchange,
 e.g. as the MCP server may not exchange tokens for the application, and of the application, e.g. a 401 for the token
-the MCP server got.
+the MCP server got. A refusal of the agent's token by the authorization server, `invalid_request`, is one too: the MCP
+server has verified the token, so the authorization server refuses it for a configuration which doesn't agree with the
+MCP server's, e.g. a client of the MCP server without its resource identifier. The text of the error has the status,
+the error and its description, e.g. `400 invalid_request: The subject token was not issued for the client`. An
+authorization server which answers 5xx or 429, e.g. a proxy in front while it restarts, is unavailable, and the error
+says the tool may be called again.
 
 An MCP server without the `MCP_*` variables of the authorization is not a protected resource. It serves no metadata,
 takes requests without a token, and sends the application none, which suits an application whose requests need none,
@@ -172,12 +175,13 @@ received` with any status the application answers, `Tool call rejected` for a to
 arguments, and, as [warnings](monitoring.md#severity), `Tool request not sent` when the application couldn't be reached
 and `Tool response missing` when it didn't answer within `MCP_TOOL_TIMEOUT`, so whether it processed the request is
 unknown. The agent gets an error of the tool in each case. The token exchange of a protected resource has its own:
-`Access token refused` when the authorization server refused the agent's token, as invalid or without the scopes of
-the tool, which is answered with a challenge, as a warning `Token exchange not sent` when the authorization server
-couldn't be reached and `Token response missing` when it didn't answer within 5 seconds, and as an
-[error](monitoring.md#severity) `Token exchange failed` when it refused the exchange otherwise, e.g. as the MCP server
-may not exchange tokens for `MCP_APPLICATION_AUDIENCE`, which only the configuration can correct. The tool may be called
-again after a warning, as the request to the application wasn't sent. The `JsonLinesListener` writes them to stdout, with
+`Access token scope insufficient` when the agent's token lacks the scopes of the tool, which is answered with a
+challenge; as warnings, `Token exchange not sent` when the authorization server couldn't be reached, `Token response
+missing` when it didn't answer within 5 seconds, and `Authorization server unavailable` when it answered 5xx or 429;
+and as an [error](monitoring.md#severity) `Token exchange failed` when it refused the exchange otherwise, e.g. as the MCP
+server may not exchange tokens for `MCP_APPLICATION_AUDIENCE`, or its client doesn't have the resource identifier the
+agents' tokens are for, which only the configuration can correct. The tool may be called again after a warning, as the
+request to the application wasn't sent. The `JsonLinesListener` writes them to stdout, with
 `"stored":false`, as it writes every event (see [The lines](monitoring.md#the-lines)), and without their data, so
 without the arguments and the access tokens.
 

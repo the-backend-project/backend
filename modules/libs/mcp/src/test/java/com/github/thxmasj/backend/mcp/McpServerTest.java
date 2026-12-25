@@ -79,12 +79,13 @@ public class McpServerTest {
       "token-of-ada", new AccessToken("ada", "mcp-server", List.of(ordersScope), null),
       "token-of-bob", new AccessToken("bob", "mcp-server", List.of("profile"), null)
   );
-  /// The tokens the agents get for the MCP server. The authorization server refuses to exchange Eve's, e.g. as her
-  /// account was closed since it was issued.
+  /// The tokens the agents get for the MCP server. The authorization server refuses to exchange Eve's, as if it were
+  /// issued for another client, and is unavailable when it gets Cy's, as if it were restarting behind a proxy.
   private static final Map<String, AccessToken> agentTokens = Map.of(
       "agent-token-of-ada", new AccessToken("ada", "agent", List.of(ordersScope), null),
       "agent-token-of-bob", new AccessToken("bob", "agent", List.of("profile"), null),
-      "agent-token-of-eve", new AccessToken("eve", "agent", List.of(ordersScope), null)
+      "agent-token-of-eve", new AccessToken("eve", "agent", List.of(ordersScope), null),
+      "agent-token-of-cy", new AccessToken("cy", "agent", List.of(ordersScope), null)
   );
   /// The forms of the token exchanges the authorization server received, last first
   private static final java.util.Deque<Map<String, String>> exchanges = new java.util.concurrent.ConcurrentLinkedDeque<>();
@@ -202,6 +203,13 @@ public class McpServerTest {
       }
       exchanges.addFirst(form);
       String subject = form.get("subject_token");
+      if ("agent-token-of-cy".equals(subject)) {
+        byte[] unavailable = "Service Unavailable".getBytes(UTF_8);
+        exchange.sendResponseHeaders(503, unavailable.length);
+        exchange.getResponseBody().write(unavailable);
+        exchange.close();
+        return;
+      }
       String exchanged = subject != null && !subject.equals("agent-token-of-eve") && agentTokens.containsKey(subject)
           ? subject.substring("agent-".length())
           : null;
@@ -220,7 +228,7 @@ public class McpServerTest {
       else
         error = null;
       byte[] response = (error != null
-          ? "{\"error\": \"" + error + "\"}"
+          ? "{\"error\": \"" + error + "\"" + (error.equals("invalid_request") ? ", \"error_description\": \"The subject token was not issued for the client\"" : "") + "}"
           : "{\"access_token\": \"" + exchanged + "\", \"issued_token_type\": \"urn:ietf:params:oauth:token-type:access_token\", \"token_type\": \"Bearer\", \"expires_in\": 300}"
       ).getBytes(UTF_8);
       exchange.getResponseHeaders().add("Content-Type", "application/json");
@@ -581,7 +589,7 @@ public class McpServerTest {
         .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", ")
         .contains("error=\"insufficient_scope\"", "scope=\"orders\"");
     assertThat(withoutScope.result().path("isError").asBoolean()).isTrue();
-    assertThat(mcpEvents).contains(Calls.AccessTokenRefused.name());
+    assertThat(mcpEvents).contains(Calls.AccessTokenScopeInsufficient.name());
     // The application refuses a token without the scope of a tool which doesn't name it, which the challenge of the
     // application tells
     Response notShipped = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
@@ -593,13 +601,23 @@ public class McpServerTest {
   }
 
   @Test
-  public void asksForAnotherTokenIfTheAuthorizationServerRefusesToExchangeIt() {
+  public void answersARefusalOfATokenItVerifiedAsAnErrorOfTheTool() {
+    // The MCP server verified the token, so a refusal of it is of the configuration, which another token doesn't change
     Response refused = call(protectedServer, "LookUpOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-eve");
-    assertThat(refused.status()).isEqualTo(401);
-    assertThat(refused.headers().firstValue("WWW-Authenticate").orElseThrow())
-        .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", ")
-        .contains("error=\"invalid_token\"");
+    assertThat(refused.status()).isEqualTo(200);
+    assertThat(refused.headers().firstValue("WWW-Authenticate")).isEmpty();
     assertThat(refused.result().path("isError").asBoolean()).isTrue();
+    assertThat(refused.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_request: The subject token was not issued for the client.");
+    assertThat(mcpEvents).contains(Calls.TokenExchangeFailed.name());
+  }
+
+  @Test
+  public void answersAnUnavailableAuthorizationServerAsAnErrorOfTheToolWhichMayBeCalledAgain() {
+    Response unavailable = call(protectedServer, "LookUpOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-cy");
+    assertThat(unavailable.status()).isEqualTo(200);
+    assertThat(unavailable.result().path("isError").asBoolean()).isTrue();
+    assertThat(unavailable.text()).isEqualTo("The authorization server was unavailable, so the request wasn't sent. The tool may be called again. It answered 503.");
+    assertThat(mcpEvents).contains(Calls.AuthorizationServerUnavailable.name());
   }
 
   @Test
