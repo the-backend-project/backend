@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
@@ -40,6 +41,8 @@ public class DatabaseWakeupTest {
     final AtomicBoolean answers = new AtomicBoolean();
     final AtomicInteger attempts = new AtomicInteger();
     final DataSource dataSource = mock(DataSource.class);
+    /// How long Hikari takes to start the pool, as it gives the data source its login timeout while it does
+    volatile Duration startTime = Duration.ZERO;
 
     Paused() throws SQLException {
       this(Duration.ZERO);
@@ -50,6 +53,7 @@ public class DatabaseWakeupTest {
       // Remembers the login timeout, as a driver does, which Hikari gives it and waits for when the pool is closed
       var loginTimeout = new AtomicInteger();
       doAnswer(invocation -> {
+        sleepKeepingInterrupt(startTime);
         loginTimeout.set(invocation.getArgument(0));
         return null;
       }).when(dataSource).setLoginTimeout(anyInt());
@@ -231,6 +235,37 @@ public class DatabaseWakeupTest {
     assertThat(pool.isClosed()).isTrue();
   }
 
+  /// The pool starts on the first attempt to connect, without a lock that closing it takes, so a pool closed while it
+  /// starts, e.g. as building the state machine fails at once, must not be left running
+  @Test
+  public void leavesNoPoolRunningWhenClosedAsItStarts() throws Exception {
+    var pauses = new ArrayList<Paused>();
+    var wakeups = new ArrayList<DatabaseWakeup>();
+    for (int i = 0; i < 5; i++) {
+      var paused = new Paused();
+      paused.startTime = Duration.ofMillis(500);
+      pauses.add(paused);
+      wakeups.add(paused.builder().buildWaking(Duration.ofSeconds(60), Clock.systemUTC()));
+    }
+    // Closed while the pools start
+    Thread.sleep(Duration.ofMillis(200));
+    for (DatabaseWakeup wakeup : wakeups)
+      ((AutoCloseable) wakeup.dataSource()).close();
+    long deadline = System.nanoTime() + Duration.ofSeconds(40).toNanos();
+    for (DatabaseWakeup wakeup : wakeups) {
+      HikariDataSource pool = wakeup.dataSource().unwrap(HikariDataSource.class);
+      while (!pool.isClosed() && System.nanoTime() < deadline)
+        Thread.sleep(50);
+      assertThat(pool.isClosed()).isTrue();
+    }
+    Thread.sleep(Duration.ofSeconds(1));
+    int attempts = pauses.stream().mapToInt(p -> p.attempts.get()).sum();
+    pauses.forEach(p -> p.answers.set(true));
+    Thread.sleep(Duration.ofSeconds(6));
+    assertThat(pauses.stream().mapToInt(p -> p.attempts.get()).sum()).isEqualTo(attempts);
+    assertThat(wakeups).noneMatch(DatabaseWakeup::isAwake);
+  }
+
   /// The state machine closes the pool, which stops the wake-up as well
   @Test
   public void stopsConnectingWhenThePoolIsClosed() throws Exception {
@@ -245,6 +280,22 @@ public class DatabaseWakeupTest {
     Thread.sleep(Duration.ofSeconds(2));
     assertThat(paused.attempts.get()).isEqualTo(attempts);
     assertThat(wakeup.isAwake()).isFalse();
+  }
+
+  /// Sleeps the whole time, as a driver doesn't give up setting its login timeout when interrupted, and keeps the
+  /// interrupt for what comes after, which Hikari would otherwise swallow as it logs a failed setLoginTimeout
+  private static void sleepKeepingInterrupt(Duration duration) {
+    long deadline = System.nanoTime() + duration.toNanos();
+    boolean interrupted = false;
+    for (long left = duration.toNanos(); left > 0; left = deadline - System.nanoTime()) {
+      try {
+        Thread.sleep(Duration.ofNanos(left));
+      } catch (InterruptedException _) {
+        interrupted = true;
+      }
+    }
+    if (interrupted)
+      Thread.currentThread().interrupt();
   }
 
   private static Database database(DataSource dataSource) {

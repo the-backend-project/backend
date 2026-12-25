@@ -55,6 +55,9 @@ public final class DatabaseWakeup implements AutoCloseable {
   private final Clock clock;
   private final Instant started;
   private final CountDownLatch answered = new CountDownLatch(1);
+  /// Counted down once the first attempt to connect has started the pool, which Hikari does without a lock that
+  /// closing the pool takes, so that the pool is closed only after that
+  private final CountDownLatch poolStarted = new CountDownLatch(1);
   private final Thread thread;
   private volatile boolean closed;
   /// Whether the state machine has closed the pool, which, until the database has answered, is shut down on a thread
@@ -138,16 +141,23 @@ public final class DatabaseWakeup implements AutoCloseable {
   }
 
   private void wake() {
+    try {
+      connect();
+    } finally {
+      poolStarted.countDown();
+    }
+  }
+
+  private void connect() {
     int failures = 0;
     // The first attempt is made even if the wake-up is closed already, as it starts the pool, which goes on opening
     // connections by itself. A pool built without a configuration of its own starts on the first connection asked for.
     while (true) {
-      try (Connection _ = pool.getConnection()) {
-        answered.countDown();
-        if (failures > 0)
-          logger.log(Level.INFO, "The database answered after {0} ms", String.valueOf(Duration.between(started, clock.instant()).toMillis()));
-        return;
+      Connection connection;
+      try {
+        connection = pool.getConnection();
       } catch (SQLException | RuntimeException e) {
+        poolStarted.countDown();
         if (stopped())
           return;
         if (failures++ == 0)
@@ -157,7 +167,17 @@ public final class DatabaseWakeup implements AutoCloseable {
         } catch (InterruptedException _) {
           return;
         }
+        continue;
       }
+      poolStarted.countDown();
+      try (connection) {
+        answered.countDown();
+        if (failures > 0)
+          logger.log(Level.INFO, "The database answered after {0} ms", String.valueOf(Duration.between(started, clock.instant()).toMillis()));
+      } catch (SQLException e) {
+        // Returned to the pool, which closes it if it is broken
+      }
+      return;
     }
   }
 
@@ -194,10 +214,20 @@ public final class DatabaseWakeup implements AutoCloseable {
     @Override
     public void close() {
       poolClosed = true;
-      if (isAwake())
+      if (isAwake()) {
         pool.close();
-      else
-        Thread.ofPlatform().name("database-wake-up-close").daemon().start(pool::close);
+        return;
+      }
+      // Cuts short the first attempt to connect, which starts the pool, and closes the pool once it has
+      thread.interrupt();
+      Thread.ofPlatform().name("database-wake-up-close").daemon().start(() -> {
+        try {
+          poolStarted.await();
+        } catch (InterruptedException _) {
+          Thread.currentThread().interrupt();
+        }
+        pool.close();
+      });
     }
 
     @Override
