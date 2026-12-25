@@ -44,7 +44,8 @@ public final class McpServer {
   ///                           the agents, e.g. "Hello world MCP server"
   /// @param config             where the application is, who may call the tools, and where the agents get their tokens
   /// @param applicationRequests the inbox requests of the application, of which those with a description are tools
-  /// @throws IllegalArgumentException if two tools have the same name
+  /// @throws IllegalArgumentException if two tools have the same name, or the server isn't a protected resource but a
+  ///                                  tool requires an access token, which it would then call the application without
   public McpServer(String service, Config config, Collection<? extends HttpInboxRequest<?>> applicationRequests) {
     this(
         service,
@@ -67,6 +68,14 @@ public final class McpServer {
     Objects.requireNonNull(service, "service");
     Objects.requireNonNull(config, "config");
     this.tools = Tools.of(applicationRequests);
+    if (config.protectedResource().isEmpty()) {
+      List<String> requiringTokens = tools.all().stream().filter(Tools.Tool::requiresAccessToken).map(Tools.Tool::name).toList();
+      if (!requiringTokens.isEmpty())
+        throw new IllegalArgumentException(
+            "The tools " + String.join(", ", requiringTokens) + " require an access token, which the MCP server gets only as"
+                + " a protected resource: configure " + String.join(", ", Config.protectedResourceVariables)
+        );
+    }
     this.calls = new Calls(service, config, tools, forwarder, verify);
   }
 
@@ -116,7 +125,7 @@ public final class McpServer {
     }
 
     /// The names of the environment variables of a protected resource, which are given all or none
-    private static final List<String> protectedResourceVariables = List.of(
+    static final List<String> protectedResourceVariables = List.of(
         "MCP_RESOURCE",
         "MCP_AUTHORIZATION_SERVER",
         "MCP_JWKS_URI",

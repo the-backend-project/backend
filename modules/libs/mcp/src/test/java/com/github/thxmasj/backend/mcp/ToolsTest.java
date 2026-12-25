@@ -208,6 +208,9 @@ public class ToolsTest {
         .endsWith(" It requires an access token with the scope orders.");
     assertThat(authorized.named("LookUpOrder").orElseThrow().description()).endsWith(" It requires an access token.");
     assertThat(authorized.named("Get_order").orElseThrow().description()).doesNotContain("access token");
+    assertThat(authorized.named("LookUpOrder").orElseThrow().requiresAccessToken()).isTrue();
+    assertThat(authorized.named("RollbackCancelOrder").orElseThrow().requiresAccessToken()).isTrue();
+    assertThat(authorized.named("Get_order").orElseThrow().requiresAccessToken()).isFalse();
     assertThat(authorized.scopes()).containsExactly("orders", "orders:cancel");
     assertThat(tools.scopes()).isEmpty();
   }

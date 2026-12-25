@@ -68,6 +68,8 @@ final class Calls {
   /// The grant type and token type of the token exchange, RFC 8693 section 2.1 and 3
   private static final String tokenExchangeGrant = "urn:ietf:params:oauth:grant-type:token-exchange";
   private static final String accessTokenType = "urn:ietf:params:oauth:token-type:access_token";
+  /// The errors of a token exchange refusing the subject token
+  private static final List<String> refusesTheSubjectToken = List.of("invalid_request", "invalid_grant", "invalid_token");
 
   enum States implements State {
     Exchanging,
@@ -144,11 +146,13 @@ final class Calls {
 
   }
 
-  /// The agent's access token without the scopes of the tool, which the authorization server refused to exchange for one
-  /// with them, answered as the inbox answers a token without a scope, with the challenge
+  /// The agent's access token refused by the authorization server, answered as the inbox answers a refused token, with
+  /// the challenge, so that the client gets another
   ///
+  /// @param status    401 for a token which is invalid, e.g. revoked, or 403 for one without the scopes of the tool
   /// @param challenge the `WWW-Authenticate` of the answer, pointing to the metadata of the resource
-  record ScopeRefusal(JsonNode id, String challenge) {}
+  /// @param answer    what the authorization server answered: the status, and the error and its description
+  record TokenRefusal(JsonNode id, int status, String challenge, String answer) {}
 
   /// A token exchange the authorization server didn't answer with a token, other than for the scopes of the tool
   ///
@@ -193,10 +197,18 @@ final class Calls {
   );
   /// The authorization server refused to exchange the agent's access token for one with the scopes of the tool, which
   /// the agent's lacks
-  static final EventType<ScopeRefusal, ScopeRefusal> AccessTokenScopeInsufficient = EventType.of(
+  static final EventType<TokenRefusal, TokenRefusal> AccessTokenScopeInsufficient = EventType.of(
       "Access token scope insufficient",
       UUID.fromString("9b2e5f17-3d6a-4c08-b7e4-1a9c5d3f8e26"),
-      DataType.json(ScopeRefusal.class)
+      DataType.json(TokenRefusal.class)
+  );
+  /// The authorization server refused the agent's access token, which the MCP server verified: it may have been revoked
+  /// since it was issued, or the authorization server may not take it as one for the MCP server, as their
+  /// configurations don't agree, which the answer tells
+  static final EventType<TokenRefusal, TokenRefusal> AccessTokenRefused = EventType.of(
+      "Access token refused",
+      UUID.fromString("3f8a6d2c-1e7b-4c95-a046-8b2d5f9e1c73"),
+      DataType.json(TokenRefusal.class)
   );
   /// The authorization server was unavailable for the token exchange, answering e.g. 503 or 429, so that it may
   /// answer it if the tool is called again
@@ -205,10 +217,9 @@ final class Calls {
       UUID.fromString("7e4c1b9a-5d2f-4a68-b3e7-0f9d6c2a8b15"),
       DataType.json(ExchangeFailure.class)
   );
-  /// The authorization server refused the token exchange other than for the scopes of the tool, e.g. as the MCP server
-  /// isn't allowed to exchange tokens for the application, or as it doesn't take the agent's token, which the MCP
-  /// server verified, as one issued for the MCP server. Either is a configuration of the MCP server which doesn't
-  /// agree with the authorization server's, which another token of the agent doesn't correct.
+  /// The authorization server refused the token exchange for the MCP server rather than the agent's token, e.g. as the
+  /// MCP server isn't allowed to exchange tokens for the application, or its secret is wrong, which only the
+  /// configuration can correct
   static final EventType<ExchangeFailure, ExchangeFailure> TokenExchangeFailed = EventType.of(
       "Token exchange failed",
       UUID.fromString("2d7a9c4e-6f1b-4a83-95e0-8c3b7f2d1a69"),
@@ -419,18 +430,25 @@ final class Calls {
                     toolRequestSent(),
                     d -> d.t2().withAccessToken(d.t1().accessToken())
                 )
-                .when(d -> d.t1().status() == 400 && "invalid_scope".equals(d.t1().error())).then(
-                    accessTokenScopeInsufficient(),
-                    d -> scopeRefusal(d.t2())
-                )
                 .when(d -> d.t1().isTemporary()).then(
                     authorizationServerUnavailable(),
                     d -> exchangeFailure(d.t2(), d.t1())
                 )
-                // Also invalid_request, which RFC 8693 section 2.2.2 answers both an invalid subject token and one the
-                // policy of the authorization server doesn't take with. The MCP server has verified the token: valid,
-                // not expired, and for the resource. So the authorization server refuses it for its configuration, e.g.
-                // as the MCP server's client doesn't have the resource, which another token of the agent doesn't change.
+                // A token with more scope can only be asked for if the tool names the scopes
+                .when(d -> "invalid_scope".equals(d.t1().error()) && !tools.named(d.t2().tool()).orElseThrow().scopes().isEmpty()).then(
+                    accessTokenScopeInsufficient(),
+                    d -> scopeRefusal(d.t2(), d.t1())
+                )
+                // RFC 8693 section 2.2.2 answers an invalid subject token with invalid_request, and other servers with
+                // invalid_grant or invalid_token. The MCP server verified the token, but not whether it has been
+                // revoked, from which only a new token recovers, so the client is asked for one. invalid_request is also
+                // the answer to a token the policy of the authorization server doesn't take, e.g. as one not for the MCP
+                // server's client, for which another token doesn't help, so the refusal is a warning, which a
+                // configuration that doesn't agree raises for every call.
+                .when(d -> refusesTheSubjectToken.contains(d.t1().error())).then(
+                    accessTokenRefused(),
+                    d -> tokenRefusal(d.t2(), d.t1())
+                )
                 .otherwise(
                     tokenExchangeFailed(),
                     d -> exchangeFailure(d.t2(), d.t1())
@@ -482,10 +500,17 @@ final class Calls {
         .output(d -> d.t1().t1());
   }
 
-  private TransitionModel<ScopeRefusal, ScopeRefusal> accessTokenScopeInsufficient() {
+  private TransitionModel<TokenRefusal, TokenRefusal> accessTokenScopeInsufficient() {
     return onEvent(AccessTokenScopeInsufficient).to(States.Refused)
         .assembleInput()
-        .trigger(ReplyCreated).with(refusal -> challengeReply(refusal.id(), 403, refusal.challenge(), "403 Forbidden")).on(Request).identifiedBy(entityIdFromSession())
+        .trigger(ReplyCreated).with(Calls::refusalReply).on(Request).identifiedBy(entityIdFromSession())
+        .output(Tuple2::t1);
+  }
+
+  private TransitionModel<TokenRefusal, TokenRefusal> accessTokenRefused() {
+    return onEvent(AccessTokenRefused).to(States.Refused).severity(Severity.Warning)
+        .assembleInput()
+        .trigger(ReplyCreated).with(Calls::refusalReply).on(Request).identifiedBy(entityIdFromSession())
         .output(Tuple2::t1);
   }
 
@@ -575,14 +600,25 @@ final class Calls {
   /// The refusal of the agent's token of a call without the scopes of the tool, as the inbox refuses a token without a
   /// scope, with 403 and the challenge pointing to the metadata of the resource, so that the client gets one with them,
   /// as the authorization of MCP describes
-  private ScopeRefusal scopeRefusal(Call call) {
+  private TokenRefusal scopeRefusal(Call call, TokenResponse response) {
     String challenge = HttpInbox.bearerChallenge(
         null,
         "insufficient_scope",
         "The access token lacks the scopes of the tool",
         String.join(" ", tools.named(call.tool()).orElseThrow().scopes())
     );
-    return new ScopeRefusal(call.id(), ResourceMetadata.withMetadata(challenge, config.protectedResource().orElseThrow()));
+    return new TokenRefusal(call.id(), 403, ResourceMetadata.withMetadata(challenge, config.protectedResource().orElseThrow()), exchangeFailure(call, response).answer());
+  }
+
+  /// The refusal of the agent's token of a call as invalid, as the inbox refuses an invalid token, with 401 and the
+  /// challenge pointing to the metadata of the resource, so that the client gets another
+  private TokenRefusal tokenRefusal(Call call, TokenResponse response) {
+    String challenge = HttpInbox.bearerChallenge(null, "invalid_token", "The access token was refused by the authorization server", null);
+    return new TokenRefusal(call.id(), 401, ResourceMetadata.withMetadata(challenge, config.protectedResource().orElseThrow()), exchangeFailure(call, response).answer());
+  }
+
+  private static Reply refusalReply(TokenRefusal refusal) {
+    return challengeReply(refusal.id(), refusal.status(), refusal.challenge(), refusal.status() == 403 ? "403 Forbidden" : "401 Unauthorized");
   }
 
   /// The request a tool call makes to the application, with the access token of the call, if it has one. It has no correlation id,

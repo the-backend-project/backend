@@ -55,6 +55,7 @@ final class Tools {
   /// @param endpoint    the method and path of the request
   /// @param content     the content of the request, which is none or JSON
   /// @param scopes      the scopes the access token of a call must have, as far as the application says
+  /// @param requiresAccessToken whether the application authorizes a call with an access token, as far as it says
   record Tool(
       String name,
       String description,
@@ -63,7 +64,8 @@ final class Tools {
       boolean idempotent,
       Endpoint endpoint,
       Content content,
-      List<String> scopes
+      List<String> scopes,
+      boolean requiresAccessToken
   ) {
 
     Tool {
@@ -195,7 +197,8 @@ final class Tools {
           method == Method.PUT || method == Method.DELETE || messageId != null,
           request.endpoint(),
           request.content(),
-          scopes(request.authorization())
+          scopes(request.authorization()),
+          request.authorization() instanceof Authorization.AccessToken
       ));
     }
     if (rollbackName != null) {
@@ -214,7 +217,8 @@ final class Tools {
           true,
           endpoint,
           rollback.content(),
-          scopes(rollback.authorization())
+          scopes(rollback.authorization()),
+          rollback.authorization() instanceof Authorization.AccessToken
       ));
     }
     return tools;

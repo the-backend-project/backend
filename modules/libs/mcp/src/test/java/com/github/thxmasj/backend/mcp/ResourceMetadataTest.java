@@ -60,6 +60,11 @@ public class ResourceMetadataTest {
         .isEqualTo("Bearer " + parameter + ", DPoP algs=\"ES256\"");
     assertThat(ResourceMetadata.withMetadata("bearer realm=\"orders\"", resource))
         .isEqualTo("Bearer " + parameter + ", realm=\"orders\"");
+    // A resource_metadata of the application, as a protected resource of its own, is replaced by the MCP server's
+    assertThat(ResourceMetadata.withMetadata("Bearer resource_metadata=\"https://orders.example.com/.well-known/oauth-protected-resource\", error=\"insufficient_scope\", scope=\"orders\"", resource))
+        .isEqualTo("Bearer " + parameter + ", error=\"insufficient_scope\", scope=\"orders\"");
+    assertThat(ResourceMetadata.withMetadata("Bearer error=\"insufficient_scope\", Resource_Metadata = https://orders.example.com/x", resource))
+        .isEqualTo("Bearer error=\"insufficient_scope\", " + parameter);
     // A challenge of another scheme first is kept as it is
     assertThat(ResourceMetadata.withMetadata("DPoP algs=\"ES256\"", resource)).isEqualTo("DPoP algs=\"ES256\"");
     assertThat(ResourceMetadata.withMetadata("BearerX realm=\"orders\"", resource)).isEqualTo("BearerX realm=\"orders\"");

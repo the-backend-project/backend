@@ -43,11 +43,15 @@ final class ResourceMetadata {
   /// The challenge with the metadata in its `Bearer` challenge (RFC 9728 section 5.1), so that the client finds the
   /// authorization server to get a token, or one with more scope, from. A challenge which doesn't start with a `Bearer`
   /// challenge, as those of the authorizers of access tokens do, is kept as it is, as the MCP server accepts bearer
-  /// tokens only.
+  /// tokens only. A `resource_metadata` the challenge has already, e.g. of an application which is a protected resource
+  /// of its own, is replaced, as the client gets its tokens for the MCP server, not the application.
   static String withMetadata(String challenge, McpServer.ProtectedResource resource) {
     String scheme = "Bearer";
     if (!challenge.regionMatches(true, 0, scheme, 0, scheme.length()))
       return challenge;
+    var existing = existingParameter.matcher(challenge);
+    if (existing.find())
+      return existing.replaceAll(java.util.regex.Matcher.quoteReplacement(parameter(resource)));
     String rest = challenge.substring(scheme.length());
     if (rest.isBlank())
       return scheme + " " + parameter(resource);
@@ -60,6 +64,10 @@ final class ResourceMetadata {
     // Another scheme, e.g. BearerX
     return challenge;
   }
+
+  /// A `resource_metadata` parameter, of a quoted string or a token, the name case-insensitive (RFC 9110 section 11.2)
+  private static final java.util.regex.Pattern existingParameter =
+      java.util.regex.Pattern.compile("(?i)(?<=[\\s,])resource_metadata\\s*=\\s*(\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s,]*)");
 
   private static String parameter(McpServer.ProtectedResource resource) {
     return "resource_metadata=\"" + resource.metadataUrl() + "\"";

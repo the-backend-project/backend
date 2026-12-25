@@ -130,25 +130,29 @@ it, and the application as a target it may exchange tokens for:
 The agent learns of a refusal by the challenge of the response to its request, rather than by an error of the tool,
 so that the MCP client gets a token, or one with more scope, and calls again:
 
+- If the authorization server refuses the agent's token, with `invalid_request` as RFC 8693 says, or `invalid_grant` or
+  `invalid_token` as some servers do, the call is answered with 401 and the error `invalid_token`. The MCP server
+  verified the token, but not whether it has been revoked since, from which only a new token recovers.
 - If the agent's token lacks the scopes of the tool, the authorization server refuses to exchange it for one with
   them, and the call is answered with 403 and the error `insufficient_scope`, with the scopes of the tool, e.g.
   `Bearer resource_metadata="…", error="insufficient_scope", error_description="…", scope="orders"`.
 - If the application refuses the token for lack of scope, as for a tool which names none, the response is the
   application's 403, with the URL of the metadata added to its `Bearer` challenge, e.g.
-  `Bearer resource_metadata="…", realm="orders", error="insufficient_scope", scope="orders"`.
+  `Bearer resource_metadata="…", realm="orders", error="insufficient_scope", scope="orders"`. A `resource_metadata` of
+  the application's own, as a protected resource itself, is replaced by the MCP server's, as the client gets its tokens
+  for the MCP server.
 
 Any other refusal is an error of the tool, which the agent can't correct with another token: of the token exchange,
 e.g. as the MCP server may not exchange tokens for the application, and of the application, e.g. a 401 for the token
-the MCP server got. A refusal of the agent's token by the authorization server, `invalid_request`, is one too: the MCP
-server has verified the token, so the authorization server refuses it for a configuration which doesn't agree with the
-MCP server's, e.g. a client of the MCP server without its resource identifier. The text of the error has the status,
-the error and its description, e.g. `400 invalid_request: The subject token was not issued for the client`. An
-authorization server which answers 5xx or 429, e.g. a proxy in front while it restarts, is unavailable, and the error
+the MCP server got, and `invalid_scope` for a tool which names no scopes, as the client can't tell which to ask for.
+The text of the error has the status, the error and its description, e.g. `400 invalid_target: …`. An authorization
+server which answers 5xx or 429, e.g. a proxy in front while it restarts, is unavailable, and the error
 says the tool may be called again.
 
 An MCP server without the `MCP_*` variables of the authorization is not a protected resource. It serves no metadata,
 takes requests without a token, and sends the application none, which suits an application whose requests need none,
-such as the [hello world demo](hello-world.md#mcp-server).
+such as the [hello world demo](hello-world.md#mcp-server). It doesn't start if a tool requires an access token, by the
+description of its inbox request, as every call of it would be refused.
 
 A request with an `Origin` header, which a browser sends, is refused with 403 Forbidden unless the origin is one of
 `MCP_ALLOWED_ORIGINS`, so a web page the user visits can't call the tools, e.g. of an MCP server on the user's own
@@ -176,11 +180,14 @@ arguments, and, as [warnings](monitoring.md#severity), `Tool request not sent` w
 and `Tool response missing` when it didn't answer within `MCP_TOOL_TIMEOUT`, so whether it processed the request is
 unknown. The agent gets an error of the tool in each case. The token exchange of a protected resource has its own:
 `Access token scope insufficient` when the agent's token lacks the scopes of the tool, which is answered with a
-challenge; as warnings, `Token exchange not sent` when the authorization server couldn't be reached, `Token response
-missing` when it didn't answer within 5 seconds, and `Authorization server unavailable` when it answered 5xx or 429;
-and as an [error](monitoring.md#severity) `Token exchange failed` when it refused the exchange otherwise, e.g. as the MCP
-server may not exchange tokens for `MCP_APPLICATION_AUDIENCE`, or its client doesn't have the resource identifier the
-agents' tokens are for, which only the configuration can correct. The tool may be called again after a warning, as the
+challenge; as warnings, `Access token refused` when the authorization server refused the agent's token, which is
+answered with a challenge too, `Token exchange not sent` when the authorization server couldn't be reached, `Token
+response missing` when it didn't answer within 5 seconds, and `Authorization server unavailable` when it answered 5xx
+or 429; and as an [error](monitoring.md#severity) `Token exchange failed` when it refused the exchange otherwise, e.g.
+as the MCP server may not exchange tokens for `MCP_APPLICATION_AUDIENCE`, which only the configuration can correct. An
+`Access token refused` of every call, rather than of a token now and then, is a configuration of the MCP server which
+doesn't agree with the authorization server's, e.g. a client of the MCP server without its resource identifier, which
+the authorization server's event log tells, as the identity provider's records why it refused a token exchange. The tool may be called again after a warning, as the
 request to the application wasn't sent. The `JsonLinesListener` writes them to stdout, with
 `"stored":false`, as it writes every event (see [The lines](monitoring.md#the-lines)), and without their data, so
 without the arguments and the access tokens.
@@ -208,7 +215,8 @@ after the application to the agents, e.g. "Orders MCP server". `McpServer` gives
 
 `<app>-mcp` serves the MCP server on `$PORT` until terminated. It connects to nothing when it starts, the application
 included, which it calls only when a tool is called, but for fetching the keys of the authorization server if it is a
-protected resource, and it exits if it can't. The Compose file of
+protected resource, and it exits if it can't. It exits too if it isn't a protected resource but a tool requires an
+access token. The Compose file of
 the [hello world demo](hello-world.md#mcp-server) runs its MCP server next to it, on port 8082. Its image is built from
 the repository root:
 
