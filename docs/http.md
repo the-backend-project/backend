@@ -528,6 +528,9 @@ An outbox sends its requests with the `HttpClient` it is given as its `forwarder
   was given, e.g. with a proxy added after it was built, but with the TLS of the builder. The request of a stream it
   reset so is `ConnectionDropped`, as it may have been processed. It can add an access token to every request, from an
   `AccessTokenSupplier` (see [Access tokens of a client](#access-tokens-of-a-client)), or HTTP Basic credentials.
+  It resolves host names with Netty's asynchronous DNS resolver, reactor-netty's default, with the name servers and
+  search domains of `/etc/resolv.conf` and the hosts file, so a slow name server, or one that never answers, holds up
+  only the requests to the hosts it is asked for, not the other requests of the client.
 - `JdkHttpClient` sends them with the HTTP client of the JDK, e.g. in a native image.
 
 A request is sent with the method, URI, headers and body of its message, and the headers the client adds, its
