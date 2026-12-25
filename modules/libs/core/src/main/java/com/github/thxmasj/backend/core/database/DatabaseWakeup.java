@@ -57,6 +57,9 @@ public final class DatabaseWakeup implements AutoCloseable {
   private final CountDownLatch answered = new CountDownLatch(1);
   private final Thread thread;
   private volatile boolean closed;
+  /// Whether the state machine has closed the pool, which, until the database has answered, is shut down on a thread
+  /// of its own
+  private volatile boolean poolClosed;
 
   /// Starts connecting to the database of the pool, which is built not to connect when it is built (see
   /// [DataSourceBuilder#buildWaking(Duration, Clock)])
@@ -131,7 +134,7 @@ public final class DatabaseWakeup implements AutoCloseable {
 
   private boolean hasConnection() {
     HikariPoolMXBean poolBean = pool.getHikariPoolMXBean();
-    return poolBean != null && !pool.isClosed() && poolBean.getTotalConnections() > 0;
+    return poolBean != null && !poolClosed && !pool.isClosed() && poolBean.getTotalConnections() > 0;
   }
 
   private void wake() {
@@ -159,11 +162,11 @@ public final class DatabaseWakeup implements AutoCloseable {
   }
 
   private boolean stopped() {
-    return closed || pool.isClosed();
+    return closed || poolClosed || pool.isClosed();
   }
 
   /// The pool, whose connections wait for the database to answer for [#WAKING_WAIT] at most until it has, and which
-  /// closes the pool when it is closed
+  /// closes the pool when it is closed, without waiting for it until the database has answered
   private final class Waiting implements DataSource, AutoCloseable {
 
     @Override
@@ -178,14 +181,23 @@ public final class DatabaseWakeup implements AutoCloseable {
       return pool.getConnection(username, password);
     }
 
-    private void awaitAnswer() throws SQLTransientConnectionException {
+    private void awaitAnswer() throws SQLException {
+      if (poolClosed)
+        throw new SQLException("The connection pool is closed");
       if (!pool.isClosed() && !await(WAKING_WAIT))
         throw new SQLTransientConnectionException("The database hasn't answered yet, as it may be waking up");
     }
 
+    /// Closes the pool. Until the database has answered, the pool is shut down on a thread of its own, as Hikari waits
+    /// for a connection being opened for up to the login timeout, 30 seconds, which would hold up closing the state
+    /// machine while the database is asleep.
     @Override
     public void close() {
-      pool.close();
+      poolClosed = true;
+      if (isAwake())
+        pool.close();
+      else
+        Thread.ofPlatform().name("database-wake-up-close").daemon().start(pool::close);
     }
 
     @Override

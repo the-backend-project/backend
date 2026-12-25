@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.intThat;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -41,10 +42,24 @@ public class DatabaseWakeupTest {
     final DataSource dataSource = mock(DataSource.class);
 
     Paused() throws SQLException {
+      this(Duration.ZERO);
+    }
+
+    /// @param connectTime how long a connection takes to fail while the database doesn't answer
+    Paused(Duration connectTime) throws SQLException {
+      // Remembers the login timeout, as a driver does, which Hikari gives it and waits for when the pool is closed
+      var loginTimeout = new AtomicInteger();
+      doAnswer(invocation -> {
+        loginTimeout.set(invocation.getArgument(0));
+        return null;
+      }).when(dataSource).setLoginTimeout(anyInt());
+      when(dataSource.getLoginTimeout()).thenAnswer(_ -> loginTimeout.get());
       when(dataSource.getConnection()).thenAnswer(_ -> {
         attempts.incrementAndGet();
-        if (!answers.get())
+        if (!answers.get()) {
+          Thread.sleep(connectTime);
           throw new SQLException("The database is resuming");
+        }
         Connection connection = mock(Connection.class);
         when(connection.isValid(anyInt())).thenReturn(true);
         when(connection.getAutoCommit()).thenReturn(true);
@@ -192,6 +207,28 @@ public class DatabaseWakeupTest {
       assertThat(wakeup.await(Duration.ofSeconds(60))).isTrue();
       assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(20));
     }
+  }
+
+  /// Hikari waits for a connection being opened for up to the login timeout when the pool is closed, which the state
+  /// machine closing doesn't wait for while the database doesn't answer
+  @Test
+  public void closesThePoolWithoutWaitingForAConnectionBeingOpenedWhileTheDatabaseDoesNotAnswer() throws Exception {
+    var paused = new Paused(Duration.ofSeconds(10));
+    DatabaseWakeup wakeup = paused.builder().buildWaking(Duration.ofSeconds(60), Clock.systemUTC());
+    assertThat(wakeup.await(Duration.ofMillis(500))).isFalse();
+    assertThat(paused.attempts.get()).isPositive();
+    long start = System.nanoTime();
+    ((AutoCloseable) wakeup.dataSource()).close();
+    assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(1));
+    assertThat(wakeup.isAwake()).isFalse();
+    assertThatThrownBy(() -> wakeup.dataSource().getConnection())
+        .isInstanceOf(SQLException.class)
+        .hasMessage("The connection pool is closed");
+    HikariDataSource pool = wakeup.dataSource().unwrap(HikariDataSource.class);
+    long deadline = System.nanoTime() + Duration.ofSeconds(40).toNanos();
+    while (!pool.isClosed() && System.nanoTime() < deadline)
+      Thread.sleep(100);
+    assertThat(pool.isClosed()).isTrue();
   }
 
   /// The state machine closes the pool, which stops the wake-up as well

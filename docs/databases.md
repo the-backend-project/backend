@@ -223,7 +223,9 @@ wakeup.await(Duration.ofSeconds(3));
   pool keeps Hikari's timeouts, so a connection it opens has as long to log in as one of `buildPooled()`.
 * The wake-up tries again a second after each failure, whatever the error, and logs the first one, so a database that
   never answers, e.g. as the login is refused, is waited for until the application stops.
-* The state machine closes the pool when it is closed, which stops the wake-up as well. `close()` on the wake-up stops
+* The state machine closes the pool when it is closed, which stops the wake-up as well. Until the database has
+  answered, the pool is shut down in the background, as Hikari waits for a connection being opened for up to the
+  login timeout, so closing the state machine isn't held up. `close()` on the wake-up stops
   its thread without closing the pool, which goes on opening connections by itself: `isAwake()` then tells whether the
   pool has one, so a wake-up page stops being shown once the database has answered.
 
