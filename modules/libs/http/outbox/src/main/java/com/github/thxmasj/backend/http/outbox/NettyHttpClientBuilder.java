@@ -3,7 +3,6 @@ package com.github.thxmasj.backend.http.outbox;
 import io.netty.handler.codec.http2.Http2SecurityUtil;
 import io.netty.handler.ssl.SupportedCipherSuiteFilter;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
-import io.netty.resolver.DefaultAddressResolverGroup;
 import io.netty.util.AttributeKey;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -38,6 +37,11 @@ import reactor.netty.tcp.SslProvider.ProtocolSslContextSpec;
 /// A client speaking HTTP/2 carries the TLS of HTTP/1.1 only, with the same settings, which a [NettyHttpClient] sends
 /// the requests to a server with, with the rest of the client as it was given, once the server has told that it requires
 /// HTTP/1.1 (see [NettyHttpClient]).
+///
+/// The client resolves host names with reactor-netty's default resolver, Netty's asynchronous DNS resolver, with the
+/// name servers and search domains of the system (`/etc/resolv.conf`) and the hosts file, so that a lookup waiting for a
+/// slow name server, or one that never answers, holds up only the request whose host it is, not the other connections
+/// on the same event loop, as the JDK's blocking resolver would.
 public class NettyHttpClientBuilder {
 
   /// The TLS of HTTP/1.1 only a client speaking HTTP/2 carries, as an attribute of reactor-netty's client
@@ -139,8 +143,7 @@ public class NettyHttpClientBuilder {
           + "standard names, " + notAllowed + ", which only a client speaking HTTP/1.1 only offers: build it with "
           + "http11Only(), or leave them out or name them by their standard names");
     var httpClient = (http2 ? HTTP2_CLIENT : HttpClient.create())
-        .responseTimeout(responseTimeout)
-        .resolver(DefaultAddressResolverGroup.INSTANCE);
+        .responseTimeout(responseTimeout);
     var sslContextSpec = sslContextSpec(http2);
     if (http2)
       httpClient = httpClient.attr(HTTP11_TLS, sslContextSpec(false));

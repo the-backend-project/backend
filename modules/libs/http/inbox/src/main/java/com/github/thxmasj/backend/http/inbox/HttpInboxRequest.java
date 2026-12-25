@@ -373,6 +373,23 @@ public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInbo
 
   RequestDefinition<HttpRequest<byte[]>, HttpResponse<byte[]>, Refused, T> definition() {return definition;}
 
+  /// The method and path of the requests, or empty if they are matched by a predicate. It is given also if the request
+  /// has no [#description()], as its rollback is matched by a predicate.
+  Optional<RequestDescription.Endpoint> endpoint() {
+    return endpoint(matcher);
+  }
+
+  /// The method and path of the rollbacks, or empty if there are none or they are matched by a predicate
+  Optional<RequestDescription.Endpoint> rollbackEndpoint() {
+    return rollback == null ? Optional.empty() : endpoint(rollback.matcher());
+  }
+
+  private static Optional<RequestDescription.Endpoint> endpoint(Predicate<HttpRequest<byte[]>> matcher) {
+    return matcher instanceof PathMatcher(Method method, PathTemplate path)
+        ? Optional.of(new RequestDescription.Endpoint(method, path.toString(), path.parameters()))
+        : Optional.empty();
+  }
+
   /// A predicate on the parsed body of a request, choosing the process of the request
   ///
   /// @param description describes the predicate in the diagram of the inbox request, e.g. `status == Accepted`

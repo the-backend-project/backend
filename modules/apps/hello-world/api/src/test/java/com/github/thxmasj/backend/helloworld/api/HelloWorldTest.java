@@ -106,6 +106,18 @@ public class HelloWorldTest {
   }
 
   @Test
+  public void whenGetOpenApiThenTheDescriptionOfTheRequests() throws IOException, InterruptedException {
+    HttpResponse<String> response = get("/openapi.json", Map.of());
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.headers().firstValue("Content-Type")).hasValue("application/json");
+    assertThat(response.body())
+        .contains("\"openapi\":\"3.1.0\"")
+        .contains("\"title\":\"Hello world\"")
+        .contains("\"operationId\":\"GreetingRequest\"")
+        .doesNotContain("OpenApiRequest");
+  }
+
+  @Test
   public void whenGetHealthThenOk() throws IOException, InterruptedException {
     assertThat(get("/health", Map.of()).statusCode()).isEqualTo(200);
   }

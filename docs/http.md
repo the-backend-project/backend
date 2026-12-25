@@ -4,10 +4,10 @@ HTTP is a transport of the [inbox](inbox.md) and the [outbox](outbox.md). Its in
 `HttpServer` receives, and its outbox requests HTTP requests an `HttpClient` sends, whose replies are HTTP responses.
 This page describes what is particular to HTTP; the inbox and outbox pages describe the rest.
 
-| Module      | What it has                                                                                    |
-|-------------|------------------------------------------------------------------------------------------------|
-| http-inbox  | `HttpInbox`, `HttpInboxRequest`, `HttpServer`, `NettyHttpServer`, access tokens, OpenID Connect |
-| http-outbox | `HttpOutbox`, `HttpClient`, `NettyHttpClient`, `JdkHttpClient`, `HttpEventTypes`                |
+| Module      | What it has                                                                                             |
+|-------------|---------------------------------------------------------------------------------------------------------|
+| http-inbox  | `HttpInbox`, `HttpInboxRequest`, `HttpServer`, `NettyHttpServer`, access tokens, OpenID Connect, OpenAPI |
+| http-outbox | `HttpOutbox`, `HttpClient`, `NettyHttpClient`, `JdkHttpClient`, `HttpEventTypes`                         |
 
 ## Messages
 
@@ -113,9 +113,100 @@ of:
   id in a parameter of the path, or is selected by a function, which doesn't say how,
 - its rollback, if it has one, described alike.
 
-The [MCP server](mcp.md) makes a tool for agents of it, and an OpenAPI description of the inbox could be made from it too. `matching(predicate)` still takes requests
+The inbox serves an [OpenAPI description](#serving-an-openapi-description) made of it, and the [MCP server](mcp.md)
+makes a tool for agents of it. `matching(predicate)` still takes requests
 a template can't express, such as the paths with a prefix, but an inbox request matched so, or with a rollback matched
 so, has no description.
+
+### Serving an OpenAPI description
+
+`inbox.openApi(path, title)` returns the inbox with one more inbox request, `OpenApiRequest`, which answers
+`GET` requests of the path with an OpenAPI 3.1 description of the inbox requests, as JSON:
+
+```java
+HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder, ChangeOrder)).openApi("/openapi.json", "Orders");
+StateMachine stateMachine = new StateMachine(inbox.entityTypes(), dataSource, schemaName);
+```
+
+The description has an operation for every inbox request with a description, and one for its rollback:
+
+| OpenAPI         | From the description                                                                              |
+|-----------------|---------------------------------------------------------------------------------------------------|
+| `info.version`  | The first 8 hexadecimal digits of the SHA-256 digest of the paths, with the properties and the required properties of the schemas sorted, so it changes when they change and not with the order Jackson finds the properties in |
+| Path and method | The path template and method of `matching(method, pathTemplate)`                                  |
+| `operationId`   | The name of the inbox request, or `Rollback` and the name for its rollback                        |
+| `description`   | The processes, with their `when(..)` descriptions, and the message id a retry gives again          |
+| `parameters`    | A string for each parameter of the path, described as the id of an entity or the message id       |
+| `requestBody`   | The JSON Schema of the content type, as the [MCP server](mcp.md#tools) makes it; any content for an undescribed parser |
+| `responses`     | Only `default`, as a `response(..)` creates its response with a function, which doesn't say what it gives |
+
+An inbox request without a description, e.g. one matched by a predicate, isn't in it, and neither is one all of whose
+requests the path template of a request before it with the same method matches, e.g. `GET /orders/{orderId}` or
+`GET /orders/new` after `GET /orders/{id}`, as the inbox routes a request to the first one matching it. A path of the
+same literal segments and parameters as one before it, e.g. `DELETE /orders/{orderId}` after `GET /orders/{id}`, is
+spelled as that one, with its parameters renamed, as OpenAPI doesn't allow both spellings. A request left out has its
+rollback left out too, and a request whose rollback is left out doesn't refer to it. The paths of the requests and
+rollbacks without a description which are matched by a path template are taken into account too, but not those
+matched by a predicate, as what a predicate matches can't be told: a request after one which takes its requests, e.g.
+after a request matching every request, is in the description.
+
+The ids of the operations must differ, as OpenAPI requires, so `openApi` fails if a request is named as another, or as
+`Rollback` and the name of one with a rollback. The description is made of the schemas of the content types when it
+is first requested, rather than when `openApi` is called, so that an inbox serving it may be a constant: a content
+type Jackson can't describe fails the requests of the description only, with 500 Internal Server Error, rather than
+the initialization of the constant. Once made, it doesn't change while the application runs.
+
+`OpenApiRequest` is matched before the requests of the inbox, so it takes the requests of the path even from a request
+matched by a predicate that would match them too. `openApi` fails if it would take all the requests of an inbox
+request or rollback matched by a path template, i.e. a `GET` whose path template the path matches, e.g. `GET
+/openapi.json` or `GET /{name}` with the path `/{name}`, as that request would never be routed to, while the
+[MCP server](mcp.md) would still make a tool of it. A request matched by a predicate isn't checked. It is a request
+like any other, routed by `RequestRouting`, but not stored: it triggers `OpenAPI description requested` on an `OpenApi`
+entity, also not stored, which responds with `OpenAPI description served`, 200 OK. Serving the description thereby
+needs no database. It is matched by a predicate, so it has no description of its own: it isn't one of the requests of
+the API, so it is neither in the description nor a tool of the MCP server. An inbox serves one description, so calling
+`openApi` on an inbox that already serves one fails.
+
+!!! warning "The description is public"
+
+    `OpenApiRequest` has no authorizer, and `openApi` takes none, so anyone who can reach the inbox can read the
+    description, even if every request of the API requires a bearer token. Besides how to send the requests, the
+    description tells the names of the entity types, the `when(..)` descriptions of the processes and the rollback
+    endpoints. Serve it only from an inbox whose requests may be told so, e.g. one behind a gateway which authorizes
+    the requests of the path, or leave `openApi` out.
+
+### Answering while the database wakes up
+
+A database which pauses after a period without connections, such as a serverless Azure SQL database, takes about a
+minute to resume. An application built on [a pool which doesn't wait for it](databases.md#starting-without-waiting-for-the-database)
+listens while it does, and the requests that need the database wait for it, or fail, meanwhile. `inbox.wakeupPage(wakeup,
+retryAfter, page)` returns the inbox with one more inbox request, `WakeupPageRequest`, which answers a browser with a
+page of the application instead, so that the user sees that the system is starting up rather than nothing:
+
+```java
+DatabaseWakeup wakeup = new DataSourceBuilder(database, config).buildWaking(Duration.ofSeconds(60), Clock.systemUTC());
+HttpInbox inbox = HttpInbox.of(requests)
+    .wakeupPage(wakeup, Duration.ofSeconds(5), remaining -> Pages.startingUp(remaining.toSeconds()));
+StateMachine stateMachine = StateMachine.builder(inbox.entityTypes(), database, database.client(wakeup.dataSource()), schemaName).build();
+HttpServer server = new NettyHttpServer(stateMachine, inbox);
+// An ordinary cold start, where the database is up, shows no page, as the host holds the requests until the
+// application listens
+wakeup.await(Duration.ofSeconds(3));
+HttpServer.Listening listening = server.listen(port);
+```
+
+`WakeupPageRequest` takes a `GET` request which accepts `text/html`, as the navigation of a browser does, while the
+database hasn't answered, and answers it with 503 Service Unavailable, `Retry-After` of `retryAfter` in whole seconds,
+`Cache-Control: no-store` and the page as `text/html`. The page and its wording belong to the application, which
+renders it from how much longer the database is expected to take: e.g. that the system is starting up again, with the
+seconds left, and a `<meta http-equiv="refresh">` that reloads it after `retryAfter`. Other requests, e.g. those of an
+API client or a health check, and every request once the database has answered, are routed to the other inbox requests
+as before.
+
+Like `OpenApiRequest`, it is matched before the requests of the inbox, and isn't stored: it triggers `Wake-up page
+requested` on a `WakeupPage` entity, also not stored, which responds with `Wake-up page served`, so the page needs no
+database. It has no description, so it is neither in the OpenAPI description nor a tool of the MCP server. Calling
+`wakeupPage` on an inbox that already serves a wake-up page fails.
 
 ### The HTTP server
 
@@ -208,20 +299,20 @@ Inbox requests requiring an access token, e.g. one issued by the
 [identity provider](https://github.com/the-backend-project/identity-provider/blob/main/docs/identity-provider.md#signing-users-in), take
 `HttpInbox.bearerToken(verifier, scopes...)` as their authorizer, which authorizes the `sub` of the bearer token if the
 verifier finds it valid and it has the scopes. The `AccessTokenVerifier` is given the keys of the issuer, its issuer
-URI and the audiences of which the tokens must have one, or none to accept tokens of any audience:
+URI and optionally the audience the tokens must have:
 
 ```java
 var verifier = AccessTokenVerifier.fetchingKeys(
     URI.create("https://idp.example.com/.well-known/jwks.json"),
     URI.create("https://idp.example.com"),
-    Set.of("payments-api"),
+    "payments-api",
     Clock.systemUTC()
 );
 var authorizer = HttpInbox.bearerToken(verifier, "payments");
 ```
 
 The verifier accepts JWT access tokens as profiled by [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068): of type
-`at+jwt`, signed with RS256 by a key of the issuer, of the issuer, not expired, for one of the audiences if any are given, and
+`at+jwt`, signed with RS256 by a key of the issuer, of the issuer, not expired, for the audience if one is given, and
 with the claims `sub` and `client_id`. A refused request is answered as
 [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#section-3) says, with a `WWW-Authenticate` header: 401 and the
 challenge `Bearer` without a bearer token, 401 and the error `invalid_token` with a token that is invalid or expired,
@@ -230,6 +321,14 @@ several `Authorization` headers, as a proxy in front may have checked another on
 returns an `Authorization<Refused>`, either authorized with the subject, as `Authorizations.authorized(subject)`, or refused
 with a `Refused` giving the status code, challenge and reason of the response; `Authorizations.refused(reason)` refuses with 400.
 A token bound to a key by [DPoP](#dpop-bound-access-tokens) is refused as invalid, as it is only accepted with a proof.
+
+The audience is compared with each value of `aud` with both normalized as resources of
+[RFC 8707](https://www.rfc-editor.org/rfc/rfc8707), by `Resources.normalized(value)`: the scheme and host in lower
+case, without a default port, which is read as a number, so `:0443` is one too, and without trailing slashes or an
+empty query. An API configured with `https://orders.example.com/` thus accepts a token for `https://orders.example.com`,
+the form the identity provider puts in `aud`, and one configured with `https://orders.example.com` accepts a token of
+a provider which puts the resource in `aud` as it was registered, with a trailing slash. A value which is not an
+absolute URI, such as `payments-api`, is compared as it is.
 
 `HttpInbox.bearerToken(verify, realm, subject, scopes...)` does the same with a function verifying the token, e.g. with
 the keys of an issuer the application is itself, a realm for the challenge, and the subject the request is authorized
@@ -245,11 +344,7 @@ tokens of random key ids can't make it fetch more often. Verifying a token never
 again which are not valid, e.g. none, are not used, and the keys fetched before are kept. As the first token signed
 with a new key may be refused, an issuer should publish a new key before signing with it, as the
 [identity provider](https://github.com/the-backend-project/identity-provider/blob/main/docs/identity-provider.md#running) is rotated. A verifier created with a JWK set,
-`new AccessTokenVerifier(jwkSet, issuer, audiences, clock)`, only knows those keys.
-
-An application with an [MCP server](mcp.md#authorization) accepts the tokens the agents get for the MCP server too,
-whose audience is the MCP server's resource identifier, e.g. with
-`Set.of("payments-api", "https://mcp.payments.example.com/mcp")`.
+`new AccessTokenVerifier(jwkSet, issuer, audience, clock)`, only knows those keys.
 
 ### DPoP-bound access tokens
 
@@ -435,6 +530,9 @@ An outbox sends its requests with the `HttpClient` it is given as its `forwarder
   was given, e.g. with a proxy added after it was built, but with the TLS of the builder. The request of a stream it
   reset so is `ConnectionDropped`, as it may have been processed. It can add an access token to every request, from an
   `AccessTokenSupplier` (see [Access tokens of a client](#access-tokens-of-a-client)), or HTTP Basic credentials.
+  It resolves host names with Netty's asynchronous DNS resolver, reactor-netty's default, with the name servers and
+  search domains of `/etc/resolv.conf` and the hosts file, so a slow name server, or one that never answers, holds up
+  only the requests to the hosts it is asked for, not the other requests of the client.
 - `JdkHttpClient` sends them with the HTTP client of the JDK, e.g. in a native image.
 
 A request is sent with the method, URI, headers and body of its message, and the headers the client adds, its

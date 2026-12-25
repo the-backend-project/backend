@@ -89,7 +89,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -1852,7 +1851,7 @@ public class HttpInboxTest {
     return new AccessTokenVerifier(
         new JWKSet(issuerKey).toPublicJWKSet().toString(),
         URI.create("https://idp.example.com"),
-        Set.of(),
+        null,
         Clock.systemUTC()
     );
   }

@@ -6,11 +6,12 @@ import com.github.thxmasj.backend.http.HttpRequest.Method;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import tools.jackson.databind.node.ObjectNode;
 
 /// What a client needs to know to send the requests of an inbox request, given by [HttpInboxRequest#description()]:
 /// its method and path, its content, where its message id and the ids of the entities its processes trigger events
-/// on are in the request, and how it is authorized. It can be made into e.g. an OpenAPI description of the inbox, or a
-/// tool an agent calls.
+/// on are in the request, and how it is authorized. The inbox makes an OpenAPI description of the requests of it (see
+/// [HttpInbox#openApi(String, String)]), and the MCP server a tool an agent calls.
 ///
 /// @param name          the name of the inbox request
 /// @param endpoint      the method and path of its requests
@@ -68,6 +69,18 @@ public record RequestDescription(
 
       public Json {
         Objects.requireNonNull(type);
+      }
+
+      /// The JSON Schema of the content, made with Jackson's own introspection of the type, configured as the inbox
+      /// parses it, so that its properties, their names, types and formats, and the values of its enums are those
+      /// Jackson reads. An object takes no properties but its own, as the content is parsed failing on unknown ones. A
+      /// property is required if `@JsonProperty(required = true)`, `@NotNull`, `@NotEmpty` or `@NotBlank` says so,
+      /// and where the application has Bean Validation, the constraints on the sizes, patterns and bounds of values
+      /// are in the schema too. A type which refers to itself is an object of any properties where it recurs.
+      ///
+      /// @return a new schema, which the caller may change
+      public ObjectNode schema() {
+        return JsonSchemas.of(type);
       }
 
     }

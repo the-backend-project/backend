@@ -35,7 +35,6 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -119,7 +118,7 @@ public class HttpInboxRequestDescriptionTest {
 
   @Test
   public void describesTheScopesOfTheAccessTokensOfTheRequestAndItsRollback() {
-    var verifier = new AccessTokenVerifier(issuerKeys(), URI.create("https://idp.example.com"), Set.of(), Clock.systemUTC());
+    var verifier = new AccessTokenVerifier(issuerKeys(), URI.create("https://idp.example.com"), null, Clock.systemUTC());
     var request = HttpInboxRequest.matching(PUT, "/orders/{orderId}")
         .noContent()
         .deduplicateOn(pathMessageId("orderId"))

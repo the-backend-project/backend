@@ -85,7 +85,8 @@
   <build>
     <plugins>
       <!-- A test looks up the outbox request a process dispatched in the storage, which core exports only to the database
-           modules and test-api, so the tests are given access to it -->
+           modules and test-api, so the tests are given access to it. Another points Netty's DNS resolver at a name
+           server of its own, so the tests read Netty's resolver modules, which the module itself doesn't use. -->
       <plugin>
         <artifactId>maven-compiler-plugin</artifactId>
         <executions>
@@ -94,6 +95,7 @@
             <configuration>
               <compilerArgs combine.children="append">
                 <arg>--add-exports=com.github.thxmasj.backend.core/com.github.thxmasj.backend.core.internal.database=${java.module.name},ALL-UNNAMED</arg>
+                <arg>--add-reads=${java.module.name}=io.netty.resolver,io.netty.resolver.dns</arg>
               </compilerArgs>
             </configuration>
           </execution>
@@ -102,8 +104,8 @@
       <plugin>
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
-          <!-- The arguments of the parent, and the access to the storage -->
-          <argLine>--add-modules=jdk.httpserver,java.net.http --add-reads=${java.module.name}=jdk.httpserver,java.net.http --add-exports=com.github.thxmasj.backend.core/com.github.thxmasj.backend.core.internal.database=${java.module.name},ALL-UNNAMED</argLine>
+          <!-- The arguments of the parent, the access to the storage and Netty's resolver modules -->
+          <argLine>--add-modules=jdk.httpserver,java.net.http --add-reads=${java.module.name}=jdk.httpserver,java.net.http,io.netty.resolver,io.netty.resolver.dns --add-exports=com.github.thxmasj.backend.core/com.github.thxmasj.backend.core.internal.database=${java.module.name},ALL-UNNAMED</argLine>
         </configuration>
       </plugin>
     </plugins>

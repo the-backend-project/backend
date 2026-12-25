@@ -19,6 +19,8 @@ import reactor.core.publisher.Mono;
 /// stored together, in one database transaction. The result of each step is recorded, such that the changes can be
 /// calculated again from the trigger of an id found to exist when storing them: The steps before the trigger are then
 /// not executed again, but get the results recorded for them, so the transition steps up to the trigger are the same.
+/// If another id is claimed before the trigger, all the steps are executed again instead, so that the transaction
+/// doesn't keep a claim it might not have made had it known the id exists.
 public final class Transaction {
 
   /// @param context the transition step the step was taken from
@@ -68,7 +70,8 @@ public final class Transaction {
   }
 
   /// Prepares for calculating the changes again, with an id found to exist when storing them. The steps from the first
-  /// trigger of the id on are then executed again, with the id existing as the result of triggering it.
+  /// trigger of the id on are then executed again, with the id existing as the result of triggering it. All the steps
+  /// are executed again if a step before the trigger claims another id or has a rejected result.
   ///
   /// @return false if calculating again would not change anything, as the id is not triggered by a step, or as it was
   ///         found to exist before
@@ -82,7 +85,10 @@ public final class Transaction {
       return false;
     // Whether a rejected result is handled is a state of the result, set by the steps after it. That can't be undone
     // for the steps to be executed again, so all the steps are executed again if there is one before the trigger.
-    if (steps.subList(0, trigger).stream().anyMatch(step -> step.result() instanceof RejectedStep))
+    // An id claimed before the trigger would be stored along with the steps handling the id that exists, although the
+    // transaction might not claim it, had it known. So all the steps are executed again if an id is claimed before the
+    // trigger, and those reading what is stored find the id that exists, e.g. to take a branch claiming nothing.
+    if (steps.subList(0, trigger).stream().anyMatch(step -> step.result() instanceof RejectedStep || isIdClaim(step)))
       trigger = 0;
     existingIds.add(existing);
     steps.subList(trigger, steps.size()).clear();
@@ -103,6 +109,12 @@ public final class Transaction {
       }
     }
     return -1;
+  }
+
+  private static boolean isIdClaim(Step step) {
+    return step.result() instanceof OutputStep<?> output
+        && output.stepOutput() instanceof Accepted<?> accepted
+        && accepted.entityType() instanceof IdEntityType;
   }
 
   private static boolean isTransactionOf(Event<?> idEvent, OutputStep<?> output) {

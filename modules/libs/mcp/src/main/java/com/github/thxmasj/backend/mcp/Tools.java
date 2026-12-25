@@ -297,8 +297,8 @@ final class Tools {
       property.put("description", descriptions.getOrDefault(parameter, "The parameter " + parameter + " of the path"));
       required.add(parameter);
     }
-    if (content instanceof Content.Json(Class<?> type, boolean _)) {
-      ObjectNode contentSchema = JsonSchemas.of(type);
+    if (content instanceof Content.Json json) {
+      ObjectNode contentSchema = json.schema();
       if (!contentSchema.has("description"))
         contentSchema.put("description", "The JSON content of the request");
       properties.set(contentArgument, contentSchema);

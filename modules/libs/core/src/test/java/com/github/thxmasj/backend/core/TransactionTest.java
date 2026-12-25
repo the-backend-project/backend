@@ -173,6 +173,39 @@ public class TransactionTest {
     assertEquals(List.of("Reject"), executed);
   }
 
+  /// Another id claimed before the trigger isn't kept along with the steps handling the existing id: the steps reading
+  /// what is stored are executed again, and may find the existing id and take a branch claiming nothing
+  @Test
+  public void allStepsAreExecutedAgainWhenAnotherIdIsClaimedBeforeTheTrigger() {
+    var read = step("Read", order, () -> new AssembleStep<>(order, "Free"));
+    var other = step("Trigger other", read, () -> initial(read, Ids));
+    var otherOutput = step("Output other id", other, () -> output(other, "2"));
+    var id = step("Trigger", otherOutput, () -> initial(otherOutput, Ids));
+    step("Output id", id, () -> output(id, "1"));
+    executed.clear();
+
+    assertTrue(transaction.recomputeWith(existing("1")));
+
+    var readAgain = step("Read", order, () -> new AssembleStep<>(order, "Taken"));
+    assertEquals("Taken", readAgain.stepOutput());
+    assertEquals(List.of("Read"), executed);
+  }
+
+  @Test
+  public void stepsBeforeTheTriggerAreNotExecutedAgainWhenAnotherIdIsClaimedAfterIt() {
+    var read = step("Read", order, () -> new AssembleStep<>(order, "Free"));
+    var id = step("Trigger", read, () -> initial(read, Ids));
+    var idOutput = step("Output id", id, () -> output(id, "1"));
+    var other = step("Trigger other", idOutput, () -> initial(idOutput, Ids));
+    step("Output other id", other, () -> output(other, "2"));
+    executed.clear();
+
+    assertTrue(transaction.recomputeWith(existing("1")));
+
+    assertSame(read, step("Read", order, () -> new AssembleStep<>(order, "Taken")));
+    assertEquals(List.of(), executed);
+  }
+
   @Test
   public void changesAreNotCalculatedAgainWhenTheIdIsNotOfATrigger() {
     // The id event is the event itself, calculated from the first transition step

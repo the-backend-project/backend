@@ -30,13 +30,6 @@
       <version>${project.version}</version>
     </dependency>
     <dependency>
-      <!-- Optional: the Bean Validation constraints of a content class are put in its schema where the application has
-           them, which it has if it checks them -->
-      <groupId>jakarta.validation</groupId>
-      <artifactId>jakarta.validation-api</artifactId>
-      <optional>true</optional>
-    </dependency>
-    <dependency>
       <groupId>com.github.thxmasj.backend</groupId>
       <artifactId>core</artifactId>
       <version>${project.version}</version>

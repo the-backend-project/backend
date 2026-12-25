@@ -2,15 +2,19 @@ package com.github.thxmasj.backend.http.inbox;
 
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventTrigger;
+import com.github.thxmasj.backend.core.database.DatabaseWakeup;
 import com.github.thxmasj.backend.core.internal.Memoized;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.transport.inbox.InboxRouting;
 import com.github.thxmasj.backend.transport.inbox.RequestDefinition;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Function;
 
 /// The entity types of an inbox. The responses of the requests are checked when the entity types are first asked
 /// for, e.g. by the state machine, rather than when the inbox is created, which asks for no transitions, so that the
@@ -24,6 +28,10 @@ final class InboxEntityTypes implements HttpInbox {
   private final EventTrigger.Immediate<HttpRequest<byte[]>, HttpRequest<byte[]>, ?> trigger;
 
   private InboxEntityTypes(List<HttpInboxRequest<?>> requests) {
+    this(requests, "X-Correlation-Id");
+  }
+
+  private InboxEntityTypes(List<HttpInboxRequest<?>> requests, String correlationIdHeader) {
     this.requestRouting = new InboxRouting<>(
         "RequestRouting",
         UUID.fromString("20755705-fc81-4228-a1a7-5e13d6e3c153"),
@@ -32,7 +40,7 @@ final class InboxEntityTypes implements HttpInbox {
     );
     this.requests = List.copyOf(requests);
     this.entityTypes = new Memoized<>(this::checkedEntityTypes, "entity types of the inbox");
-    this.correlationIdHeader = "X-Correlation-Id";
+    this.correlationIdHeader = correlationIdHeader;
     this.trigger = trigger(requestRouting, correlationIdHeader);
   }
 
@@ -68,6 +76,35 @@ final class InboxEntityTypes implements HttpInbox {
   @Override
   public HttpInbox correlationIdHeader(String correlationIdHeader) {
     return new InboxEntityTypes(this, correlationIdHeader);
+  }
+
+  @Override
+  public HttpInbox openApi(String path, String title) {
+    if (requests.stream().anyMatch(r -> r.id().equals(OpenApi.requestId)))
+      throw new IllegalArgumentException("The inbox already serves an OpenAPI description");
+    Objects.requireNonNull(title, "title");
+    OpenApi.checkOperationIds(requests);
+    // Made of the schemas of the content types when it is first requested, rather than when the inbox is created,
+    // which may be a constant, so that a content type Jackson can't describe fails the requests of the description
+    // only
+    var description = new Memoized<>(() -> OpenApi.description(requests, path, title), "OpenAPI description");
+    // Checks the path, which the check of the requests it takes needs to be valid
+    var openApiRequest = OpenApi.request(path, description);
+    OpenApi.checkNotTaken(requests, path);
+    var withOpenApi = new ArrayList<HttpInboxRequest<?>>();
+    withOpenApi.add(openApiRequest);
+    withOpenApi.addAll(requests);
+    return new InboxEntityTypes(withOpenApi, correlationIdHeader);
+  }
+
+  @Override
+  public HttpInbox wakeupPage(DatabaseWakeup wakeup, Duration retryAfter, Function<Duration, String> page) {
+    if (requests.stream().anyMatch(r -> r.id().equals(WakeupPage.requestId)))
+      throw new IllegalArgumentException("The inbox already serves a wake-up page");
+    var withWakeupPage = new ArrayList<HttpInboxRequest<?>>();
+    withWakeupPage.add(WakeupPage.request(wakeup, retryAfter, page));
+    withWakeupPage.addAll(requests);
+    return new InboxEntityTypes(withWakeupPage, correlationIdHeader);
   }
 
   @Override

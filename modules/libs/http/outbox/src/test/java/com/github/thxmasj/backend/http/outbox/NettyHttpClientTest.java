@@ -1,7 +1,9 @@
 package com.github.thxmasj.backend.http.outbox;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -10,7 +12,10 @@ import com.github.thxmasj.backend.http.Headers;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpResponse;
+import io.netty.resolver.dns.DnsAddressResolverGroup;
+import io.netty.resolver.dns.SingletonDnsServerAddressStreamProvider;
 import java.net.ConnectException;
+import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -27,6 +32,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
+import reactor.netty.resources.LoopResources;
 
 public class NettyHttpClientTest {
 
@@ -102,6 +108,50 @@ public class NettyHttpClientTest {
       }
       assertEquals(3, jtis.size());
     } finally {
+      server.stop(0);
+    }
+  }
+
+  /// The client resolves host names with reactor-netty's asynchronous resolver rather than one blocking the event loop,
+  /// so that a lookup a name server never answers holds up only its own request, not the others on the same event loop
+  @Test
+  public void lookupNotAnsweredHoldsUpOnlyItsOwnRequest() throws Exception {
+    var built = new NettyHttpClientBuilder().responseTimeout(Duration.ofSeconds(5)).build();
+    // No resolver of the builder's own, so reactor-netty's default, Netty's DNS resolver, resolves the host names
+    assertNull(built.configuration().resolver());
+
+    var server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    server.createContext("/", exchange -> {
+      exchange.sendResponseHeaders(204, -1);
+      exchange.close();
+    });
+    server.start();
+    // A name server that receives the queries and never answers them
+    var loop = LoopResources.create("one-event-loop", 1, true);
+    try (var nameServer = new DatagramSocket(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0))) {
+      // Every connection on one event loop, and the resolver's queries to the name server that never answers
+      var client = new NettyHttpClient(built.runOn(loop).resolver(spec -> spec
+          .runOn(loop)
+          .searchDomains(List.of())
+          .queryTimeout(Duration.ofSeconds(30))
+          .dnsAddressResolverGroupProvider(dns -> new DnsAddressResolverGroup(
+              dns.nameServerProvider(new SingletonDnsServerAddressStreamProvider((InetSocketAddress) nameServer.getLocalSocketAddress()))))));
+      int port = server.getAddress().getPort();
+
+      var unanswered = new AtomicReference<HttpResponse<byte[]>>();
+      var waiting = client.exchange(new HttpRequest<>(Method.GET, URI.create("http://unanswered.test:" + port + "/")), Duration.ofSeconds(30))
+          .subscribe(unanswered::set, _ -> {});
+      try {
+        var response = client.exchange(new HttpRequest<>(Method.GET, URI.create("http://127.0.0.1:" + port + "/")), Duration.ofSeconds(5))
+            .block(Duration.ofSeconds(10));
+        assertEquals(204, response.statusCode());
+        assertFalse(waiting.isDisposed());
+        assertNull(unanswered.get());
+      } finally {
+        waiting.dispose();
+      }
+    } finally {
+      loop.disposeLater().block(Duration.ofSeconds(10));
       server.stop(0);
     }
   }

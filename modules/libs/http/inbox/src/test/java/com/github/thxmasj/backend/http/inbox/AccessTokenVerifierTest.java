@@ -33,7 +33,6 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
@@ -46,7 +45,7 @@ public class AccessTokenVerifierTest {
   private static final RSAKey key = generate("key-1");
   private static final RSAKey otherKey = generate("key-2");
 
-  private final AccessTokenVerifier verifier = verifier(Set.of());
+  private final AccessTokenVerifier verifier = verifier(null);
 
   @Test
   public void whenTokenIsValidThenClaimsAreReturned() {
@@ -56,7 +55,7 @@ public class AccessTokenVerifierTest {
 
   @Test
   public void whenVerifierHasPrivateKeysThenTokensAreVerifiedWithTheirPublicParts() {
-    var verifier = new AccessTokenVerifier(new JWKSet(key).toString(false), issuer, Set.of(), clock());
+    var verifier = new AccessTokenVerifier(new JWKSet(key).toString(false), issuer, null, clock());
     assertThat(verifier.verify(token(key, c -> c))).isPresent();
   }
 
@@ -90,7 +89,7 @@ public class AccessTokenVerifierTest {
 
   @Test
   public void whenAudienceIsRequiredThenOnlyTokensForItAreAccepted() {
-    var verifier = verifier(Set.of("payments-api"));
+    var verifier = verifier("payments-api");
     assertThat(verifier.verify(token(key, c -> c.audience("payments-api")))).isPresent();
     assertThat(verifier.verify(token(key, c -> c.audience(List.of("other", "payments-api"))))).isPresent();
     assertThat(verifier.verify(token(key, c -> c.audience("other")))).isEmpty();
@@ -98,12 +97,14 @@ public class AccessTokenVerifierTest {
   }
 
   @Test
-  public void whenSeveralAudiencesAreAcceptedThenTokensForAnyOfThemAreAccepted() {
-    var verifier = verifier(Set.of("payments-api", "https://mcp.example.com/mcp"));
-    assertThat(verifier.verify(token(key, c -> c.audience("payments-api")))).isPresent();
-    assertThat(verifier.verify(token(key, c -> c.audience("https://mcp.example.com/mcp")))).isPresent();
-    assertThat(verifier.verify(token(key, c -> c.audience("other")))).isEmpty();
-    assertThat(verifier.verify(token(key, c -> c))).isEmpty();
+  public void whenAudienceIsAResourceThenItIsComparedNormalized() {
+    var verifier = verifier("https://orders.example.com/");
+    assertThat(verifier.verify(token(key, c -> c.audience("https://orders.example.com")))).isPresent();
+    assertThat(verifier.verify(token(key, c -> c.audience("HTTPS://Orders.Example.com:443/")))).isPresent();
+    assertThat(verifier.verify(token(key, c -> c.audience(List.of("other", "https://orders.example.com:0443"))))).isPresent();
+    assertThat(verifier.verify(token(key, c -> c.audience("https://orders.example.com/v2")))).isEmpty();
+    assertThat(verifier.verify(token(key, c -> c.audience("https://orders.example.com:8443")))).isEmpty();
+    assertThat(verifier("https://orders.example.com").verify(token(key, c -> c.audience("https://orders.example.com/")))).isPresent();
   }
 
   @Test
@@ -126,11 +127,11 @@ public class AccessTokenVerifierTest {
 
   @Test
   public void whenKeysAreNotRsaKeysWithIdsThenRefused() {
-    assertThatThrownBy(() -> new AccessTokenVerifier("{\"keys\":[]}", issuer, Set.of(), clock()))
+    assertThatThrownBy(() -> new AccessTokenVerifier("{\"keys\":[]}", issuer, null, clock()))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new AccessTokenVerifier(new JWKSet(generate(null)).toString(), issuer, Set.of(), clock()))
+    assertThatThrownBy(() -> new AccessTokenVerifier(new JWKSet(generate(null)).toString(), issuer, null, clock()))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new AccessTokenVerifier("nonsense", issuer, Set.of(), clock()))
+    assertThatThrownBy(() -> new AccessTokenVerifier("nonsense", issuer, null, clock()))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -186,7 +187,7 @@ public class AccessTokenVerifierTest {
   @Test
   public void whenIssuerAddsKeyThenFetchingVerifierFetchesItInTheBackgroundAtMostEvery30Seconds() throws Exception {
     try (var issuerKeys = new IssuerKeys(new JWKSet(key))) {
-      var verifier = AccessTokenVerifier.fetchingKeys(issuerKeys.uri(), issuer, Set.of(), issuerKeys.clock);
+      var verifier = AccessTokenVerifier.fetchingKeys(issuerKeys.uri(), issuer, null, issuerKeys.clock);
       assertThat(issuerKeys.fetches).hasValue(1);
       assertThat(verifier.verify(token(key, c -> c))).isPresent();
       issuerKeys.served.set(new JWKSet(List.of(key, otherKey)).toPublicJWKSet().toString());
@@ -210,7 +211,7 @@ public class AccessTokenVerifierTest {
   @Test
   public void whenKeysFetchedAgainAreInvalidThenTheKeysFetchedBeforeAreKept() throws Exception {
     try (var issuerKeys = new IssuerKeys(new JWKSet(key))) {
-      var verifier = AccessTokenVerifier.fetchingKeys(issuerKeys.uri(), issuer, Set.of(), issuerKeys.clock);
+      var verifier = AccessTokenVerifier.fetchingKeys(issuerKeys.uri(), issuer, null, issuerKeys.clock);
       issuerKeys.served.set("{\"keys\":[]}");
       issuerKeys.time.set(now.plusSeconds(30));
       assertThat(verifier.verify(token(otherKey, c -> c))).isEmpty();
@@ -223,13 +224,13 @@ public class AccessTokenVerifierTest {
   @Test
   public void whenKeyIdIsRepeatedThenTheFirstKeyIsUsed() throws JOSEException {
     var encryptionKey = new RSAKeyGenerator(2048).keyID(key.getKeyID()).keyUse(KeyUse.ENCRYPTION).generate();
-    var verifier = new AccessTokenVerifier(new JWKSet(List.of(key, encryptionKey)).toPublicJWKSet().toString(), issuer, Set.of(), clock());
+    var verifier = new AccessTokenVerifier(new JWKSet(List.of(key, encryptionKey)).toPublicJWKSet().toString(), issuer, null, clock());
     assertThat(verifier.verify(token(key, c -> c))).isPresent();
   }
 
   @Test
   public void whenKeysCantBeFetchedThenFetchingVerifierFailsToBeCreated() {
-    assertThatThrownBy(() -> AccessTokenVerifier.fetchingKeys(URI.create("http://localhost:1/jwks.json"), issuer, Set.of(), clock()))
+    assertThatThrownBy(() -> AccessTokenVerifier.fetchingKeys(URI.create("http://localhost:1/jwks.json"), issuer, null, clock()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("Failed to fetch the keys from http://localhost:1/jwks.json");
   }
@@ -243,8 +244,8 @@ public class AccessTokenVerifierTest {
         .apply(new HttpRequest<>(Method.POST, URI.create("/payments"), headers, null), null);
   }
 
-  private static AccessTokenVerifier verifier(Set<String> audiences) {
-    return new AccessTokenVerifier(new JWKSet(key).toPublicJWKSet().toString(), issuer, audiences, clock());
+  private static AccessTokenVerifier verifier(String audience) {
+    return new AccessTokenVerifier(new JWKSet(key).toPublicJWKSet().toString(), issuer, audience, clock());
   }
 
   private static Clock clock() {
