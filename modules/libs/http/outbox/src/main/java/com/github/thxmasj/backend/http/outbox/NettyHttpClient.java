@@ -227,14 +227,14 @@ public class NettyHttpClient implements HttpClient {
   }
 
   /// The body of the response, or nothing if it has none. A body larger than the client takes fails with a
-  /// [ResponseTooLargeException]: at once if its `Content-Length` tells so, and otherwise as soon as more bytes than
+  /// [ResponseTooLargeException]: at once if its `Content-Length` tells so, for a response which may have a body, and otherwise as soon as more bytes than
   /// that have come. reactor-netty then stops reading it, closing a connection of HTTP/1.1, or resetting the stream
   /// of HTTP/2, which leaves the connection to the other streams on it.
   private Mono<byte[]> body(HttpClientResponse response, ByteBufFlux body) {
     if (maxResponseBodySize < 0)
       return body.aggregate().asByteArray();
     int max = maxResponseBodySize;
-    if (contentLength(response) > max)
+    if (mayHaveBody(response.status().code()) && contentLength(response) > max)
       // Cancelling the body stops reading it, rather than leaving it to reactor-netty to read the rest
       return Mono.<byte[]>error(new ResponseTooLargeException(max)).doOnSubscribe(_ -> body.subscribe().dispose());
     var received = new AtomicLong();
@@ -252,6 +252,12 @@ public class NettyHttpClient implements HttpClient {
           parts.forEach(whole::writeBytes);
           return whole.toByteArray();
         });
+  }
+
+  /// Whether a response of the status may have a body: not one of 1xx, 204 or 304 (RFC 9110 section 6.4.1), whose
+  /// `Content-Length`, which a 304 may have, is that of a representation it doesn't send
+  private static boolean mayHaveBody(int status) {
+    return status >= 200 && status != 204 && status != 304;
   }
 
   /// The `Content-Length` of the response, or `-1` if it has none, or one which isn't a number

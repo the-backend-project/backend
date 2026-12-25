@@ -74,7 +74,8 @@ class ResponseBodyLimitTest {
   }
 
   /// A server which answers `/endless` with a body which never ends, `/declared` with a `Content-Length` larger than
-  /// the client takes and a body which never comes, and `/bytes/N` with a body of N bytes
+  /// the client takes and a body which never comes, `/not-modified` with a 304 with a `Content-Length` larger than the
+  /// client takes, and `/bytes/N` with a body of N bytes
   private DisposableServer server(boolean h2) {
     var server = HttpServer.create()
         .host("127.0.0.1")
@@ -95,6 +96,8 @@ class ResponseBodyLimitTest {
           }
           if (path.equals("declared"))
             return response.header("Content-Length", "1000000").sendByteArray(Flux.never());
+          if (path.equals("not-modified"))
+            return response.status(304).header("Content-Length", "50000").send();
           if (path.startsWith("bytes/"))
             return response.sendByteArray(Mono.just(new byte[Integer.parseInt(path.substring("bytes/".length()))]));
           return response.status(404).send();
@@ -174,6 +177,17 @@ class ResponseBodyLimitTest {
     var response = get(client, url(server, true, "bytes/" + MAX)).block(Duration.ofSeconds(10));
     assertEquals(MAX, response.body().length);
     assertEquals(first, connection.get());
+  }
+
+  /// A 304 may have the `Content-Length` of the representation it doesn't send, which isn't the size of its body
+  @Test
+  void notModifiedWithALargeContentLengthIsTaken() {
+    for (boolean h2 : List.of(false, true)) {
+      var server = server(h2);
+      var response = get(client(MAX), url(server, h2, "not-modified")).block(Duration.ofSeconds(10));
+      assertEquals(304, response.statusCode());
+      assertNull(response.body());
+    }
   }
 
   @Test
