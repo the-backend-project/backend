@@ -217,13 +217,15 @@ wakeup.await(Duration.ofSeconds(3));
   it is expected to take, counted down from `expected`, e.g. for a page that says so. The HTTP inbox can answer a
   browser with such a page while the database wakes up (see
   [answering while the database wakes up](http.md#answering-while-the-database-wakes-up)).
-* Until the database has answered, the pool waits 2 seconds for a connection, so that the workers of the state machine
-  don't sit waiting for one for Hikari's default of 30 seconds, and hold up closing the state machine while the
-  database is asleep. Once it has answered, the pool waits the 30 seconds.
+* Until the database has answered, a connection asked of `dataSource()` waits for it 2 seconds at most and then fails,
+  so that the workers of the state machine don't sit waiting Hikari's 30 seconds for one, and hold up closing the
+  state machine while the database is asleep. Once it has answered, connections are taken from the pool as usual. The
+  pool keeps Hikari's timeouts, so a connection it opens has as long to log in as one of `buildPooled()`.
 * The wake-up tries again a second after each failure, whatever the error, and logs the first one, so a database that
   never answers, e.g. as the login is refused, is waited for until the application stops.
 * The state machine closes the pool when it is closed, which stops the wake-up as well. `close()` on the wake-up stops
-  it without closing the pool.
+  its thread without closing the pool, which goes on opening connections by itself: `isAwake()` then tells whether the
+  pool has one, so a wake-up page stops being shown once the database has answered.
 
 ## Testing
 

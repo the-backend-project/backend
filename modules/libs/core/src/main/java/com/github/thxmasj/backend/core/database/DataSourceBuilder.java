@@ -43,7 +43,8 @@ public class DataSourceBuilder {
     pool.setDataSource(build());
     // Doesn't connect when the pool starts, but on the first connection asked for
     pool.setInitializationFailTimeout(-1);
-    pool.setConnectionTimeout(DatabaseWakeup.WAKING_CONNECTION_TIMEOUT.toMillis());
+    // Keeps Hikari's connection timeout, which it also gives the data source as its login timeout. The wake-up limits
+    // the wait for a connection until the database has answered instead.
     return new DatabaseWakeup(pool, requireNonNull(expected, "expected"), requireNonNull(clock, "clock"));
   }
 

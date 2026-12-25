@@ -1,10 +1,14 @@
 package com.github.thxmasj.backend.core.database;
 
 import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.HikariPoolMXBean;
+import java.io.PrintWriter;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
+import java.sql.SQLTransientConnectionException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -17,9 +21,11 @@ import javax.sql.DataSource;
 /// it holds a connection pool which doesn't connect when it is built, so that an application can start, and listen,
 /// while the database is paused. A thread of its own connects until the database answers, which is what resumes it.
 ///
-/// Until the database has answered, a connection is waited for 2 seconds only, rather than Hikari's default of 30, so
-/// that the workers of a state machine don't sit waiting for one and hold up its closing. Once it has answered, the
-/// pool waits the default 30 seconds.
+/// Until the database has answered, a connection asked of [#dataSource()] waits at most 2 seconds for it to answer,
+/// and then fails, rather than waiting Hikari's 30 seconds for the pool, so that the workers of a state machine don't
+/// sit waiting for one and hold up its closing. Once it has answered, a connection is taken from the pool as usual. The
+/// pool itself keeps Hikari's timeouts, so a connection it opens, also after the database has answered, has as long to
+/// log in as one of [DataSourceBuilder#buildPooled()].
 ///
 /// Build the state machine on [#dataSource()] with a builder that names the database, so that building it doesn't
 /// connect to find out which database it is, and without a schema data source, as creating the schema connects too:
@@ -32,18 +38,19 @@ import javax.sql.DataSource;
 /// The state machine closes the pool when it is closed, which also stops the thread.
 public final class DatabaseWakeup implements AutoCloseable {
 
-  /// How long a connection is waited for until the database has answered
-  static final Duration WAKING_CONNECTION_TIMEOUT = Duration.ofSeconds(2);
-
-  /// How long a connection is waited for once the database has answered, Hikari's default
-  static final Duration AWAKE_CONNECTION_TIMEOUT = Duration.ofSeconds(30);
+  /// How long a connection asked of [#dataSource()] waits for the database to answer, until it has
+  static final Duration WAKING_WAIT = Duration.ofSeconds(2);
 
   private static final Duration RETRY_INTERVAL = Duration.ofSeconds(1);
+
+  /// How often [#await(Duration)] looks at the pool once the wake-up is closed
+  private static final Duration POLL_INTERVAL = Duration.ofMillis(100);
 
   /// On stderr by default, apart from the events an application may write to stdout
   private static final Logger logger = System.getLogger(DatabaseWakeup.class.getName());
 
   private final HikariDataSource pool;
+  private final DataSource dataSource;
   private final Duration expected;
   private final Clock clock;
   private final Instant started;
@@ -55,20 +62,29 @@ public final class DatabaseWakeup implements AutoCloseable {
   /// [DataSourceBuilder#buildWaking(Duration, Clock)])
   DatabaseWakeup(HikariDataSource pool, Duration expected, Clock clock) {
     this.pool = pool;
+    this.dataSource = new Waiting();
     this.expected = expected;
     this.clock = clock;
     this.started = clock.instant();
     this.thread = Thread.ofPlatform().name("database-wake-up").daemon().start(this::wake);
   }
 
-  /// The connection pool, which is closed with the state machine it is given to
+  /// The connection pool, which waits a short time only for the database until it has answered, and which is closed
+  /// with the state machine it is given to
   public DataSource dataSource() {
-    return pool;
+    return dataSource;
   }
 
-  /// Whether the database has answered
+  /// Whether the database has answered. Once the wake-up is closed before that, whether the pool has a connection,
+  /// which it opens by itself once the database answers.
   public boolean isAwake() {
-    return answered.getCount() == 0;
+    if (answered.getCount() == 0)
+      return true;
+    if (closed && hasConnection()) {
+      answered.countDown();
+      return true;
+    }
+    return false;
   }
 
   /// Waits up to the timeout for the database to answer, e.g. before the application listens, so that an ordinary cold
@@ -77,8 +93,18 @@ public final class DatabaseWakeup implements AutoCloseable {
   /// @return whether the database has answered. If the thread is interrupted, whether it had answered then, with the
   ///         thread's interrupt status set again.
   public boolean await(Duration timeout) {
+    long deadline = System.nanoTime() + timeout.toNanos();
     try {
-      return answered.await(timeout.toMillis(), TimeUnit.MILLISECONDS);
+      // Once closed, the wake-up no longer counts down by itself, so the pool is looked at now and then
+      long step = closed ? POLL_INTERVAL.toNanos() : Long.MAX_VALUE;
+      for (long left = deadline - System.nanoTime(); ; left = deadline - System.nanoTime()) {
+        if (isAwake())
+          return true;
+        if (left <= 0)
+          return false;
+        if (answered.await(Math.min(left, step), TimeUnit.NANOSECONDS))
+          return true;
+      }
     } catch (InterruptedException _) {
       Thread.currentThread().interrupt();
       return isAwake();
@@ -96,18 +122,23 @@ public final class DatabaseWakeup implements AutoCloseable {
   }
 
   /// Stops connecting to the database, if it hasn't answered yet. The pool is left open, for the state machine to
-  /// close: closing the pool stops the thread as well.
+  /// close: closing the pool stops the thread as well. The pool goes on opening connections by itself, and
+  /// [#isAwake()] tells when it has one.
   @Override
   public void close() {
     closed = true;
     thread.interrupt();
   }
 
+  private boolean hasConnection() {
+    HikariPoolMXBean poolBean = pool.getHikariPoolMXBean();
+    return poolBean != null && !pool.isClosed() && poolBean.getTotalConnections() > 0;
+  }
+
   private void wake() {
     int failures = 0;
     while (!stopped()) {
       try (Connection _ = pool.getConnection()) {
-        pool.getHikariConfigMXBean().setConnectionTimeout(AWAKE_CONNECTION_TIMEOUT.toMillis());
         answered.countDown();
         if (failures > 0)
           logger.log(Level.INFO, "The database answered after {0} ms", String.valueOf(Duration.between(started, clock.instant()).toMillis()));
@@ -128,6 +159,68 @@ public final class DatabaseWakeup implements AutoCloseable {
 
   private boolean stopped() {
     return closed || pool.isClosed();
+  }
+
+  /// The pool, whose connections wait for the database to answer for [#WAKING_WAIT] at most until it has, and which
+  /// closes the pool when it is closed
+  private final class Waiting implements DataSource, AutoCloseable {
+
+    @Override
+    public Connection getConnection() throws SQLException {
+      awaitAnswer();
+      return pool.getConnection();
+    }
+
+    @Override
+    public Connection getConnection(String username, String password) throws SQLException {
+      awaitAnswer();
+      return pool.getConnection(username, password);
+    }
+
+    private void awaitAnswer() throws SQLTransientConnectionException {
+      if (!pool.isClosed() && !await(WAKING_WAIT))
+        throw new SQLTransientConnectionException("The database hasn't answered yet, as it may be waking up");
+    }
+
+    @Override
+    public void close() {
+      pool.close();
+    }
+
+    @Override
+    public PrintWriter getLogWriter() throws SQLException {
+      return pool.getLogWriter();
+    }
+
+    @Override
+    public void setLogWriter(PrintWriter out) throws SQLException {
+      pool.setLogWriter(out);
+    }
+
+    @Override
+    public void setLoginTimeout(int seconds) throws SQLException {
+      pool.setLoginTimeout(seconds);
+    }
+
+    @Override
+    public int getLoginTimeout() throws SQLException {
+      return pool.getLoginTimeout();
+    }
+
+    @Override
+    public java.util.logging.Logger getParentLogger() throws SQLFeatureNotSupportedException {
+      return pool.getParentLogger();
+    }
+
+    @Override
+    public <T> T unwrap(Class<T> iface) throws SQLException {
+      return iface.isInstance(this) ? iface.cast(this) : pool.unwrap(iface);
+    }
+
+    @Override
+    public boolean isWrapperFor(Class<?> iface) throws SQLException {
+      return iface.isInstance(this) || pool.isWrapperFor(iface);
+    }
   }
 
 }

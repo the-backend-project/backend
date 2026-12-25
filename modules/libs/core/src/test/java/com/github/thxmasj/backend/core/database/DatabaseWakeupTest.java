@@ -1,8 +1,13 @@
 package com.github.thxmasj.backend.core.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.intThat;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.github.thxmasj.backend.core.database.DatabaseClient.Config;
@@ -10,6 +15,7 @@ import com.github.thxmasj.backend.core.database.DatabaseClient.Config.Authentica
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.SQLTransientConnectionException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -77,43 +83,77 @@ public class DatabaseWakeupTest {
   }
 
   @Test
-  public void buildsThePoolWithoutWaitingAndTellsWhenTheDatabaseHasAnswered() throws SQLException {
+  public void buildsThePoolWithoutWaitingAndTellsWhenTheDatabaseHasAnswered() throws Exception {
     var paused = new Paused();
     var clock = new TestClock();
-    try (DatabaseWakeup wakeup = paused.builder().buildWaking(Duration.ofSeconds(60), clock)) {
-      var pool = (HikariDataSource) wakeup.dataSource();
-      try {
-        assertThat(wakeup.isAwake()).isFalse();
-        assertThat(wakeup.await(Duration.ofMillis(1500))).isFalse();
-        assertThat(paused.attempts.get()).isPositive();
-        assertThat(pool.getConnectionTimeout()).isEqualTo(DatabaseWakeup.WAKING_CONNECTION_TIMEOUT.toMillis());
+    try (DatabaseWakeup wakeup = paused.builder().buildWaking(Duration.ofSeconds(60), clock);
+         var dataSource = (AutoCloseable) wakeup.dataSource()) {
+      assertThat(wakeup.isAwake()).isFalse();
+      assertThat(wakeup.await(Duration.ofMillis(1500))).isFalse();
+      assertThat(paused.attempts.get()).isPositive();
 
-        assertThat(wakeup.remaining()).isEqualTo(Duration.ofSeconds(60));
-        clock.advance(Duration.ofSeconds(45));
-        assertThat(wakeup.remaining()).isEqualTo(Duration.ofSeconds(15));
-        clock.advance(Duration.ofSeconds(20));
-        assertThat(wakeup.remaining()).isEqualTo(Duration.ZERO);
+      assertThat(wakeup.remaining()).isEqualTo(Duration.ofSeconds(60));
+      clock.advance(Duration.ofSeconds(45));
+      assertThat(wakeup.remaining()).isEqualTo(Duration.ofSeconds(15));
+      clock.advance(Duration.ofSeconds(20));
+      assertThat(wakeup.remaining()).isEqualTo(Duration.ZERO);
 
-        paused.answers.set(true);
-        assertThat(wakeup.await(Duration.ofSeconds(10))).isTrue();
-        assertThat(wakeup.isAwake()).isTrue();
-        assertThat(wakeup.remaining()).isEqualTo(Duration.ZERO);
-        assertThat(pool.getConnectionTimeout()).isEqualTo(DatabaseWakeup.AWAKE_CONNECTION_TIMEOUT.toMillis());
-      } finally {
-        pool.close();
+      paused.answers.set(true);
+      assertThat(wakeup.await(Duration.ofSeconds(10))).isTrue();
+      assertThat(wakeup.isAwake()).isTrue();
+      assertThat(wakeup.remaining()).isEqualTo(Duration.ZERO);
+      try (Connection _ = wakeup.dataSource().getConnection()) {
+        // Taken from the pool
       }
     }
   }
 
+  /// The pool keeps Hikari's connection timeout, which it gives the data source as its login timeout, so a connection
+  /// it opens has as long to log in as one of a pool of buildPooled, while a connection asked for until the database
+  /// has answered waits a short time only
   @Test
-  public void answersAtOnceWhenTheDatabaseIsUp() throws SQLException {
+  public void waitsAShortTimeForAConnectionUntilTheDatabaseHasAnsweredWithoutShorteningTheLoginTimeout() throws Exception {
+    var paused = new Paused();
+    try (DatabaseWakeup wakeup = paused.builder().buildWaking(Duration.ofSeconds(60), Clock.systemUTC());
+         var dataSource = (AutoCloseable) wakeup.dataSource()) {
+      long start = System.nanoTime();
+      assertThatThrownBy(() -> wakeup.dataSource().getConnection())
+          .isInstanceOf(SQLTransientConnectionException.class)
+          .hasMessage("The database hasn't answered yet, as it may be waking up");
+      assertThat(Duration.ofNanos(System.nanoTime() - start)).isBetween(DatabaseWakeup.WAKING_WAIT, DatabaseWakeup.WAKING_WAIT.plusSeconds(1));
+      HikariDataSource pool = wakeup.dataSource().unwrap(HikariDataSource.class);
+      assertThat(pool.getConnectionTimeout()).isEqualTo(Duration.ofSeconds(30).toMillis());
+      verify(paused.dataSource, atLeastOnce()).setLoginTimeout(30);
+      verify(paused.dataSource, never()).setLoginTimeout(intThat(seconds -> seconds < 30));
+    }
+  }
+
+  @Test
+  public void answersAtOnceWhenTheDatabaseIsUp() throws Exception {
     var paused = new Paused();
     paused.answers.set(true);
-    try (DatabaseWakeup wakeup = paused.builder().buildWaking(Duration.ofSeconds(60), Clock.systemUTC())) {
-      try {
-        assertThat(wakeup.await(Duration.ofSeconds(10))).isTrue();
-      } finally {
-        ((HikariDataSource) wakeup.dataSource()).close();
+    try (DatabaseWakeup wakeup = paused.builder().buildWaking(Duration.ofSeconds(60), Clock.systemUTC());
+         var dataSource = (AutoCloseable) wakeup.dataSource()) {
+      assertThat(wakeup.await(Duration.ofSeconds(10))).isTrue();
+    }
+  }
+
+  /// The pool goes on opening connections by itself, so the wake-up tells when the database has answered after it is
+  /// closed, and an inbox stops showing the wake-up page
+  @Test
+  public void tellsThatTheDatabaseHasAnsweredAfterTheWakeupIsClosed() throws Exception {
+    var paused = new Paused();
+    DatabaseWakeup wakeup = paused.builder().buildWaking(Duration.ofSeconds(60), Clock.systemUTC());
+    try (var dataSource = (AutoCloseable) wakeup.dataSource()) {
+      assertThat(wakeup.await(Duration.ofMillis(500))).isFalse();
+      wakeup.close();
+      assertThat(wakeup.isAwake()).isFalse();
+      paused.answers.set(true);
+      assertThat(wakeup.await(Duration.ofSeconds(15))).isTrue();
+      assertThat(wakeup.isAwake()).isTrue();
+      assertThat(wakeup.remaining()).isEqualTo(Duration.ZERO);
+      try (Connection _ = wakeup.dataSource().getConnection()) {
+        // Taken from the pool
       }
     }
   }
@@ -124,9 +164,9 @@ public class DatabaseWakeupTest {
     var paused = new Paused();
     DatabaseWakeup wakeup = paused.builder().buildWaking(Duration.ofSeconds(60), Clock.systemUTC());
     assertThat(wakeup.await(Duration.ofMillis(500))).isFalse();
-    ((HikariDataSource) wakeup.dataSource()).close();
-    // The thread notices the pool is closed within the connection timeout and retry interval
-    Thread.sleep(DatabaseWakeup.WAKING_CONNECTION_TIMEOUT.plusSeconds(2));
+    ((AutoCloseable) wakeup.dataSource()).close();
+    // The thread notices the pool is closed at its next attempt
+    Thread.sleep(Duration.ofSeconds(3));
     int attempts = paused.attempts.get();
     paused.answers.set(true);
     Thread.sleep(Duration.ofSeconds(2));
