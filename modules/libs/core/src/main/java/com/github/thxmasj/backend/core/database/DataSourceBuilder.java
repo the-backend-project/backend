@@ -1,10 +1,13 @@
 package com.github.thxmasj.backend.core.database;
 
+import static java.util.Objects.requireNonNull;
+
 import com.github.thxmasj.backend.core.database.DatabaseClient.Config;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.pool.HikariPool;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
 import javax.sql.DataSource;
 
@@ -22,8 +25,26 @@ public class DataSourceBuilder {
     return database.dataSource(config);
   }
 
+  /// A connection pool, which retries the first connection for up to 90 seconds before it is returned, so that an
+  /// application waits for a database that is still starting. See [#buildWaking(Duration, Clock)] for one which
+  /// doesn't wait.
   public DataSource buildPooled() {
     return hikariDataSource(config, build());
+  }
+
+  /// A connection pool which doesn't connect when it is built, with the wake-up of its database, which connects until
+  /// the database answers, so that an application can start while the database is paused (see [DatabaseWakeup])
+  ///
+  /// @param expected how long the database is expected to take to answer, which [DatabaseWakeup#remaining()] counts
+  ///                 down from, e.g. a minute for a paused serverless Azure SQL database
+  public DatabaseWakeup buildWaking(Duration expected, Clock clock) {
+    HikariDataSource pool = new HikariDataSource();
+    pool.setMaximumPoolSize(config.maximumPoolSize());
+    pool.setDataSource(build());
+    // Doesn't connect when the pool starts, but on the first connection asked for
+    pool.setInitializationFailTimeout(-1);
+    pool.setConnectionTimeout(DatabaseWakeup.WAKING_CONNECTION_TIMEOUT.toMillis());
+    return new DatabaseWakeup(pool, requireNonNull(expected, "expected"), requireNonNull(clock, "clock"));
   }
 
   // Configured directly rather than through a separate HikariConfig, which HikariDataSource would copy reflectively

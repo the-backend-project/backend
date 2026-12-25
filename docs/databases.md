@@ -70,8 +70,9 @@ Pros:
 * The only module for SQL Server and Azure SQL, and the one the demo and its deployment use.
 * A transition is stored in a single round trip.
 * Its queries name the indexes to use with hints, rather than leaving the choice to the query optimiser.
-* The connection pool retries the first connection for 90 seconds, so a service waits for a database that is still
-  starting.
+* The connection pool of `buildPooled()` retries the first connection for 90 seconds, so a service waits for a
+  database that is still starting, and `buildWaking` builds one that doesn't wait (see
+  [starting without waiting for the database](#starting-without-waiting-for-the-database)).
 
 Cons:
 
@@ -188,6 +189,41 @@ triggers to fire. Building it refuses the entity types it runs which could store
 An entity which isn't in the session, e.g. one read by its entity id, is not found, and the read fails as one of an
 unknown entity does. A transaction with changes to store, which the refusals above should make impossible, fails rather
 than drop them. `createSchema` is refused, as there is no schema.
+
+## Starting without waiting for the database
+
+`buildPooled()` returns the pool once it has connected, retrying the first connection for up to 90 seconds, and the
+`StateMachine` constructors and builders that take a data source without the database connect to find out which
+database it is (see `Database.of`). An application whose database pauses after a period without connections, such as
+a serverless Azure SQL database, which takes about a minute to resume, therefore doesn't listen until the database
+has resumed. On a host that scales the application to zero, such as Azure Functions Flex Consumption, the first
+request after a quiet hour then waits for the whole wake-up with nothing to show for it.
+
+`buildWaking(expected, clock)` builds a pool which doesn't connect when it is built, with a `DatabaseWakeup`, which
+connects until the database answers, on a thread of its own, as connecting is what resumes it:
+
+```java
+DatabaseWakeup wakeup = new DataSourceBuilder(database, config).buildWaking(Duration.ofSeconds(60), Clock.systemUTC());
+StateMachine stateMachine = StateMachine.builder(entityTypes, database, database.client(wakeup.dataSource()), schemaName)
+    .build();
+// Listen at once, or after waiting a little for the database, which an ordinary cold start finds up
+wakeup.await(Duration.ofSeconds(3));
+```
+
+* The builder names the database, so building the state machine doesn't connect. It is given no schema data source,
+  as creating the schema connects too: the schema is created by
+  [the migrate admin process](schema-creation.md#the-migrate-admin-process).
+* `isAwake()` tells whether the database has answered, `await(timeout)` waits for it, and `remaining()` how much longer
+  it is expected to take, counted down from `expected`, e.g. for a page that says so. The HTTP inbox can answer a
+  browser with such a page while the database wakes up (see
+  [answering while the database wakes up](http.md#answering-while-the-database-wakes-up)).
+* Until the database has answered, the pool waits 2 seconds for a connection, so that the workers of the state machine
+  don't sit waiting for one for Hikari's default of 30 seconds, and hold up closing the state machine while the
+  database is asleep. Once it has answered, the pool waits the 30 seconds.
+* The wake-up tries again a second after each failure, whatever the error, and logs the first one, so a database that
+  never answers, e.g. as the login is refused, is waited for until the application stops.
+* The state machine closes the pool when it is closed, which stops the wake-up as well. `close()` on the wake-up stops
+  it without closing the pool.
 
 ## Testing
 

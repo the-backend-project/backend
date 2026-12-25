@@ -173,6 +173,39 @@ the API, so it is neither in the description nor a tool of the MCP server. An in
     endpoints. Serve it only from an inbox whose requests may be told so, e.g. one behind a gateway which authorizes
     the requests of the path, or leave `openApi` out.
 
+### Answering while the database wakes up
+
+A database which pauses after a period without connections, such as a serverless Azure SQL database, takes about a
+minute to resume. An application built on [a pool which doesn't wait for it](databases.md#starting-without-waiting-for-the-database)
+listens while it does, and the requests that need the database wait for it, or fail, meanwhile. `inbox.wakeupPage(wakeup,
+retryAfter, page)` returns the inbox with one more inbox request, `WakeupPageRequest`, which answers a browser with a
+page of the application instead, so that the user sees that the system is starting up rather than nothing:
+
+```java
+DatabaseWakeup wakeup = new DataSourceBuilder(database, config).buildWaking(Duration.ofSeconds(60), Clock.systemUTC());
+HttpInbox inbox = HttpInbox.of(requests)
+    .wakeupPage(wakeup, Duration.ofSeconds(5), remaining -> Pages.startingUp(remaining.toSeconds()));
+StateMachine stateMachine = StateMachine.builder(inbox.entityTypes(), database, database.client(wakeup.dataSource()), schemaName).build();
+HttpServer server = new NettyHttpServer(stateMachine, inbox);
+// An ordinary cold start, where the database is up, shows no page, as the host holds the requests until the
+// application listens
+wakeup.await(Duration.ofSeconds(3));
+HttpServer.Listening listening = server.listen(port);
+```
+
+`WakeupPageRequest` takes a `GET` request which accepts `text/html`, as the navigation of a browser does, while the
+database hasn't answered, and answers it with 503 Service Unavailable, `Retry-After` of `retryAfter` in whole seconds,
+`Cache-Control: no-store` and the page as `text/html`. The page and its wording belong to the application, which
+renders it from how much longer the database is expected to take: e.g. that the system is starting up again, with the
+seconds left, and a `<meta http-equiv="refresh">` that reloads it after `retryAfter`. Other requests, e.g. those of an
+API client or a health check, and every request once the database has answered, are routed to the other inbox requests
+as before.
+
+Like `OpenApiRequest`, it is matched before the requests of the inbox, and isn't stored: it triggers `Wake-up page
+requested` on a `WakeupPage` entity, also not stored, which responds with `Wake-up page served`, so the page needs no
+database. It has no description, so it is neither in the OpenAPI description nor a tool of the MCP server. Calling
+`wakeupPage` on an inbox that already serves a wake-up page fails.
+
 ### The HTTP server
 
 The `HttpServer` receives HTTP requests and passes them to the [inbox](inbox.md), which is created of the inbox
