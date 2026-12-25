@@ -43,7 +43,7 @@ public final class DatabaseWakeup implements AutoCloseable {
 
   private static final Duration RETRY_INTERVAL = Duration.ofSeconds(1);
 
-  /// How often [#await(Duration)] looks at the pool once the wake-up is closed
+  /// How often [#await(Duration)] looks at the pool, in case the wake-up is closed
   private static final Duration POLL_INTERVAL = Duration.ofMillis(100);
 
   /// On stderr by default, apart from the events an application may write to stdout
@@ -95,14 +95,13 @@ public final class DatabaseWakeup implements AutoCloseable {
   public boolean await(Duration timeout) {
     long deadline = System.nanoTime() + timeout.toNanos();
     try {
-      // Once closed, the wake-up no longer counts down by itself, so the pool is looked at now and then
-      long step = closed ? POLL_INTERVAL.toNanos() : Long.MAX_VALUE;
+      // The wake-up may be closed while waiting, after which nothing counts down, so the pool is looked at now and then
       for (long left = deadline - System.nanoTime(); ; left = deadline - System.nanoTime()) {
         if (isAwake())
           return true;
         if (left <= 0)
           return false;
-        if (answered.await(Math.min(left, step), TimeUnit.NANOSECONDS))
+        if (answered.await(Math.min(left, POLL_INTERVAL.toNanos()), TimeUnit.NANOSECONDS))
           return true;
       }
     } catch (InterruptedException _) {
@@ -137,7 +136,9 @@ public final class DatabaseWakeup implements AutoCloseable {
 
   private void wake() {
     int failures = 0;
-    while (!stopped()) {
+    // The first attempt is made even if the wake-up is closed already, as it starts the pool, which goes on opening
+    // connections by itself. A pool built without a configuration of its own starts on the first connection asked for.
+    while (true) {
       try (Connection _ = pool.getConnection()) {
         answered.countDown();
         if (failures > 0)

@@ -158,6 +158,42 @@ public class DatabaseWakeupTest {
     }
   }
 
+  /// The pool is started even if the wake-up is closed at once
+  @Test
+  public void tellsThatTheDatabaseHasAnsweredWhenTheWakeupIsClosedAtOnce() throws Exception {
+    var paused = new Paused();
+    DatabaseWakeup wakeup = paused.builder().buildWaking(Duration.ofSeconds(60), Clock.systemUTC());
+    wakeup.close();
+    try (var dataSource = (AutoCloseable) wakeup.dataSource()) {
+      paused.answers.set(true);
+      assertThat(wakeup.await(Duration.ofSeconds(15))).isTrue();
+      try (Connection _ = wakeup.dataSource().getConnection()) {
+        // Taken from the pool
+      }
+    }
+  }
+
+  /// A wait which has begun when the wake-up is closed ends when the pool has a connection
+  @Test
+  public void endsAWaitWhenTheDatabaseAnswersAfterTheWakeupIsClosedDuringIt() throws Exception {
+    var paused = new Paused();
+    DatabaseWakeup wakeup = paused.builder().buildWaking(Duration.ofSeconds(60), Clock.systemUTC());
+    try (var dataSource = (AutoCloseable) wakeup.dataSource()) {
+      Thread.ofVirtual().start(() -> {
+        try {
+          Thread.sleep(Duration.ofMillis(500));
+        } catch (InterruptedException _) {
+          return;
+        }
+        wakeup.close();
+        paused.answers.set(true);
+      });
+      long start = System.nanoTime();
+      assertThat(wakeup.await(Duration.ofSeconds(60))).isTrue();
+      assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(20));
+    }
+  }
+
   /// The state machine closes the pool, which stops the wake-up as well
   @Test
   public void stopsConnectingWhenThePoolIsClosed() throws Exception {
