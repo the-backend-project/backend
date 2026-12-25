@@ -41,6 +41,16 @@ public interface HttpClient {
 
   }
 
+  /// The response body is larger than the client takes, e.g. one of [NettyHttpClientBuilder#maxResponseBodySize(int)],
+  /// so the rest of it wasn't read. The server had the request and answered it.
+  class ResponseTooLargeException extends RuntimeException {
+
+    public ResponseTooLargeException(int maxSize) {
+      super("The response body is larger than the client takes, " + maxSize + " bytes");
+    }
+
+  }
+
   class TimeoutException extends RuntimeException {
 
     public TimeoutException(Duration elapsedTime, Throwable cause) {

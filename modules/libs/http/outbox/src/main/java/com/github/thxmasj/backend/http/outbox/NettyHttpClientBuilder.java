@@ -42,10 +42,16 @@ import reactor.netty.tcp.SslProvider.ProtocolSslContextSpec;
 /// name servers and search domains of the system (`/etc/resolv.conf`) and the hosts file, so that a lookup waiting for a
 /// slow name server, or one that never answers, holds up only the request whose host it is, not the other connections
 /// on the same event loop, as the JDK's blocking resolver would.
+///
+/// Given [#maxResponseBodySize(int)], the client takes a response body of at most that many bytes, e.g. of a server it
+/// doesn't trust, so that it doesn't read a body of any size into memory.
 public class NettyHttpClientBuilder {
 
   /// The TLS of HTTP/1.1 only a client speaking HTTP/2 carries, as an attribute of reactor-netty's client
   static final AttributeKey<ProtocolSslContextSpec> HTTP11_TLS = AttributeKey.valueOf(NettyHttpClientBuilder.class, "http11Tls");
+  /// The most bytes of a response body the client takes, as an attribute of reactor-netty's client
+  static final AttributeKey<Integer> MAX_RESPONSE_BODY_SIZE =
+      AttributeKey.valueOf(NettyHttpClientBuilder.class, "maxResponseBodySize");
 
   private Duration responseTimeout;
   private boolean trustServerCertificate;
@@ -55,6 +61,7 @@ public class NettyHttpClientBuilder {
   private List<String> tlsProtocols;
   private List<String> tlsCiphers;
   private boolean http11Only;
+  private Integer maxResponseBodySize;
 
   public NettyHttpClientBuilder responseTimeout(Duration responseTimeout) {
     this.responseTimeout = responseTimeout;
@@ -107,6 +114,20 @@ public class NettyHttpClientBuilder {
     return this;
   }
 
+  /// The most bytes of a response body the client takes. A [NettyHttpClient] fails the exchange of a response whose
+  /// `Content-Length` is larger at once, and one whose body grows larger as soon as more bytes than that have come,
+  /// without reading the rest, with a [HttpClient.ResponseTooLargeException]: over HTTP/1.1 it closes the connection,
+  /// and over HTTP/2 it resets the stream, so that the other requests on the connection go on. Not given, a body of any
+  /// size is taken.
+  ///
+  /// @throws IllegalArgumentException if `bytes` is negative
+  public NettyHttpClientBuilder maxResponseBodySize(int bytes) {
+    if (bytes < 0)
+      throw new IllegalArgumentException("The most bytes of a response body can't be negative: " + bytes);
+    this.maxResponseBodySize = bytes;
+    return this;
+  }
+
   /// The TLS protocols HTTP/2 allows (RFC 9113 section 9.2)
   private static final Set<String> HTTP2_TLS_PROTOCOLS = Set.of("TLSv1.2", "TLSv1.3");
 
@@ -144,6 +165,8 @@ public class NettyHttpClientBuilder {
           + "http11Only(), or leave them out or name them by their standard names");
     var httpClient = (http2 ? HTTP2_CLIENT : HttpClient.create())
         .responseTimeout(responseTimeout);
+    if (maxResponseBodySize != null)
+      httpClient = httpClient.attr(MAX_RESPONSE_BODY_SIZE, maxResponseBodySize);
     var sslContextSpec = sslContextSpec(http2);
     if (http2)
       httpClient = httpClient.attr(HTTP11_TLS, sslContextSpec(false));

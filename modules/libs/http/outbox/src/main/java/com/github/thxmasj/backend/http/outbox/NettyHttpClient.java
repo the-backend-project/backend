@@ -8,6 +8,7 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.codec.http2.Http2ConnectionAdapter;
@@ -24,6 +25,7 @@ import io.netty.handler.codec.http2.HttpConversionUtil.ExtensionHeaderNames;
 import io.netty.handler.ssl.NotSslRecordException;
 import io.netty.handler.ssl.SslHandler;
 import io.netty.util.AttributeKey;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.net.ConnectException;
@@ -41,6 +43,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
@@ -48,6 +51,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import reactor.netty.ByteBufFlux;
 import reactor.netty.ChannelPipelineConfigurer;
 import reactor.netty.NettyPipeline;
 import reactor.netty.http.HttpProtocol;
@@ -68,6 +72,9 @@ import reactor.netty.internal.shaded.reactor.pool.PoolAcquireTimeoutException;
 /// a client of [NettyHttpClientBuilder] carries. A server is told by its scheme, host and port, the scheme and host in
 /// lower case. A request of a stream the server reset so isn't sent again by the client: it may have been processed,
 /// so it is told as a [ConnectionDroppedException].
+///
+/// A client of [NettyHttpClientBuilder] given [NettyHttpClientBuilder#maxResponseBodySize(int)] fails the exchange of a
+/// response body larger than that with a [ResponseTooLargeException], without reading the rest of it.
 public class NettyHttpClient implements HttpClient {
 
   private final reactor.netty.http.client.HttpClient nettyHttpClient;
@@ -75,6 +82,8 @@ public class NettyHttpClient implements HttpClient {
   private final reactor.netty.http.client.HttpClient http11;
   /// The servers, as `scheme://host:port`, which told that they require HTTP/1.1
   private final Set<String> http11Servers = ConcurrentHashMap.newKeySet();
+  /// The most bytes of a response body the client takes, or `-1` for any number
+  private final int maxResponseBodySize;
   /// What marks a server as requiring HTTP/1.1 when the client can't send it HTTP/1.1
   private static final Runnable NO_HTTP11 = () -> {};
 
@@ -137,6 +146,7 @@ public class NettyHttpClient implements HttpClient {
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient) {
     this.nettyHttpClient = watched(nettyHttpClient, this);
     this.http11 = http11(nettyHttpClient);
+    this.maxResponseBodySize = maxResponseBodySize(nettyHttpClient);
     this.fixedHeaders = (_, _) -> Mono.just(Map.of());
     this.fixedHeaderNames = Set.of();
     this.sendAgain = (_, _) -> false;
@@ -167,6 +177,7 @@ public class NettyHttpClient implements HttpClient {
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, Supplier<String> accessToken) {
     this.nettyHttpClient = watched(nettyHttpClient, this);
     this.http11 = http11(nettyHttpClient);
+    this.maxResponseBodySize = maxResponseBodySize(nettyHttpClient);
     if (accessToken instanceof AccessTokenSupplier supplier) {
       this.fixedHeaders = (request, maxWait) ->
           supplier.authorization(request.method(), request.uri(), maxWait.minus(TOKEN_WAIT_MARGIN));
@@ -206,6 +217,53 @@ public class NettyHttpClient implements HttpClient {
     return client.configuration().attributes().get(NettyHttpClientBuilder.HTTP11_TLS) instanceof ProtocolSslContextSpec tls
         ? client.protocol(HttpProtocol.HTTP11).secure(ssl -> ssl.sslContext(tls))
         : null;
+  }
+
+  /// The most bytes of a response body the client takes, if it is one of [NettyHttpClientBuilder] given it, or `-1`
+  private static int maxResponseBodySize(reactor.netty.http.client.HttpClient client) {
+    return client.configuration().attributes().get(NettyHttpClientBuilder.MAX_RESPONSE_BODY_SIZE) instanceof Integer max
+        ? max
+        : -1;
+  }
+
+  /// The body of the response, or nothing if it has none. A body larger than the client takes fails with a
+  /// [ResponseTooLargeException]: at once if its `Content-Length` tells so, and otherwise as soon as more bytes than
+  /// that have come. reactor-netty then stops reading it, closing a connection of HTTP/1.1, or resetting the stream
+  /// of HTTP/2, which leaves the connection to the other streams on it.
+  private Mono<byte[]> body(HttpClientResponse response, ByteBufFlux body) {
+    if (maxResponseBodySize < 0)
+      return body.aggregate().asByteArray();
+    int max = maxResponseBodySize;
+    if (contentLength(response) > max)
+      // Cancelling the body stops reading it, rather than leaving it to reactor-netty to read the rest
+      return Mono.<byte[]>error(new ResponseTooLargeException(max)).doOnSubscribe(_ -> body.subscribe().dispose());
+    var received = new AtomicLong();
+    return body.asByteArray()
+        .<byte[]>handle((bytes, sink) -> {
+          if (received.addAndGet(bytes.length) > max)
+            sink.error(new ResponseTooLargeException(max));
+          else
+            sink.next(bytes);
+        })
+        .collectList()
+        .filter(parts -> !parts.isEmpty())
+        .map(parts -> {
+          var whole = new ByteArrayOutputStream((int) received.get());
+          parts.forEach(whole::writeBytes);
+          return whole.toByteArray();
+        });
+  }
+
+  /// The `Content-Length` of the response, or `-1` if it has none, or one which isn't a number
+  private static long contentLength(HttpClientResponse response) {
+    String value = response.responseHeaders().get(HttpHeaderNames.CONTENT_LENGTH);
+    if (value == null)
+      return -1;
+    try {
+      return Long.parseLong(value.strip());
+    } catch (NumberFormatException _) {
+      return -1;
+    }
   }
 
   /// The server of the URI, as `scheme://host:port`, the host taken from the authority as it is written, as
@@ -255,6 +313,7 @@ public class NettyHttpClient implements HttpClient {
   public NettyHttpClient(reactor.netty.http.client.HttpClient nettyHttpClient, String clientId, String clientSecret) {
     this.nettyHttpClient = watched(nettyHttpClient, this);
     this.http11 = http11(nettyHttpClient);
+    this.maxResponseBodySize = maxResponseBodySize(nettyHttpClient);
     this.sendAgain = (_, _) -> false;
     this.fixedHeaders = (_, _) -> Mono.just(Map.of("Authorization", "Basic " + Base64.getEncoder().encodeToString((clientId + ":" + clientSecret).getBytes())));
     this.fixedHeaderNames = Set.of("Authorization");
@@ -322,7 +381,7 @@ public class NettyHttpClient implements HttpClient {
         })
         .uri(message.uri())
         .send(message.body() == null ? Mono.empty() : Mono.just(Unpooled.wrappedBuffer((message.body()))))
-        .response((httpClientResponse, buf) -> buf.aggregate().asByteArray()
+        .response((httpClientResponse, buf) -> body(httpClientResponse, buf)
             .map(body -> new HttpResponse<>(
                     httpClientResponse.status().code(),
                     httpClientResponse.status().reasonPhrase(),
