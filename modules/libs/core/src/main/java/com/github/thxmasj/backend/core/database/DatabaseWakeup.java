@@ -213,8 +213,10 @@ public final class DatabaseWakeup implements AutoCloseable {
     /// machine while the database is asleep.
     @Override
     public void close() {
+      // Before the pool is marked closed, after which it is no longer looked at for a connection
+      boolean awake = isAwake();
       poolClosed = true;
-      if (isAwake()) {
+      if (awake) {
         pool.close();
         return;
       }

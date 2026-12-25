@@ -177,6 +177,24 @@ public class DatabaseWakeupTest {
     }
   }
 
+  /// A pool which has opened a connection by itself after the wake-up was closed is closed before the state machine's
+  /// closing returns, even if nothing asked whether the database had answered
+  @Test
+  public void closesThePoolAtOnceWhenItHasAConnectionAfterTheWakeupIsClosed() throws Exception {
+    var paused = new Paused();
+    DatabaseWakeup wakeup = paused.builder().buildWaking(Duration.ofSeconds(60), Clock.systemUTC());
+    assertThat(wakeup.await(Duration.ofMillis(500))).isFalse();
+    wakeup.close();
+    paused.answers.set(true);
+    HikariDataSource pool = wakeup.dataSource().unwrap(HikariDataSource.class);
+    long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+    while (pool.getHikariPoolMXBean().getTotalConnections() == 0 && System.nanoTime() < deadline)
+      Thread.sleep(50);
+    assertThat(pool.getHikariPoolMXBean().getTotalConnections()).isPositive();
+    ((AutoCloseable) wakeup.dataSource()).close();
+    assertThat(pool.isClosed()).isTrue();
+  }
+
   /// The pool is started even if the wake-up is closed at once
   @Test
   public void tellsThatTheDatabaseHasAnsweredWhenTheWakeupIsClosedAtOnce() throws Exception {
