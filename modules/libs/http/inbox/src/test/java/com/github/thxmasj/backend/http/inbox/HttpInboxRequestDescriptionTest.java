@@ -22,11 +22,16 @@ import com.github.thxmasj.backend.http.Headers;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Rollback;
+import com.github.thxmasj.backend.http.inbox.RequestDescription.Authorization;
 import com.github.thxmasj.backend.http.inbox.RequestDescription.Content;
 import com.github.thxmasj.backend.http.inbox.RequestDescription.Endpoint;
 import com.github.thxmasj.backend.http.inbox.RequestDescription.Entity;
 import com.github.thxmasj.backend.http.inbox.RequestDescription.Value;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import java.net.URI;
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,6 +50,15 @@ public class HttpInboxRequestDescriptionTest {
   static final EventType<Void, Void> OrderCancelled = EventType.of("Order cancelled", UUID.fromString("5b0c6f0e-2a8d-4c1e-9f37-6d4a2b8e1c03"));
 
   static final EntityType Orders = EntityType.of("Order", UUID.fromString("5b0c6f0e-2a8d-4c1e-9f37-6d4a2b8e1c04"), Map::<State, List<TransitionModel<?, ?>>>of);
+
+  /// A JWK set of a key of the issuer, which the descriptions never use to verify a token
+  private static String issuerKeys() {
+    try {
+      return new JWKSet(new RSAKeyGenerator(2048).keyID("key").generate()).toPublicJWKSet().toString();
+    } catch (JOSEException e) {
+      throw new IllegalStateException(e);
+    }
+  }
 
   private static HttpRequest<byte[]> request(Method method, String uri) {
     return new HttpRequest<>(method, URI.create(uri), Headers.none(), null);
@@ -88,6 +102,7 @@ public class HttpInboxRequestDescriptionTest {
         endpoint,
         new Content.Json(Order.class, false),
         Optional.of(new Value.PathParameter("changeId")),
+        new Authorization.None(),
         List.of(
             new RequestDescription.Process(Optional.of("quantity == 0"), OrderCancelled, Orders, orderId),
             new RequestDescription.Process(Optional.empty(), OrderChanged, Orders, orderId)
@@ -95,9 +110,29 @@ public class HttpInboxRequestDescriptionTest {
         Optional.of(new RequestDescription.Rollback(
             new Endpoint(DELETE, "/orders/{orderId}/changes/{changeId}", List.of("orderId", "changeId")),
             new Content.None(),
-            new Value.PathParameter("changeId")
+            new Value.PathParameter("changeId"),
+            new Authorization.None()
         ))
     ));
+  }
+
+  @Test
+  public void describesTheScopesOfTheAccessTokensOfTheRequestAndItsRollback() {
+    var verifier = new AccessTokenVerifier(issuerKeys(), URI.create("https://idp.example.com"), null, Clock.systemUTC());
+    var request = HttpInboxRequest.matching(PUT, "/orders/{orderId}")
+        .noContent()
+        .deduplicateOn(pathMessageId("orderId"))
+        .authorizer(HttpInbox.bearerToken(verifier, "orders", "orders:write"))
+        .process(OrderCancelled, Orders, newEntity())
+        .rollback(Rollback.matching(DELETE, "/orders/{orderId}")
+            .noContent()
+            .deduplicateOn(pathMessageId("orderId"))
+            .authorizer(HttpInbox.bearerToken(verifier)))
+        .build("PlaceOrder", UUID.randomUUID());
+
+    var description = request.description().orElseThrow();
+    assertThat(description.authorization()).isEqualTo(new Authorization.AccessToken(List.of("orders", "orders:write")));
+    assertThat(description.rollback().orElseThrow().authorization()).isEqualTo(new Authorization.AccessToken(List.of()));
   }
 
   @Test
@@ -105,12 +140,14 @@ public class HttpInboxRequestDescriptionTest {
     var request = HttpInboxRequest.matching(POST, "/orders")
         .contentParser(m -> valid(new Change(new String(m.body()))))
         .deduplicateOn((_, change) -> valid(change.status()))
+        .authorizer((_, _) -> Authorizations.authorized("someone"))
         .process(OrderCancelled, Orders, parseEntityId("POST /orders/(.*)", 1))
         .build("PlaceOrder", UUID.randomUUID());
 
     var description = request.description().orElseThrow();
     assertThat(description.content()).isEqualTo(new Content.Undescribed());
     assertThat(description.messageId()).contains(new Value.Undescribed());
+    assertThat(description.authorization()).isEqualTo(new Authorization.Undescribed());
     assertThat(description.processes().getFirst().entity()).isEqualTo(new Entity.Undescribed());
     assertThat(description.rollback()).isEmpty();
   }

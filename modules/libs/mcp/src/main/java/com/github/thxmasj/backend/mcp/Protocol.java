@@ -63,8 +63,11 @@ final class Protocol {
       return new Reply(202, List.of(), "");
     }
 
-    static Reply methodNotAllowed() {
-      return new Reply(405, List.of(new Headers.Field("Allow", "POST")), "");
+    /// A request of a method the path isn't served with
+    ///
+    /// @param allowed the method it is served with
+    static Reply methodNotAllowed(String allowed) {
+      return new Reply(405, List.of(new Headers.Field("Allow", allowed)), "");
     }
 
   }

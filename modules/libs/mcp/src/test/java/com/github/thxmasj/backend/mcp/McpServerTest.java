@@ -11,6 +11,7 @@ import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.pathEntityI
 import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.pathMessageId;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
@@ -74,9 +75,33 @@ public class McpServerTest {
   static final ResponseEventType<Placed> OrderPlacedResponse = new ResponseEventType<>("Order placed response", UUID.fromString("9a3d7b1e-5c2f-4e86-b0d4-6f1a8c3e5d27"), DataType.json(Placed.class));
 
   private static final String ordersScope = "orders";
-  private static final AccessToken ada = new AccessToken("ada", "agent", List.of(ordersScope), null);
-  private static final AccessToken bob = new AccessToken("bob", "agent", List.of("profile"), null);
-  private static final Map<String, AccessToken> accessTokens = Map.of("token-of-ada", ada, "token-of-bob", bob);
+  /// The tokens the application accepts, which the MCP server gets by exchanging the agents' tokens
+  private static final Map<String, AccessToken> accessTokens = Map.of(
+      "token-of-ada", new AccessToken("ada", "mcp-server", List.of(ordersScope), null),
+      "token-of-bob", new AccessToken("bob", "mcp-server", List.of("profile"), null),
+      // Exchanged with fewer scopes than asked for, as an authorization server may
+      "token-of-gil", new AccessToken("gil", "mcp-server", List.of("profile"), null),
+      // Exchanged without the scope shipping of the agent's token, as the authorization server doesn't let it reach the
+      // application
+      "token-of-ivy", new AccessToken("ivy", "mcp-server", List.of(ordersScope), null)
+  );
+  /// The tokens the agents get for the MCP server. The authorization server refuses to exchange Eve's, as if it were
+  /// revoked, refuses Hal's as a request it doesn't take, as if the token weren't issued for the MCP server's client,
+  /// refuses every scope of Dan's for the application, is unavailable when it gets Cy's, as if it were
+  /// restarting behind a proxy, and refuses Fay's with a body of a proxy in front, without an error of OAuth.
+  private static final Map<String, AccessToken> agentTokens = Map.of(
+      "agent-token-of-ada", new AccessToken("ada", "agent", List.of(ordersScope), null),
+      "agent-token-of-bob", new AccessToken("bob", "agent", List.of("profile"), null),
+      "agent-token-of-eve", new AccessToken("eve", "agent", List.of(ordersScope), null),
+      "agent-token-of-cy", new AccessToken("cy", "agent", List.of(ordersScope), null),
+      "agent-token-of-dan", new AccessToken("dan", "agent", List.of(ordersScope), null),
+      "agent-token-of-fay", new AccessToken("fay", "agent", List.of(ordersScope), null),
+      "agent-token-of-gil", new AccessToken("gil", "agent", List.of(ordersScope), null),
+      "agent-token-of-hal", new AccessToken("hal", "agent", List.of(ordersScope), null),
+      "agent-token-of-ivy", new AccessToken("ivy", "agent", List.of(ordersScope, "shipping"), null)
+  );
+  /// The forms of the token exchanges the authorization server received, last first
+  private static final java.util.Deque<Map<String, String>> exchanges = new java.util.concurrent.ConcurrentLinkedDeque<>();
 
   static final HttpInboxRequest<Order> PlaceOrder = HttpInboxRequest
       .matching(Method.PUT, "/orders/{orderNumber}")
@@ -96,6 +121,14 @@ public class McpServerTest {
           .deduplicateOn(pathMessageId("orderNumber"))
           .authorizer(HttpInbox.bearerToken(t -> Optional.ofNullable(accessTokens.get(t)), "orders", (_, t) -> Optional.of(t.subject()), ordersScope)))
       .build("PlaceOrder", UUID.fromString("2f6c9a3e-8d14-4b70-9e5a-1c7b3d8f0e26"));
+  static final EventType<Void, Void> OrderShipped = EventType.of("Order shipped", UUID.fromString("e3a1c7f5-2b8d-4e69-9c04-7f1d3b5a8e26"));
+  /// Authorized by an authorizer which doesn't describe the scope it requires, so that the tool names none
+  static final HttpInboxRequest<Void> ShipOrder = HttpInboxRequest
+      .matching(Method.POST, "/orders/{orderId}/shipment")
+      .noContent()
+      .authorizer((request, content) -> HttpInbox.<Void>bearerToken(t -> Optional.ofNullable(accessTokens.get(t)), "orders", (_, t) -> Optional.of(t.subject()), "shipping").apply(request, content))
+      .process(OrderShipped, Orders, pathEntityId("orderId"))
+      .build("ShipOrder", UUID.fromString("4c9e2a7d-6f1b-4d83-a5e0-2b8f7c3d1e94"));
   /// Answered with a body which isn't JSON, and not authorized
   static final HttpInboxRequest<Void> LookUpOrder = HttpInboxRequest
       .matching(Method.GET, "/orders/{orderId}")
@@ -132,6 +165,14 @@ public class McpServerTest {
   private static HttpServer.Listening server;
   private static HttpServer.Listening unreachable;
   private static StateMachine unreachableStateMachine;
+  private static HttpServer.Listening protectedServer;
+  private static StateMachine protectedStateMachine;
+  private static com.sun.net.httpserver.HttpServer authorizationServer;
+  private static HttpServer.Listening misconfigured;
+  private static StateMachine misconfiguredStateMachine;
+  private static HttpServer.Listening withoutAuthorizationServer;
+  private static StateMachine withoutAuthorizationServerStateMachine;
+  private static final String metadataUrl = "https://mcp.example.com/.well-known/oauth-protected-resource/orders/mcp";
   private static final HttpClient http = HttpClient.newHttpClient();
   private static final AtomicInteger ids = new AtomicInteger();
 
@@ -162,20 +203,105 @@ public class McpServerTest {
     );
   }
 
+  /// A token endpoint exchanging the agents' tokens of [#agentTokens] for those of [#accessTokens] for the application,
+  /// `orders-api`, for the client `mcp-server`, as the identity provider does
+  private static com.sun.net.httpserver.HttpServer authorizationServer() throws java.io.IOException {
+    var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("localhost", 0), 0);
+    server.createContext("/token", exchange -> {
+      String body = new String(exchange.getRequestBody().readAllBytes(), UTF_8);
+      Map<String, String> form = new java.util.HashMap<>();
+      for (String field : body.split("&")) {
+        String[] pair = field.split("=", 2);
+        form.put(java.net.URLDecoder.decode(pair[0], UTF_8), java.net.URLDecoder.decode(pair[1], UTF_8));
+      }
+      exchanges.addFirst(form);
+      String subject = form.get("subject_token");
+      if ("agent-token-of-cy".equals(subject) || "agent-token-of-fay".equals(subject)) {
+        byte[] unavailable = (subject.equals("agent-token-of-cy") ? "Service Unavailable" : "<html>Forbidden</html>").getBytes(UTF_8);
+        exchange.sendResponseHeaders(subject.equals("agent-token-of-cy") ? 503 : 403, unavailable.length);
+        exchange.getResponseBody().write(unavailable);
+        exchange.close();
+        return;
+      }
+      String exchanged = subject != null && !List.of("agent-token-of-eve", "agent-token-of-hal").contains(subject) && agentTokens.containsKey(subject)
+          ? subject.substring("agent-".length())
+          : null;
+      List<String> scopes = form.containsKey("scope") ? List.of(form.get("scope").split(" ")) : List.of();
+      String error;
+      if (!("Basic " + java.util.Base64.getEncoder().encodeToString("mcp-server:secret".getBytes(UTF_8))).equals(exchange.getRequestHeaders().getFirst("Authorization")))
+        error = "invalid_client";
+      else if (!"urn:ietf:params:oauth:grant-type:token-exchange".equals(form.get("grant_type")))
+        error = "unsupported_grant_type";
+      else if ("agent-token-of-hal".equals(subject))
+        error = "invalid_request";
+      else if (exchanged == null)
+        error = "invalid_grant";
+      else if (!"orders-api".equals(form.get("audience")))
+        error = "invalid_target";
+      else if (!agentTokens.get(subject).scopes().containsAll(scopes) || subject.equals("agent-token-of-dan"))
+        error = "invalid_scope";
+      else
+        error = null;
+      byte[] response = (error != null
+          ? "{\"error\": \"" + error + "\"" + (error.equals("invalid_request") ? ", \"error_description\": \"The subject token was not issued for the client\"" : "") + "}"
+          : "{\"access_token\": \"" + exchanged + "\", \"issued_token_type\": \"urn:ietf:params:oauth:token-type:access_token\", \"token_type\": \"Bearer\", \"expires_in\": 300}"
+      ).getBytes(UTF_8);
+      exchange.getResponseHeaders().add("Content-Type", "application/json");
+      exchange.sendResponseHeaders(error == null ? 200 : error.equals("invalid_client") ? 401 : 400, response.length);
+      exchange.getResponseBody().write(response);
+      exchange.close();
+    });
+    server.start();
+    return server;
+  }
+
+  private static McpServer.ProtectedResource resource(URI tokenEndpoint, String audience) {
+    return new McpServer.ProtectedResource(
+        URI.create("https://mcp.example.com/orders/mcp"),
+        URI.create("https://idp.example.com"),
+        URI.create("https://idp.example.com/.well-known/jwks.json"),
+        new McpServer.TokenExchange(tokenEndpoint, "mcp-server", "secret", audience)
+    );
+  }
+
   @BeforeAll
-  static void setUp() {
-    HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder, LookUpOrder, IssueKey));
+  static void setUp() throws java.io.IOException {
+    HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder, ShipOrder, LookUpOrder, IssueKey));
     stateMachine = Init.stateMachine(schema, inbox.entityTypes());
     application = new NettyHttpServer(stateMachine, inbox).listen(0);
-    var config = new McpServer.Config(URI.create("http://localhost:" + application.port() + "/"), Set.of("https://agent.example.com"), Duration.ofSeconds(5));
-    var mcpServer = new McpServer("Orders", config, inbox.requests(), new JdkHttpClient());
+    var config = new McpServer.Config(URI.create("http://localhost:" + application.port() + "/"), Set.of("https://agent.example.com"), Duration.ofSeconds(5), Optional.empty());
+    // Not a protected resource, so with the tools only which require no access token, as far as the application says
+    var withoutTokens = HttpInbox.of(List.of(LookUpOrder, IssueKey)).requests();
+    var mcpServer = new McpServer("Orders", config, withoutTokens, new JdkHttpClient(), _ -> Optional.empty());
     mcpStateMachine = mcpStateMachine(mcpServer);
     server = new NettyHttpServer(mcpStateMachine, mcpServer.inbox(), McpServerApp.responseTimeout(config)).listen(0);
     // An MCP server of an application which isn't there
-    var unreachableConfig = new McpServer.Config(URI.create("http://localhost:" + freePort()), Set.of(), Duration.ofSeconds(5));
-    var unreachableServer = new McpServer("Orders", unreachableConfig, inbox.requests(), new JdkHttpClient());
+    var unreachableConfig = new McpServer.Config(URI.create("http://localhost:" + freePort()), Set.of(), Duration.ofSeconds(5), Optional.empty());
+    var unreachableServer = new McpServer("Orders", unreachableConfig, withoutTokens, new JdkHttpClient(), _ -> Optional.empty());
     unreachableStateMachine = mcpStateMachine(unreachableServer);
     unreachable = new NettyHttpServer(unreachableStateMachine, unreachableServer.inbox(), McpServerApp.responseTimeout(unreachableConfig)).listen(0);
+    // An MCP server which is a protected resource, telling the agents where to get their tokens and exchanging them
+    authorizationServer = authorizationServer();
+    URI tokenEndpoint = URI.create("http://localhost:" + authorizationServer.getAddress().getPort() + "/token");
+    var protectedConfig = new McpServer.Config(config.applicationUrl(), Set.of(), Duration.ofSeconds(5), Optional.of(resource(tokenEndpoint, "orders-api")));
+    var protectedMcpServer = protectedMcpServer(protectedConfig, inbox);
+    protectedStateMachine = mcpStateMachine(protectedMcpServer);
+    protectedServer = new NettyHttpServer(protectedStateMachine, protectedMcpServer.inbox(), McpServerApp.responseTimeout(protectedConfig)).listen(0);
+    // One configured to exchange the tokens for an audience the authorization server doesn't allow it
+    var misconfiguredConfig = new McpServer.Config(config.applicationUrl(), Set.of(), Duration.ofSeconds(5), Optional.of(resource(tokenEndpoint, "payments-api")));
+    var misconfiguredServer = protectedMcpServer(misconfiguredConfig, inbox);
+    misconfiguredStateMachine = mcpStateMachine(misconfiguredServer);
+    misconfigured = new NettyHttpServer(misconfiguredStateMachine, misconfiguredServer.inbox(), McpServerApp.responseTimeout(misconfiguredConfig)).listen(0);
+    // And one of an authorization server which isn't there
+    var withoutAuthorizationServerConfig = new McpServer.Config(config.applicationUrl(), Set.of(), Duration.ofSeconds(5), Optional.of(resource(URI.create("http://localhost:" + freePort() + "/token"), "orders-api")));
+    var withoutAuthorizationServerMcpServer = protectedMcpServer(withoutAuthorizationServerConfig, inbox);
+    withoutAuthorizationServerStateMachine = mcpStateMachine(withoutAuthorizationServerMcpServer);
+    withoutAuthorizationServer = new NettyHttpServer(withoutAuthorizationServerStateMachine, withoutAuthorizationServerMcpServer.inbox(), McpServerApp.responseTimeout(withoutAuthorizationServerConfig)).listen(0);
+  }
+
+  /// An MCP server verifying the agents' tokens of [#agentTokens], as it verifies those of the authorization server
+  private static McpServer protectedMcpServer(McpServer.Config config, HttpInbox inbox) {
+    return new McpServer("Orders", config, inbox.requests(), new JdkHttpClient(), t -> Optional.ofNullable(agentTokens.get(t)));
   }
 
   /// The state machine of an MCP server, without a database, as when it is deployed, with a listener recording its
@@ -197,6 +323,13 @@ public class McpServerTest {
   static void tearDown() throws Exception {
     server.close();
     unreachable.close();
+    protectedServer.close();
+    protectedStateMachine.close();
+    misconfigured.close();
+    misconfiguredStateMachine.close();
+    withoutAuthorizationServer.close();
+    withoutAuthorizationServerStateMachine.close();
+    authorizationServer.stop(0);
     application.close();
     unreachableStateMachine.close();
     mcpStateMachine.close();
@@ -292,37 +425,45 @@ public class McpServerTest {
 
   @Test
   public void listsTheTools() {
-    Response response = rpc(server, "tools/list", "{}", "MCP-Protocol-Version", "2025-11-25");
+    Response response = rpc(protectedServer, "tools/list", "{}", "MCP-Protocol-Version", "2025-11-25", "Authorization", "Bearer agent-token-of-ada");
     assertThat(response.status()).isEqualTo(200);
     assertThat(response.result().path("tools").valueStream().map(t -> t.path("name").asString()))
-        .containsExactly("PlaceOrder", "RollbackPlaceOrder", "LookUpOrder", "IssueKey");
+        .containsExactly("PlaceOrder", "RollbackPlaceOrder", "ShipOrder", "LookUpOrder", "IssueKey");
   }
 
   @Test
-  public void callsTheApplicationWithTheTokenOfTheAgent() {
+  public void callsTheApplicationWithATokenExchangedForTheAgentsToken() {
     String orderNumber = UUID.randomUUID().toString();
-    Response response = call("PlaceOrder", """
+    Response response = call(protectedServer, "PlaceOrder", """
         {"orderNumber": "%s", "content": {"item": "Tea", "quantity": 2}}
-        """.formatted(orderNumber), "token-of-ada");
+        """.formatted(orderNumber), "agent-token-of-ada");
     assertThat(response.status()).isEqualTo(200);
     assertThat(response.result().path("isError").asBoolean()).isFalse();
     JsonNode placed = response.result().path("structuredContent");
     assertThat(placed.path("item").asString()).isEqualTo("Tea");
     assertThat(placed.path("quantity").asInt()).isEqualTo(2);
     assertThat(mapper.readTree(response.text())).isEqualTo(placed);
+    // The token for the application is exchanged for the agent's, with the scopes of the tool
+    assertThat(exchanges.getFirst()).containsAllEntriesOf(Map.of(
+        "grant_type", "urn:ietf:params:oauth:grant-type:token-exchange",
+        "subject_token", "agent-token-of-ada",
+        "subject_token_type", "urn:ietf:params:oauth:token-type:access_token",
+        "audience", "orders-api",
+        "scope", ordersScope
+    ));
 
     // Retried with the same order number, the request is processed once, and the retry gets the same response
-    Response retry = call("PlaceOrder", """
+    Response retry = call(protectedServer, "PlaceOrder", """
         {"orderNumber": "%s", "content": {"item": "Tea", "quantity": 2}}
-        """.formatted(orderNumber), "token-of-ada");
+        """.formatted(orderNumber), "agent-token-of-ada");
     assertThat(retry.result().path("structuredContent")).as(retry.body()).isEqualTo(placed);
     assertThat(retry.headers().firstValue("X-Correlation-Id")).isNotEqualTo(response.headers().firstValue("X-Correlation-Id"));
     assertThat(placedOrders(orderNumber)).isEqualTo(1);
 
-    // The access token is not in the application's event log
+    // The access tokens are not in the application's event log
     assertThat(allEventData(schema)).noneSatisfy(data -> assertThat(data).contains("token-of-ada"));
     // The MCP server tells the outcomes of the tool calls to its listener, and stores nothing
-    assertThat(mcpEvents).contains(Calls.ToolRequestSent.name(), Calls.ToolResponseReceived.name());
+    assertThat(mcpEvents).contains(Calls.TokenExchangeRequested.name(), Calls.ToolRequestSent.name(), Calls.ToolResponseReceived.name());
     assertThat(mcpEvents).noneSatisfy(event -> assertThat(event).endsWith("(stored)"));
   }
 
@@ -339,29 +480,34 @@ public class McpServerTest {
   @Test
   public void rollsBackARequest() {
     String orderNumber = UUID.randomUUID().toString();
-    call("PlaceOrder", "{\"orderNumber\": \"" + orderNumber + "\", \"content\": {\"item\": \"Tea\", \"quantity\": 1}}", "token-of-ada");
-    Response rollback = call("RollbackPlaceOrder", "{\"orderNumber\": \"" + orderNumber + "\"}", "token-of-ada");
+    call(protectedServer, "PlaceOrder", "{\"orderNumber\": \"" + orderNumber + "\", \"content\": {\"item\": \"Tea\", \"quantity\": 1}}", "agent-token-of-ada");
+    Response rollback = call(protectedServer, "RollbackPlaceOrder", "{\"orderNumber\": \"" + orderNumber + "\"}", "agent-token-of-ada");
     assertThat(rollback.result().path("isError").asBoolean()).as(rollback.body()).isFalse();
     assertThat(rollback.text()).contains("Rolled back");
   }
 
   @Test
-  public void passesARefusalOfTheTokenOnWithItsChallenge() {
-    String arguments = "{\"orderNumber\": \"" + UUID.randomUUID() + "\", \"content\": {\"item\": \"Tea\", \"quantity\": 1}}";
-    Response withoutToken = call("PlaceOrder", arguments, null);
-    assertThat(withoutToken.status()).isEqualTo(401);
-    assertThat(withoutToken.headers().firstValue("WWW-Authenticate").orElseThrow()).startsWith("Bearer");
-    assertThat(withoutToken.result().path("isError").asBoolean()).isTrue();
+  public void callsAToolWhichTheApplicationDoesntAuthorizeWithoutATokenExchange() {
+    // The authorization server of this MCP server can't be reached, so the call would fail if it exchanged the token
+    Response response = call(withoutAuthorizationServer, "LookUpOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
+    assertThat(response.status()).isEqualTo(200);
+    // The application answered, as the order doesn't exist
+    assertThat(response.text()).as(response.body()).startsWith("400").contains("No such entity");
+  }
 
-    Response withoutScope = call("PlaceOrder", arguments, "token-of-bob");
-    assertThat(withoutScope.status()).isEqualTo(403);
-    assertThat(withoutScope.headers().firstValue("WWW-Authenticate").orElseThrow()).contains("insufficient_scope").contains("orders");
+  @Test
+  public void servesToolsWhichTheApplicationAuthorizesOnlyAsAProtectedResource() {
+    // Also those whose authorizer doesn't say it requires a token, as the MCP server sends none otherwise
+    var config = new McpServer.Config(URI.create("https://orders.example.com"), Set.of(), Duration.ofSeconds(5), Optional.empty());
+    assertThatThrownBy(() -> new McpServer("Orders", config, List.of(PlaceOrder, ShipOrder, LookUpOrder)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageStartingWith("The application authorizes the calls of the tools PlaceOrder, RollbackPlaceOrder, ShipOrder, which the MCP server sends a token only as a protected resource: configure MCP_RESOURCE, ");
   }
 
   @Test
   public void answersAnErrorOfTheApplicationAsAnErrorOfTheTool() {
     // Invalid content, as the application parses it
-    Response response = call("PlaceOrder", "{\"orderNumber\": \"" + UUID.randomUUID() + "\", \"content\": {\"item\": \"Tea\", \"colour\": \"green\"}}", "token-of-ada");
+    Response response = call(protectedServer, "PlaceOrder", "{\"orderNumber\": \"" + UUID.randomUUID() + "\", \"content\": {\"item\": \"Tea\", \"colour\": \"green\"}}", "agent-token-of-ada");
     assertThat(response.status()).isEqualTo(200);
     assertThat(response.result().path("isError").asBoolean()).isTrue();
     assertThat(response.text()).startsWith("400\n").contains("Bad Request");
@@ -370,7 +516,7 @@ public class McpServerTest {
 
   @Test
   public void answersInvalidArgumentsAsAnErrorOfTheTool() {
-    Response response = call("PlaceOrder", "{\"content\": {}}", "token-of-ada");
+    Response response = call(protectedServer, "PlaceOrder", "{\"content\": {}}", "agent-token-of-ada");
     assertThat(response.result().path("isError").asBoolean()).isTrue();
     assertThat(response.text()).isEqualTo("The argument orderNumber is required");
     assertThat(mcpEvents).contains(Calls.ToolCallRejected.name());
@@ -412,6 +558,157 @@ public class McpServerTest {
     assertThat(get.status()).isEqualTo(405);
     var health = send(HttpRequest.newBuilder(URI.create("http://localhost:" + server.port() + "/health")).GET().build());
     assertThat(health.status()).isEqualTo(200);
+  }
+
+  @Test
+  public void servesTheMetadataOfTheResource() {
+    Response metadata = get(protectedServer, "/.well-known/oauth-protected-resource/orders/mcp");
+    assertThat(metadata.status()).isEqualTo(200);
+    assertThat(metadata.headers().firstValue("Content-Type")).contains("application/json");
+    assertThat(metadata.json()).isEqualTo(mapper.readTree("""
+        {
+          "resource": "https://mcp.example.com/orders/mcp",
+          "authorization_servers": ["https://idp.example.com"],
+          "scopes_supported": ["orders"],
+          "bearer_methods_supported": ["header"],
+          "resource_name": "Orders MCP server"
+        }
+        """));
+    // At the well-known path without the path of the resource too, as a proxy in front may serve the server at another
+    assertThat(get(protectedServer, "/.well-known/oauth-protected-resource").json()).isEqualTo(metadata.json());
+    // Without a token, as the client reads it to get one
+    var post = send(HttpRequest.newBuilder(URI.create("http://localhost:" + protectedServer.port() + "/.well-known/oauth-protected-resource")).POST(BodyPublishers.noBody()).build());
+    assertThat(post.status()).isEqualTo(405);
+    // An MCP server which isn't a protected resource has none
+    assertThat(get(server, "/.well-known/oauth-protected-resource").status()).isEqualTo(404);
+  }
+
+  @Test
+  public void asksForATokenPointingToTheMetadata() {
+    Response initialize = rpc(protectedServer, "initialize", "{\"protocolVersion\": \"2025-11-25\"}");
+    assertThat(initialize.status()).isEqualTo(401);
+    assertThat(initialize.headers().firstValue("WWW-Authenticate")).contains("Bearer resource_metadata=\"" + metadataUrl + "\"");
+    Response toolCall = call(protectedServer, "LookUpOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", null);
+    assertThat(toolCall.status()).isEqualTo(401);
+    assertThat(toolCall.headers().firstValue("WWW-Authenticate")).contains("Bearer resource_metadata=\"" + metadataUrl + "\"");
+    // A token which isn't one for the MCP server is refused as invalid
+    Response invalid = rpc(protectedServer, "tools/list", "{}", "Authorization", "Bearer token-of-ada");
+    assertThat(invalid.status()).isEqualTo(401);
+    assertThat(invalid.headers().firstValue("WWW-Authenticate").orElseThrow())
+        .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", ")
+        .contains("error=\"invalid_token\"");
+    assertThat(rpc(protectedServer, "tools/list", "{}", "Authorization", "Bearer agent-token-of-ada").status()).isEqualTo(200);
+    // The health check needs no token
+    assertThat(get(protectedServer, "/health").status()).isEqualTo(200);
+  }
+
+  @Test
+  public void asksForATokenWithTheScopesOfTheTool() {
+    // The authorization server refuses to exchange a token without the scope of the tool for one with it
+    String arguments = "{\"orderNumber\": \"" + UUID.randomUUID() + "\", \"content\": {\"item\": \"Tea\", \"quantity\": 1}}";
+    Response withoutScope = call(protectedServer, "PlaceOrder", arguments, "agent-token-of-bob");
+    assertThat(withoutScope.status()).isEqualTo(403);
+    assertThat(withoutScope.headers().firstValue("WWW-Authenticate").orElseThrow())
+        .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", ")
+        .contains("error=\"insufficient_scope\"", "scope=\"orders\"");
+    assertThat(withoutScope.result().path("isError").asBoolean()).isTrue();
+    assertThat(mcpEvents).contains(Calls.AccessTokenScopeInsufficient.name());
+    // The application refuses a token without the scope of a tool which doesn't name it, which the challenge of the
+    // application tells
+    Response notShipped = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
+    assertThat(notShipped.status()).isEqualTo(403);
+    assertThat(notShipped.headers().firstValue("WWW-Authenticate").orElseThrow())
+        .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", realm=\"orders\"")
+        .contains("error=\"insufficient_scope\"", "scope=\"shipping\"");
+    assertThat(exchanges.getFirst()).doesNotContainKey("scope");
+  }
+
+  @Test
+  public void answersARefusalOfScopesTheAgentsTokenHasAsAnErrorOfTheTool() {
+    // Another token of the agent wouldn't change the authorization server's refusal, so the client isn't asked for one
+    Response refused = call(protectedServer, "PlaceOrder", "{\"orderNumber\": \"" + UUID.randomUUID() + "\", \"content\": {\"item\": \"Tea\", \"quantity\": 1}}", "agent-token-of-dan");
+    assertThat(refused.status()).isEqualTo(200);
+    assertThat(refused.headers().firstValue("WWW-Authenticate")).isEmpty();
+    assertThat(refused.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_scope.");
+    assertThat(mcpEvents).contains(Calls.TokenExchangeFailed.name());
+    // Nor of the application, of a scope the agent's token has, but which didn't reach the token exchanged
+    Response notShipped = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ivy");
+    assertThat(notShipped.status()).isEqualTo(200);
+    assertThat(notShipped.headers().firstValue("WWW-Authenticate")).isEmpty();
+    assertThat(notShipped.result().path("isError").asBoolean()).isTrue();
+    assertThat(notShipped.text()).startsWith("403");
+  }
+
+  @Test
+  public void asksForAnotherTokenIfTheAuthorizationServerRefusesTheAgentsToken() {
+    // The MCP server verified the token, but not whether it has been revoked since
+    Response refused = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-eve");
+    assertThat(refused.status()).isEqualTo(401);
+    assertThat(refused.headers().firstValue("WWW-Authenticate").orElseThrow())
+        .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", ")
+        .contains("error=\"invalid_token\"");
+    assertThat(refused.result().path("isError").asBoolean()).isTrue();
+    assertThat(mcpEvents).contains(Calls.AccessTokenRefused.name());
+  }
+
+  @Test
+  public void answersARefusalOfTheScopesOfAToolWhichNamesNoneAsAnErrorOfTheTool() {
+    // A token with more scope can't be asked for, as the tool doesn't say which
+    Response refused = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-dan");
+    assertThat(refused.status()).isEqualTo(200);
+    assertThat(refused.headers().firstValue("WWW-Authenticate")).isEmpty();
+    assertThat(refused.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_scope.");
+  }
+
+  @Test
+  public void answersARefusalWithoutAnErrorOfOAuthAsAnErrorOfTheTool() {
+    Response refused = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-fay");
+    assertThat(refused.status()).isEqualTo(200);
+    assertThat(refused.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 403.");
+  }
+
+  @Test
+  public void answersARefusalOfTheScopeOfAToolWhichNamesItAsAnErrorOfTheTool() {
+    // The token exchanged has the scope of the tool only, whatever the agent's has, so another token doesn't help
+    Response refused = call(protectedServer, "PlaceOrder", "{\"orderNumber\": \"" + UUID.randomUUID() + "\", \"content\": {\"item\": \"Tea\", \"quantity\": 1}}", "agent-token-of-gil");
+    assertThat(refused.status()).isEqualTo(200);
+    assertThat(refused.headers().firstValue("WWW-Authenticate")).isEmpty();
+    assertThat(refused.result().path("isError").asBoolean()).isTrue();
+    assertThat(refused.text()).startsWith("403");
+  }
+
+  @Test
+  public void answersAnUnavailableAuthorizationServerAsAnErrorOfTheToolWhichMayBeCalledAgain() {
+    Response unavailable = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-cy");
+    assertThat(unavailable.status()).isEqualTo(200);
+    assertThat(unavailable.result().path("isError").asBoolean()).isTrue();
+    assertThat(unavailable.text()).isEqualTo("The authorization server was unavailable, so the request wasn't sent. The tool may be called again. It answered 503.");
+    assertThat(mcpEvents).contains(Calls.AuthorizationServerUnavailable.name());
+  }
+
+  @Test
+  public void answersATokenExchangeWhichFailsAsAnErrorOfTheTool() {
+    Response failed = call(misconfigured, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
+    assertThat(failed.status()).isEqualTo(200);
+    assertThat(failed.result().path("isError").asBoolean()).isTrue();
+    assertThat(failed.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_target.");
+    assertThat(mcpEvents).contains(Calls.TokenExchangeFailed.name());
+    // Not answered with a challenge, as the client would ask for another token, which the authorization server would
+    // refuse too
+    Response notTaken = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-hal");
+    assertThat(notTaken.status()).isEqualTo(200);
+    assertThat(notTaken.headers().firstValue("WWW-Authenticate")).isEmpty();
+    assertThat(notTaken.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_request: The subject token was not issued for the client.");
+
+    Response notSent = call(withoutAuthorizationServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
+    assertThat(notSent.status()).isEqualTo(200);
+    assertThat(notSent.result().path("isError").asBoolean()).isTrue();
+    assertThat(notSent.text()).startsWith("The authorization server couldn't be reached");
+    assertThat(mcpEvents).contains(Calls.TokenExchangeNotSent.name());
+  }
+
+  private static Response get(HttpServer.Listening server, String path) {
+    return send(HttpRequest.newBuilder(URI.create("http://localhost:" + server.port() + path)).GET().build());
   }
 
   /// The requests of the application with the order number in their path, which it accepted and processed

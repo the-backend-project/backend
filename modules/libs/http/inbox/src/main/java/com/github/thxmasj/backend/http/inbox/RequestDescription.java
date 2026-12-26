@@ -9,21 +9,23 @@ import java.util.Optional;
 import tools.jackson.databind.node.ObjectNode;
 
 /// What a client needs to know to send the requests of an inbox request, given by [HttpInboxRequest#description()]:
-/// its method and path, its content and where its message id and the ids of the entities its processes trigger events
-/// on are in the request. The inbox makes an OpenAPI description of the requests of it (see
+/// its method and path, its content, where its message id and the ids of the entities its processes trigger events
+/// on are in the request, and how it is authorized. The inbox makes an OpenAPI description of the requests of it (see
 /// [HttpInbox#openApi(String, String)]), and the MCP server a tool an agent calls.
 ///
-/// @param name      the name of the inbox request
-/// @param endpoint  the method and path of its requests
-/// @param content   the content of its requests
-/// @param messageId where a request gives its message id, or empty if the requests are not deduplicated
-/// @param processes the events its requests trigger on the application, in the order they are tried
-/// @param rollback  the requests rolling back one of its requests, or empty if it can't be rolled back
+/// @param name          the name of the inbox request
+/// @param endpoint      the method and path of its requests
+/// @param content       the content of its requests
+/// @param messageId     where a request gives its message id, or empty if the requests are not deduplicated
+/// @param authorization how its requests are authorized
+/// @param processes     the events its requests trigger on the application, in the order they are tried
+/// @param rollback      the requests rolling back one of its requests, or empty if it can't be rolled back
 public record RequestDescription(
     String name,
     Endpoint endpoint,
     Content content,
     Optional<Value> messageId,
+    Authorization authorization,
     List<Process> processes,
     Optional<Rollback> rollback
 ) {
@@ -33,6 +35,7 @@ public record RequestDescription(
     Objects.requireNonNull(endpoint);
     Objects.requireNonNull(content);
     Objects.requireNonNull(messageId);
+    Objects.requireNonNull(authorization);
     processes = List.copyOf(processes);
     Objects.requireNonNull(rollback);
   }
@@ -84,6 +87,29 @@ public record RequestDescription(
 
     /// The content is parsed by a function, which doesn't say what it takes
     record Undescribed() implements Content {}
+
+  }
+
+  /// How requests are authorized
+  public sealed interface Authorization {
+
+    /// The requests are not authorized: anyone may send them
+    record None() implements Authorization {}
+
+    /// The requests are authorized by an access token with the scopes, by one of the authorizers of [HttpInbox] of
+    /// access tokens, e.g. [HttpInbox#bearerToken(AccessTokenVerifier, String...)]
+    ///
+    /// @param scopes the scopes the token must have, or none if any token the verifier finds valid will do
+    record AccessToken(List<String> scopes) implements Authorization {
+
+      public AccessToken {
+        scopes = List.copyOf(scopes);
+      }
+
+    }
+
+    /// The requests are authorized by a function, which doesn't say what it requires
+    record Undescribed() implements Authorization {}
 
   }
 
@@ -146,15 +172,17 @@ public record RequestDescription(
 
   /// The requests rolling back a request
   ///
-  /// @param endpoint  the method and path of the rollbacks
-  /// @param content   the content of the rollbacks
-  /// @param messageId where a rollback gives the message id of the request it rolls back
-  public record Rollback(Endpoint endpoint, Content content, Value messageId) {
+  /// @param endpoint      the method and path of the rollbacks
+  /// @param content       the content of the rollbacks
+  /// @param messageId     where a rollback gives the message id of the request it rolls back
+  /// @param authorization how the rollbacks are authorized
+  public record Rollback(Endpoint endpoint, Content content, Value messageId, Authorization authorization) {
 
     public Rollback {
       Objects.requireNonNull(endpoint);
       Objects.requireNonNull(content);
       Objects.requireNonNull(messageId);
+      Objects.requireNonNull(authorization);
     }
 
   }

@@ -107,6 +107,8 @@ of:
 - its content: none, JSON of the content type of `HttpInbox.jsonParser(..)` and whether it is validated, or
   undescribed for another parser,
 - where its message id is, if it is deduplicated,
+- how it is authorized: not at all, by an access token and the scopes it must have, if one of the [authorizers of
+  access tokens](#access-tokens) authorizes it, or by another authorizer, which doesn't say how,
 - its processes: the `when(..)` description, the event type, the entity type, and whether the entity is new, has the
   id in a parameter of the path, or is selected by a function, which doesn't say how,
 - its rollback, if it has one, described alike.
