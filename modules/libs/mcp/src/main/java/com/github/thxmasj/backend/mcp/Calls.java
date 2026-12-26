@@ -39,10 +39,12 @@ import com.github.thxmasj.backend.mcp.Protocol.Reply;
 import com.github.thxmasj.backend.mcp.Tools.Tool;
 import com.github.thxmasj.backend.transport.outbox.AtMostOnce;
 import java.net.URI;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
@@ -92,10 +94,20 @@ final class Calls {
   /// @param arguments   the arguments
   /// @param accessToken the access token of the call: the agent's when the call is received, which is exchanged, and
   ///                    the one for the application when its request is sent, or null for none
-  record Call(JsonNode id, String tool, JsonNode arguments, String accessToken) {
+  /// @param agentScopes the scopes of the agent's token, as the MCP server verified it, or none without one
+  record Call(JsonNode id, String tool, JsonNode arguments, String accessToken, List<String> agentScopes) {
+
+    Call {
+      agentScopes = agentScopes != null ? List.copyOf(agentScopes) : List.of();
+    }
 
     Call withAccessToken(String accessToken) {
-      return new Call(id, tool, arguments, accessToken);
+      return new Call(id, tool, arguments, accessToken, agentScopes);
+    }
+
+    /// Whether the agent's token lacks any of the scopes, so that another one of the agent's may have them
+    boolean agentLacksAny(List<String> scopes) {
+      return !agentScopes.containsAll(scopes);
     }
 
   }
@@ -338,7 +350,7 @@ final class Calls {
         .build("McpTokenExchange", UUID.fromString("0c6e2b9f-7d3a-4e51-8f24-9a1d5c7b3e80"));
     var toolCallRequest = HttpInboxRequest
         .matching(m -> Protocol.isToolCall(m, config.allowedOrigins()))
-        .contentParser(Calls::call);
+        .contentParser(request -> call(request, verify));
     // A request to the MCP endpoint which isn't a tool call, e.g. initialize or tools/list
     var messageRequest = HttpInboxRequest
         .matching(m -> m.uri().getRawPath().equals(Protocol.Path))
@@ -435,8 +447,12 @@ final class Calls {
                     authorizationServerUnavailable(),
                     d -> exchangeFailure(d.t2(), d.t1())
                 )
-                // A token with more scope can only be asked for if the tool names the scopes
-                .when(d -> "invalid_scope".equals(d.t1().error()) && !tools.named(d.t2().tool()).orElseThrow().scopes().isEmpty()).then(
+                // A token with more scope can only be asked for if the tool names the scopes, and helps only if the
+                // agent's lacks one of them. Otherwise the authorization server's policy refuses them, which another
+                // token of the agent doesn't change, so it is a failure, rather than a challenge the client would answer
+                // again and again.
+                .when(d -> "invalid_scope".equals(d.t1().error()) && !tools.named(d.t2().tool()).orElseThrow().scopes().isEmpty()
+                    && d.t2().agentLacksAny(tools.named(d.t2().tool()).orElseThrow().scopes())).then(
                     accessTokenScopeInsufficient(),
                     d -> scopeRefusal(d.t2(), d.t1())
                 )
@@ -648,10 +664,20 @@ final class Calls {
     );
   }
 
-  private static Validated<Call> call(HttpRequest<byte[]> request) {
+  private static Validated<Call> call(HttpRequest<byte[]> request, Function<String, Optional<AccessTokenVerifier.AccessToken>> verify) {
     ObjectNode message = Protocol.message(request).orElseThrow();
     JsonNode params = message.path("params");
-    return valid(new Call(message.get("id"), params.path("name").asString(), params.get("arguments"), bearerToken(request)));
+    String token = bearerToken(request);
+    List<String> scopes = token != null ? verify.apply(token).map(AccessTokenVerifier.AccessToken::scopes).orElse(List.of()) : List.of();
+    return valid(new Call(message.get("id"), params.path("name").asString(), params.get("arguments"), token, scopes));
+  }
+
+  private static final Pattern scopeParameter = Pattern.compile("(?i)(?<=[\\s,])scope\\s*=\\s*\"([^\"]*)\"");
+
+  /// The scopes the `scope` parameter of a `Bearer` challenge names, or none if it has none
+  static List<String> challengedScopes(String challenge) {
+    var matcher = scopeParameter.matcher(challenge);
+    return matcher.find() ? Arrays.stream(matcher.group(1).trim().split(" +")).filter(s -> !s.isEmpty()).toList() : List.of();
   }
 
   /// The bearer token of the request, which the authorizer of a protected resource verified, or null if it has none
@@ -744,7 +770,8 @@ final class Calls {
   /// The reply to a tool call with the application's response. Of a protected resource, a refusal of the token for
   /// lack of scope, 403 with the error `insufficient_scope`, of a tool which names no scopes, is the response to the
   /// agent's request itself, with the challenge pointing to the metadata of the resource, so that the client gets a
-  /// token with more scope, as the token exchanged has all the scopes of the agent's. Of a tool which names scopes, the
+  /// token with more scope, as the token exchanged has all the scopes of the agent's, if the challenge names scopes the
+  /// agent's token lacks. If it has them, they don't reach the application's, so another token wouldn't help. Of a tool which names scopes, the
   /// token exchanged has those only, whatever the agent's has, so another token of the agent doesn't change it. Any other
   /// response is the result of the tool, an error if its status is 400 or more, with the body of a JSON object as the
   /// structured content, also another refusal of the token, which the agent can't correct, as the token is the MCP
@@ -757,7 +784,9 @@ final class Calls {
         && tools.named(call.tool()).orElseThrow().scopes().isEmpty()
         && response.status() == 403
         && response.wwwAuthenticate() != null
-        && response.wwwAuthenticate().contains("insufficient_scope")) {
+        && response.wwwAuthenticate().contains("insufficient_scope")
+        && !challengedScopes(response.wwwAuthenticate()).isEmpty()
+        && call.agentLacksAny(challengedScopes(response.wwwAuthenticate()))) {
       String challenge = ResourceMetadata.withMetadata(response.wwwAuthenticate(), config.protectedResource().get());
       return challengeReply(id, response.status(), challenge, statusLine);
     }

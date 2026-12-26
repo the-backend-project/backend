@@ -98,7 +98,7 @@ public class ResourceMetadataTest {
   }
 
   @Test
-  public void fetchesTheKeysAndExchangesTheTokensOnlyOverHttps() {
+  public void takesTokensAndKeysAndExchangesTokensOnlyOverHttps() {
     // Or on the host itself, which no one else on the network sees the requests to
     assertThat(new McpServer.TokenExchange(URI.create("http://localhost:9000/token"), "mcp-server", "secret", "orders-api").tokenEndpoint())
         .hasToString("http://localhost:9000/token");
@@ -108,6 +108,15 @@ public class ResourceMetadataTest {
     assertThatThrownBy(() -> new McpServer.ProtectedResource(URI.create("https://mcp.example.com/mcp"), URI.create("https://idp.example.com"), URI.create("http://idp.example.com/.well-known/jwks.json"), exchange))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageStartingWith("The keys of the authorization server, which the tokens are verified with, must be an https URL");
+    assertThatThrownBy(() -> resource("http://mcp.example.com/mcp"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageStartingWith("The resource identifier, which the agents send their tokens to, must be an https URL");
+    assertThatThrownBy(() -> new McpServer.ProtectedResource(URI.create("https://mcp.example.com/mcp"), URI.create("http://idp.example.com"), URI.create("https://idp.example.com/.well-known/jwks.json"), exchange))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageStartingWith("The issuer identifier of the authorization server must be an https URL");
+    // The scheme is case-insensitive
+    assertThat(new McpServer.TokenExchange(URI.create("HTTPS://idp.example.com/token"), "mcp-server", "secret", "orders-api").tokenEndpoint())
+        .hasToString("HTTPS://idp.example.com/token");
   }
 
 }

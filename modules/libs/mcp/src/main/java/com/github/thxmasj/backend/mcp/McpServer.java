@@ -196,12 +196,10 @@ public final class McpServer {
   public record ProtectedResource(URI resource, URI authorizationServer, URI jwksUri, TokenExchange tokenExchange) {
 
     public ProtectedResource {
-      Objects.requireNonNull(resource, "resource");
-      if (!resource.isAbsolute() || !List.of("https", "http").contains(resource.getScheme()) || resource.getRawAuthority() == null)
-        throw new IllegalArgumentException("The resource identifier must be an http or https URL: " + resource);
+      requireHttps(resource, "The resource identifier, which the agents send their tokens to,");
       if (resource.getRawFragment() != null)
         throw new IllegalArgumentException("The resource identifier must not have a fragment: " + resource);
-      Objects.requireNonNull(authorizationServer, "authorizationServer");
+      requireHttps(authorizationServer, "The issuer identifier of the authorization server");
       requireHttps(jwksUri, "The keys of the authorization server, which the tokens are verified with,");
       Objects.requireNonNull(tokenExchange, "tokenExchange");
     }
@@ -247,9 +245,9 @@ public final class McpServer {
   /// Requires an https URL, or an http one of the host itself, which no one else on the network sees the requests to
   private static void requireHttps(URI url, String what) {
     Objects.requireNonNull(url, what);
-    boolean https = url.isAbsolute() && "https".equals(url.getScheme()) && url.getHost() != null;
-    boolean loopback = url.isAbsolute() && "http".equals(url.getScheme()) && url.getHost() != null
-        && List.of("localhost", "127.0.0.1", "[::1]").contains(url.getHost());
+    boolean https = url.isAbsolute() && "https".equalsIgnoreCase(url.getScheme()) && url.getHost() != null;
+    boolean loopback = url.isAbsolute() && "http".equalsIgnoreCase(url.getScheme()) && url.getHost() != null
+        && List.of("localhost", "127.0.0.1", "[::1]").contains(url.getHost().toLowerCase(java.util.Locale.ROOT));
     if (!https && !loopback)
       throw new IllegalArgumentException(what + " must be an https URL, or http on localhost: " + url);
   }

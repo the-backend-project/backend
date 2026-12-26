@@ -80,7 +80,10 @@ public class McpServerTest {
       "token-of-ada", new AccessToken("ada", "mcp-server", List.of(ordersScope), null),
       "token-of-bob", new AccessToken("bob", "mcp-server", List.of("profile"), null),
       // Exchanged with fewer scopes than asked for, as an authorization server may
-      "token-of-gil", new AccessToken("gil", "mcp-server", List.of("profile"), null)
+      "token-of-gil", new AccessToken("gil", "mcp-server", List.of("profile"), null),
+      // Exchanged without the scope shipping of the agent's token, as the authorization server doesn't let it reach the
+      // application
+      "token-of-ivy", new AccessToken("ivy", "mcp-server", List.of(ordersScope), null)
   );
   /// The tokens the agents get for the MCP server. The authorization server refuses to exchange Eve's, as if it were
   /// revoked, refuses Hal's as a request it doesn't take, as if the token weren't issued for the MCP server's client,
@@ -94,7 +97,8 @@ public class McpServerTest {
       "agent-token-of-dan", new AccessToken("dan", "agent", List.of(ordersScope), null),
       "agent-token-of-fay", new AccessToken("fay", "agent", List.of(ordersScope), null),
       "agent-token-of-gil", new AccessToken("gil", "agent", List.of(ordersScope), null),
-      "agent-token-of-hal", new AccessToken("hal", "agent", List.of(ordersScope), null)
+      "agent-token-of-hal", new AccessToken("hal", "agent", List.of(ordersScope), null),
+      "agent-token-of-ivy", new AccessToken("ivy", "agent", List.of(ordersScope, "shipping"), null)
   );
   /// The forms of the token exchanges the authorization server received, last first
   private static final java.util.Deque<Map<String, String>> exchanges = new java.util.concurrent.ConcurrentLinkedDeque<>();
@@ -617,6 +621,22 @@ public class McpServerTest {
         .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", realm=\"orders\"")
         .contains("error=\"insufficient_scope\"", "scope=\"shipping\"");
     assertThat(exchanges.getFirst()).doesNotContainKey("scope");
+  }
+
+  @Test
+  public void answersARefusalOfScopesTheAgentsTokenHasAsAnErrorOfTheTool() {
+    // Another token of the agent wouldn't change the authorization server's refusal, so the client isn't asked for one
+    Response refused = call(protectedServer, "PlaceOrder", "{\"orderNumber\": \"" + UUID.randomUUID() + "\", \"content\": {\"item\": \"Tea\", \"quantity\": 1}}", "agent-token-of-dan");
+    assertThat(refused.status()).isEqualTo(200);
+    assertThat(refused.headers().firstValue("WWW-Authenticate")).isEmpty();
+    assertThat(refused.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_scope.");
+    assertThat(mcpEvents).contains(Calls.TokenExchangeFailed.name());
+    // Nor of the application, of a scope the agent's token has, but which didn't reach the token exchanged
+    Response notShipped = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ivy");
+    assertThat(notShipped.status()).isEqualTo(200);
+    assertThat(notShipped.headers().firstValue("WWW-Authenticate")).isEmpty();
+    assertThat(notShipped.result().path("isError").asBoolean()).isTrue();
+    assertThat(notShipped.text()).startsWith("403");
   }
 
   @Test

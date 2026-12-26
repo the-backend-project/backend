@@ -140,20 +140,23 @@ so that the MCP client gets a token, or one with more scope, and calls again:
   it too, e.g. of a client or an audience their configuration doesn't allow, for which the client would get a new token
   again and again. The identity provider answers an invalid subject token with `invalid_request`, so a revoked token
   of the agent is an error of the tool with it.
-- If the agent's token lacks the scopes of the tool, the authorization server refuses to exchange it for one with
-  them, and the call is answered with 403 and the error `insufficient_scope`, with the scopes of the tool, e.g.
+- If the agent's token lacks any of the scopes of the tool, as the MCP server verified it, and the authorization
+  server refuses to exchange it for one with them, the call is answered with 403 and the error `insufficient_scope`, with the scopes of the tool, e.g.
   `Bearer resource_metadata="…", error="insufficient_scope", error_description="…", scope="orders"`.
 - If the application refuses the token for lack of scope, of a tool which names none, so that the token exchanged
-  has all the scopes of the agent's, the response is the application's 403, with the URL of the metadata added to its `Bearer` challenge, e.g.
+  has all the scopes of the agent's, and the agent's token lacks any of the scopes the challenge names, the response
+  is the application's 403, with the URL of the metadata added to its `Bearer` challenge, e.g.
   `Bearer resource_metadata="…", realm="orders", error="insufficient_scope", scope="orders"`. A `resource_metadata` of
   the application's own, as a protected resource itself, is replaced by the MCP server's, as the client gets its tokens
   for the MCP server.
 
 Any other refusal is an error of the tool, which the agent can't correct with another token: of the token exchange,
 e.g. as the MCP server may not exchange tokens for the application, and of the application, e.g. a 401 for the token
-the MCP server got, `invalid_request`, and `invalid_scope` for a tool which names no scopes, as the client can't tell which to ask for.
-So is the application's refusal for lack of scope of a tool which names scopes, as the token exchanged has those of
-the tool only, whatever another token of the agent has.
+the MCP server got, `invalid_request`, and `invalid_scope` for a tool which names no scopes, as the client can't tell
+which to ask for. So is a refusal for lack of scopes the agent's token has, as the authorization server's policy keeps
+them from the token exchanged, which another token of the agent doesn't change, and the application's refusal for
+lack of scope of a tool which names scopes, as the token exchanged has those of the tool only, whatever another token
+of the agent has. Otherwise the client would get a new token again and again.
 The text of the error has the status, the error and its description, e.g. `400 invalid_target: …`. An authorization
 server which answers 5xx or 429, e.g. a proxy in front while it restarts, is unavailable, and the error
 says the tool may be called again.
@@ -249,8 +252,8 @@ together, or none of them:
 
 | Variable | Description |
 |---|---|
-| `MCP_RESOURCE` | The resource identifier of the MCP server: the URL the agents connect to it at, e.g. `https://mcp.orders.example.com/mcp`, which the agents' tokens are issued for |
-| `MCP_AUTHORIZATION_SERVER` | The issuer identifier of the authorization server, e.g. `https://idp.example.com` |
+| `MCP_RESOURCE` | The resource identifier of the MCP server: the URL the agents connect to it at, e.g. `https://mcp.orders.example.com/mcp`, which the agents' tokens are issued for. An https URL, or http on `localhost`, as the agents send their tokens to it. |
+| `MCP_AUTHORIZATION_SERVER` | The issuer identifier of the authorization server, e.g. `https://idp.example.com`. An https URL, or http on `localhost`. |
 | `MCP_JWKS_URI` | Where the keys of the authorization server are, which the agents' tokens are verified with, e.g. `https://idp.example.com/.well-known/jwks.json`. An https URL, or http on `localhost`, as anyone who can change the keys on the way can make tokens. |
 | `MCP_TOKEN_ENDPOINT` | The token endpoint of the authorization server, where the tokens are exchanged, e.g. `https://idp.example.com/token`. An https URL, or http on `localhost`, as the secret and the agents' tokens are sent to it. |
 | `MCP_CLIENT_ID` | The client id of the MCP server at the authorization server |
