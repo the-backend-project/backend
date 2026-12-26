@@ -69,7 +69,7 @@ final class Calls {
   private static final String tokenExchangeGrant = "urn:ietf:params:oauth:grant-type:token-exchange";
   private static final String accessTokenType = "urn:ietf:params:oauth:token-type:access_token";
   /// The errors of a token exchange refusing the subject token
-  private static final List<String> refusesTheSubjectToken = List.of("invalid_request", "invalid_grant", "invalid_token");
+  private static final List<String> refusesTheSubjectToken = List.of("invalid_grant", "invalid_token");
 
   enum States implements State {
     Exchanging,
@@ -440,12 +440,12 @@ final class Calls {
                     accessTokenScopeInsufficient(),
                     d -> scopeRefusal(d.t2(), d.t1())
                 )
-                // RFC 8693 section 2.2.2 answers an invalid subject token with invalid_request, and other servers with
-                // invalid_grant or invalid_token. The MCP server verified the token, but not whether it has been
-                // revoked, from which only a new token recovers, so the client is asked for one. invalid_request is also
-                // the answer to a token the policy of the authorization server doesn't take, e.g. as one not for the MCP
-                // server's client, for which another token doesn't help, so the refusal is a warning, which a
-                // configuration that doesn't agree raises for every call.
+                // The MCP server verified the token, but not whether it has been revoked, from which only a new token
+                // recovers, so the client is asked for one if the authorization server says the token is invalid as a
+                // grant or a token. Not for invalid_request, which RFC 8693 section 2.2.2 answers an invalid subject
+                // token with, but servers also any request they don't take, e.g. of a client or an audience the
+                // configuration doesn't allow: another token wouldn't help, and the client would ask for one again and
+                // again.
                 .when(d -> d.t1().error() != null && refusesTheSubjectToken.contains(d.t1().error())).then(
                     accessTokenRefused(),
                     d -> tokenRefusal(d.t2(), d.t1())

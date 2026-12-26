@@ -133,9 +133,13 @@ it, and the application as a target it may exchange tokens for:
 The agent learns of a refusal by the challenge of the response to its request, rather than by an error of the tool,
 so that the MCP client gets a token, or one with more scope, and calls again:
 
-- If the authorization server refuses the agent's token, with `invalid_request` as RFC 8693 says, or `invalid_grant` or
-  `invalid_token` as some servers do, the call is answered with 401 and the error `invalid_token`. The MCP server
-  verified the token, but not whether it has been revoked since, from which only a new token recovers.
+- If the authorization server refuses the agent's token as invalid, with `invalid_grant` or `invalid_token`, the call
+  is answered with 401 and the error `invalid_token`. The MCP server verified the token, but not whether it has been
+  revoked since, from which only a new token recovers. An `invalid_request` isn't answered with a challenge, though
+  RFC 8693 answers an invalid subject token with it, as authorization servers answer any request they don't take with
+  it too, e.g. of a client or an audience their configuration doesn't allow, for which the client would get a new token
+  again and again. The identity provider answers an invalid subject token with `invalid_request`, so a revoked token
+  of the agent is an error of the tool with it.
 - If the agent's token lacks the scopes of the tool, the authorization server refuses to exchange it for one with
   them, and the call is answered with 403 and the error `insufficient_scope`, with the scopes of the tool, e.g.
   `Bearer resource_metadata="…", error="insufficient_scope", error_description="…", scope="orders"`.
@@ -147,7 +151,7 @@ so that the MCP client gets a token, or one with more scope, and calls again:
 
 Any other refusal is an error of the tool, which the agent can't correct with another token: of the token exchange,
 e.g. as the MCP server may not exchange tokens for the application, and of the application, e.g. a 401 for the token
-the MCP server got, and `invalid_scope` for a tool which names no scopes, as the client can't tell which to ask for.
+the MCP server got, `invalid_request`, and `invalid_scope` for a tool which names no scopes, as the client can't tell which to ask for.
 So is the application's refusal for lack of scope of a tool which names scopes, as the token exchanged has those of
 the tool only, whatever another token of the agent has.
 The text of the error has the status, the error and its description, e.g. `400 invalid_target: …`. An authorization
@@ -189,11 +193,9 @@ challenge; as warnings, `Access token refused` when the authorization server ref
 answered with a challenge too, `Token exchange not sent` when the authorization server couldn't be reached, `Token
 response missing` when it didn't answer within 5 seconds, and `Authorization server unavailable` when it answered 5xx
 or 429; and as an [error](monitoring.md#severity) `Token exchange failed` when it refused the exchange otherwise, e.g.
-as the MCP server may not exchange tokens for `MCP_APPLICATION_AUDIENCE`, which only the configuration can correct. An
-`Access token refused` of every call, rather than of a token now and then, is a configuration of the MCP server which
-doesn't agree with the authorization server's, e.g. a client of the MCP server without its resource identifier, which
-the authorization server's event log tells, as the identity provider's records why it refused a token exchange. The tool may be called again after a warning, as the
-request to the application wasn't sent. The `JsonLinesListener` writes them to stdout, with
+as the MCP server may not exchange tokens for `MCP_APPLICATION_AUDIENCE`, which only the configuration can correct, and
+which the authorization server's event log tells more of, as the identity provider's records why it refused a token
+exchange. The tool may be called again after a warning, as the request to the application wasn't sent. The `JsonLinesListener` writes them to stdout, with
 `"stored":false`, as it writes every event (see [The lines](monitoring.md#the-lines)), and without their data, so
 without the arguments and the access tokens.
 
@@ -249,8 +251,8 @@ together, or none of them:
 |---|---|
 | `MCP_RESOURCE` | The resource identifier of the MCP server: the URL the agents connect to it at, e.g. `https://mcp.orders.example.com/mcp`, which the agents' tokens are issued for |
 | `MCP_AUTHORIZATION_SERVER` | The issuer identifier of the authorization server, e.g. `https://idp.example.com` |
-| `MCP_JWKS_URI` | Where the keys of the authorization server are, which the agents' tokens are verified with, e.g. `https://idp.example.com/.well-known/jwks.json` |
-| `MCP_TOKEN_ENDPOINT` | The token endpoint of the authorization server, where the tokens are exchanged, e.g. `https://idp.example.com/token` |
+| `MCP_JWKS_URI` | Where the keys of the authorization server are, which the agents' tokens are verified with, e.g. `https://idp.example.com/.well-known/jwks.json`. An https URL, or http on `localhost`, as anyone who can change the keys on the way can make tokens. |
+| `MCP_TOKEN_ENDPOINT` | The token endpoint of the authorization server, where the tokens are exchanged, e.g. `https://idp.example.com/token`. An https URL, or http on `localhost`, as the secret and the agents' tokens are sent to it. |
 | `MCP_CLIENT_ID` | The client id of the MCP server at the authorization server |
 | `MCP_CLIENT_SECRET` | The secret of the MCP server |
 | `MCP_APPLICATION_AUDIENCE` | The audience of the tokens the application accepts, its resource identifier or client id, e.g. `https://orders.example.com` |

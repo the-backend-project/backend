@@ -83,7 +83,8 @@ public class McpServerTest {
       "token-of-gil", new AccessToken("gil", "mcp-server", List.of("profile"), null)
   );
   /// The tokens the agents get for the MCP server. The authorization server refuses to exchange Eve's, as if it were
-  /// revoked, refuses every scope of Dan's for the application, is unavailable when it gets Cy's, as if it were
+  /// revoked, refuses Hal's as a request it doesn't take, as if the token weren't issued for the MCP server's client,
+  /// refuses every scope of Dan's for the application, is unavailable when it gets Cy's, as if it were
   /// restarting behind a proxy, and refuses Fay's with a body of a proxy in front, without an error of OAuth.
   private static final Map<String, AccessToken> agentTokens = Map.of(
       "agent-token-of-ada", new AccessToken("ada", "agent", List.of(ordersScope), null),
@@ -92,7 +93,8 @@ public class McpServerTest {
       "agent-token-of-cy", new AccessToken("cy", "agent", List.of(ordersScope), null),
       "agent-token-of-dan", new AccessToken("dan", "agent", List.of(ordersScope), null),
       "agent-token-of-fay", new AccessToken("fay", "agent", List.of(ordersScope), null),
-      "agent-token-of-gil", new AccessToken("gil", "agent", List.of(ordersScope), null)
+      "agent-token-of-gil", new AccessToken("gil", "agent", List.of(ordersScope), null),
+      "agent-token-of-hal", new AccessToken("hal", "agent", List.of(ordersScope), null)
   );
   /// The forms of the token exchanges the authorization server received, last first
   private static final java.util.Deque<Map<String, String>> exchanges = new java.util.concurrent.ConcurrentLinkedDeque<>();
@@ -217,7 +219,7 @@ public class McpServerTest {
         exchange.close();
         return;
       }
-      String exchanged = subject != null && !subject.equals("agent-token-of-eve") && agentTokens.containsKey(subject)
+      String exchanged = subject != null && !List.of("agent-token-of-eve", "agent-token-of-hal").contains(subject) && agentTokens.containsKey(subject)
           ? subject.substring("agent-".length())
           : null;
       List<String> scopes = form.containsKey("scope") ? List.of(form.get("scope").split(" ")) : List.of();
@@ -226,8 +228,10 @@ public class McpServerTest {
         error = "invalid_client";
       else if (!"urn:ietf:params:oauth:grant-type:token-exchange".equals(form.get("grant_type")))
         error = "unsupported_grant_type";
-      else if (exchanged == null)
+      else if ("agent-token-of-hal".equals(subject))
         error = "invalid_request";
+      else if (exchanged == null)
+        error = "invalid_grant";
       else if (!"orders-api".equals(form.get("audience")))
         error = "invalid_target";
       else if (!agentTokens.get(subject).scopes().containsAll(scopes) || subject.equals("agent-token-of-dan"))
@@ -235,7 +239,7 @@ public class McpServerTest {
       else
         error = null;
       byte[] response = (error != null
-          ? "{\"error\": \"" + error + "\"" + (error.equals("invalid_request") ? ", \"error_description\": \"The subject token is invalid\"" : "") + "}"
+          ? "{\"error\": \"" + error + "\"" + (error.equals("invalid_request") ? ", \"error_description\": \"The subject token was not issued for the client\"" : "") + "}"
           : "{\"access_token\": \"" + exchanged + "\", \"issued_token_type\": \"urn:ietf:params:oauth:token-type:access_token\", \"token_type\": \"Bearer\", \"expires_in\": 300}"
       ).getBytes(UTF_8);
       exchange.getResponseHeaders().add("Content-Type", "application/json");
@@ -669,6 +673,12 @@ public class McpServerTest {
     assertThat(failed.result().path("isError").asBoolean()).isTrue();
     assertThat(failed.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_target.");
     assertThat(mcpEvents).contains(Calls.TokenExchangeFailed.name());
+    // Not answered with a challenge, as the client would ask for another token, which the authorization server would
+    // refuse too
+    Response notTaken = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-hal");
+    assertThat(notTaken.status()).isEqualTo(200);
+    assertThat(notTaken.headers().firstValue("WWW-Authenticate")).isEmpty();
+    assertThat(notTaken.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_request: The subject token was not issued for the client.");
 
     Response notSent = call(withoutAuthorizationServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
     assertThat(notSent.status()).isEqualTo(200);

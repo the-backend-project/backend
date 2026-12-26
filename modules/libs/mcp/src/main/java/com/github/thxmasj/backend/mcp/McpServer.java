@@ -202,7 +202,7 @@ public final class McpServer {
       if (resource.getRawFragment() != null)
         throw new IllegalArgumentException("The resource identifier must not have a fragment: " + resource);
       Objects.requireNonNull(authorizationServer, "authorizationServer");
-      Objects.requireNonNull(jwksUri, "jwksUri");
+      requireHttps(jwksUri, "The keys of the authorization server, which the tokens are verified with,");
       Objects.requireNonNull(tokenExchange, "tokenExchange");
     }
 
@@ -230,7 +230,7 @@ public final class McpServer {
   public record TokenExchange(URI tokenEndpoint, String clientId, String clientSecret, String audience) {
 
     public TokenExchange {
-      Objects.requireNonNull(tokenEndpoint, "tokenEndpoint");
+      requireHttps(tokenEndpoint, "The token endpoint, which the secret and the agents' tokens are sent to,");
       for (var value : Map.of("clientId", clientId, "clientSecret", clientSecret, "audience", audience).entrySet())
         if (value.getValue().isBlank())
           throw new IllegalArgumentException("The " + value.getKey() + " of the token exchange must not be blank");
@@ -242,6 +242,16 @@ public final class McpServer {
       return "TokenExchange[tokenEndpoint=" + tokenEndpoint + ", clientId=" + clientId + ", clientSecret=***, audience=" + audience + "]";
     }
 
+  }
+
+  /// Requires an https URL, or an http one of the host itself, which no one else on the network sees the requests to
+  private static void requireHttps(URI url, String what) {
+    Objects.requireNonNull(url, what);
+    boolean https = url.isAbsolute() && "https".equals(url.getScheme()) && url.getHost() != null;
+    boolean loopback = url.isAbsolute() && "http".equals(url.getScheme()) && url.getHost() != null
+        && List.of("localhost", "127.0.0.1", "[::1]").contains(url.getHost());
+    if (!https && !loopback)
+      throw new IllegalArgumentException(what + " must be an https URL, or http on localhost: " + url);
   }
 
   /// The names of the tools, in the order of the inbox requests, e.g. to check which requests are served
