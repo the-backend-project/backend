@@ -417,8 +417,9 @@ final class Calls {
                     rejected(),
                     d -> new Rejection(d.t1().id(), d.t1().tool(), d.t2().get().request(d.t1().arguments()).invalidReason(), false)
                 )
-                // The token of a call to a protected resource is exchanged for one for the application first
-                .when(_ -> config.protectedResource().isPresent()).then(tokenExchangeRequested(), Tuple2::t1)
+                // The token of a call the application authorizes is exchanged for one for the application first. Only a
+                // protected resource has authorized tools.
+                .when(d -> d.t2().get().authorized()).then(tokenExchangeRequested(), Tuple2::t1)
                 // Never with the agent's token, which is for the MCP server
                 .otherwise(toolRequestSent(), d -> d.t1().withAccessToken(null))
         ),

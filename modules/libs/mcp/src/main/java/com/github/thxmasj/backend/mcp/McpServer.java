@@ -69,11 +69,12 @@ public final class McpServer {
     Objects.requireNonNull(config, "config");
     this.tools = Tools.of(applicationRequests);
     if (config.protectedResource().isEmpty()) {
-      List<String> requiringTokens = tools.all().stream().filter(Tools.Tool::requiresAccessToken).map(Tools.Tool::name).toList();
-      if (!requiringTokens.isEmpty())
+      // Only a protected resource sends the application a token, so the application would refuse every call of them
+      List<String> authorized = tools.all().stream().filter(Tools.Tool::authorized).map(Tools.Tool::name).toList();
+      if (!authorized.isEmpty())
         throw new IllegalArgumentException(
-            "The tools " + String.join(", ", requiringTokens) + " require an access token, which the MCP server gets only as"
-                + " a protected resource: configure " + String.join(", ", Config.protectedResourceVariables)
+            "The application authorizes the calls of the tools " + String.join(", ", authorized) + ", which the MCP server"
+                + " sends a token only as a protected resource: configure " + String.join(", ", Config.protectedResourceVariables)
         );
     }
     this.calls = new Calls(service, config, tools, forwarder, verify);

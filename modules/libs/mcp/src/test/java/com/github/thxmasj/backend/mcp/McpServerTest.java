@@ -263,7 +263,7 @@ public class McpServerTest {
     application = new NettyHttpServer(stateMachine, inbox).listen(0);
     var config = new McpServer.Config(URI.create("http://localhost:" + application.port() + "/"), Set.of("https://agent.example.com"), Duration.ofSeconds(5), Optional.empty());
     // Not a protected resource, so with the tools only which require no access token, as far as the application says
-    var withoutTokens = HttpInbox.of(List.of(ShipOrder, LookUpOrder, IssueKey)).requests();
+    var withoutTokens = HttpInbox.of(List.of(LookUpOrder, IssueKey)).requests();
     var mcpServer = new McpServer("Orders", config, withoutTokens, new JdkHttpClient(), _ -> Optional.empty());
     mcpStateMachine = mcpStateMachine(mcpServer);
     server = new NettyHttpServer(mcpStateMachine, mcpServer.inbox(), McpServerApp.responseTimeout(config)).listen(0);
@@ -479,22 +479,21 @@ public class McpServerTest {
   }
 
   @Test
-  public void neverPassesTheTokenOfTheAgentOn() {
-    // An MCP server which isn't a protected resource sends no token, so the application refuses the request of a tool
-    // whose description doesn't say it requires one, which the agent can't correct with a token
-    Response refused = call("ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "token-of-ada");
-    assertThat(refused.status()).isEqualTo(200);
-    assertThat(refused.headers().firstValue("WWW-Authenticate")).isEmpty();
-    assertThat(refused.result().path("isError").asBoolean()).as(refused.body()).isTrue();
-    assertThat(refused.text()).startsWith("401");
+  public void callsAToolWhichTheApplicationDoesntAuthorizeWithoutATokenExchange() {
+    // The authorization server of this MCP server can't be reached, so the call would fail if it exchanged the token
+    Response response = call(withoutAuthorizationServer, "LookUpOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
+    assertThat(response.status()).isEqualTo(200);
+    // The application answered, as the order doesn't exist
+    assertThat(response.text()).as(response.body()).startsWith("400").contains("No such entity");
   }
 
   @Test
-  public void servesToolsRequiringATokenOnlyAsAProtectedResource() {
+  public void servesToolsWhichTheApplicationAuthorizesOnlyAsAProtectedResource() {
+    // Also those whose authorizer doesn't say it requires a token, as the MCP server sends none otherwise
     var config = new McpServer.Config(URI.create("https://orders.example.com"), Set.of(), Duration.ofSeconds(5), Optional.empty());
-    assertThatThrownBy(() -> new McpServer("Orders", config, List.of(PlaceOrder, LookUpOrder)))
+    assertThatThrownBy(() -> new McpServer("Orders", config, List.of(PlaceOrder, ShipOrder, LookUpOrder)))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageStartingWith("The tools PlaceOrder, RollbackPlaceOrder require an access token, which the MCP server gets only as a protected resource: configure MCP_RESOURCE, ");
+        .hasMessageStartingWith("The application authorizes the calls of the tools PlaceOrder, RollbackPlaceOrder, ShipOrder, which the MCP server sends a token only as a protected resource: configure MCP_RESOURCE, ");
   }
 
   @Test
@@ -619,7 +618,7 @@ public class McpServerTest {
   @Test
   public void asksForAnotherTokenIfTheAuthorizationServerRefusesTheAgentsToken() {
     // The MCP server verified the token, but not whether it has been revoked since
-    Response refused = call(protectedServer, "LookUpOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-eve");
+    Response refused = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-eve");
     assertThat(refused.status()).isEqualTo(401);
     assertThat(refused.headers().firstValue("WWW-Authenticate").orElseThrow())
         .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", ")
@@ -639,7 +638,7 @@ public class McpServerTest {
 
   @Test
   public void answersARefusalWithoutAnErrorOfOAuthAsAnErrorOfTheTool() {
-    Response refused = call(protectedServer, "LookUpOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-fay");
+    Response refused = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-fay");
     assertThat(refused.status()).isEqualTo(200);
     assertThat(refused.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 403.");
   }
@@ -656,7 +655,7 @@ public class McpServerTest {
 
   @Test
   public void answersAnUnavailableAuthorizationServerAsAnErrorOfTheToolWhichMayBeCalledAgain() {
-    Response unavailable = call(protectedServer, "LookUpOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-cy");
+    Response unavailable = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-cy");
     assertThat(unavailable.status()).isEqualTo(200);
     assertThat(unavailable.result().path("isError").asBoolean()).isTrue();
     assertThat(unavailable.text()).isEqualTo("The authorization server was unavailable, so the request wasn't sent. The tool may be called again. It answered 503.");
@@ -665,13 +664,13 @@ public class McpServerTest {
 
   @Test
   public void answersATokenExchangeWhichFailsAsAnErrorOfTheTool() {
-    Response failed = call(misconfigured, "LookUpOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
+    Response failed = call(misconfigured, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
     assertThat(failed.status()).isEqualTo(200);
     assertThat(failed.result().path("isError").asBoolean()).isTrue();
     assertThat(failed.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_target.");
     assertThat(mcpEvents).contains(Calls.TokenExchangeFailed.name());
 
-    Response notSent = call(withoutAuthorizationServer, "LookUpOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
+    Response notSent = call(withoutAuthorizationServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
     assertThat(notSent.status()).isEqualTo(200);
     assertThat(notSent.result().path("isError").asBoolean()).isTrue();
     assertThat(notSent.text()).startsWith("The authorization server couldn't be reached");

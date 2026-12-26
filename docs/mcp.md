@@ -76,8 +76,9 @@ no sessions, so any instance can answer any request. It serves tools only.
    the path, and `content` as its JSON body. An argument `.` or `..` is refused, as a server or proxy normalizing the
    path would make it another one. A tool which doesn't exist is answered with a JSON-RPC error, and invalid
    arguments with an error of the tool, which the agent can correct.
-3. If the MCP server is a [protected resource](#authorization), an at-most-once outbox request, `McpTokenExchange`,
-   exchanges the agent's access token for one for the application at the authorization server.
+3. If the application authorizes the request, by the description of its inbox request, an at-most-once outbox
+   request, `McpTokenExchange`, exchanges the agent's access token for one for the application at the authorization
+   server. Only an MCP server which is a [protected resource](#authorization) has such tools.
 4. An at-most-once outbox request, `McpToolRequest`, sends the request to the application at `APPLICATION_URL`, with
    the token for the application, if there is one.
 5. The application's response is the result of the tool: its body as text, and as structured content too if it is a
@@ -108,12 +109,14 @@ exchanges it for a token for the application when a tool is called:
   valid one is refused as an inbox refuses it, with 401 Unauthorized and a challenge pointing to the metadata, e.g.
   `Bearer resource_metadata="…", error="invalid_token", error_description="…"`, or just
   `Bearer resource_metadata="…"` without a token.
-- A tool call exchanges the agent's token for a token for the application, `MCP_APPLICATION_AUDIENCE`, by the token
-  exchange of [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693), at `MCP_TOKEN_ENDPOINT`, as a client of its own,
+- A call of a tool whose inbox request has an authorizer, of access tokens or any other, exchanges the agent's token
+  for a token for the application, `MCP_APPLICATION_AUDIENCE`, by the token exchange of
+  [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693), at `MCP_TOKEN_ENDPOINT`, as a client of its own,
   `MCP_CLIENT_ID`, authenticated with its secret, `MCP_CLIENT_SECRET`, by HTTP Basic. It asks for the scopes the tool
   requires, so that the token for the application allows no more than the tool needs, or for all the scopes of the
   agent's token if the tool names none. The token is of the same user, and names the MCP server as the actor, `act`,
-  so the application sees who the request is for and which service it came through.
+  so the application sees who the request is for and which service it came through. A call of a tool whose request
+  has no authorizer sends the application no token, and doesn't wait on the authorization server.
 
 The MCP server never passes the agent's token on, as MCP forbids: a token is for the resource it was issued for, and
 the application accepts only the tokens for itself. It doesn't take DPoP-bound tokens either, as the authorization of
@@ -153,8 +156,8 @@ says the tool may be called again.
 
 An MCP server without the `MCP_*` variables of the authorization is not a protected resource. It serves no metadata,
 takes requests without a token, and sends the application none, which suits an application whose requests need none,
-such as the [hello world demo](hello-world.md#mcp-server). It doesn't start if a tool requires an access token, by the
-description of its inbox request, as every call of it would be refused.
+such as the [hello world demo](hello-world.md#mcp-server). It doesn't start if the inbox request of a tool has an
+authorizer, of access tokens or any other, as the application would refuse every call of it.
 
 A request with an `Origin` header, which a browser sends, is refused with 403 Forbidden unless the origin is one of
 `MCP_ALLOWED_ORIGINS`, so a web page the user visits can't call the tools, e.g. of an MCP server on the user's own
@@ -217,8 +220,8 @@ after the application to the agents, e.g. "Orders MCP server". `McpServer` gives
 
 `<app>-mcp` serves the MCP server on `$PORT` until terminated. It connects to nothing when it starts, the application
 included, which it calls only when a tool is called, but for fetching the keys of the authorization server if it is a
-protected resource, and it exits if it can't. It exits too if it isn't a protected resource but a tool requires an
-access token. The Compose file of
+protected resource, and it exits if it can't. It exits too if it isn't a protected resource but the inbox request of a
+tool has an authorizer. The Compose file of
 the [hello world demo](hello-world.md#mcp-server) runs its MCP server next to it, on port 8082. Its image is built from
 the repository root:
 
