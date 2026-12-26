@@ -3,6 +3,7 @@ package com.github.thxmasj.backend.http.outbox;
 import static com.github.thxmasj.backend.http.outbox.HttpEventTypes.ConnectionDropped;
 import static com.github.thxmasj.backend.http.outbox.HttpEventTypes.ConnectionFailed;
 import static com.github.thxmasj.backend.http.outbox.HttpEventTypes.NoAccessToken;
+import static com.github.thxmasj.backend.http.outbox.HttpEventTypes.ResponseTooLarge;
 import static com.github.thxmasj.backend.transport.outbox.EventTypes.TimeoutExpired;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -51,6 +52,12 @@ public class HttpTransportTest {
     assertEquals(ConnectionDropped, transport.failure(new HttpClient.ConnectionDroppedException(new IOException("Connection reset"))));
   }
 
+  /// The request was sent and handled, but its response wasn't read
+  @Test
+  public void responseTooLargeIsResponseTooLarge() {
+    assertEquals(ResponseTooLarge, transport.failure(new HttpClient.ResponseTooLargeException(1000)));
+  }
+
   /// Left to the outbox, which takes it as a request which may have been sent
   @Test
   public void otherFailureIsNotToldApart() {
@@ -60,7 +67,7 @@ public class HttpTransportTest {
   @Test
   public void failuresAreToldBySent() {
     assertEquals(List.of(ConnectionFailed, NoAccessToken), transport.notSent());
-    assertEquals(List.of(ConnectionDropped), transport.maybeSent());
+    assertEquals(List.of(ConnectionDropped, ResponseTooLarge), transport.maybeSent());
   }
 
   /// The payload is marshalled for the client, which may wait for an access token as long as it is given

@@ -3,6 +3,7 @@ package com.github.thxmasj.backend.http.outbox;
 import static com.github.thxmasj.backend.http.outbox.HttpEventTypes.ConnectionDropped;
 import static com.github.thxmasj.backend.http.outbox.HttpEventTypes.ConnectionFailed;
 import static com.github.thxmasj.backend.http.outbox.HttpEventTypes.NoAccessToken;
+import static com.github.thxmasj.backend.http.outbox.HttpEventTypes.ResponseTooLarge;
 
 import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EventType;
@@ -69,18 +70,19 @@ final class HttpTransport<RQ> implements Transport<HttpRequest<RQ>, HttpResponse
 
   @Override
   public List<EventType<Void, Void>> maybeSent() {
-    return List.of(ConnectionDropped);
+    return List.of(ConnectionDropped, ResponseTooLarge);
   }
 
   /// `ConnectionFailed` for a connection which couldn't be made, `NoAccessToken` if no access token could be had,
-  /// `ConnectionDropped` for a connection which broke once the request may have been sent, and `TimeoutExpired` for a
-  /// timeout of the client
+  /// `ConnectionDropped` for a connection which broke once the request may have been sent, `ResponseTooLarge` for a
+  /// response body larger than the client takes, and `TimeoutExpired` for a timeout of the client
   @Override
   public EventType<Void, Void> failure(Throwable failure) {
     return switch (failure) {
       case ConnectException _ -> ConnectionFailed;
       case HttpClient.NoAccessTokenException _ -> NoAccessToken;
       case HttpClient.ConnectionDroppedException _ -> ConnectionDropped;
+      case HttpClient.ResponseTooLargeException _ -> ResponseTooLarge;
       case HttpClient.TimeoutException _ -> EventTypes.TimeoutExpired;
       default -> null;
     };

@@ -501,6 +501,7 @@ Besides the failures of every outbox, the HTTP transport has its own, in `HttpEv
 | `ConnectionFailed`  | No   | The connection couldn't be made, as the host is unknown or unreachable, the connection was refused, another I/O failure came before the request was started, e.g. of the TLS handshake (which only the `NettyHttpClient` can tell, so with the `JdkHttpClient` such a failure is taken to have come after it), no connection was free in the pool of the `NettyHttpClient`, or, in HTTP/2, the request's stream was never opened, as the connection was closing or allowed no more streams, or the server refused the stream or went away before it, which tells that it didn't process the request |
 | `NoAccessToken`     | No   | The `NettyHttpClient` has no access token for the request which hasn't expired by shortly before the inflight timeout, as its `AccessTokenSupplier` hasn't fetched one yet or the one it fetched last has expired before it fetched the next one |
 | `ConnectionDropped` | Maybe | The connection broke after it was made, e.g. as the other system closed it before the whole response came, or, in HTTP/2, reset the request's stream otherwise, e.g. as it requires HTTP/1.1 (see [Clients](#clients)), or went away after it, or the `NettyHttpClient` reset it, as the other system broke the protocol on it |
+| `ResponseTooLarge`  | Yes  | The response body was larger than the `NettyHttpClient` takes (`maxResponseBodySize(...)`, see [Clients](#clients)), so the other system handled the request, but the client didn't read the response |
 
 A timeout of the HTTP client is `TimeoutExpired`, and an exception it throws, also rather than giving a `Mono`,
 `SendFailed`. In an `AtMostOnce` request, `ConnectionFailed` and `NoAccessToken` have the
@@ -533,6 +534,11 @@ An outbox sends its requests with the `HttpClient` it is given as its `forwarder
   It resolves host names with Netty's asynchronous DNS resolver, reactor-netty's default, with the name servers and
   search domains of `/etc/resolv.conf` and the hosts file, so a slow name server, or one that never answers, holds up
   only the requests to the hosts it is asked for, not the other requests of the client.
+  `maxResponseBodySize(bytes)` caps the size of a response body, e.g. for a client that fetches from servers it doesn't
+  trust: a response whose `Content-Length` is larger fails at once, and one whose body grows larger fails as soon as
+  more bytes than that have come, without reading the rest, with a `ResponseTooLargeException`. Over HTTP/1.1 the
+  client closes the connection, and over HTTP/2 it resets the request's stream, so the other requests on the
+  connection go on. Without it, a body of any size is read into memory.
 - `JdkHttpClient` sends them with the HTTP client of the JDK, e.g. in a native image.
 
 A request is sent with the method, URI, headers and body of its message, and the headers the client adds, its
