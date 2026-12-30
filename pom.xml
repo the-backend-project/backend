@@ -175,7 +175,7 @@
                      together with the driver (see IGNORED in .github/workflows/dependency-updates.yml) -->
                 <groupId>com.azure</groupId>
                 <artifactId>azure-identity</artifactId>
-                <version>1.18.4</version>
+                <version>1.19.1</version>
                 <exclusions>
                     <!-- Excluded in favour of azure-core-http-jdk-httpclient below, which brings no Netty HTTP client of its own -->
                     <exclusion>
@@ -354,7 +354,7 @@
     </dependencyManagement>
 
     <properties>
-        <reactor.version>3.9.0</reactor.version>
+        <reactor.version>3.9.1</reactor.version>
         <jackson.version>3.3.1</jackson.version>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
