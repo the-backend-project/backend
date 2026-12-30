@@ -213,6 +213,7 @@
 2e194eba45a67dee19a4e272f4a04b18de8054e9f598b094382f6dae0b0e4b5e  org/yaml/snakeyaml/2.7/snakeyaml-2.7.jar
 2e1e5d0ccf60d078bac6e3b029076afa8433a6a6d93eefdb46bce50720b58b7d  org/apache/httpcomponents/client5/httpclient5/5.5.1/httpclient5-5.5.1.jar
 2e625c3f553cddd49f8554cea9926cbf70673b3d6833464f0c5a02f4d9130594  org/slf4j/slf4j-api/2.0.20/slf4j-api-2.0.20.pom
+2ea88052c8662bf51874f4159467ba24b040b22dfd54d2596e11936896c76192  org/apache/commons/commons-lang3/3.22.0/commons-lang3-3.22.0.jar
 2eae20215d286bc263e13583c4235544ce306a501c93f2001e6fc6e33d8f78e9  org/codehaus/plexus/plexus-interpolation/1.30.1/plexus-interpolation-1.30.1.jar
 2effb33e41b5b0899bf4b7c8889ae20810f80c8aebee1844935758842527a4c2  org/xmlunit/xmlunit-parent/2.11.0/xmlunit-parent-2.11.0.pom
 2f535f3f583926505b8e47c8e1548f91ebabb4c5ff33ffb64c681fcf5a94e460  io/netty/netty-bom/4.2.22.Final/netty-bom-4.2.22.Final.pom
@@ -267,6 +268,7 @@
 3ab8d7bfe68f3b6ec95c1a0a47e628edbc9d76e90634cb0a0ba121fbb11b8e42  org/eclipse/sisu/org.eclipse.sisu.inject/1.0.0/org.eclipse.sisu.inject-1.0.0.jar
 3ac1479d0fd4b0c8ad90898400de109473511e78fb4e6f9dec68d3c99d118755  io/netty/netty-resolver-dns/4.2.20.Final/netty-resolver-dns-4.2.20.Final.pom
 3add9e92edb232902aaf8f663b48d9f8dbec1792436f4f9c36f3665b86266d8d  org/apache/maven/doxia/doxia-site-renderer/2.0.0/doxia-site-renderer-2.0.0.pom
+3b38ba6b152b096162e883b3f10ef1c40a8f37cf9d9392a34cab8fd580a98ffa  org/apache/commons/commons-parent/107/commons-parent-107.pom
 3ba53c71a41248f10cd49e27d3d969903f327353c8bf218e378ca902b89c6abd  io/netty/netty-resolver/4.2.21.Final/netty-resolver-4.2.21.Final.jar
 3bd067ea250f20a437bd59b4f4d020310ef4e35da203d219f93c231441140d7c  org/eclipse/jetty/jetty-alpn-parent/11.0.26/jetty-alpn-parent-11.0.26.pom
 3bd3d07c910477091bb9602f931f696c4aa115c86a322bff6a604ec7543afc07  org/apache/maven/shared/maven-shared-components/47/maven-shared-components-47.pom
@@ -435,6 +437,7 @@
 5c086a22efbfeb4446a79dc85c6585599349a07cf1559928fbc9c2e376c75ee7  io/netty/netty-codec-socks/4.2.21.Final/netty-codec-socks-4.2.21.Final.jar
 5c3881e4f556855e9c532927ee0c9dfde94cc66760d5805c031a59887070af5f  commons-codec/commons-codec/1.19.0/commons-codec-1.19.0.jar
 5cf40ab0cc77828ab2b875b1f3ecd71c8295d7721933476abc2e08fddcea164a  com/ethlo/time/itu/1.14.0/itu-1.14.0.jar
+5d395eb28961386a6cca5a0223de711c0c74df4a4586c52c382e9e894e45b552  org/apache/maven/plugins/maven-enforcer-plugin/3.8.0/maven-enforcer-plugin-3.8.0.jar
 5d6b783554dfa54130a49a5542c7c3e6477705dd7c1c70015f4a3e71d9446afc  net/bytebuddy/byte-buddy/1.18.17/byte-buddy-1.18.17.pom
 5dceb6ab206a419179273f15d0d2b472f9472bbb747c6c8b7e96daaf78cc4527  org/apache/httpcomponents/httpcomponents-parent/14/httpcomponents-parent-14.pom
 5e50fe938068471f504a7efc4071823425b520eabc6f80c72d935ebd54683091  jakarta/activation/jakarta.activation-api/1.2.2/jakarta.activation-api-1.2.2.pom
@@ -539,6 +542,7 @@
 76f43c0c3abebc083b764376d224bab76e0422023f44d3b93298594571c9ef21  io/netty/netty-codec-native-quic/4.2.20.Final/netty-codec-native-quic-4.2.20.Final-osx-x86_64.jar
 77144432ffc68bd98a790ab1069619d91032cfc0e4e13c08163aa03da36fd6e2  org/junit/junit-bom/5.8.0-M1/junit-bom-5.8.0-M1.pom
 7728c57471730a6ec9e04654b60f37f57c01a2708e53aa6a0d7005aad29cbb10  org/codehaus/plexus/plexus/23/plexus-23.pom
+77407b47c33e89a667e24f21a1d056b30b737d3cf596c6c022ef68eb60ea208f  org/apache/maven/enforcer/enforcer-api/3.8.0/enforcer-api-3.8.0.jar
 77da3e1dbb0d0f288f8629d7ba2f71e80aebb8f218a5dcfa888278c7fa5e04fd  org/eclipse/jetty/jetty-client/11.0.26/jetty-client-11.0.26.jar
 7831307285fd475bbc36b20ae38e7882f11c3153b1d5930f852d44eda8f33c17  org/apache/apache/18/apache-18.pom
 783bd485ec326b8229138cdc4f714bb2d7ae68fc1a84e7a06f65508fe23599f0  io/netty/netty-parent/4.2.22.Final/netty-parent-4.2.22.Final.pom
@@ -567,6 +571,7 @@
 7c501587b9496b79cc65822a4cf53b07b5067ebac9533b8484524b94ab182c74  io/netty/netty-common/4.2.21.Final/netty-common-4.2.21.Final.jar
 7c71d3dd4abc9e26b2259dbf3afaa5c794f12ab957f5b36b6b3366b5a08dd8a3  org/eclipse/jetty/jetty-alpn-java-server/11.0.26/jetty-alpn-java-server-11.0.26.jar
 7c826bc72beddc817dad9263027f9012a0f55a377d38df89c42932a2501c2bf0  org/junit/junit-bom/5.12.1/junit-bom-5.12.1.pom
+7c908d53834ce94e96a3796d0ceed070bf39156d941c231ef6300811d5d5e4b3  org/apache/maven/enforcer/enforcer/3.8.0/enforcer-3.8.0.pom
 7c96a42e026ff3fae412ca3339f1480ae447208ee69a6b819f2040e6617c15a6  org/eclipse/jetty/jetty-servlet/11.0.26/jetty-servlet-11.0.26.pom
 7ca83b2709c1e7a9e03b576cd41422190379489a80866e542f8c8b955411a2aa  org/apache/commons/commons-lang3/3.20.0/commons-lang3-3.20.0.pom
 7cb70e8b65563f90cac8ac8a914576d78c113e35217701ace55f97ce7000efde  org/xmlunit/xmlunit-legacy/2.11.0/xmlunit-legacy-2.11.0.pom
@@ -669,6 +674,7 @@
 8efb661b7e1b44b7a056f23650ab2b43b8fcdb09bbe2ec3d3d02185d5658fd4a  org/apache/velocity/velocity-engine-parent/2.4.1/velocity-engine-parent-2.4.1.pom
 8f363775e1114843d9e180530a090cc044295c0710f1526ec3cb62e42dfbe4fd  org/codehaus/mojo/versions/versions-api/2.25.2/versions-api-2.25.2.pom
 8fb4528d3e970aca440523a1bd698a389fa710ecfea4c5c6096698b86d1669ce  org/apache/httpcomponents/core5/httpcore5/5.3.6/httpcore5-5.3.6.jar
+8fc5ac16929c9d813deae8dcca49e5268bbb6d332d437d7dfaec22f617936f46  org/apache/maven/plugins/maven-enforcer-plugin/3.8.0/maven-enforcer-plugin-3.8.0.pom
 9009b2d1de40ce398fdb76147f6adab6c2dc37becd0f217dc42411185508f102  com/ongres/stringprep/stringprep/2.4/stringprep-2.4.jar
 9037dee318a68d7ee5dd2e20f2e657a39597ed2622b52e325ab9becddfbc4d38  org/apache/maven/maven-archiver/3.6.6/maven-archiver-3.6.6.jar
 90a40eea0fd441cd4f740637e0cd9287830dd01a6b9786663e9c9354d714dabb  org/apache/maven/surefire/maven-surefire-common/3.7.0/maven-surefire-common-3.7.0.pom
@@ -706,6 +712,7 @@
 97a1f835ad84075255aa37809e4379eff541273c02c6201cbad49bd5950932cd  org/mockito/mockito-core/5.24.0/mockito-core-5.24.0.jar
 980d665d83fed04665134f0578e507442a0e750691073784391b0a7988724a75  org/apache/commons/commons-lang3/3.11/commons-lang3-3.11.pom
 981d9587b308bbd02d183e82a8a3cfd5f4c17bc55fc5eeb37b347d69bf4d9793  org/apache/maven/surefire/surefire-junit-platform/3.6.1/surefire-junit-platform-3.6.1.pom
+98267d1ac39d9f2c8f5325cbee7d818cb92f5420cfab7d5e63bac345a0844d8c  org/apache/maven/enforcer/enforcer-api/3.8.0/enforcer-api-3.8.0.pom
 9833f9ef397bc21775b389be816b56a6899188220a25ad2a4389b09365039c96  com/azure/azure-sdk-parent/1.6.0/azure-sdk-parent-1.6.0.pom
 984bbce43cc44c5af00d74b67352d8876900460d7b9c1dde3e95325d0e57af44  io/netty/netty-transport/4.2.22.Final/netty-transport-4.2.22.Final.jar
 98656aa9a4841078ac7efde2ae7fdaa87724c1f504afea7a4151acd3ed066fc2  org/eclipse/sisu/sisu-inject/1.0.0/sisu-inject-1.0.0.pom
@@ -797,6 +804,7 @@ aa254b373b6f6d46bc9dca86331b072a8ab86eb25ea9921fd439618392e98a16  org/apache/com
 aa3c034534fce966b6dbd706b1f466b8a15c266127e5a15f96522091093dbd9b  com/fasterxml/jackson/core/jackson-databind/2.18.7/jackson-databind-2.18.7.jar
 aa4e828bc7c912559ee66f78ee7f1ec37fa69e895542ea1fa91702dfb2c58983  io/netty/netty-buffer/4.2.20.Final/netty-buffer-4.2.20.Final.pom
 aa66faa11c11b900d099bfef0ee9fe8485d7e7fc74e87193e1f74572ed9587c5  org/apache/maven/shared/maven-shared-components/42/maven-shared-components-42.pom
+aa9c25f6a438448692c6c693f3bccd011f49891b49dae9e78ee132fa00e105c1  org/apache/maven/enforcer/enforcer-rules/3.8.0/enforcer-rules-3.8.0.jar
 aafc90ce29fe79bc6a0aeafb2bf6bdeaf979a1b8211493428a2290228170355d  org/codehaus/plexus/plexus-io/3.4.2/plexus-io-3.4.2.pom
 ab19e900abf9030a37f8323e5aceba58d40af88e3b52a058b8e03de48235ca77  jakarta/validation/jakarta.validation-api/3.1.1/jakarta.validation-api-3.1.1.pom
 ab2a8715570438a2e4164d85ad3e8d489eabc38ea5093c2eb8ab7f58403535b5  org/codehaus/plexus/plexus-interpolation/1.28/plexus-interpolation-1.28.jar
@@ -1085,6 +1093,7 @@ eeeae917917144a68a741d4c0dff66aa5c5c5fd85593ff217bced3fc8ca783b8  commons-collec
 ef36d72e1d5cc6d616079019f364fac2cba75f8f8d9b15abfe89079291fe7a22  io/netty/netty-codec-native-quic/4.2.22.Final/netty-codec-native-quic-4.2.22.Final-osx-x86_64.jar
 ef608b83c3bb6c8e3e6b3beaa38842ba15963b46495e4af91b0746c8b750f3b9  org/tukaani/xz/1.10/xz-1.10.pom
 efb20997729f32bfa6c8a8319037c353f7ad460d5d49f336bf232998ea2358db  org/eclipse/jetty/toolchain/jetty-jakarta-servlet-api/5.0.2/jetty-jakarta-servlet-api-5.0.2.jar
+f03083e7593e735e7a838150ebff42949ab8a87dbd2b1286e1dd0fb49e6cdf36  org/apache/maven/enforcer/enforcer-rules/3.8.0/enforcer-rules-3.8.0.pom
 f0ce086cb5d55436258ea1c34683b29ccd0392865bc7a8e9e25fc6725d90035c  io/netty/netty-resolver-dns/4.2.19.Final/netty-resolver-dns-4.2.19.Final.pom
 f0eee932bfb246b0dfbebc089261364c603dbadead18fc55fd6342c17c56f34c  org/bouncycastle/bc-jdk18on-bom/1.84/bc-jdk18on-bom-1.84.pom
 f109fb70888e5ec9b42ffd42d2324004a35f9b0eb64ec89092134f0dee3128cc  eu/maveniverse/maven/domtrip/domtrip/1.5.1/domtrip-1.5.1.pom
@@ -1095,6 +1104,7 @@ f21d19eb49b4a66cd85354a9ee7335439ea92a368173760a202766008cc19924  org/apache/mav
 f25a08df2ae9e6770a2aa494eba72640e928764b790b2ef42308b9e1c0613c1d  org/apache/maven/doxia/doxia/2.2.0/doxia-2.2.0.pom
 f2a474882de85c01d1361e190ff556e107a2050e4ef9a783e96a19db55c7a89a  io/netty/netty-transport/4.2.22.Final/netty-transport-4.2.22.Final.pom
 f2a6a4668dd833cfe559dd345929196e7b61ed13f6c03f8e087ffba3d85be807  org/apache/maven/plugins/maven-compiler-plugin/3.16.0/maven-compiler-plugin-3.16.0.jar
+f2d1b011aa010af1b40c7c7ac3067914ca101f13da7f9cf6fc6771c8a9e82518  org/apache/commons/commons-lang3/3.22.0/commons-lang3-3.22.0.pom
 f2f3b68edefc3de9ec38da201fea88e8ca202e944b4da7f3fa6c12b1b5bc96c6  org/codehaus/mojo/versions/versions-api/2.25.3/versions-api-2.25.3.jar
 f2fa0a9258a5e6540ad9305d404b57393ab710bbe14463cb56668fad7550329c  io/netty/netty-codec-native-quic/4.2.21.Final/netty-codec-native-quic-4.2.21.Final-linux-x86_64.jar
 f323e39c6e37a14ae8dee7277c8b2cc237828e3f80f1c1b521892b853e0637d9  org/apache/maven/surefire/surefire-logger-api/3.6.1/surefire-logger-api-3.6.1.pom
