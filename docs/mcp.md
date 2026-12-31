@@ -113,9 +113,12 @@ exchanges it for a token for the application when a tool is called:
   for a token for the application, `MCP_APPLICATION_AUDIENCE`, by the token exchange of
   [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693), at `MCP_TOKEN_ENDPOINT`, as a client of its own,
   `MCP_CLIENT_ID`, authenticated with its secret, `MCP_CLIENT_SECRET`, by HTTP Basic. It asks for the scopes the tool
-  requires, so that the token for the application allows no more than the tool needs, or for all the scopes of the
-  agent's token if the tool names none, as RFC 8693 leaves the scope of an exchange without one to the authorization
-  server. It takes a token of the `token_type` `Bearer` only, and of the `issued_token_type` of an access token if the
+  requires, so that the token for the application allows no more than the tool needs. Of a tool which names none, it
+  asks for the scopes of the agent's token, as RFC 8693 leaves the scope of an exchange without one to the
+  authorization server, but those of OpenID Connect (`openid`, `profile`, `email`, `address`, `phone` and
+  `offline_access`), which are of the user's identity rather than of the application, and which an authorization server
+  may not allow for its audience. The agent's token is for the MCP server, so its other scopes are those of the
+  application. It takes a token of the `token_type` `Bearer` only, and of the `issued_token_type` of an access token if the
   response names one, as the application would refuse one bound to a key, e.g. by DPoP. The token is of the same user, and names the MCP server as the actor, `act`,
   so the application sees who the request is for and which service it came through. A call of a tool whose request
   has no authorizer sends the application no token, and doesn't wait on the authorization server.
@@ -135,20 +138,21 @@ it, and the application as a target it may exchange tokens for:
 The agent learns of a refusal by the challenge of the response to its request, rather than by an error of the tool,
 so that the MCP client gets a token, or one with more scope, and calls again:
 
-- If the authorization server refuses the agent's token as invalid, with `invalid_grant` or `invalid_token`, the call
-  is answered with 401 and the error `invalid_token`. The MCP server verified the token, but not whether it has been
-  revoked since, from which only a new token recovers. An `invalid_request` isn't answered with a challenge, though
-  RFC 8693 answers an invalid subject token with it, as authorization servers answer any request they don't take with
-  it too, e.g. of a client or an audience their configuration doesn't allow, for which the client would get a new token
-  again and again. The identity provider answers an invalid subject token with `invalid_request`, so a revoked token
-  of the agent is an error of the tool with it.
+- If the authorization server refuses the agent's token as invalid, with `invalid_token`, the call is answered with
+  401 and the error `invalid_token`. The MCP server verified the token, but not whether it has been revoked since,
+  from which only a new token recovers. An `invalid_grant` or `invalid_request` isn't answered with a challenge, though
+  RFC 8693 answers an invalid subject token with them, as authorization servers answer requests they don't take by
+  their policy with them too, e.g. of an actor, a client or an audience their configuration doesn't allow, for which
+  the client would get a new token again and again. The identity provider answers an invalid subject token with
+  `invalid_request`, so a revoked token of the agent is an error of the tool with it.
 - If the agent's token lacks any of the scopes of the tool, as the MCP server verified it, it isn't exchanged, and the
   call is answered with 403 and the error `insufficient_scope`, with the scopes of the tool, e.g.
   `Bearer resource_metadata="…", error="insufficient_scope", error_description="…", scope="orders"`.
-- If the application refuses the token for lack of scope, of a tool which names none, so that the token exchanged
-  has all the scopes of the agent's, and the agent's token lacks any of the scopes the challenge names, the response
-  is the application's 403, with the URL of the metadata added to its `Bearer` challenge, e.g.
-  `Bearer resource_metadata="…", realm="orders", error="insufficient_scope", scope="orders"`. A `resource_metadata` of
+- If the application refuses the token for lack of scope with its `Bearer` challenge, of a tool which names none, so
+  that the token exchanged has the scopes of the agent's, and the agent's token lacks any of the scopes the challenge
+  names, the response is the application's 403, with its `Bearer` challenge only and the URL of the metadata added,
+  e.g. `Bearer resource_metadata="…", realm="orders", error="insufficient_scope", scope="orders"`. The challenges of
+  other schemes, e.g. `DPoP`, are left out, as the MCP server takes bearer tokens only. A `resource_metadata` of
   the application's own, as a protected resource itself, is replaced by the MCP server's, as the client gets its tokens
   for the MCP server.
 
@@ -159,7 +163,10 @@ token which isn't a bearer access token. So is a refusal for lack of scopes the 
 them from the token exchanged, which another token of the agent doesn't change, and the application's refusal for
 lack of scope of a tool which names scopes, as the token exchanged has those of the tool only, whatever another token
 of the agent has. Otherwise the client would get a new token again and again.
-The text of the error has the status, the error and its description, e.g. `400 invalid_target: …`. An authorization
+The text of the error has the status and the error, e.g. `400 invalid_target`, but not its description, which is for
+the MCP server, as a client of the authorization server, and may tell of its configuration, e.g. the audiences it may
+exchange tokens for. The authorization server's own log tells why it refused, as the identity provider's event log
+does. An authorization
 server which answers 5xx or 429, e.g. a proxy in front while it restarts, is unavailable, and the error
 says the tool may be called again.
 

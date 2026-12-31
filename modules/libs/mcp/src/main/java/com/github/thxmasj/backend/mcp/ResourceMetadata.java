@@ -1,6 +1,12 @@
 package com.github.thxmasj.backend.mcp;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -40,37 +46,113 @@ final class ResourceMetadata {
     return metadata;
   }
 
-  /// The challenge with the metadata in its `Bearer` challenge (RFC 9728 section 5.1), so that the client finds the
-  /// authorization server to get a token, or one with more scope, from. A challenge which doesn't start with a `Bearer`
-  /// challenge, as those of the authorizers of access tokens do, is kept as it is, as the MCP server accepts bearer
-  /// tokens only. A `resource_metadata` the challenge has already, e.g. of an application which is a protected resource
-  /// of its own, is replaced, as the client gets its tokens for the MCP server, not the application.
+  /// The `Bearer` challenge of a `WWW-Authenticate` value with the metadata (RFC 9728 section 5.1), so that the client
+  /// finds the authorization server to get a token, or one with more scope, from, or the value as it is if it has no
+  /// `Bearer` challenge. See [BearerChallenge#withMetadata].
   static String withMetadata(String challenge, McpServer.ProtectedResource resource) {
-    String scheme = "Bearer";
-    if (!challenge.regionMatches(true, 0, scheme, 0, scheme.length()))
-      return challenge;
-    var existing = existingParameter.matcher(challenge);
-    if (existing.find())
-      return existing.replaceAll(java.util.regex.Matcher.quoteReplacement(parameter(resource)));
-    String rest = challenge.substring(scheme.length());
-    if (rest.isBlank())
-      return scheme + " " + parameter(resource);
-    // The parameters of the challenge follow after a space, and another challenge after a comma, which a challenge
-    // without parameters is followed by at once
-    if (rest.startsWith(","))
-      return scheme + " " + parameter(resource) + rest;
-    if (rest.startsWith(" "))
-      return scheme + " " + parameter(resource) + (rest.stripLeading().startsWith(",") ? "" : ",") + rest;
-    // Another scheme, e.g. BearerX
-    return challenge;
+    return BearerChallenge.of(challenge).map(c -> c.withMetadata(resource)).orElse(challenge);
   }
 
-  /// A `resource_metadata` parameter, of a quoted string or a token, the name case-insensitive (RFC 9110 section 11.2)
-  private static final java.util.regex.Pattern existingParameter =
-      java.util.regex.Pattern.compile("(?i)(?<=[\\s,])resource_metadata\\s*=\\s*(\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s,]*)");
+  /// The `Bearer` challenge of a `WWW-Authenticate` value, wherever it is among its challenges (RFC 9110 section 11.6.1)
+  ///
+  /// @param parameters the parameters of the challenge, e.g. `error="insufficient_scope"`, as they are written
+  record BearerChallenge(List<String> parameters) {
 
-  private static String parameter(McpServer.ProtectedResource resource) {
-    return "resource_metadata=\"" + resource.metadataUrl() + "\"";
+    private static final Pattern parameter = Pattern.compile("(?s)^([!#$%&'*+.^_`|~0-9A-Za-z-]+)\\s*=\\s*(.*)$");
+    private static final Pattern scheme = Pattern.compile("(?s)^([!#$%&'*+.^_`|~0-9A-Za-z-]+)(?:\\s+(.*))?$");
+
+    BearerChallenge {
+      parameters = List.copyOf(parameters);
+    }
+
+    /// The `Bearer` challenge of the value, or empty if it has none
+    static Optional<BearerChallenge> of(String value) {
+      List<String> bearer = null;
+      boolean inBearer = false;
+      for (String element : elements(value)) {
+        if (element.isEmpty())
+          continue;
+        // A parameter of the challenge before it, or the scheme of another challenge, with its first parameter or
+        // token68, if it has one
+        if (parameter.matcher(element).matches()) {
+          if (inBearer)
+            bearer.add(element);
+          continue;
+        }
+        Matcher challenge = scheme.matcher(element);
+        if (!challenge.matches()) {
+          inBearer = false;
+          continue;
+        }
+        inBearer = bearer == null && challenge.group(1).equalsIgnoreCase("Bearer");
+        if (inBearer) {
+          bearer = new ArrayList<>();
+          if (challenge.group(2) != null && !challenge.group(2).isBlank())
+            bearer.add(challenge.group(2).strip());
+        }
+      }
+      return Optional.ofNullable(bearer).map(BearerChallenge::new);
+    }
+
+    /// The value of the parameter, unquoted, the name case-insensitive, or empty if the challenge has none
+    Optional<String> parameter(String name) {
+      for (String p : parameters) {
+        Matcher m = parameter.matcher(p);
+        if (m.matches() && m.group(1).equalsIgnoreCase(name))
+          return Optional.of(unquoted(m.group(2).strip()));
+      }
+      return Optional.empty();
+    }
+
+    /// The scopes of the `scope` parameter, or none if it has none
+    List<String> scopes() {
+      return parameter("scope").stream().flatMap(s -> Arrays.stream(s.trim().split(" +"))).filter(s -> !s.isEmpty()).toList();
+    }
+
+    /// The challenge with the metadata. A challenge of another scheme, e.g. `DPoP`, is left out, as the MCP server
+    /// accepts bearer tokens only. A `resource_metadata` the challenge has already, e.g. of an application which is a
+    /// protected resource of its own, is replaced, as the client gets its tokens for the MCP server, not the
+    /// application.
+    String withMetadata(McpServer.ProtectedResource resource) {
+      var result = new StringBuilder("Bearer resource_metadata=\"").append(resource.metadataUrl()).append('"');
+      for (String p : parameters) {
+        Matcher m = parameter.matcher(p);
+        if (!m.matches() || !m.group(1).equalsIgnoreCase("resource_metadata"))
+          result.append(", ").append(p);
+      }
+      return result.toString();
+    }
+
+    /// The elements of the value between its commas, outside of quoted strings, stripped
+    private static List<String> elements(String value) {
+      var elements = new ArrayList<String>();
+      var element = new StringBuilder();
+      boolean quoted = false;
+      for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if (quoted && c == '\\' && i + 1 < value.length()) {
+          element.append(c).append(value.charAt(++i));
+          continue;
+        }
+        if (c == '"')
+          quoted = !quoted;
+        if (c == ',' && !quoted) {
+          elements.add(element.toString().strip());
+          element.setLength(0);
+        } else {
+          element.append(c);
+        }
+      }
+      elements.add(element.toString().strip());
+      return elements;
+    }
+
+    private static String unquoted(String value) {
+      if (value.length() < 2 || !value.startsWith("\"") || !value.endsWith("\""))
+        return value;
+      return value.substring(1, value.length() - 1).replaceAll("\\\\(.)", "$1");
+    }
+
   }
 
 }

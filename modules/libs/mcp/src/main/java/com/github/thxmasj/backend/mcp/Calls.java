@@ -39,12 +39,11 @@ import com.github.thxmasj.backend.mcp.Protocol.Reply;
 import com.github.thxmasj.backend.mcp.Tools.Tool;
 import com.github.thxmasj.backend.transport.outbox.AtMostOnce;
 import java.net.URI;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
@@ -70,8 +69,10 @@ final class Calls {
   /// The grant type and token type of the token exchange, RFC 8693 section 2.1 and 3
   private static final String tokenExchangeGrant = "urn:ietf:params:oauth:grant-type:token-exchange";
   private static final String accessTokenType = "urn:ietf:params:oauth:token-type:access_token";
-  /// The errors of a token exchange refusing the subject token
-  private static final List<String> refusesTheSubjectToken = List.of("invalid_grant", "invalid_token");
+  /// The scopes of OpenID Connect, of the user's identity rather than of the application, which the token exchange
+  /// doesn't ask for, as an authorization server may not allow them for the application's audience (OpenID Connect Core
+  /// sections 5.4 and 11)
+  private static final Set<String> identityScopes = Set.of("openid", "profile", "email", "address", "phone", "offline_access");
 
   enum States implements State {
     Exchanging,
@@ -188,13 +189,21 @@ final class Calls {
 
   /// A token exchange the authorization server didn't answer with a token the MCP server can send the application
   ///
-  /// @param error       the error of the refusal, or null if the response had none
-  /// @param description the description of the error, or of why the token can't be sent, or null
-  record ExchangeFailure(JsonNode id, int status, String error, String description) {
+  /// @param error         the error of the refusal, or null if the response had none
+  /// @param description   the description of the error, or null
+  /// @param unusableToken why the token issued can't be sent to the application, or null if none was issued
+  record ExchangeFailure(JsonNode id, int status, String error, String description, String unusableToken) {
 
-    /// The status, and the error and its description, if the response has them
+    /// The status, and the error and its description, if the response has them, for the event log
     String answer() {
-      return status + (error != null ? " " + error : "") + (description != null ? ": " + description : "");
+      return agentAnswer() + (description != null ? ": " + description : "");
+    }
+
+    /// The status and the error, if the response has one, or why the token issued can't be sent, for the agent, without
+    /// the description, which is the MCP server's, as a client of the authorization server, and may tell of its
+    /// configuration, e.g. the audiences it may exchange tokens for
+    String agentAnswer() {
+      return status + (error != null ? " " + error : "") + (unusableToken != null ? ": issued " + unusableToken : "");
     }
 
   }
@@ -479,12 +488,12 @@ final class Calls {
                 // it wouldn't have been exchanged, so the authorization server's policy refuses them, which another token
                 // of the agent doesn't change, and the client would ask for one again and again.
                 // The MCP server verified the token, but not whether it has been revoked, from which only a new token
-                // recovers, so the client is asked for one if the authorization server says the token is invalid as a
-                // grant or a token. Not for invalid_request, which RFC 8693 section 2.2.2 answers an invalid subject
-                // token with, but servers also any request they don't take, e.g. of a client or an audience the
-                // configuration doesn't allow: another token wouldn't help, and the client would ask for one again and
-                // again.
-                .when(d -> d.t1().error() != null && refusesTheSubjectToken.contains(d.t1().error())).then(
+                // recovers, so the client is asked for one if the authorization server says the token is invalid, with
+                // invalid_token. Not for invalid_grant or invalid_request, which RFC 8693 section 2.2.2 answers an invalid
+                // subject token with, but servers also any request they don't take, e.g. of an actor, a client or an
+                // audience the configuration doesn't allow: another token wouldn't help, and the client would ask for one
+                // again and again.
+                .when(d -> "invalid_token".equals(d.t1().error())).then(
                     accessTokenRefused(),
                     d -> tokenRefusal(d.t2(), d.t1())
                 )
@@ -558,7 +567,7 @@ final class Calls {
         .assembleInput()
         .trigger(ReplyCreated).with(failure -> toolError(
             failure.id(),
-            "The authorization server was unavailable, so the request wasn't sent. The tool may be called again. It answered " + failure.answer() + "."
+            "The authorization server was unavailable, so the request wasn't sent. The tool may be called again. It answered " + failure.agentAnswer() + "."
         )).on(Request).identifiedBy(entityIdFromSession())
         .output(Tuple2::t1);
   }
@@ -569,7 +578,7 @@ final class Calls {
         .trigger(ReplyCreated).with(failure -> toolError(
             failure.id(),
             "The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered "
-                + failure.answer() + "."
+                + failure.agentAnswer() + "."
         )).on(Request).identifiedBy(entityIdFromSession())
         .output(Tuple2::t1);
   }
@@ -594,8 +603,10 @@ final class Calls {
   }
 
   /// The token exchange of a call at the token endpoint of the authorization server (RFC 8693 section 2.1), for a token
-  /// for the application with the scopes of the tool, or all of the agent's if it names none, as RFC 8693 leaves the
-  /// scope of an exchange without one to the authorization server, authenticated with the MCP server's secret
+  /// for the application with the scopes of the tool, authenticated with the MCP server's secret. Of a tool which names
+  /// none, it asks for the agent's, as RFC 8693 leaves the scope of an exchange without one to the authorization server,
+  /// but those of OpenID Connect, which are of the user's identity rather than of the application. The agent's token is
+  /// for the MCP server, so its other scopes are those of the application.
   private HttpRequest<String> exchangeRequest(Call call) {
     McpServer.TokenExchange exchange = config.protectedResource().orElseThrow().tokenExchange();
     var form = new StringBuilder()
@@ -605,7 +616,9 @@ final class Calls {
         .append("&requested_token_type=").append(formValue(accessTokenType))
         .append("&audience=").append(formValue(exchange.audience()));
     List<String> toolScopes = tools.named(call.tool()).orElseThrow().scopes();
-    List<String> scopes = !toolScopes.isEmpty() ? toolScopes : call.agentScopes();
+    List<String> scopes = !toolScopes.isEmpty()
+        ? toolScopes
+        : call.agentScopes().stream().filter(scope -> !identityScopes.contains(scope)).toList();
     if (!scopes.isEmpty())
       form.append("&scope=").append(formValue(String.join(" ", scopes)));
     // RFC 6749 section 2.3.1: the client id and secret are form-encoded before they are put together
@@ -637,9 +650,7 @@ final class Calls {
 
   private static ExchangeFailure exchangeFailure(Call call, TokenResponse response) {
     String unusable = response.unusableToken();
-    return unusable != null
-        ? new ExchangeFailure(call.id(), response.status(), null, "issued " + unusable)
-        : new ExchangeFailure(call.id(), response.status(), response.error(), response.errorDescription());
+    return new ExchangeFailure(call.id(), response.status(), response.error(), response.errorDescription(), unusable);
   }
 
   /// The refusal of the agent's token of a call without the scopes of the tool, as the inbox refuses a token without a
@@ -698,14 +709,6 @@ final class Calls {
     String token = bearerToken(request);
     List<String> scopes = token != null ? verify.apply(token).map(AccessTokenVerifier.AccessToken::scopes).orElse(List.of()) : List.of();
     return valid(new Call(message.get("id"), params.path("name").asString(), params.get("arguments"), token, scopes));
-  }
-
-  private static final Pattern scopeParameter = Pattern.compile("(?i)(?<=[\\s,])scope\\s*=\\s*\"([^\"]*)\"");
-
-  /// The scopes the `scope` parameter of a `Bearer` challenge names, or none if it has none
-  static List<String> challengedScopes(String challenge) {
-    var matcher = scopeParameter.matcher(challenge);
-    return matcher.find() ? Arrays.stream(matcher.group(1).trim().split(" +")).filter(s -> !s.isEmpty()).toList() : List.of();
   }
 
   /// The bearer token of the request, which the authorizer of a protected resource verified, or null if it has none
@@ -796,10 +799,10 @@ final class Calls {
   }
 
   /// The reply to a tool call with the application's response. Of a protected resource, a refusal of the token for
-  /// lack of scope, 403 with the error `insufficient_scope`, of a tool which names no scopes, is the response to the
-  /// agent's request itself, with the challenge pointing to the metadata of the resource, so that the client gets a
-  /// token with more scope, as the token exchanged has all the scopes of the agent's, if the challenge names scopes the
-  /// agent's token lacks. If it has them, they don't reach the application's, so another token wouldn't help. Of a tool which names scopes, the
+  /// lack of scope, 403 with the error `insufficient_scope` in a `Bearer` challenge, of a tool which names no scopes, is
+  /// the response to the agent's request itself, with the `Bearer` challenge only, pointing to the metadata of the
+  /// resource, so that the client gets a token with more scope, as the token exchanged has all the scopes of the agent's
+  /// but those of OpenID Connect, if the challenge names scopes the agent's token lacks. If it has them, they don't reach the application's, so another token wouldn't help. Of a tool which names scopes, the
   /// token exchanged has those only, whatever the agent's has, so another token of the agent doesn't change it. Any other
   /// response is the result of the tool, an error if its status is 400 or more, with the body of a JSON object as the
   /// structured content, also another refusal of the token, which the agent can't correct, as the token is the MCP
@@ -808,14 +811,17 @@ final class Calls {
   private Reply toolResponseReply(Call call, ToolResponse response) {
     JsonNode id = call.id();
     String statusLine = response.statusLine();
+    Optional<ResourceMetadata.BearerChallenge> bearer = response.wwwAuthenticate() != null
+        ? ResourceMetadata.BearerChallenge.of(response.wwwAuthenticate())
+        : Optional.empty();
     if (config.protectedResource().isPresent()
         && tools.named(call.tool()).orElseThrow().scopes().isEmpty()
         && response.status() == 403
-        && response.wwwAuthenticate() != null
-        && response.wwwAuthenticate().contains("insufficient_scope")
-        && !challengedScopes(response.wwwAuthenticate()).isEmpty()
-        && call.agentLacksAny(challengedScopes(response.wwwAuthenticate()))) {
-      String challenge = ResourceMetadata.withMetadata(response.wwwAuthenticate(), config.protectedResource().get());
+        && bearer.isPresent()
+        && bearer.get().parameter("error").filter("insufficient_scope"::equals).isPresent()
+        && !bearer.get().scopes().isEmpty()
+        && call.agentLacksAny(bearer.get().scopes())) {
+      String challenge = bearer.get().withMetadata(config.protectedResource().get());
       return challengeReply(id, response.status(), challenge, statusLine);
     }
     boolean isError = response.status() >= 400;

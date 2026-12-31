@@ -89,18 +89,20 @@ public class McpServerTest {
   /// revoked, refuses Hal's as a request it doesn't take, as if the token weren't issued for the MCP server's client,
   /// refuses every scope of Dan's for the application, is unavailable when it gets Cy's, as if it were
   /// restarting behind a proxy, and refuses Fay's with a body of a proxy in front, without an error of OAuth.
-  /// It exchanges Jo's for a token bound to a key by DPoP.
-  private static final Map<String, AccessToken> agentTokens = Map.of(
-      "agent-token-of-ada", new AccessToken("ada", "agent", List.of(ordersScope), null),
-      "agent-token-of-bob", new AccessToken("bob", "agent", List.of("profile"), null),
-      "agent-token-of-eve", new AccessToken("eve", "agent", List.of(ordersScope), null),
-      "agent-token-of-cy", new AccessToken("cy", "agent", List.of(ordersScope), null),
-      "agent-token-of-dan", new AccessToken("dan", "agent", List.of(ordersScope), null),
-      "agent-token-of-fay", new AccessToken("fay", "agent", List.of(ordersScope), null),
-      "agent-token-of-gil", new AccessToken("gil", "agent", List.of(ordersScope), null),
-      "agent-token-of-hal", new AccessToken("hal", "agent", List.of(ordersScope), null),
-      "agent-token-of-ivy", new AccessToken("ivy", "agent", List.of(ordersScope, "shipping"), null),
-      "agent-token-of-jo", new AccessToken("jo", "agent", List.of(ordersScope), null)
+  /// It exchanges Jo's for a token bound to a key by DPoP, and refuses Kim's with invalid_grant by its policy, as if
+  /// the MCP server weren't allowed to act for Kim.
+  private static final Map<String, AccessToken> agentTokens = Map.ofEntries(
+      Map.entry("agent-token-of-ada", new AccessToken("ada", "agent", List.of(ordersScope), null)),
+      Map.entry("agent-token-of-bob", new AccessToken("bob", "agent", List.of("profile"), null)),
+      Map.entry("agent-token-of-eve", new AccessToken("eve", "agent", List.of(ordersScope), null)),
+      Map.entry("agent-token-of-cy", new AccessToken("cy", "agent", List.of(ordersScope), null)),
+      Map.entry("agent-token-of-dan", new AccessToken("dan", "agent", List.of(ordersScope), null)),
+      Map.entry("agent-token-of-fay", new AccessToken("fay", "agent", List.of(ordersScope), null)),
+      Map.entry("agent-token-of-gil", new AccessToken("gil", "agent", List.of(ordersScope), null)),
+      Map.entry("agent-token-of-hal", new AccessToken("hal", "agent", List.of(ordersScope), null)),
+      Map.entry("agent-token-of-ivy", new AccessToken("ivy", "agent", List.of("openid", ordersScope, "shipping"), null)),
+      Map.entry("agent-token-of-jo", new AccessToken("jo", "agent", List.of(ordersScope), null)),
+      Map.entry("agent-token-of-kim", new AccessToken("kim", "agent", List.of(ordersScope), null))
   );
   /// The forms of the token exchanges the authorization server received, last first
   private static final java.util.Deque<Map<String, String>> exchanges = new java.util.concurrent.ConcurrentLinkedDeque<>();
@@ -225,7 +227,7 @@ public class McpServerTest {
         exchange.close();
         return;
       }
-      String exchanged = subject != null && !List.of("agent-token-of-eve", "agent-token-of-hal").contains(subject) && agentTokens.containsKey(subject)
+      String exchanged = subject != null && !List.of("agent-token-of-eve", "agent-token-of-hal", "agent-token-of-kim").contains(subject) && agentTokens.containsKey(subject)
           ? subject.substring("agent-".length())
           : null;
       List<String> scopes = form.containsKey("scope") ? List.of(form.get("scope").split(" ")) : List.of();
@@ -236,8 +238,10 @@ public class McpServerTest {
         error = "unsupported_grant_type";
       else if ("agent-token-of-hal".equals(subject))
         error = "invalid_request";
-      else if (exchanged == null)
+      else if ("agent-token-of-kim".equals(subject))
         error = "invalid_grant";
+      else if (exchanged == null)
+        error = "invalid_token";
       else if (!"orders-api".equals(form.get("audience")))
         error = "invalid_target";
       else if (!agentTokens.get(subject).scopes().containsAll(scopes) || subject.equals("agent-token-of-dan"))
@@ -245,7 +249,8 @@ public class McpServerTest {
       else
         error = null;
       byte[] response = (error != null
-          ? "{\"error\": \"" + error + "\"" + (error.equals("invalid_request") ? ", \"error_description\": \"The subject token was not issued for the client\"" : "") + "}"
+          ? "{\"error\": \"" + error + "\"" + (error.equals("invalid_request") ? ", \"error_description\": \"The subject token was not issued for the client\""
+              : error.equals("invalid_grant") ? ", \"error_description\": \"The actor is not permitted\"" : "") + "}"
           : "{\"access_token\": \"" + exchanged + "\", \"issued_token_type\": \"urn:ietf:params:oauth:token-type:access_token\", \"token_type\": \""
               + (subject.equals("agent-token-of-jo") ? "DPoP" : "Bearer") + "\", \"expires_in\": 300}"
       ).getBytes(UTF_8);
@@ -626,7 +631,7 @@ public class McpServerTest {
     assertThat(notShipped.headers().firstValue("WWW-Authenticate").orElseThrow())
         .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", realm=\"orders\"")
         .contains("error=\"insufficient_scope\"", "scope=\"shipping\"");
-    // The token exchanged for a tool which names no scopes has all of the agent's
+    // The token exchanged for a tool which names no scopes has all of the agent's, but those of OpenID Connect
     assertThat(exchanges.getFirst()).containsEntry("scope", ordersScope);
     call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ivy");
     assertThat(exchanges.getFirst()).containsEntry("scope", ordersScope + " shipping");
@@ -717,7 +722,13 @@ public class McpServerTest {
     Response notTaken = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-hal");
     assertThat(notTaken.status()).isEqualTo(200);
     assertThat(notTaken.headers().firstValue("WWW-Authenticate")).isEmpty();
-    assertThat(notTaken.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_request: The subject token was not issued for the client.");
+    assertThat(notTaken.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_request.");
+    // Nor an invalid_grant, which the authorization server answers by its policy too, e.g. of the actor
+    Response notPermitted = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-kim");
+    assertThat(notPermitted.status()).isEqualTo(200);
+    assertThat(notPermitted.headers().firstValue("WWW-Authenticate")).isEmpty();
+    // Without the description, which may tell of the MCP server's configuration
+    assertThat(notPermitted.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_grant.");
 
     Response notSent = call(withoutAuthorizationServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
     assertThat(notSent.status()).isEqualTo(200);

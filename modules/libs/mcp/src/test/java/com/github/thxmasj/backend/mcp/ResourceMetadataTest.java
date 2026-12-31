@@ -53,21 +53,37 @@ public class ResourceMetadataTest {
     assertThat(ResourceMetadata.withMetadata("Bearer", resource)).isEqualTo("Bearer " + parameter);
     assertThat(ResourceMetadata.withMetadata("Bearer realm=\"orders\", error=\"invalid_token\"", resource))
         .isEqualTo("Bearer " + parameter + ", realm=\"orders\", error=\"invalid_token\"");
-    // Followed by the challenge of another scheme, with parameters of its own or none
-    assertThat(ResourceMetadata.withMetadata("Bearer error=\"invalid_token\", DPoP algs=\"ES256\"", resource))
-        .isEqualTo("Bearer " + parameter + ", error=\"invalid_token\", DPoP algs=\"ES256\"");
-    assertThat(ResourceMetadata.withMetadata("Bearer, DPoP algs=\"ES256\"", resource))
-        .isEqualTo("Bearer " + parameter + ", DPoP algs=\"ES256\"");
     assertThat(ResourceMetadata.withMetadata("bearer realm=\"orders\"", resource))
         .isEqualTo("Bearer " + parameter + ", realm=\"orders\"");
+    // The challenges of other schemes are left out, before or after it, as the MCP server accepts bearer tokens only
+    assertThat(ResourceMetadata.withMetadata("Bearer error=\"invalid_token\", DPoP algs=\"ES256\"", resource))
+        .isEqualTo("Bearer " + parameter + ", error=\"invalid_token\"");
+    assertThat(ResourceMetadata.withMetadata("Bearer, DPoP algs=\"ES256\"", resource)).isEqualTo("Bearer " + parameter);
+    assertThat(ResourceMetadata.withMetadata("DPoP algs=\"ES256 PS256\", Basic, Bearer error=\"insufficient_scope\", scope=\"orders\", Negotiate abc==", resource))
+        .isEqualTo("Bearer " + parameter + ", error=\"insufficient_scope\", scope=\"orders\"");
+    // Also of a quoted string with a comma, or a name of a scheme
+    assertThat(ResourceMetadata.withMetadata("Basic realm=\"a, Bearer b\", Bearer realm=\"x, y\"", resource))
+        .isEqualTo("Bearer " + parameter + ", realm=\"x, y\"");
     // A resource_metadata of the application, as a protected resource of its own, is replaced by the MCP server's
     assertThat(ResourceMetadata.withMetadata("Bearer resource_metadata=\"https://orders.example.com/.well-known/oauth-protected-resource\", error=\"insufficient_scope\", scope=\"orders\"", resource))
         .isEqualTo("Bearer " + parameter + ", error=\"insufficient_scope\", scope=\"orders\"");
-    assertThat(ResourceMetadata.withMetadata("Bearer error=\"insufficient_scope\", Resource_Metadata = https://orders.example.com/x", resource))
-        .isEqualTo("Bearer error=\"insufficient_scope\", " + parameter);
-    // A challenge of another scheme first is kept as it is
+    assertThat(ResourceMetadata.withMetadata("DPoP algs=\"ES256\", Bearer error=\"insufficient_scope\", Resource_Metadata = https://orders.example.com/x", resource))
+        .isEqualTo("Bearer " + parameter + ", error=\"insufficient_scope\"");
+    // A value without a Bearer challenge is kept as it is
     assertThat(ResourceMetadata.withMetadata("DPoP algs=\"ES256\"", resource)).isEqualTo("DPoP algs=\"ES256\"");
     assertThat(ResourceMetadata.withMetadata("BearerX realm=\"orders\"", resource)).isEqualTo("BearerX realm=\"orders\"");
+  }
+
+  @Test
+  public void readsTheParametersOfTheBearerChallenge() {
+    var challenge = ResourceMetadata.BearerChallenge.of("DPoP algs=\"ES256\", Bearer ERROR=insufficient_scope, scope=\" orders  shipping \", error_description=\"a \\\"b\\\"\"").orElseThrow();
+    assertThat(challenge.parameter("error")).contains("insufficient_scope");
+    assertThat(challenge.scopes()).containsExactly("orders", "shipping");
+    assertThat(challenge.parameter("error_description")).contains("a \"b\"");
+    assertThat(challenge.parameter("realm")).isEmpty();
+    // Not the parameters of another scheme
+    assertThat(ResourceMetadata.BearerChallenge.of("Bearer, DPoP error=\"insufficient_scope\"").orElseThrow().parameter("error")).isEmpty();
+    assertThat(ResourceMetadata.BearerChallenge.of("DPoP error=\"insufficient_scope\"")).isEmpty();
   }
 
   @Test
