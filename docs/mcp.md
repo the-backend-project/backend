@@ -259,7 +259,7 @@ The MCP server is configured by environment variables:
 | Variable | Default | Description |
 |---|---|---|
 | `PORT` | `8080` | Port to serve HTTP on |
-| `APPLICATION_URL` | | The URL of the application's API, to which the paths of the requests are appended, e.g. `https://orders.example.com`. Required. |
+| `APPLICATION_URL` | | The URL of the application's API, to which the paths of the requests are appended, e.g. `https://orders.example.com`. Required. Of a protected resource, an https URL, or http on localhost, as the tokens the MCP server exchanged are sent to it. |
 | `MCP_ALLOWED_ORIGINS` | | The origins of the web pages which may call the tools, separated by commas, e.g. `https://agent.example.com` |
 | `MCP_TOOL_TIMEOUT` | `PT25S` | How long the application may take to answer the request of a tool call, as an ISO 8601 duration. The MCP server answers its requests within this and 5 seconds more, and 5 more for the token exchange of a protected resource. |
 

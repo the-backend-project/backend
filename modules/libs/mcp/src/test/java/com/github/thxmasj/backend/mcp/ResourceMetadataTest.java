@@ -130,6 +130,12 @@ public class ResourceMetadataTest {
     assertThatThrownBy(() -> new McpServer.ProtectedResource(URI.create("https://mcp.example.com/mcp"), URI.create("http://idp.example.com"), URI.create("https://idp.example.com/.well-known/jwks.json"), exchange))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageStartingWith("The issuer identifier of the authorization server must be an https URL");
+    // The application, which gets the tokens exchanged, of a protected resource only
+    assertThatThrownBy(() -> new McpServer.Config(URI.create("http://orders.internal:8080"), java.util.Set.of(), java.time.Duration.ofSeconds(5), Optional.of(resource)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("The URL of the application, which the tokens exchanged for the agents' are sent to, must be an https URL, or http on localhost: http://orders.internal:8080");
+    assertThat(new McpServer.Config(URI.create("http://orders.internal:8080"), java.util.Set.of(), java.time.Duration.ofSeconds(5), Optional.empty()).applicationUrl())
+        .hasToString("http://orders.internal:8080");
     // The scheme is case-insensitive
     assertThat(new McpServer.TokenExchange(URI.create("HTTPS://idp.example.com/token"), "mcp-server", "secret", "orders-api").tokenEndpoint())
         .hasToString("HTTPS://idp.example.com/token");

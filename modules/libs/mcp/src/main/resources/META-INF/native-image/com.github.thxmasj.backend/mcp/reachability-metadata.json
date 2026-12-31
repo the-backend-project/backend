@@ -7,6 +7,12 @@
       "allDeclaredConstructors": true
     },
     {
+      "type": "com.github.thxmasj.backend.mcp.Calls$AgentToken",
+      "allDeclaredFields": true,
+      "allDeclaredMethods": true,
+      "allDeclaredConstructors": true
+    },
+    {
       "type": "com.github.thxmasj.backend.mcp.Calls$Rejection",
       "allDeclaredFields": true,
       "allDeclaredMethods": true,

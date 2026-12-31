@@ -113,7 +113,8 @@ public final class McpServer {
   /// Where the application is, who may call the tools, and how the tool calls are authorized
   ///
   /// @param applicationUrl the URL of the application's API, to which the paths of the requests are appended, e.g.
-  ///                       `https://orders.example.com`
+  ///                       `https://orders.example.com`. Of a protected resource, which sends the application the
+  ///                       tokens it exchanged, an https URL, or http on localhost.
   /// @param allowedOrigins the origins of the web pages which may call the tools, e.g. `https://agent.example.com`.
   ///                       A request with an `Origin` of none of them is refused, as one of a site the user visits
   ///                       mustn't call them. A client which isn't a browser sends no `Origin`.
@@ -131,6 +132,9 @@ public final class McpServer {
       if (toolTimeout.isNegative() || toolTimeout.isZero())
         throw new IllegalArgumentException("The tool timeout must be positive");
       Objects.requireNonNull(protectedResource, "protectedResource");
+      // Of a protected resource only, as the MCP server sends the application no token otherwise
+      if (protectedResource.isPresent())
+        requireHttps(applicationUrl, "The URL of the application, which the tokens exchanged for the agents' are sent to,");
     }
 
     /// The names of the environment variables of a protected resource, which are given all or none
