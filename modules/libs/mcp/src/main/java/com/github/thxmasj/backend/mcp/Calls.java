@@ -71,8 +71,8 @@ final class Calls {
   private static final String tokenExchangeGrant = "urn:ietf:params:oauth:grant-type:token-exchange";
   private static final String accessTokenType = "urn:ietf:params:oauth:token-type:access_token";
   /// The scopes of OpenID Connect, of the user's identity rather than of the application, which the token exchange
-  /// doesn't ask for, as an authorization server may not allow them for the application's audience (OpenID Connect Core
-  /// sections 5.4 and 11)
+  /// doesn't ask for, unless a tool names them, as an authorization server may not allow them for the application's
+  /// audience (OpenID Connect Core sections 5.4 and 11)
   private static final Set<String> identityScopes = Set.of("openid", "profile", "email", "address", "phone", "offline_access");
 
   enum States implements State {
@@ -637,7 +637,7 @@ final class Calls {
   /// The token exchange of a call at the token endpoint of the authorization server (RFC 8693 section 2.1), for a token
   /// for the application with the scopes of the tool, authenticated with the MCP server's secret. Of a tool which names
   /// none, it asks for the agent's, as RFC 8693 leaves the scope of an exchange without one to the authorization server,
-  /// but those of OpenID Connect, which are of the user's identity rather than of the application. The agent's token is
+  /// but those of OpenID Connect which no tool names, which are of the user's identity rather than of the application. The agent's token is
   /// for the MCP server, so its other scopes are those of the application.
   private HttpRequest<String> exchangeRequest(Call call) {
     McpServer.TokenExchange exchange = config.protectedResource().orElseThrow().tokenExchange();
@@ -660,13 +660,19 @@ final class Calls {
   }
 
   /// The scopes the token exchange of a call asks for: those of the tool, or, of a tool which names none, those of the
-  /// agent's token but those of OpenID Connect. None only if neither the tool, the agent's token nor any other tool
+  /// agent's token but those of OpenID Connect which no tool names. None only if neither the tool, the agent's token nor any other tool
   /// names a scope of the application, as the call is refused otherwise (see [#lackingScopes]).
   private List<String> exchangedScopes(Call call) {
     List<String> toolScopes = tools.named(call.tool()).orElseThrow().scopes();
     return !toolScopes.isEmpty()
         ? toolScopes
-        : call.agentScopes().stream().filter(scope -> !identityScopes.contains(scope)).toList();
+        : call.agentScopes().stream().filter(this::isOfTheApplication).toList();
+  }
+
+  /// Whether a scope of the agent's token is one of the application: any but those of OpenID Connect which no tool
+  /// names. A tool naming one makes it a scope of the application, e.g. `profile` of a request reading the profile.
+  private boolean isOfTheApplication(String scope) {
+    return !identityScopes.contains(scope) || tools.scopes().contains(scope);
   }
 
   /// The scopes the client is asked to get a token with, as the agent's token of the call lacks them, or none if it
@@ -679,6 +685,8 @@ final class Calls {
     List<String> toolScopes = tools.named(call.tool()).orElseThrow().scopes();
     if (!toolScopes.isEmpty())
       return call.agentLacksAny(toolScopes) ? toolScopes : List.of();
+    // The agent's token has none of the scopes the tools name then, as they are all of the application, so a token
+    // with any of them is exchanged when the tool is called again, rather than refused again
     return exchangedScopes(call).isEmpty() ? tools.scopes() : List.of();
   }
 
@@ -846,7 +854,7 @@ final class Calls {
   /// lack of scope, 403 with the error `insufficient_scope` in a `Bearer` challenge, of a tool which names no scopes, is
   /// the response to the agent's request itself, with the `Bearer` challenge only, pointing to the metadata of the
   /// resource, so that the client gets a token with more scope, as the token exchanged has all the scopes of the agent's
-  /// but those of OpenID Connect, if the challenge names scopes the agent's token lacks. If it has them, they don't reach the application's, so another token wouldn't help. Of a tool which names scopes, the
+  /// but those of OpenID Connect which no tool names, if the challenge names scopes the agent's token lacks. If it has them, they don't reach the application's, so another token wouldn't help. Of a tool which names scopes, the
   /// token exchanged has those only, whatever the agent's has, so another token of the agent doesn't change it. Any other
   /// response is the result of the tool, an error if its status is 400 or more, with the body of a JSON object as the
   /// structured content, also another refusal of the token, which the agent can't correct, as the token is the MCP

@@ -116,8 +116,11 @@ exchanges it for a token for the application when a tool is called:
   requires, so that the token for the application allows no more than the tool needs. Of a tool which names none, it
   asks for the scopes of the agent's token, as RFC 8693 leaves the scope of an exchange without one to the
   authorization server, but those of OpenID Connect (`openid`, `profile`, `email`, `address`, `phone` and
-  `offline_access`), which are of the user's identity rather than of the application, and which an authorization server
-  may not allow for its audience. The agent's token is for the MCP server, so its other scopes are those of the
+  `offline_access`) which no tool names, which are of the user's identity rather than of the application, and which an
+  authorization server may not allow for its audience. A tool naming one, e.g. a request reading the profile with
+  `HttpInbox.bearerToken(verifier, "profile")`, makes it a scope of the application. So an authorizer which doesn't
+  describe its scopes can't require one of them which no tool names: the exchange never asks for it, and the call is an
+  error of the tool. The agent's token is for the MCP server, so its other scopes are those of the
   application. If it has none, the call is refused for lack of scope rather than exchanged (see below), as the
   authorization server would choose the scopes of the token for the application, e.g. the client's default scopes,
   which may be more than the agent's. Only if no tool names a scope does the exchange ask for none. It takes a token of the `token_type` `Bearer` only, and of the `issued_token_type` of an access token if the

@@ -656,6 +656,27 @@ public class McpServerTest {
   }
 
   @Test
+  public void asksForTheScopesOfOpenIdConnectWhichAToolNames() throws Exception {
+    // A tool naming profile makes it a scope of the application, which the exchange for a tool naming none asks for
+    var readProfile = HttpInboxRequest
+        .matching(Method.GET, "/profile")
+        .noContent()
+        .authorizer(HttpInbox.bearerToken(t -> Optional.ofNullable(accessTokens.get(t)), "orders", (_, t) -> Optional.of(t.subject()), "profile"))
+        .process(OrderLookedUp, Orders, newEntity())
+        .build("ReadProfile", UUID.randomUUID());
+    URI tokenEndpoint = URI.create("http://localhost:" + authorizationServer.getAddress().getPort() + "/token");
+    var config = new McpServer.Config(URI.create("http://localhost:" + application.port()), Set.of(), Duration.ofSeconds(5), Optional.of(resource(tokenEndpoint, "orders-api")));
+    var mcpServer = protectedMcpServer(config, HttpInbox.of(List.of(ShipOrder, readProfile)));
+    try (var stateMachine = mcpStateMachine(mcpServer);
+         var listening = new NettyHttpServer(stateMachine, mcpServer.inbox(), McpServerApp.responseTimeout(config)).listen(0)) {
+      // Lou's token has openid and profile, so it isn't refused for lack of a scope of the application, again and again
+      Response response = call(listening, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-lou");
+      assertThat(response.status()).as(response.body()).isEqualTo(200);
+      assertThat(exchanges.getFirst()).containsEntry("subject_token", "agent-token-of-lou").containsEntry("scope", "profile");
+    }
+  }
+
+  @Test
   public void readsTheChallengesOfEveryWwwAuthenticateLineOfTheApplication() {
     var response = Calls.toolResponse(new HttpResponse<>(
         403,
