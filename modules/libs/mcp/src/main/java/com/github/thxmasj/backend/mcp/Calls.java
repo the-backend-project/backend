@@ -43,7 +43,6 @@ import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -70,10 +69,6 @@ final class Calls {
   /// The grant type and token type of the token exchange, RFC 8693 section 2.1 and 3
   private static final String tokenExchangeGrant = "urn:ietf:params:oauth:grant-type:token-exchange";
   private static final String accessTokenType = "urn:ietf:params:oauth:token-type:access_token";
-  /// The scopes of OpenID Connect, of the user's identity rather than of the application, which the token exchange
-  /// doesn't ask for, unless a tool names them, as an authorization server may not allow them for the application's
-  /// audience (OpenID Connect Core sections 5.4 and 11)
-  private static final Set<String> identityScopes = Set.of("openid", "profile", "email", "address", "phone", "offline_access");
 
   enum States implements State {
     Exchanging,
@@ -492,11 +487,10 @@ final class Calls {
                 // A token without the scopes of the tool, as the MCP server verified it, is refused before it is exchanged,
                 // so that the client gets one with them, rather than by the authorization server's answer: it may refuse
                 // the exchange with another error than invalid_scope, or issue a token with fewer scopes, which RFC 6749
-                // section 3.3 allows, which the application would refuse. So is a token without a scope of the application
-                // for a tool which names none, as the exchange would leave its scope to the authorization server.
-                .when(d -> d.t2().get().authorized() && !lackingScopes(d.t1()).isEmpty()).then(
+                // section 3.3 allows, which the application would refuse.
+                .when(d -> d.t2().get().authorized() && d.t1().agentLacksAny(d.t2().get().scopes())).then(
                     accessTokenScopeInsufficient(),
-                    d -> scopeRefusal(d.t1(), lackingScopes(d.t1()))
+                    d -> scopeRefusal(d.t1())
                 )
                 // The token of a call the application authorizes is exchanged for one for the application first. Only a
                 // protected resource has authorized tools.
@@ -636,9 +630,9 @@ final class Calls {
 
   /// The token exchange of a call at the token endpoint of the authorization server (RFC 8693 section 2.1), for a token
   /// for the application with the scopes of the tool, authenticated with the MCP server's secret. Of a tool which names
-  /// none, it asks for the agent's, as RFC 8693 leaves the scope of an exchange without one to the authorization server,
-  /// but those of OpenID Connect which no tool names, which are of the user's identity rather than of the application. The agent's token is
-  /// for the MCP server, so its other scopes are those of the application.
+  /// none, it asks for no scope, so that the token gets all those of the agent's, as the identity provider gives it. RFC
+  /// 8693 leaves the scope of an exchange without one to the authorization server, but asking for the agent's scopes
+  /// would be refused for those which aren't of the application, e.g. of OpenID Connect or of the MCP server.
   private HttpRequest<String> exchangeRequest(Call call) {
     McpServer.TokenExchange exchange = config.protectedResource().orElseThrow().tokenExchange();
     var form = new StringBuilder()
@@ -647,7 +641,7 @@ final class Calls {
         .append("&subject_token_type=").append(formValue(accessTokenType))
         .append("&requested_token_type=").append(formValue(accessTokenType))
         .append("&audience=").append(formValue(exchange.audience()));
-    List<String> scopes = exchangedScopes(call);
+    List<String> scopes = tools.named(call.tool()).orElseThrow().scopes();
     if (!scopes.isEmpty())
       form.append("&scope=").append(formValue(String.join(" ", scopes)));
     // RFC 6749 section 2.3.1: the client id and secret are form-encoded before they are put together
@@ -657,37 +651,6 @@ final class Calls {
         .add("Accept", "application/json")
         .add("Authorization", "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes(UTF_8)));
     return HttpRequest.create(Method.POST, exchange.tokenEndpoint(), headers.build(), form.toString());
-  }
-
-  /// The scopes the token exchange of a call asks for: those of the tool, or, of a tool which names none, those of the
-  /// agent's token but those of OpenID Connect which no tool names. None only if neither the tool, the agent's token nor any other tool
-  /// names a scope of the application, as the call is refused otherwise (see [#lackingScopes]).
-  private List<String> exchangedScopes(Call call) {
-    List<String> toolScopes = tools.named(call.tool()).orElseThrow().scopes();
-    return !toolScopes.isEmpty()
-        ? toolScopes
-        : call.agentScopes().stream().filter(this::isOfTheApplication).toList();
-  }
-
-  /// Whether a scope of the agent's token is one of the application: any but those of OpenID Connect which no tool
-  /// names. A tool naming one makes it a scope of the application, e.g. `profile` of a request reading the profile.
-  private boolean isOfTheApplication(String scope) {
-    return !identityScopes.contains(scope) || tools.scopes().contains(scope);
-  }
-
-  /// The scopes the client is asked to get a token with, as the agent's token of the call lacks them, or none if it
-  /// doesn't: those of the tool, or, of a tool which names none, of all the tools, as the metadata of the resource
-  /// names them, if the agent's token has none of the application. An exchange without a scope would leave the scope
-  /// to the authorization server, which may give the token for the application more scope than the agent's, e.g. the
-  /// client's default scopes. Only if no tool names a scope is it left to the authorization server, as the application
-  /// names no scope a token could have then.
-  private List<String> lackingScopes(Call call) {
-    List<String> toolScopes = tools.named(call.tool()).orElseThrow().scopes();
-    if (!toolScopes.isEmpty())
-      return call.agentLacksAny(toolScopes) ? toolScopes : List.of();
-    // The agent's token has none of the scopes the tools name then, as they are all of the application, so a token
-    // with any of them is exchanged when the tool is called again, rather than refused again
-    return exchangedScopes(call).isEmpty() ? tools.scopes() : List.of();
   }
 
   private static String formValue(String value) {
@@ -713,15 +676,15 @@ final class Calls {
     return new ExchangeFailure(call.id(), response.status(), response.error(), response.errorDescription(), unusable);
   }
 
-  /// The refusal of the agent's token of a call without the scopes, those of the tool or of all of them (see
-  /// [#lackingScopes]), as the inbox refuses a token without a scope, with 403 and the challenge pointing to the metadata of the resource, so that the client gets one with them,
+  /// The refusal of the agent's token of a call without the scopes of the tool, as the inbox refuses a token without a
+  /// scope, with 403 and the challenge pointing to the metadata of the resource, so that the client gets one with them,
   /// as the authorization of MCP describes
-  private TokenRefusal scopeRefusal(Call call, List<String> scopes) {
+  private TokenRefusal scopeRefusal(Call call) {
     String challenge = HttpInbox.bearerChallenge(
         null,
         "insufficient_scope",
         "The access token lacks the scopes of the tool",
-        String.join(" ", scopes)
+        String.join(" ", tools.named(call.tool()).orElseThrow().scopes())
     );
     return new TokenRefusal(call.id(), 403, ResourceMetadata.withMetadata(challenge, config.protectedResource().orElseThrow()), null);
   }
@@ -853,9 +816,8 @@ final class Calls {
   /// The reply to a tool call with the application's response. Of a protected resource, a refusal of the token for
   /// lack of scope, 403 with the error `insufficient_scope` in a `Bearer` challenge, of a tool which names no scopes, is
   /// the response to the agent's request itself, with the `Bearer` challenge only, pointing to the metadata of the
-  /// resource, so that the client gets a token with more scope, as the token exchanged has all the scopes of the agent's
-  /// but those of OpenID Connect which no tool names, if the challenge names scopes the agent's token lacks, and none
-  /// of those of OpenID Connect which the exchange leaves out. If it has them, they don't reach the application's, so another token wouldn't help. Of a tool which names scopes, the
+  /// resource, so that the client gets a token with more scope, as the token exchanged has all the scopes of the agent's,
+  /// if the challenge names scopes the agent's token lacks. If it has them, they don't reach the application's, so another token wouldn't help. Of a tool which names scopes, the
   /// token exchanged has those only, whatever the agent's has, so another token of the agent doesn't change it. Any other
   /// response is the result of the tool, an error if its status is 400 or more, with the body of a JSON object as the
   /// structured content, also another refusal of the token, which the agent can't correct, as the token is the MCP
@@ -873,9 +835,7 @@ final class Calls {
         && bearer.isPresent()
         && bearer.get().parameter("error").filter("insufficient_scope"::equals).isPresent()
         && !bearer.get().scopes().isEmpty()
-        && call.agentLacksAny(bearer.get().scopes())
-        // A scope the exchange never asks for wouldn't reach the token for the application with another token either
-        && bearer.get().scopes().stream().allMatch(this::isOfTheApplication)) {
+        && call.agentLacksAny(bearer.get().scopes())) {
       String challenge = bearer.get().withMetadata(config.protectedResource().get());
       return challengeReply(id, response.status(), challenge, statusLine);
     }

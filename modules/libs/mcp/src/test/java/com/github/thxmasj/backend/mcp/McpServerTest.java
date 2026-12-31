@@ -100,10 +100,9 @@ public class McpServerTest {
       Map.entry("agent-token-of-fay", new AccessToken("fay", "agent", List.of(ordersScope), null)),
       Map.entry("agent-token-of-gil", new AccessToken("gil", "agent", List.of(ordersScope), null)),
       Map.entry("agent-token-of-hal", new AccessToken("hal", "agent", List.of(ordersScope), null)),
-      Map.entry("agent-token-of-ivy", new AccessToken("ivy", "agent", List.of("openid", ordersScope, "shipping"), null)),
+      Map.entry("agent-token-of-ivy", new AccessToken("ivy", "agent", List.of(ordersScope, "shipping"), null)),
       Map.entry("agent-token-of-jo", new AccessToken("jo", "agent", List.of(ordersScope), null)),
-      Map.entry("agent-token-of-kim", new AccessToken("kim", "agent", List.of(ordersScope), null)),
-      Map.entry("agent-token-of-lou", new AccessToken("lou", "agent", List.of("openid", "profile"), null))
+      Map.entry("agent-token-of-kim", new AccessToken("kim", "agent", List.of(ordersScope), null))
   );
   /// How many times the protected MCP servers verified each agent's token
   private static final Map<String, java.util.concurrent.atomic.AtomicInteger> verifications = new java.util.concurrent.ConcurrentHashMap<>();
@@ -136,13 +135,6 @@ public class McpServerTest {
       .authorizer((request, content) -> HttpInbox.<Void>bearerToken(t -> Optional.ofNullable(accessTokens.get(t)), "orders", (_, t) -> Optional.of(t.subject()), "shipping").apply(request, content))
       .process(OrderShipped, Orders, pathEntityId("orderId"))
       .build("ShipOrder", UUID.fromString("4c9e2a7d-6f1b-4d83-a5e0-2b8f7c3d1e94"));
-  /// Authorized by an authorizer which doesn't describe that it requires a scope of OpenID Connect, which no tool names
-  static final HttpInboxRequest<Void> ShareProfile = HttpInboxRequest
-      .matching(Method.POST, "/orders/{orderId}/profile")
-      .noContent()
-      .authorizer((request, content) -> HttpInbox.<Void>bearerToken(t -> Optional.ofNullable(accessTokens.get(t)), "orders", (_, t) -> Optional.of(t.subject()), "profile").apply(request, content))
-      .process(OrderShipped, Orders, pathEntityId("orderId"))
-      .build("ShareProfile", UUID.fromString("9e3b7c1d-5a2f-4e86-b4d0-6c8a2f1e7b35"));
   /// Answered with a body which isn't JSON, and not authorized
   static final HttpInboxRequest<Void> LookUpOrder = HttpInboxRequest
       .matching(Method.GET, "/orders/{orderId}")
@@ -284,7 +276,7 @@ public class McpServerTest {
 
   @BeforeAll
   static void setUp() throws java.io.IOException {
-    HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder, ShipOrder, LookUpOrder, IssueKey, ShareProfile));
+    HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder, ShipOrder, LookUpOrder, IssueKey));
     stateMachine = Init.stateMachine(schema, inbox.entityTypes());
     application = new NettyHttpServer(stateMachine, inbox).listen(0);
     var config = new McpServer.Config(URI.create("http://localhost:" + application.port() + "/"), Set.of("https://agent.example.com"), Duration.ofSeconds(5), Optional.empty());
@@ -449,7 +441,7 @@ public class McpServerTest {
     Response response = rpc(protectedServer, "tools/list", "{}", "MCP-Protocol-Version", "2025-11-25", "Authorization", "Bearer agent-token-of-ada");
     assertThat(response.status()).isEqualTo(200);
     assertThat(response.result().path("tools").valueStream().map(t -> t.path("name").asString()))
-        .containsExactly("PlaceOrder", "RollbackPlaceOrder", "ShipOrder", "LookUpOrder", "IssueKey", "ShareProfile");
+        .containsExactly("PlaceOrder", "RollbackPlaceOrder", "ShipOrder", "LookUpOrder", "IssueKey");
   }
 
   @Test
@@ -647,40 +639,8 @@ public class McpServerTest {
     assertThat(notShipped.headers().firstValue("WWW-Authenticate").orElseThrow())
         .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", realm=\"orders\"")
         .contains("error=\"insufficient_scope\"", "scope=\"shipping\"");
-    // The token exchanged for a tool which names no scopes has all of the agent's, but those of OpenID Connect
-    assertThat(exchanges.getFirst()).containsEntry("scope", ordersScope);
-    call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ivy");
-    assertThat(exchanges.getFirst()).containsEntry("scope", ordersScope + " shipping");
-    // A token with no scope of the application isn't exchanged, as the authorization server would choose the scope of
-    // the token for the application, but the client is asked for one with the scopes the tools name
-    int beforeLou = exchanges.size();
-    Response withoutApplicationScope = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-lou");
-    assertThat(exchanges).hasSize(beforeLou);
-    assertThat(withoutApplicationScope.status()).isEqualTo(403);
-    assertThat(withoutApplicationScope.headers().firstValue("WWW-Authenticate").orElseThrow())
-        .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", ")
-        .contains("error=\"insufficient_scope\"", "scope=\"orders\"");
-  }
-
-  @Test
-  public void asksForTheScopesOfOpenIdConnectWhichAToolNames() throws Exception {
-    // A tool naming profile makes it a scope of the application, which the exchange for a tool naming none asks for
-    var readProfile = HttpInboxRequest
-        .matching(Method.GET, "/profile")
-        .noContent()
-        .authorizer(HttpInbox.bearerToken(t -> Optional.ofNullable(accessTokens.get(t)), "orders", (_, t) -> Optional.of(t.subject()), "profile"))
-        .process(OrderLookedUp, Orders, newEntity())
-        .build("ReadProfile", UUID.randomUUID());
-    URI tokenEndpoint = URI.create("http://localhost:" + authorizationServer.getAddress().getPort() + "/token");
-    var config = new McpServer.Config(URI.create("http://localhost:" + application.port()), Set.of(), Duration.ofSeconds(5), Optional.of(resource(tokenEndpoint, "orders-api")));
-    var mcpServer = protectedMcpServer(config, HttpInbox.of(List.of(ShipOrder, readProfile)));
-    try (var stateMachine = mcpStateMachine(mcpServer);
-         var listening = new NettyHttpServer(stateMachine, mcpServer.inbox(), McpServerApp.responseTimeout(config)).listen(0)) {
-      // Lou's token has openid and profile, so it isn't refused for lack of a scope of the application, again and again
-      Response response = call(listening, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-lou");
-      assertThat(response.status()).as(response.body()).isEqualTo(200);
-      assertThat(exchanges.getFirst()).containsEntry("subject_token", "agent-token-of-lou").containsEntry("scope", "profile");
-    }
+    // The exchange for a tool which names no scopes asks for none, so that the token gets all of the agent's
+    assertThat(exchanges.getFirst()).doesNotContainKey("scope");
   }
 
   @Test
@@ -737,13 +697,6 @@ public class McpServerTest {
     assertThat(notShipped.headers().firstValue("WWW-Authenticate")).isEmpty();
     assertThat(notShipped.result().path("isError").asBoolean()).isTrue();
     assertThat(notShipped.text()).startsWith("403");
-    // Nor of a scope of OpenID Connect which no tool names, which the exchange never asks for, whatever the agent's
-    // token has
-    Response notShared = call(protectedServer, "ShareProfile", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
-    assertThat(notShared.status()).isEqualTo(200);
-    assertThat(notShared.headers().firstValue("WWW-Authenticate")).isEmpty();
-    assertThat(notShared.result().path("isError").asBoolean()).isTrue();
-    assertThat(notShared.text()).startsWith("403").contains("lacks the scope profile");
   }
 
   @Test
