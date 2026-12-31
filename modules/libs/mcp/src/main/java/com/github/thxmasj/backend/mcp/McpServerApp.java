@@ -22,14 +22,15 @@ import java.util.Map;
 /// ```
 ///
 /// It serves the MCP server at `/mcp`, and sends the requests of the tool calls to the application at
-/// `APPLICATION_URL`.
+/// `APPLICATION_URL`, with tokens exchanged at `MCP_TOKEN_ENDPOINT` if it is a protected resource (see
+/// [McpServer.ProtectedResource]).
 public final class McpServerApp {
 
   private McpServerApp() {}
 
   /// What the MCP server app is configured to serve with, by environment variables (12-factor III)
   ///
-  /// @param server where the application is, and who may call the tools
+  /// @param server where the application is, who may call the tools, and how the tool calls are authorized
   public record Config(int port, McpServer.Config server) {
 
     public static Config fromEnvironment(Map<String, String> env) {
@@ -92,10 +93,12 @@ public final class McpServerApp {
         .listen(config.port());
   }
 
-  /// The response timeout of the MCP server's listener, longer than the tool timeout, as the timeout of a request not
-  /// stored must be at least a second shorter than the response timeout
+  /// The response timeout of the MCP server's listener, longer than the tool timeout and the timeout of the token
+  /// exchange before it together, as the timeout of a request not stored must be at least a second shorter than the
+  /// response timeout
   static Duration responseTimeout(McpServer.Config config) {
-    return config.toolTimeout().plusSeconds(5);
+    Duration exchange = config.protectedResource().isPresent() ? Calls.exchangeTimeout : Duration.ZERO;
+    return config.toolTimeout().plus(exchange).plusSeconds(5);
   }
 
 }

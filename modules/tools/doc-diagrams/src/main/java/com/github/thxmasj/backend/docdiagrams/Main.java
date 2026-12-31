@@ -31,6 +31,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /// Generates the diagrams of the documentation site into `docs/images`. Run from the repository root, in a clone of
@@ -158,7 +159,7 @@ public class Main {
 
   private static void mcp() throws IOException {
     // The entity type doesn't depend on the configuration nor the tools, which are only used when a request is handled
-    var config = new McpServer.Config(URI.create("https://orders.example.com"), Set.of(), Duration.ofSeconds(25));
+    var config = new McpServer.Config(URI.create("https://orders.example.com"), Set.of(), Duration.ofSeconds(25), Optional.empty());
     var mcpServer = new McpServer("Example", config, List.of());
     stateDiagram("com.github.thxmasj.backend.mcp.McpToolCall", mcpServer.toolCallEntityType(), McpServer.class);
   }
