@@ -136,6 +136,13 @@ public class McpServerTest {
       .authorizer((request, content) -> HttpInbox.<Void>bearerToken(t -> Optional.ofNullable(accessTokens.get(t)), "orders", (_, t) -> Optional.of(t.subject()), "shipping").apply(request, content))
       .process(OrderShipped, Orders, pathEntityId("orderId"))
       .build("ShipOrder", UUID.fromString("4c9e2a7d-6f1b-4d83-a5e0-2b8f7c3d1e94"));
+  /// Authorized by an authorizer which doesn't describe that it requires a scope of OpenID Connect, which no tool names
+  static final HttpInboxRequest<Void> ShareProfile = HttpInboxRequest
+      .matching(Method.POST, "/orders/{orderId}/profile")
+      .noContent()
+      .authorizer((request, content) -> HttpInbox.<Void>bearerToken(t -> Optional.ofNullable(accessTokens.get(t)), "orders", (_, t) -> Optional.of(t.subject()), "profile").apply(request, content))
+      .process(OrderShipped, Orders, pathEntityId("orderId"))
+      .build("ShareProfile", UUID.fromString("9e3b7c1d-5a2f-4e86-b4d0-6c8a2f1e7b35"));
   /// Answered with a body which isn't JSON, and not authorized
   static final HttpInboxRequest<Void> LookUpOrder = HttpInboxRequest
       .matching(Method.GET, "/orders/{orderId}")
@@ -277,7 +284,7 @@ public class McpServerTest {
 
   @BeforeAll
   static void setUp() throws java.io.IOException {
-    HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder, ShipOrder, LookUpOrder, IssueKey));
+    HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder, ShipOrder, LookUpOrder, IssueKey, ShareProfile));
     stateMachine = Init.stateMachine(schema, inbox.entityTypes());
     application = new NettyHttpServer(stateMachine, inbox).listen(0);
     var config = new McpServer.Config(URI.create("http://localhost:" + application.port() + "/"), Set.of("https://agent.example.com"), Duration.ofSeconds(5), Optional.empty());
@@ -442,7 +449,7 @@ public class McpServerTest {
     Response response = rpc(protectedServer, "tools/list", "{}", "MCP-Protocol-Version", "2025-11-25", "Authorization", "Bearer agent-token-of-ada");
     assertThat(response.status()).isEqualTo(200);
     assertThat(response.result().path("tools").valueStream().map(t -> t.path("name").asString()))
-        .containsExactly("PlaceOrder", "RollbackPlaceOrder", "ShipOrder", "LookUpOrder", "IssueKey");
+        .containsExactly("PlaceOrder", "RollbackPlaceOrder", "ShipOrder", "LookUpOrder", "IssueKey", "ShareProfile");
   }
 
   @Test
@@ -730,6 +737,13 @@ public class McpServerTest {
     assertThat(notShipped.headers().firstValue("WWW-Authenticate")).isEmpty();
     assertThat(notShipped.result().path("isError").asBoolean()).isTrue();
     assertThat(notShipped.text()).startsWith("403");
+    // Nor of a scope of OpenID Connect which no tool names, which the exchange never asks for, whatever the agent's
+    // token has
+    Response notShared = call(protectedServer, "ShareProfile", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
+    assertThat(notShared.status()).isEqualTo(200);
+    assertThat(notShared.headers().firstValue("WWW-Authenticate")).isEmpty();
+    assertThat(notShared.result().path("isError").asBoolean()).isTrue();
+    assertThat(notShared.text()).startsWith("403").contains("lacks the scope profile");
   }
 
   @Test

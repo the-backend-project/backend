@@ -854,7 +854,8 @@ final class Calls {
   /// lack of scope, 403 with the error `insufficient_scope` in a `Bearer` challenge, of a tool which names no scopes, is
   /// the response to the agent's request itself, with the `Bearer` challenge only, pointing to the metadata of the
   /// resource, so that the client gets a token with more scope, as the token exchanged has all the scopes of the agent's
-  /// but those of OpenID Connect which no tool names, if the challenge names scopes the agent's token lacks. If it has them, they don't reach the application's, so another token wouldn't help. Of a tool which names scopes, the
+  /// but those of OpenID Connect which no tool names, if the challenge names scopes the agent's token lacks, and none
+  /// of those of OpenID Connect which the exchange leaves out. If it has them, they don't reach the application's, so another token wouldn't help. Of a tool which names scopes, the
   /// token exchanged has those only, whatever the agent's has, so another token of the agent doesn't change it. Any other
   /// response is the result of the tool, an error if its status is 400 or more, with the body of a JSON object as the
   /// structured content, also another refusal of the token, which the agent can't correct, as the token is the MCP
@@ -872,7 +873,9 @@ final class Calls {
         && bearer.isPresent()
         && bearer.get().parameter("error").filter("insufficient_scope"::equals).isPresent()
         && !bearer.get().scopes().isEmpty()
-        && call.agentLacksAny(bearer.get().scopes())) {
+        && call.agentLacksAny(bearer.get().scopes())
+        // A scope the exchange never asks for wouldn't reach the token for the application with another token either
+        && bearer.get().scopes().stream().allMatch(this::isOfTheApplication)) {
       String challenge = bearer.get().withMetadata(config.protectedResource().get());
       return challengeReply(id, response.status(), challenge, statusLine);
     }

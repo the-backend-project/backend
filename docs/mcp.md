@@ -159,7 +159,7 @@ so that the MCP client gets a token, or one with more scope, and calls again:
   the metadata does.
 - If the application refuses the token for lack of scope with its `Bearer` challenge, of a tool which names none, so
   that the token exchanged has the scopes of the agent's, and the agent's token lacks any of the scopes the challenge
-  names, the response is the application's 403, with its `Bearer` challenge only and the URL of the metadata added,
+  names, none of them a scope of OpenID Connect which the exchange leaves out, the response is the application's 403, with its `Bearer` challenge only and the URL of the metadata added,
   e.g. `Bearer resource_metadata="…", realm="orders", error="insufficient_scope", scope="orders"`. The challenges of
   other schemes, e.g. `DPoP`, are left out, as the MCP server takes bearer tokens only. A `resource_metadata` of
   the application's own, as a protected resource itself, is replaced by the MCP server's, as the client gets its tokens
