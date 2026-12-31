@@ -104,6 +104,13 @@ final class Calls {
       return agentToken != null ? agentToken.scopes() : List.of();
     }
 
+    /// The scopes the agent's token has, followed by those of the scopes it lacks, for a challenge, so that the client,
+    /// which asks for the scopes a challenge names, keeps those it has, rather than getting a token for each tool in
+    /// turn
+    List<String> agentScopesWith(List<String> scopes) {
+      return java.util.stream.Stream.concat(agentScopes().stream(), scopes.stream()).distinct().toList();
+    }
+
     /// Whether the agent's token lacks any of the scopes, so that another one of the agent's may have them
     boolean agentLacksAny(List<String> scopes) {
       return !agentScopes().containsAll(scopes);
@@ -676,15 +683,15 @@ final class Calls {
     return new ExchangeFailure(call.id(), response.status(), response.error(), response.errorDescription(), unusable);
   }
 
-  /// The refusal of the agent's token of a call without the scopes of the tool, as the inbox refuses a token without a
-  /// scope, with 403 and the challenge pointing to the metadata of the resource, so that the client gets one with them,
+  /// The refusal of the agent's token of a call without the scopes of the tool, naming those of the agent's token too
+  /// (see [Call#agentScopesWith]), as the inbox refuses a token without a scope, with 403 and the challenge pointing to the metadata of the resource, so that the client gets one with them,
   /// as the authorization of MCP describes
   private TokenRefusal scopeRefusal(Call call) {
     String challenge = HttpInbox.bearerChallenge(
         null,
         "insufficient_scope",
         "The access token lacks the scopes of the tool",
-        String.join(" ", tools.named(call.tool()).orElseThrow().scopes())
+        String.join(" ", call.agentScopesWith(tools.named(call.tool()).orElseThrow().scopes()))
     );
     return new TokenRefusal(call.id(), 403, ResourceMetadata.withMetadata(challenge, config.protectedResource().orElseThrow()), null);
   }
@@ -815,7 +822,8 @@ final class Calls {
 
   /// The reply to a tool call with the application's response. Of a protected resource, a refusal of the token for
   /// lack of scope, 403 with the error `insufficient_scope` in a `Bearer` challenge, of a tool which names no scopes, is
-  /// the response to the agent's request itself, with the `Bearer` challenge only, pointing to the metadata of the
+  /// the response to the agent's request itself, with the `Bearer` challenge only, naming the scopes of the agent's
+  /// token too (see [Call#agentScopesWith]), pointing to the metadata of the
   /// resource, so that the client gets a token with more scope, as the token exchanged has all the scopes of the agent's,
   /// if the challenge names scopes the agent's token lacks. If it has them, they don't reach the application's, so another token wouldn't help. Of a tool which names scopes, the
   /// token exchanged has those only, whatever the agent's has, so another token of the agent doesn't change it. Any other
@@ -836,7 +844,9 @@ final class Calls {
         && bearer.get().parameter("error").filter("insufficient_scope"::equals).isPresent()
         && !bearer.get().scopes().isEmpty()
         && call.agentLacksAny(bearer.get().scopes())) {
-      String challenge = bearer.get().withMetadata(config.protectedResource().get());
+      String challenge = bearer.get()
+          .withScopes(call.agentScopesWith(bearer.get().scopes()))
+          .withMetadata(config.protectedResource().get());
       return challengeReply(id, response.status(), challenge, statusLine);
     }
     boolean isError = response.status() >= 400;

@@ -159,6 +159,11 @@ so that the MCP client gets a token, or one with more scope, and calls again:
   the application's own, as a protected resource itself, is replaced by the MCP server's, as the client gets its tokens
   for the MCP server.
 
+A challenge for lack of scope names the scopes the agent's token has too, followed by those it lacks, e.g.
+`scope="orders orders:cancel"` for a token with `orders` calling a tool which requires `orders:cancel`, as the MCP
+client asks for the scopes of the challenge, so that it keeps those it has rather than getting a token for each tool in
+turn.
+
 Any other refusal is an error of the tool, which the agent can't correct with another token: of the token exchange,
 e.g. as the MCP server may not exchange tokens for the application, and of the application, e.g. a 401 for the token
 the MCP server got, `invalid_request`, and `invalid_scope`, as the agent's token has the scopes asked for, and a

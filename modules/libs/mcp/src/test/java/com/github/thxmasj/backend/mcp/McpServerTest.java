@@ -629,8 +629,9 @@ public class McpServerTest {
     assertThat(withoutScope.status()).isEqualTo(403);
     assertThat(withoutScope.headers().firstValue("WWW-Authenticate").orElseThrow())
         .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", ")
-        .contains("error=\"insufficient_scope\"", "scope=\"orders\"");
+        .contains("error=\"insufficient_scope\"", "scope=\"profile orders\"");
     assertThat(withoutScope.result().path("isError").asBoolean()).isTrue();
+    // With the scope of the agent's token too, so that the client keeps it
     assertThat(mcpEvents).contains(Calls.AccessTokenScopeInsufficient.name());
     // The application refuses a token without the scope of a tool which doesn't name it, which the challenge of the
     // application tells
@@ -638,7 +639,7 @@ public class McpServerTest {
     assertThat(notShipped.status()).isEqualTo(403);
     assertThat(notShipped.headers().firstValue("WWW-Authenticate").orElseThrow())
         .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", realm=\"orders\"")
-        .contains("error=\"insufficient_scope\"", "scope=\"shipping\"");
+        .contains("error=\"insufficient_scope\"", "scope=\"orders shipping\"");
     // The exchange for a tool which names no scopes asks for none, so that the token gets all of the agent's
     assertThat(exchanges.getFirst()).doesNotContainKey("scope");
   }

@@ -109,6 +109,18 @@ final class ResourceMetadata {
       return parameter("scope").stream().flatMap(s -> Arrays.stream(s.trim().split(" +"))).filter(s -> !s.isEmpty()).toList();
     }
 
+    /// The challenge with the `scope` parameter naming the scopes, in place of any it has
+    BearerChallenge withScopes(List<String> scopes) {
+      var replaced = new ArrayList<String>();
+      for (String p : parameters) {
+        Matcher m = parameter.matcher(p);
+        if (!m.matches() || !m.group(1).equalsIgnoreCase("scope"))
+          replaced.add(p);
+      }
+      replaced.add("scope=\"" + String.join(" ", scopes) + "\"");
+      return new BearerChallenge(replaced);
+    }
+
     /// The challenge with the metadata. A challenge of another scheme, e.g. `DPoP`, is left out, as the MCP server
     /// accepts bearer tokens only. A `resource_metadata` the challenge has already, e.g. of an application which is a
     /// protected resource of its own, is replaced, as the client gets its tokens for the MCP server, not the

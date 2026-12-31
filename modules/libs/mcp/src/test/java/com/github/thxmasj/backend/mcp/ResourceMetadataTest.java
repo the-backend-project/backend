@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -81,6 +82,8 @@ public class ResourceMetadataTest {
     assertThat(challenge.scopes()).containsExactly("orders", "shipping");
     assertThat(challenge.parameter("error_description")).contains("a \"b\"");
     assertThat(challenge.parameter("realm")).isEmpty();
+    assertThat(challenge.withScopes(List.of("orders", "shipping", "orders:cancel")).withMetadata(resource))
+        .isEqualTo("Bearer " + parameter + ", ERROR=insufficient_scope, error_description=\"a \\\"b\\\"\", scope=\"orders shipping orders:cancel\"");
     // Not the parameters of another scheme
     assertThat(ResourceMetadata.BearerChallenge.of("Bearer, DPoP error=\"insufficient_scope\"").orElseThrow().parameter("error")).isEmpty();
     assertThat(ResourceMetadata.BearerChallenge.of("DPoP error=\"insufficient_scope\"")).isEmpty();
