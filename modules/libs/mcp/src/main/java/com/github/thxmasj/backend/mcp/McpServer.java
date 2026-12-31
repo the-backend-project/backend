@@ -68,6 +68,14 @@ public final class McpServer {
     Objects.requireNonNull(service, "service");
     Objects.requireNonNull(config, "config");
     this.tools = Tools.of(applicationRequests);
+    // The MCP server sends the application the token it exchanged as a bearer token, so the application would refuse
+    // every call of them
+    List<String> dpopOnly = tools.all().stream().filter(tool -> !tool.bearerToken()).map(Tools.Tool::name).toList();
+    if (!dpopOnly.isEmpty())
+      throw new IllegalArgumentException(
+          "The application takes only tokens bound by DPoP of the calls of the tools " + String.join(", ", dpopOnly)
+              + ", which the MCP server sends a bearer token"
+      );
     if (config.protectedResource().isEmpty()) {
       // Only a protected resource sends the application a token, so the application would refuse every call of them
       List<String> authorized = tools.all().stream().filter(Tools.Tool::authorized).map(Tools.Tool::name).toList();

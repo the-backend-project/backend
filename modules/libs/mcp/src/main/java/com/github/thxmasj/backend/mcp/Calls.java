@@ -10,6 +10,7 @@ import static com.github.thxmasj.backend.http.inbox.HttpInbox.Request;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.github.thxmasj.backend.http.inbox.AccessTokenVerifier;
+import com.github.thxmasj.backend.http.inbox.PresentedToken;
 import com.github.thxmasj.backend.http.inbox.Refused;
 import com.github.thxmasj.backend.transport.inbox.Authorization;
 import java.net.URLEncoder;
@@ -95,20 +96,47 @@ final class Calls {
   /// @param arguments   the arguments
   /// @param accessToken the access token of the call: the agent's when the call is received, which is exchanged, and
   ///                    the one for the application when its request is sent, or null for none
-  /// @param agentScopes the scopes of the agent's token, as the MCP server verified it, or none without one
-  record Call(JsonNode id, String tool, JsonNode arguments, String accessToken, List<String> agentScopes) {
-
-    Call {
-      agentScopes = agentScopes != null ? List.copyOf(agentScopes) : List.of();
-    }
+  /// @param agentToken  the claims of the agent's token, as the MCP server verified it once, when the call was
+  ///                    received, so that the authorizer and the call agree on them, or null if it has no valid one
+  record Call(JsonNode id, String tool, JsonNode arguments, String accessToken, AgentToken agentToken) {
 
     Call withAccessToken(String accessToken) {
-      return new Call(id, tool, arguments, accessToken, agentScopes);
+      return new Call(id, tool, arguments, accessToken, agentToken);
+    }
+
+    /// The scopes of the agent's token, or none without a valid one
+    List<String> agentScopes() {
+      return agentToken != null ? agentToken.scopes() : List.of();
     }
 
     /// Whether the agent's token lacks any of the scopes, so that another one of the agent's may have them
     boolean agentLacksAny(List<String> scopes) {
-      return !agentScopes.containsAll(scopes);
+      return !agentScopes().containsAll(scopes);
+    }
+
+    /// The claims of the token, if it is the agent's token of the call, which the MCP server verified, as the
+    /// authorizer of the call verifies it, so that the token is verified once
+    Optional<AccessTokenVerifier.AccessToken> verified(String token) {
+      return agentToken != null && token.equals(accessToken) ? Optional.of(agentToken.claims()) : Optional.empty();
+    }
+
+  }
+
+  /// The claims of the agent's token of a call, as the MCP server verified it, of the data of the call
+  ///
+  /// @param jkt the thumbprint of the key the token is bound to, or null for a bearer token
+  record AgentToken(String subject, String clientId, List<String> scopes, String jkt) {
+
+    AgentToken {
+      scopes = scopes != null ? List.copyOf(scopes) : List.of();
+    }
+
+    static AgentToken of(AccessTokenVerifier.AccessToken claims) {
+      return new AgentToken(claims.subject(), claims.clientId(), claims.scopes(), claims.jkt());
+    }
+
+    AccessTokenVerifier.AccessToken claims() {
+      return new AccessTokenVerifier.AccessToken(subject, clientId, scopes, jkt);
     }
 
   }
@@ -385,8 +413,9 @@ final class Calls {
         .matching(m -> m.uri().getRawPath().equals(Protocol.Path))
         .contentParser(Calls::message);
     config.protectedResource().ifPresent(resource -> {
-      toolCallRequest.authorizer(authorizer(resource, verify));
-      messageRequest.authorizer(authorizer(resource, verify));
+      // The token of a tool call is verified once, by the content parser, as the call takes the scopes of it
+      toolCallRequest.authorizer(authorizer(resource, call -> call::verified));
+      messageRequest.authorizer(authorizer(resource, _ -> verify));
     });
     // Any other request, the health check, the metadata of the resource or one of no path of the server, which needs no
     // token
@@ -416,13 +445,15 @@ final class Calls {
   /// The authorizer of the requests to the MCP endpoint of a protected resource: a bearer token of the authorization
   /// server for the resource, as the authorization of MCP requires, refused as the inbox refuses one, with a challenge
   /// pointing to the metadata of the resource. What the token allows is up to the application.
+  ///
+  /// @param verify the claims of a token, of the content of the request, or empty if it is invalid or expired
   private static <T> BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> authorizer(
       McpServer.ProtectedResource resource,
-      Function<String, Optional<AccessTokenVerifier.AccessToken>> verify
+      Function<T, Function<String, Optional<AccessTokenVerifier.AccessToken>>> verify
   ) {
-    BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> bearerToken =
-        HttpInbox.bearerToken(verify, null, (_, token) -> Optional.of(token.subject()));
     return (request, content) -> {
+      BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> bearerToken =
+          HttpInbox.bearerToken(verify.apply(content), null, (_, token) -> Optional.of(token.subject()));
       Authorization<Refused> authorization = bearerToken.apply(request, content);
       if (!(authorization instanceof Authorization.Refused<Refused>(Refused refused)) || refused.challenge() == null)
         return authorization;
@@ -461,10 +492,11 @@ final class Calls {
                 // A token without the scopes of the tool, as the MCP server verified it, is refused before it is exchanged,
                 // so that the client gets one with them, rather than by the authorization server's answer: it may refuse
                 // the exchange with another error than invalid_scope, or issue a token with fewer scopes, which RFC 6749
-                // section 3.3 allows, which the application would refuse.
-                .when(d -> d.t2().get().authorized() && d.t1().agentLacksAny(d.t2().get().scopes())).then(
+                // section 3.3 allows, which the application would refuse. So is a token without a scope of the application
+                // for a tool which names none, as the exchange would leave its scope to the authorization server.
+                .when(d -> d.t2().get().authorized() && !lackingScopes(d.t1()).isEmpty()).then(
                     accessTokenScopeInsufficient(),
-                    d -> scopeRefusal(d.t1())
+                    d -> scopeRefusal(d.t1(), lackingScopes(d.t1()))
                 )
                 // The token of a call the application authorizes is exchanged for one for the application first. Only a
                 // protected resource has authorized tools.
@@ -615,10 +647,7 @@ final class Calls {
         .append("&subject_token_type=").append(formValue(accessTokenType))
         .append("&requested_token_type=").append(formValue(accessTokenType))
         .append("&audience=").append(formValue(exchange.audience()));
-    List<String> toolScopes = tools.named(call.tool()).orElseThrow().scopes();
-    List<String> scopes = !toolScopes.isEmpty()
-        ? toolScopes
-        : call.agentScopes().stream().filter(scope -> !identityScopes.contains(scope)).toList();
+    List<String> scopes = exchangedScopes(call);
     if (!scopes.isEmpty())
       form.append("&scope=").append(formValue(String.join(" ", scopes)));
     // RFC 6749 section 2.3.1: the client id and secret are form-encoded before they are put together
@@ -628,6 +657,29 @@ final class Calls {
         .add("Accept", "application/json")
         .add("Authorization", "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes(UTF_8)));
     return HttpRequest.create(Method.POST, exchange.tokenEndpoint(), headers.build(), form.toString());
+  }
+
+  /// The scopes the token exchange of a call asks for: those of the tool, or, of a tool which names none, those of the
+  /// agent's token but those of OpenID Connect. None only if neither the tool, the agent's token nor any other tool
+  /// names a scope of the application, as the call is refused otherwise (see [#lackingScopes]).
+  private List<String> exchangedScopes(Call call) {
+    List<String> toolScopes = tools.named(call.tool()).orElseThrow().scopes();
+    return !toolScopes.isEmpty()
+        ? toolScopes
+        : call.agentScopes().stream().filter(scope -> !identityScopes.contains(scope)).toList();
+  }
+
+  /// The scopes the client is asked to get a token with, as the agent's token of the call lacks them, or none if it
+  /// doesn't: those of the tool, or, of a tool which names none, of all the tools, as the metadata of the resource
+  /// names them, if the agent's token has none of the application. An exchange without a scope would leave the scope
+  /// to the authorization server, which may give the token for the application more scope than the agent's, e.g. the
+  /// client's default scopes. Only if no tool names a scope is it left to the authorization server, as the application
+  /// names no scope a token could have then.
+  private List<String> lackingScopes(Call call) {
+    List<String> toolScopes = tools.named(call.tool()).orElseThrow().scopes();
+    if (!toolScopes.isEmpty())
+      return call.agentLacksAny(toolScopes) ? toolScopes : List.of();
+    return exchangedScopes(call).isEmpty() ? tools.scopes() : List.of();
   }
 
   private static String formValue(String value) {
@@ -653,15 +705,15 @@ final class Calls {
     return new ExchangeFailure(call.id(), response.status(), response.error(), response.errorDescription(), unusable);
   }
 
-  /// The refusal of the agent's token of a call without the scopes of the tool, as the inbox refuses a token without a
-  /// scope, with 403 and the challenge pointing to the metadata of the resource, so that the client gets one with them,
+  /// The refusal of the agent's token of a call without the scopes, those of the tool or of all of them (see
+  /// [#lackingScopes]), as the inbox refuses a token without a scope, with 403 and the challenge pointing to the metadata of the resource, so that the client gets one with them,
   /// as the authorization of MCP describes
-  private TokenRefusal scopeRefusal(Call call) {
+  private TokenRefusal scopeRefusal(Call call, List<String> scopes) {
     String challenge = HttpInbox.bearerChallenge(
         null,
         "insufficient_scope",
         "The access token lacks the scopes of the tool",
-        String.join(" ", tools.named(call.tool()).orElseThrow().scopes())
+        String.join(" ", scopes)
     );
     return new TokenRefusal(call.id(), 403, ResourceMetadata.withMetadata(challenge, config.protectedResource().orElseThrow()), null);
   }
@@ -691,13 +743,14 @@ final class Calls {
     return HttpRequest.create(request.method(), URI.create(config.applicationUrl() + request.path()), headers.build(), body);
   }
 
-  private static ToolResponse toolResponse(HttpResponse<String> response) {
+  static ToolResponse toolResponse(HttpResponse<String> response) {
     return new ToolResponse(
         response.statusCode(),
         response.reasonPhrase(),
         response.headers().firstValue("X-Correlation-Id").orElse(null),
         response.headers().firstValue("Content-Type").orElse(null),
-        response.headers().firstValue("WWW-Authenticate").orElse(null),
+        // Of every line, as a challenge may be sent on a line of its own (RFC 9110 section 5.3)
+        response.headers().allValues("WWW-Authenticate").isEmpty() ? null : String.join(", ", response.headers().allValues("WWW-Authenticate")),
         response.headers().firstValue("Location").orElse(null),
         response.body() != null ? response.body() : ""
     );
@@ -706,18 +759,9 @@ final class Calls {
   private static Validated<Call> call(HttpRequest<byte[]> request, Function<String, Optional<AccessTokenVerifier.AccessToken>> verify) {
     ObjectNode message = Protocol.message(request).orElseThrow();
     JsonNode params = message.path("params");
-    String token = bearerToken(request);
-    List<String> scopes = token != null ? verify.apply(token).map(AccessTokenVerifier.AccessToken::scopes).orElse(List.of()) : List.of();
-    return valid(new Call(message.get("id"), params.path("name").asString(), params.get("arguments"), token, scopes));
-  }
-
-  /// The bearer token of the request, which the authorizer of a protected resource verified, or null if it has none
-  private static String bearerToken(HttpRequest<byte[]> request) {
-    String authorization = request.headerValue("Authorization");
-    String scheme = "Bearer ";
-    return authorization != null && authorization.regionMatches(true, 0, scheme, 0, scheme.length())
-        ? authorization.substring(scheme.length()).trim()
-        : null;
+    String token = PresentedToken.of(request).filter(t -> t.scheme() == PresentedToken.Scheme.Bearer).map(PresentedToken::token).orElse(null);
+    AgentToken claims = token != null ? verify.apply(token).map(AgentToken::of).orElse(null) : null;
+    return valid(new Call(message.get("id"), params.path("name").asString(), params.get("arguments"), token, claims));
   }
 
   private static Validated<Message> message(HttpRequest<byte[]> request) {

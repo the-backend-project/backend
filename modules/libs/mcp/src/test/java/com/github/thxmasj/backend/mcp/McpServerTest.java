@@ -102,8 +102,11 @@ public class McpServerTest {
       Map.entry("agent-token-of-hal", new AccessToken("hal", "agent", List.of(ordersScope), null)),
       Map.entry("agent-token-of-ivy", new AccessToken("ivy", "agent", List.of("openid", ordersScope, "shipping"), null)),
       Map.entry("agent-token-of-jo", new AccessToken("jo", "agent", List.of(ordersScope), null)),
-      Map.entry("agent-token-of-kim", new AccessToken("kim", "agent", List.of(ordersScope), null))
+      Map.entry("agent-token-of-kim", new AccessToken("kim", "agent", List.of(ordersScope), null)),
+      Map.entry("agent-token-of-lou", new AccessToken("lou", "agent", List.of("openid", "profile"), null))
   );
+  /// How many times the protected MCP servers verified each agent's token
+  private static final Map<String, java.util.concurrent.atomic.AtomicInteger> verifications = new java.util.concurrent.ConcurrentHashMap<>();
   /// The forms of the token exchanges the authorization server received, last first
   private static final java.util.Deque<Map<String, String>> exchanges = new java.util.concurrent.ConcurrentLinkedDeque<>();
 
@@ -309,7 +312,10 @@ public class McpServerTest {
 
   /// An MCP server verifying the agents' tokens of [#agentTokens], as it verifies those of the authorization server
   private static McpServer protectedMcpServer(McpServer.Config config, HttpInbox inbox) {
-    return new McpServer("Orders", config, inbox.requests(), new JdkHttpClient(), t -> Optional.ofNullable(agentTokens.get(t)));
+    return new McpServer("Orders", config, inbox.requests(), new JdkHttpClient(), t -> {
+      verifications.computeIfAbsent(t, _ -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+      return Optional.ofNullable(agentTokens.get(t));
+    });
   }
 
   /// The state machine of an MCP server, without a database, as when it is deployed, with a listener recording its
@@ -442,9 +448,12 @@ public class McpServerTest {
   @Test
   public void callsTheApplicationWithATokenExchangedForTheAgentsToken() {
     String orderNumber = UUID.randomUUID().toString();
+    int verified = verifications.computeIfAbsent("agent-token-of-ada", _ -> new java.util.concurrent.atomic.AtomicInteger()).get();
     Response response = call(protectedServer, "PlaceOrder", """
         {"orderNumber": "%s", "content": {"item": "Tea", "quantity": 2}}
         """.formatted(orderNumber), "agent-token-of-ada");
+    // The agent's token is verified once, so that the authorizer and the scopes of the call agree on it
+    assertThat(verifications.get("agent-token-of-ada").get()).isEqualTo(verified + 1);
     assertThat(response.status()).isEqualTo(200);
     assertThat(response.result().path("isError").asBoolean()).isFalse();
     JsonNode placed = response.result().path("structuredContent");
@@ -635,6 +644,45 @@ public class McpServerTest {
     assertThat(exchanges.getFirst()).containsEntry("scope", ordersScope);
     call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ivy");
     assertThat(exchanges.getFirst()).containsEntry("scope", ordersScope + " shipping");
+    // A token with no scope of the application isn't exchanged, as the authorization server would choose the scope of
+    // the token for the application, but the client is asked for one with the scopes the tools name
+    int beforeLou = exchanges.size();
+    Response withoutApplicationScope = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-lou");
+    assertThat(exchanges).hasSize(beforeLou);
+    assertThat(withoutApplicationScope.status()).isEqualTo(403);
+    assertThat(withoutApplicationScope.headers().firstValue("WWW-Authenticate").orElseThrow())
+        .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", ")
+        .contains("error=\"insufficient_scope\"", "scope=\"orders\"");
+  }
+
+  @Test
+  public void readsTheChallengesOfEveryWwwAuthenticateLineOfTheApplication() {
+    var response = Calls.toolResponse(new HttpResponse<>(
+        403,
+        "Forbidden",
+        Headers.of(List.of(
+            new Headers.Field("WWW-Authenticate", "DPoP algs=\"ES256\""),
+            new Headers.Field("WWW-Authenticate", "Bearer error=\"insufficient_scope\", scope=\"shipping\"")
+        )),
+        ""
+    ));
+    assertThat(ResourceMetadata.BearerChallenge.of(response.wwwAuthenticate()).orElseThrow().scopes()).containsExactly("shipping");
+  }
+
+  @Test
+  public void refusesToolsWhichTheApplicationTakesTokensBoundByDPoPOnlyOf() {
+    // The MCP server sends the token it exchanged as a bearer token, which the application would refuse
+    var proofs = new com.github.thxmasj.backend.http.inbox.DPoPProofs(URI.create("https://orders.example.com"), java.time.Clock.systemUTC());
+    var cancelOrder = HttpInboxRequest
+        .matching(Method.DELETE, "/orders/{orderId}")
+        .noContent()
+        .authorizer(HttpInbox.dpopToken(t -> Optional.ofNullable(accessTokens.get(t)), proofs, "orders", (_, t) -> Optional.of(t.subject()), ordersScope))
+        .process(OrderShipped, Orders, pathEntityId("orderId"))
+        .build("CancelOrder", UUID.randomUUID());
+    var config = new McpServer.Config(URI.create("https://orders.example.com"), Set.of(), Duration.ofSeconds(5), Optional.of(resource(URI.create("https://idp.example.com/token"), "orders-api")));
+    assertThatThrownBy(() -> new McpServer("Orders", config, List.of(LookUpOrder, cancelOrder), new JdkHttpClient(), _ -> Optional.empty()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("The application takes only tokens bound by DPoP of the calls of the tools CancelOrder, which the MCP server sends a bearer token");
   }
 
   @Test

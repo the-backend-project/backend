@@ -35,6 +35,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -131,8 +132,29 @@ public class HttpInboxRequestDescriptionTest {
         .build("PlaceOrder", UUID.randomUUID());
 
     var description = request.description().orElseThrow();
-    assertThat(description.authorization()).isEqualTo(new Authorization.AccessToken(List.of("orders", "orders:write")));
-    assertThat(description.rollback().orElseThrow().authorization()).isEqualTo(new Authorization.AccessToken(List.of()));
+    assertThat(description.authorization()).isEqualTo(new Authorization.AccessToken(List.of("orders", "orders:write"), Set.of(PresentedToken.Scheme.Bearer)));
+    assertThat(description.rollback().orElseThrow().authorization()).isEqualTo(new Authorization.AccessToken(List.of(), Set.of(PresentedToken.Scheme.Bearer)));
+  }
+
+  @Test
+  public void describesTheSchemesTheAccessTokensMayBeSentWith() {
+    var verifier = new AccessTokenVerifier(issuerKeys(), URI.create("https://idp.example.com"), null, Clock.systemUTC());
+    var proofs = new DPoPProofs(URI.create("https://api.example.com"), Clock.systemUTC());
+    var dpop = (Authorization.AccessToken) HttpInboxRequest.matching(PUT, "/orders/{orderId}")
+        .noContent()
+        .authorizer(HttpInbox.dpopToken(verifier, proofs, "orders"))
+        .process(OrderCancelled, Orders, pathEntityId("orderId"))
+        .build("CancelOrder", UUID.randomUUID())
+        .description().orElseThrow().authorization();
+    assertThat(dpop).isEqualTo(new Authorization.AccessToken(List.of("orders"), Set.of(PresentedToken.Scheme.DPoP)));
+    assertThat(dpop.takesBearerToken()).isFalse();
+    var either = HttpInboxRequest.matching(PUT, "/orders/{orderId}")
+        .noContent()
+        .authorizer(HttpInbox.accessToken(verifier, proofs))
+        .process(OrderCancelled, Orders, pathEntityId("orderId"))
+        .build("CancelOrder", UUID.randomUUID())
+        .description().orElseThrow().authorization();
+    assertThat(either).isEqualTo(new Authorization.AccessToken(List.of(), Set.of(PresentedToken.Scheme.Bearer, PresentedToken.Scheme.DPoP)));
   }
 
   @Test

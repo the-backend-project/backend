@@ -57,6 +57,8 @@ final class Tools {
   /// @param scopes      the scopes the access token of a call must have, as far as the application says
   /// @param authorized  whether the application authorizes a call, with an access token or by a function which doesn't
   ///                    say what it requires, rather than accepting any
+  /// @param bearerToken whether the application takes a bearer token of a call, as far as it says: not if it takes
+  ///                    tokens bound to a key by DPoP only, which the MCP server can't send
   record Tool(
       String name,
       String description,
@@ -66,7 +68,8 @@ final class Tools {
       Endpoint endpoint,
       Content content,
       List<String> scopes,
-      boolean authorized
+      boolean authorized,
+      boolean bearerToken
   ) {
 
     Tool {
@@ -199,7 +202,8 @@ final class Tools {
           request.endpoint(),
           request.content(),
           scopes(request.authorization()),
-          !(request.authorization() instanceof Authorization.None)
+          !(request.authorization() instanceof Authorization.None),
+          takesBearerToken(request.authorization())
       ));
     }
     if (rollbackName != null) {
@@ -219,7 +223,8 @@ final class Tools {
           endpoint,
           rollback.content(),
           scopes(rollback.authorization()),
-          !(rollback.authorization() instanceof Authorization.None)
+          !(rollback.authorization() instanceof Authorization.None),
+          takesBearerToken(rollback.authorization())
       ));
     }
     return tools;
@@ -261,16 +266,21 @@ final class Tools {
   /// What a call needs to be authorized, as a sentence of the description, or empty if the application doesn't say
   private static String authorization(Authorization authorization) {
     return switch (authorization) {
-      case Authorization.AccessToken(List<String> scopes) when scopes.isEmpty() -> " It requires an access token.";
-      case Authorization.AccessToken(List<String> scopes) when scopes.size() == 1 -> " It requires an access token with the scope " + scopes.getFirst() + ".";
-      case Authorization.AccessToken(List<String> scopes) -> " It requires an access token with the scopes " + String.join(", ", scopes) + ".";
+      case Authorization.AccessToken(List<String> scopes, var _) when scopes.isEmpty() -> " It requires an access token.";
+      case Authorization.AccessToken(List<String> scopes, var _) when scopes.size() == 1 -> " It requires an access token with the scope " + scopes.getFirst() + ".";
+      case Authorization.AccessToken(List<String> scopes, var _) -> " It requires an access token with the scopes " + String.join(", ", scopes) + ".";
       case Authorization.None(), Authorization.Undescribed() -> "";
     };
   }
 
+  /// Whether the application takes a bearer token, as far as it says
+  private static boolean takesBearerToken(Authorization authorization) {
+    return !(authorization instanceof Authorization.AccessToken token) || token.takesBearerToken();
+  }
+
   /// The scopes an access token must have, or none if the application doesn't say
   private static List<String> scopes(Authorization authorization) {
-    return authorization instanceof Authorization.AccessToken(List<String> scopes) ? scopes : List.of();
+    return authorization instanceof Authorization.AccessToken(List<String> scopes, var _) ? scopes : List.of();
   }
 
   private static String process(Process process) {

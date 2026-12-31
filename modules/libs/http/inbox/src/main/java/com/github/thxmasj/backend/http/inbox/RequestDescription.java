@@ -6,6 +6,7 @@ import com.github.thxmasj.backend.http.HttpRequest.Method;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import tools.jackson.databind.node.ObjectNode;
 
 /// What a client needs to know to send the requests of an inbox request, given by [HttpInboxRequest#description()]:
@@ -99,11 +100,18 @@ public record RequestDescription(
     /// The requests are authorized by an access token with the scopes, by one of the authorizers of [HttpInbox] of
     /// access tokens, e.g. [HttpInbox#bearerToken(AccessTokenVerifier, String...)]
     ///
-    /// @param scopes the scopes the token must have, or none if any token the verifier finds valid will do
-    record AccessToken(List<String> scopes) implements Authorization {
+    /// @param scopes  the scopes the token must have, or none if any token the verifier finds valid will do
+    /// @param schemes the schemes the token may be sent with: `Bearer`, `DPoP` for a token bound to a key, or both
+    record AccessToken(List<String> scopes, Set<PresentedToken.Scheme> schemes) implements Authorization {
 
       public AccessToken {
         scopes = List.copyOf(scopes);
+        schemes = Set.copyOf(schemes);
+      }
+
+      /// Whether the token may be sent as a bearer token, rather than bound to a key by DPoP only
+      public boolean takesBearerToken() {
+        return schemes.contains(PresentedToken.Scheme.Bearer);
       }
 
     }

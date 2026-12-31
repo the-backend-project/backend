@@ -118,14 +118,18 @@ exchanges it for a token for the application when a tool is called:
   authorization server, but those of OpenID Connect (`openid`, `profile`, `email`, `address`, `phone` and
   `offline_access`), which are of the user's identity rather than of the application, and which an authorization server
   may not allow for its audience. The agent's token is for the MCP server, so its other scopes are those of the
-  application. It takes a token of the `token_type` `Bearer` only, and of the `issued_token_type` of an access token if the
+  application. If it has none, the call is refused for lack of scope rather than exchanged (see below), as the
+  authorization server would choose the scopes of the token for the application, e.g. the client's default scopes,
+  which may be more than the agent's. Only if no tool names a scope does the exchange ask for none. It takes a token of the `token_type` `Bearer` only, and of the `issued_token_type` of an access token if the
   response names one, as the application would refuse one bound to a key, e.g. by DPoP. The token is of the same user, and names the MCP server as the actor, `act`,
   so the application sees who the request is for and which service it came through. A call of a tool whose request
   has no authorizer sends the application no token, and doesn't wait on the authorization server.
 
 The MCP server never passes the agent's token on, as MCP forbids: a token is for the resource it was issued for, and
 the application accepts only the tokens for itself. It doesn't take DPoP-bound tokens either, as the authorization of
-MCP has bearer tokens only. Its own exchanges are not bound by DPoP yet.
+MCP has bearer tokens only. Its own exchanges are not bound by DPoP yet, and it sends the application the token it
+got as a bearer token, so it doesn't start if the inbox request of a tool takes only tokens bound by DPoP, as of
+`HttpInbox.dpopToken(..)`, as the application would refuse every call of it.
 
 The [identity provider](https://github.com/the-backend-project/identity-provider/blob/main/docs/identity-provider.md#token-exchange)
 registers the MCP server as a client with its resource identifier as its `resource`, so that the agents get tokens for
@@ -147,7 +151,9 @@ so that the MCP client gets a token, or one with more scope, and calls again:
   `invalid_request`, so a revoked token of the agent is an error of the tool with it.
 - If the agent's token lacks any of the scopes of the tool, as the MCP server verified it, it isn't exchanged, and the
   call is answered with 403 and the error `insufficient_scope`, with the scopes of the tool, e.g.
-  `Bearer resource_metadata="…", error="insufficient_scope", error_description="…", scope="orders"`.
+  `Bearer resource_metadata="…", error="insufficient_scope", error_description="…", scope="orders"`. So is a call of
+  a tool which names no scopes with a token which has none of the application, with the scopes all the tools name, as
+  the metadata does.
 - If the application refuses the token for lack of scope with its `Bearer` challenge, of a tool which names none, so
   that the token exchanged has the scopes of the agent's, and the agent's token lacks any of the scopes the challenge
   names, the response is the application's 403, with its `Bearer` challenge only and the URL of the metadata added,

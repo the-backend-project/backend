@@ -188,7 +188,7 @@ public sealed class HttpInboxRequest<T> implements InboxRequest permits HttpInbo
   private static RequestDescription.Authorization describeAuthorization(BiFunction<HttpRequest<byte[]>, ?, Authorization<Refused>> authorizer) {
     return switch (authorizer) {
       case null -> new RequestDescription.Authorization.None();
-      case AccessTokenAuthorizer<?> accessToken -> new RequestDescription.Authorization.AccessToken(accessToken.requiredScopes());
+      case AccessTokenAuthorizer<?> accessToken -> new RequestDescription.Authorization.AccessToken(accessToken.requiredScopes(), accessToken.schemes());
       default -> new RequestDescription.Authorization.Undescribed();
     };
   }
