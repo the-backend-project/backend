@@ -114,7 +114,9 @@ exchanges it for a token for the application when a tool is called:
   [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693), at `MCP_TOKEN_ENDPOINT`, as a client of its own,
   `MCP_CLIENT_ID`, authenticated with its secret, `MCP_CLIENT_SECRET`, by HTTP Basic. It asks for the scopes the tool
   requires, so that the token for the application allows no more than the tool needs, or for all the scopes of the
-  agent's token if the tool names none. The token is of the same user, and names the MCP server as the actor, `act`,
+  agent's token if the tool names none, as RFC 8693 leaves the scope of an exchange without one to the authorization
+  server. It takes a token of the `token_type` `Bearer` only, and of the `issued_token_type` of an access token if the
+  response names one, as the application would refuse one bound to a key, e.g. by DPoP. The token is of the same user, and names the MCP server as the actor, `act`,
   so the application sees who the request is for and which service it came through. A call of a tool whose request
   has no authorizer sends the application no token, and doesn't wait on the authorization server.
 
@@ -140,8 +142,8 @@ so that the MCP client gets a token, or one with more scope, and calls again:
   it too, e.g. of a client or an audience their configuration doesn't allow, for which the client would get a new token
   again and again. The identity provider answers an invalid subject token with `invalid_request`, so a revoked token
   of the agent is an error of the tool with it.
-- If the agent's token lacks any of the scopes of the tool, as the MCP server verified it, and the authorization
-  server refuses to exchange it for one with them, the call is answered with 403 and the error `insufficient_scope`, with the scopes of the tool, e.g.
+- If the agent's token lacks any of the scopes of the tool, as the MCP server verified it, it isn't exchanged, and the
+  call is answered with 403 and the error `insufficient_scope`, with the scopes of the tool, e.g.
   `Bearer resource_metadata="…", error="insufficient_scope", error_description="…", scope="orders"`.
 - If the application refuses the token for lack of scope, of a tool which names none, so that the token exchanged
   has all the scopes of the agent's, and the agent's token lacks any of the scopes the challenge names, the response
@@ -152,8 +154,8 @@ so that the MCP client gets a token, or one with more scope, and calls again:
 
 Any other refusal is an error of the tool, which the agent can't correct with another token: of the token exchange,
 e.g. as the MCP server may not exchange tokens for the application, and of the application, e.g. a 401 for the token
-the MCP server got, `invalid_request`, and `invalid_scope` for a tool which names no scopes, as the client can't tell
-which to ask for. So is a refusal for lack of scopes the agent's token has, as the authorization server's policy keeps
+the MCP server got, `invalid_request`, and `invalid_scope`, as the agent's token has the scopes asked for, and a
+token which isn't a bearer access token. So is a refusal for lack of scopes the agent's token has, as the authorization server's policy keeps
 them from the token exchanged, which another token of the agent doesn't change, and the application's refusal for
 lack of scope of a tool which names scopes, as the token exchanged has those of the tool only, whatever another token
 of the agent has. Otherwise the client would get a new token again and again.
@@ -191,12 +193,13 @@ received` with any status the application answers, `Tool call rejected` for a to
 arguments, and, as [warnings](monitoring.md#severity), `Tool request not sent` when the application couldn't be reached
 and `Tool response missing` when it didn't answer within `MCP_TOOL_TIMEOUT`, so whether it processed the request is
 unknown. The agent gets an error of the tool in each case. The token exchange of a protected resource has its own:
-`Access token scope insufficient` when the agent's token lacks the scopes of the tool, which is answered with a
-challenge; as warnings, `Access token refused` when the authorization server refused the agent's token, which is
+`Access token scope insufficient` when the agent's token lacks the scopes of the tool, which isn't exchanged then and
+is answered with a challenge; as warnings, `Access token refused` when the authorization server refused the agent's token, which is
 answered with a challenge too, `Token exchange not sent` when the authorization server couldn't be reached, `Token
 response missing` when it didn't answer within 5 seconds, and `Authorization server unavailable` when it answered 5xx
 or 429; and as an [error](monitoring.md#severity) `Token exchange failed` when it refused the exchange otherwise, e.g.
-as the MCP server may not exchange tokens for `MCP_APPLICATION_AUDIENCE`, which only the configuration can correct, and
+as the MCP server may not exchange tokens for `MCP_APPLICATION_AUDIENCE`, or issued a token which isn't a bearer access
+token, which only the configuration can correct, and
 which the authorization server's event log tells more of, as the identity provider's records why it refused a token
 exchange. The tool may be called again after a warning, as the request to the application wasn't sent. The `JsonLinesListener` writes them to stdout, with
 `"stored":false`, as it writes every event (see [The lines](monitoring.md#the-lines)), and without their data, so

@@ -89,6 +89,7 @@ public class McpServerTest {
   /// revoked, refuses Hal's as a request it doesn't take, as if the token weren't issued for the MCP server's client,
   /// refuses every scope of Dan's for the application, is unavailable when it gets Cy's, as if it were
   /// restarting behind a proxy, and refuses Fay's with a body of a proxy in front, without an error of OAuth.
+  /// It exchanges Jo's for a token bound to a key by DPoP.
   private static final Map<String, AccessToken> agentTokens = Map.of(
       "agent-token-of-ada", new AccessToken("ada", "agent", List.of(ordersScope), null),
       "agent-token-of-bob", new AccessToken("bob", "agent", List.of("profile"), null),
@@ -98,7 +99,8 @@ public class McpServerTest {
       "agent-token-of-fay", new AccessToken("fay", "agent", List.of(ordersScope), null),
       "agent-token-of-gil", new AccessToken("gil", "agent", List.of(ordersScope), null),
       "agent-token-of-hal", new AccessToken("hal", "agent", List.of(ordersScope), null),
-      "agent-token-of-ivy", new AccessToken("ivy", "agent", List.of(ordersScope, "shipping"), null)
+      "agent-token-of-ivy", new AccessToken("ivy", "agent", List.of(ordersScope, "shipping"), null),
+      "agent-token-of-jo", new AccessToken("jo", "agent", List.of(ordersScope), null)
   );
   /// The forms of the token exchanges the authorization server received, last first
   private static final java.util.Deque<Map<String, String>> exchanges = new java.util.concurrent.ConcurrentLinkedDeque<>();
@@ -244,7 +246,8 @@ public class McpServerTest {
         error = null;
       byte[] response = (error != null
           ? "{\"error\": \"" + error + "\"" + (error.equals("invalid_request") ? ", \"error_description\": \"The subject token was not issued for the client\"" : "") + "}"
-          : "{\"access_token\": \"" + exchanged + "\", \"issued_token_type\": \"urn:ietf:params:oauth:token-type:access_token\", \"token_type\": \"Bearer\", \"expires_in\": 300}"
+          : "{\"access_token\": \"" + exchanged + "\", \"issued_token_type\": \"urn:ietf:params:oauth:token-type:access_token\", \"token_type\": \""
+              + (subject.equals("agent-token-of-jo") ? "DPoP" : "Bearer") + "\", \"expires_in\": 300}"
       ).getBytes(UTF_8);
       exchange.getResponseHeaders().add("Content-Type", "application/json");
       exchange.sendResponseHeaders(error == null ? 200 : error.equals("invalid_client") ? 401 : 400, response.length);
@@ -604,9 +607,12 @@ public class McpServerTest {
 
   @Test
   public void asksForATokenWithTheScopesOfTheTool() {
-    // The authorization server refuses to exchange a token without the scope of the tool for one with it
+    // A token without the scope of the tool isn't exchanged, as the authorization server might issue one with fewer
+    // scopes, or refuse with another error than invalid_scope
     String arguments = "{\"orderNumber\": \"" + UUID.randomUUID() + "\", \"content\": {\"item\": \"Tea\", \"quantity\": 1}}";
+    int exchanged = exchanges.size();
     Response withoutScope = call(protectedServer, "PlaceOrder", arguments, "agent-token-of-bob");
+    assertThat(exchanges).hasSize(exchanged);
     assertThat(withoutScope.status()).isEqualTo(403);
     assertThat(withoutScope.headers().firstValue("WWW-Authenticate").orElseThrow())
         .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", ")
@@ -620,7 +626,20 @@ public class McpServerTest {
     assertThat(notShipped.headers().firstValue("WWW-Authenticate").orElseThrow())
         .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", realm=\"orders\"")
         .contains("error=\"insufficient_scope\"", "scope=\"shipping\"");
-    assertThat(exchanges.getFirst()).doesNotContainKey("scope");
+    // The token exchanged for a tool which names no scopes has all of the agent's
+    assertThat(exchanges.getFirst()).containsEntry("scope", ordersScope);
+    call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ivy");
+    assertThat(exchanges.getFirst()).containsEntry("scope", ordersScope + " shipping");
+  }
+
+  @Test
+  public void answersATokenWhichIsntABearerTokenAsAFailedTokenExchange() {
+    // A token bound to a key by DPoP would be refused by the application if sent as a bearer token
+    Response failed = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-jo");
+    assertThat(failed.status()).isEqualTo(200);
+    assertThat(failed.result().path("isError").asBoolean()).isTrue();
+    assertThat(failed.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 200: issued a token of the token_type DPoP, which isn't a bearer token.");
+    assertThat(mcpEvents).contains(Calls.TokenExchangeFailed.name());
   }
 
   @Test
