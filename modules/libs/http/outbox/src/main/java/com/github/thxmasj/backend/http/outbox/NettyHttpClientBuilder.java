@@ -9,7 +9,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import reactor.netty.http.Http11SslContextSpec;
 import reactor.netty.http.Http2SslContextSpec;
@@ -40,8 +42,9 @@ import reactor.netty.tcp.SslProvider.ProtocolSslContextSpec;
 /// A request waits for a connection, or a stream of HTTP/2, to its server for at most 45 seconds, with at most twice
 /// as many requests waiting as there may be connections to the server, and fails at once beyond that, as in
 /// reactor-netty's default pool. Given other limits, see [#maxConnections(int)], [#maxWaitingRequests(int)] and
-/// [#maxWaitForConnection(Duration)], the client has a pool of its own, with those limits and otherwise like the one it
-/// would share, so build it once rather than for each request.
+/// [#maxWaitForConnection(Duration)], the client shares a pool with the clients given the same limits, with those
+/// limits and otherwise like the pool it would share without them. The builder keeps a pool for each set of limits it
+/// has been given for as long as the process runs, so give it a few sets of limits, not one for each request.
 ///
 /// A client speaking HTTP/2 carries the TLS of HTTP/1.1 only, with the same settings, which a [NettyHttpClient] sends
 /// the requests to a server with, with the rest of the client as it was given, once the server has told that it requires
@@ -141,8 +144,8 @@ public class NettyHttpClientBuilder {
   }
 
   /// The most connections the client opens to a server, e.g. to keep the load on a server down, or to carry more
-  /// requests at a time than the default, twice the number of processors and at least 16. Given, the client has a pool
-  /// of its own.
+  /// requests at a time than the default, twice the number of processors and at least 16. Given, the client shares a
+  /// pool with those given the same limits.
   ///
   /// @throws IllegalArgumentException if `connections` isn't positive
   public NettyHttpClientBuilder maxConnections(int connections) {
@@ -154,7 +157,7 @@ public class NettyHttpClientBuilder {
 
   /// The most requests which wait for a connection, or a stream of HTTP/2, to a server, when all those the client may
   /// have are in use. A request beyond that fails at once, as one not sent, with a [java.net.ConnectException]. Not
-  /// given, twice the most connections to a server. Given, the client has a pool of its own.
+  /// given, twice the most connections to a server. Given, the client shares a pool with those given the same limits.
   ///
   /// @throws IllegalArgumentException if `requests` is negative
   public NettyHttpClientBuilder maxWaitingRequests(int requests) {
@@ -166,12 +169,14 @@ public class NettyHttpClientBuilder {
 
   /// How long a request waits for a connection, or a stream of HTTP/2, to its server, when all those the client may
   /// have are in use, e.g. up to the deadline of the request rather than the default 45 seconds. A request still
-  /// waiting then fails, as one not sent, with a [java.net.ConnectException]. Given, the client has a pool of its own.
+  /// waiting then fails, as one not sent, with a [java.net.ConnectException]. Given, the client shares a pool with
+  /// those given the same limits. A request which shouldn't wait at all takes [#maxWaitingRequests(int)] of 0 instead.
   ///
-  /// @throws IllegalArgumentException if `timeout` is negative
+  /// @throws IllegalArgumentException if `timeout` is shorter than a millisecond, which reactor-netty's pool counts the
+  ///                                  wait in and, as zero, waits without end for
   public NettyHttpClientBuilder maxWaitForConnection(Duration timeout) {
-    if (timeout.isNegative())
-      throw new IllegalArgumentException("The wait for a connection can't be negative: " + timeout);
+    if (timeout.toMillis() < 1)
+      throw new IllegalArgumentException("The wait for a connection must be at least a millisecond: " + timeout);
     this.maxWaitForConnection = timeout;
     return this;
   }
@@ -220,21 +225,16 @@ public class NettyHttpClientBuilder {
     return httpClient.secure(ssl -> ssl.sslContext(sslContextSpec));
   }
 
-  /// The client to build on: one sharing the pool of [#HTTP2_CLIENT] or [#HTTP11_CLIENT], or, given limits of its
-  /// own, one with a pool of its own
+  /// The client to build on, sharing the pool of the clients given the same limits, the defaults if none were given
   private HttpClient client(boolean http2) {
-    if (maxConnections == null && maxWaitingRequests == null && maxWaitForConnection == null)
-      return http2 ? HTTP2_CLIENT : HTTP11_CLIENT;
     var connections = maxConnections != null ? maxConnections : ConnectionProvider.DEFAULT_POOL_MAX_CONNECTIONS;
-    var pool = pool(
+    var limits = new Limits(
         http2,
         connections,
-        maxWaitingRequests != null ? maxWaitingRequests : 2 * connections,
-        maxWaitForConnection != null ? maxWaitForConnection : Duration.ofMillis(ConnectionProvider.DEFAULT_POOL_ACQUIRE_TIMEOUT),
-        MAX_IDLE_TIME,
-        MAX_INACTIVE_TIME
+        maxWaitingRequests != null ? maxWaitingRequests : (int) Math.min(2L * connections, Integer.MAX_VALUE),
+        maxWaitForConnection != null ? maxWaitForConnection : Duration.ofMillis(ConnectionProvider.DEFAULT_POOL_ACQUIRE_TIMEOUT)
     );
-    return http2 ? HttpClient.create(pool).protocol(HttpProtocol.HTTP11, HttpProtocol.H2) : HttpClient.create(pool);
+    return CLIENTS.computeIfAbsent(limits, Limits::client);
   }
 
   /// The TLS of the client, offering h2 and http/1.1 by ALPN, or http/1.1 only. What it offers by ALPN is what the
@@ -300,34 +300,21 @@ public class NettyHttpClientBuilder {
     return builder.build();
   }
 
-  /// The pool the clients of the builder speaking HTTP/2 share, without limits of their own
-  private static final ConnectionProvider HTTP2_POOL = pool(
-      true,
-      ConnectionProvider.DEFAULT_POOL_MAX_CONNECTIONS,
-      2 * ConnectionProvider.DEFAULT_POOL_MAX_CONNECTIONS,
-      Duration.ofMillis(ConnectionProvider.DEFAULT_POOL_ACQUIRE_TIMEOUT),
-      MAX_IDLE_TIME,
-      MAX_INACTIVE_TIME
-  );
+  /// The limits of a pool, and whether its clients speak HTTP/2
+  private record Limits(boolean http2, int maxConnections, int maxWaitingRequests, Duration maxWait) {
 
-  /// The client every client of the builder speaking HTTP/2 without limits of its own is made from, so that they share
-  /// [#HTTP2_POOL]: a client made with reactor-netty's `HttpClient.create(ConnectionProvider)` keeps the pools of
-  /// HTTP/2 of its own, which the clients made from it share
-  private static final HttpClient HTTP2_CLIENT =
-      HttpClient.create(HTTP2_POOL).protocol(HttpProtocol.HTTP11, HttpProtocol.H2);
+    /// A client with a pool of its own with these limits. One speaking HTTP/2 is made with reactor-netty's
+    /// `HttpClient.create(ConnectionProvider)`, which keeps pools of HTTP/2 of its own, so that the clients made from it
+    /// share them.
+    HttpClient client() {
+      var pool = pool(http2, maxConnections, maxWaitingRequests, maxWait, MAX_IDLE_TIME, MAX_INACTIVE_TIME);
+      return http2 ? HttpClient.create(pool).protocol(HttpProtocol.HTTP11, HttpProtocol.H2) : HttpClient.create(pool);
+    }
 
-  /// The pool the clients of the builder speaking HTTP/1.1 only share, without limits of their own
-  private static final ConnectionProvider HTTP11_POOL = pool(
-      false,
-      ConnectionProvider.DEFAULT_POOL_MAX_CONNECTIONS,
-      2 * ConnectionProvider.DEFAULT_POOL_MAX_CONNECTIONS,
-      Duration.ofMillis(ConnectionProvider.DEFAULT_POOL_ACQUIRE_TIMEOUT),
-      MAX_IDLE_TIME,
-      MAX_INACTIVE_TIME
-  );
+  }
 
-  /// The client every client of the builder speaking HTTP/1.1 only without limits of its own is made from, so that they
-  /// share [#HTTP11_POOL]
-  private static final HttpClient HTTP11_CLIENT = HttpClient.create(HTTP11_POOL);
+  /// The client every client of the builder is made from, one for each set of limits, so that the clients given the
+  /// same limits share a pool, and a client built for each request doesn't leave a pool behind
+  private static final Map<Limits, HttpClient> CLIENTS = new ConcurrentHashMap<>();
 
 }

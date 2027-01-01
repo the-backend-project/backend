@@ -528,7 +528,9 @@ An outbox sends its requests with the `HttpClient` it is given as its `forwarder
   twice the number of processors and at least 16, and fails at once as `ConnectionFailed` beyond that, as in
   reactor-netty's default pool. `maxConnections(n)`, `maxWaitingRequests(n)` and `maxWaitForConnection(duration)` set
   other limits, e.g. a wait up to the deadline of a request rather than a refusal when many requests go to one server
-  at once. A client given any of them has a pool of its own, with those limits, so build it once. A client speaking HTTP/2 offers only the TLS protocols and
+  at once, or no wait at all with `maxWaitingRequests(0)`. The clients given the same limits share a pool with those
+  limits, which the builder keeps for as long as the process runs, so a client may be built for each request, but
+  with a few sets of limits, not one for each request. A client speaking HTTP/2 offers only the TLS protocols and
   ciphers HTTP/2 allows (RFC 9113 section 9.2): TLS 1.2 and 1.3, and the ciphers that aren't on the list of those RFC 9113
   prohibits (appendix A), those without an ephemeral key exchange or AEAD, by default those Netty offers for HTTP/2, so
   that a server can't choose HTTP/2 with one it would then refuse it with. A server that has only others, such as a

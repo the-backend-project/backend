@@ -22,7 +22,8 @@ import reactor.core.Disposable;
 /// [ConnectException]. This runs a real pool rather than making its exceptions, so that it fails if reactor-netty
 /// changes how it tells an exhausted pool, e.g. by wrapping its exceptions or replacing the shaded ones
 /// [NettyHttpClient#classified] refers to. The pool is that of a client [NettyHttpClientBuilder] builds with limits of
-/// its own, so that it fails too if the builder stops giving the pool the limits.
+/// its own, so that it fails too if the builder stops giving the pool the limits. The builder keeps the pool, so it
+/// isn't disposed: each test's server has a port of its own, which the pool keeps apart.
 class PoolExhaustedTest {
 
   private ServerSocket server;
@@ -44,7 +45,6 @@ class PoolExhaustedTest {
   @AfterEach
   void tearDown() throws IOException {
     pending.forEach(Disposable::dispose);
-    httpClient.configuration().connectionProvider().disposeLater().block(Duration.ofSeconds(5));
     server.close();
   }
 
