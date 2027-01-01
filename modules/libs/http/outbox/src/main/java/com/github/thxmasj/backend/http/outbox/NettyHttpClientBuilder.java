@@ -242,7 +242,7 @@ public class NettyHttpClientBuilder {
     var limits = new Limits(
         http2,
         connections,
-        maxWaitingRequests != null ? maxWaitingRequests : (int) Math.min(2L * connections, Integer.MAX_VALUE),
+        http2 ? -1 : maxWaitingRequests != null ? maxWaitingRequests : (int) Math.min(2L * connections, Integer.MAX_VALUE),
         Duration.ofMillis(maxWaitForConnection != null ? maxWaitForConnection.toMillis() : ConnectionProvider.DEFAULT_POOL_ACQUIRE_TIMEOUT)
     );
     return CLIENTS.computeIfAbsent(limits, Limits::client);
@@ -280,13 +280,16 @@ public class NettyHttpClientBuilder {
   private static final Duration MAX_INACTIVE_TIME = Duration.ofMinutes(5);
 
   /// A pool of at most `maxConnections` connections to a server, with at most `maxWaitingRequests` requests waiting
-  /// for one, each for at most `maxWait`, which closes a connection idle for `maxIdleTime` and lets go of what it keeps
+  /// for one, or any number with `-1`, each for at most `maxWait`, which closes a connection idle for `maxIdleTime` and lets go of what it keeps
   /// for a server without connections for `maxInactiveTime`, e.g. of a server no longer sent requests, checking for
   /// both every half of `maxIdleTime`.
   ///
   /// A pool for HTTP/2 reuses the connections it has as long as they carry fewer streams than their servers allow,
   /// which its allocation strategy limits instead of the pool's `maxConnections`. It keeps a pool of its own for each
-  /// server and client, as each client has TLS of its own.
+  /// server and client, as each client has TLS of its own. Its clients speaking HTTP/2 get no limit of the requests
+  /// waiting from reactor-netty, but those falling back to HTTP/1.1 (see [NettyHttpClient]) get the connections of the
+  /// pool itself, with its `maxWaitingRequests`, which is therefore `-1` for the clients of the builder, so that they
+  /// don't limit the requests waiting either.
   static ConnectionProvider pool(
       boolean http2,
       int maxConnections,
