@@ -139,16 +139,18 @@ public final class McpServerApp {
     if (config.storage().isEmpty())
       return StateMachine.builder(mcpServer.inbox().entityTypes()).listener(new JsonLinesListener()).build();
     Storage storage = config.storage().get();
-    return new StateMachine(
-        null,
-        mcpServer.inbox().entityTypes(),
-        new DataSourceBuilder(Database.named(storage.database()), storage.databaseConfig()).buildPooled(),
-        null, // The schema is created by the migrate admin process
-        storage.schema(),
-        null,
-        Clock.systemUTC(),
-        new JsonLinesListener()
-    );
+    // The schema is created by the migrate admin process. The model has no delayed or conditional triggers, so the
+    // workers firing them would only query the database, which then never pauses, e.g. a serverless one.
+    return StateMachine.builder(
+            mcpServer.inbox().entityTypes(),
+            new DataSourceBuilder(Database.named(storage.database()), storage.databaseConfig()).buildPooled(),
+            storage.schema()
+        )
+        .disableDelayedWorker()
+        .disableConditionalWorker()
+        .clock(Clock.systemUTC())
+        .listener(new JsonLinesListener())
+        .build();
   }
 
   /// Serves the MCP server: every request goes to the inbox of its state machine. A request may wait for the

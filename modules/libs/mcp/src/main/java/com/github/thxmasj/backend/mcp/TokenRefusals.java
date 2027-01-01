@@ -12,9 +12,13 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.IdEntityType;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.TransitionModel;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -51,7 +55,22 @@ final class TokenRefusals {
   ///
   /// @param clientId the `client_id` of the agent's token
   /// @param subject  the `sub` of the agent's token
-  record Agent(String clientId, String subject) {}
+  record Agent(String clientId, String subject) {
+
+    /// The id the refusals of the agent are found by: the SHA-256 of the client id and the subject, in hex, of a size
+    /// an id event takes, whatever the size of the claims, e.g. of a client id which is the URL of a client ID metadata
+    /// document
+    String id() {
+      try {
+        byte[] digest = MessageDigest.getInstance("SHA-256")
+            .digest((clientId + "\n" + subject).getBytes(StandardCharsets.UTF_8));
+        return HexFormat.of().formatHex(digest);
+      } catch (NoSuchAlgorithmException e) {
+        throw new IllegalStateException(e);
+      }
+    }
+
+  }
 
   /// The client asked for a new token
   ///
@@ -73,11 +92,11 @@ final class TokenRefusals {
 
   }
 
-  /// The agent of the refusals claimed, by which they are found
-  static final EventType<Agent, Agent> AgentClaimed = EventType.of(
+  /// The id of the agent of the refusals claimed (see [Agent#id()]), by which they are found
+  static final EventType<String, String> AgentClaimed = EventType.of(
       "Agent claimed",
       UUID.fromString("b3f1c8a4-6d2e-4f97-8a05-2e7c9d1b4f36"),
-      DataType.json(Agent.class)
+      DataType.string()
   );
   /// The client was asked for a new token, which is recorded unless it was asked within the window before. It is never
   /// an event of its own, as the transition takes one of its outcomes instead.
@@ -129,7 +148,7 @@ final class TokenRefusals {
   private static TransitionModel<Agent, Refusal> firstRecorded() {
     return onEvent(TokenRefusalRecorded).to(States.Recorded)
         .assemble(c -> tuple(c.input(), c.entityId(), c.timestamp().toInstant()))
-        .trigger(AgentClaimed).with(d -> d.t1()).on(Ids).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
+        .trigger(AgentClaimed).with(d -> d.t1().id()).on(Ids).identifiedBy(d -> entityId(d.t2(), CreateIfNotExists))
         .output(d -> new Refusal(d.t1().t3()));
   }
 

@@ -577,6 +577,8 @@ final class Calls {
             // The MCP server verified the token, but not whether it has been revoked, from which only a new token
             // recovers, so the client is asked for one if the authorization server says the token is invalid, with
             // invalid_token.
+            // It isn't recorded, as the authorization server says the token is invalid, not its policy, so that the
+            // challenge doesn't wait on the database.
             .when(d -> "invalid_token".equals(d.t1().error())).then(
                 accessTokenRefused(),
                 d -> tokenRefusal(d.t2(), d.t1())
@@ -630,13 +632,21 @@ final class Calls {
         .output(Tuple2::t1);
   }
 
-  /// The client asked for a new token, which is recorded, so that a refusal of the new one too is told apart
   private TransitionModel<TokenRefusal, TokenRefusal> accessTokenRefused() {
     return onEvent(AccessTokenRefused).to(States.Refused).severity(Severity.Warning)
         .assembleInput()
         .trigger(ReplyCreated).with(Calls::refusalReply).on(Request).identifiedBy(entityIdFromSession())
+        .output(Tuple2::t1);
+  }
+
+  /// The client asked for a new token as the authorization server answered invalid_grant, which is recorded, so that a
+  /// refusal of the new one too is told apart
+  private TransitionModel<TokenRefusal, TokenRefusal> accessTokenRefusedRecorded() {
+    return onEvent(AccessTokenRefused).to(States.Refused).severity(Severity.Warning)
+        .assembleInput()
+        .trigger(ReplyCreated).with(Calls::refusalReply).on(Request).identifiedBy(entityIdFromSession())
         .trigger(TokenRefusals.TokenRefused).with(d -> d.t1().agent()).on(TokenRefusals.entityType)
-            .identifiedBy(d -> idEvent(TokenRefusals.AgentClaimed, d.t1().agent(), newEntity()))
+            .identifiedBy(d -> idEvent(TokenRefusals.AgentClaimed, d.t1().agent().id(), newEntity()))
         .output(d -> d.t1().t1());
   }
 
@@ -647,14 +657,14 @@ final class Calls {
     return onEvent(InvalidGrantReceived).to(States.Refused)
         .assemble(c -> tuple(c.input(), c.timestamp().toInstant()))
         .trigger(TokenRefusals.TokenRefusalsLookedUp).on(TokenRefusals.entityType)
-            .identifiedBy(d -> idEvent(TokenRefusals.AgentClaimed, d.t1().call().agentToken().agent()))
+            .identifiedBy(d -> idEvent(TokenRefusals.AgentClaimed, d.t1().call().agentToken().agent().id()))
         .when(d -> d.t2().isAccepted() && d.t2().accepted().event().getUnmarshalledData()
             .newTokenRefused(d.t1().t1().call().agentToken().issuedAt(), d.t1().t2())).then(
             tokenExchangeFailed(),
             d -> exchangeFailure(d.t1().t1().call(), d.t1().t1().response())
         )
         .otherwise(
-            accessTokenRefused(),
+            accessTokenRefusedRecorded(),
             d -> tokenRefusal(d.t1().t1().call(), d.t1().t1().response())
         );
   }

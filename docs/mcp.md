@@ -159,7 +159,12 @@ so that the MCP client gets a token, or one with more scope, and calls again:
   again, e.g. for one revoked since. The MCP server stores when it asked each client and user for a new token, in its
   database, as the call with the new token may come to another instance: the first time within the 10 minutes only, so
   that a call still in flight with the old token doesn't move the time the new token is compared with, and an agent
-  whose tokens are refused again and again stores a refusal every 10 minutes at most.
+  whose tokens are refused again and again stores a refusal every 10 minutes at most. An `invalid_token`, which says the
+  token is invalid rather than the policy refuses it, is answered with the challenge without reading or storing
+  anything. The client and user are all the MCP server knows of the agent, so the installations of a client which
+  share a client id, e.g. one of a [client ID metadata document](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization),
+  are one agent: after another installation of the user was asked for a new token, a token of another one revoked
+  within the 10 minutes is answered as a failed token exchange, until they are over.
 - An `invalid_request` isn't answered with a challenge, though RFC 8693 answers an invalid subject token with it, as
   authorization servers answer requests they don't take by their policy with it too, e.g. of a client or an audience
   their configuration doesn't allow, which the MCP server can't tell apart, and the client would get a new token again
@@ -211,7 +216,7 @@ machine. A client which isn't a browser sends no `Origin`.
 | `McpTokenExchange` | The token exchange of a tool call at the authorization server, an at-most-once [outbox](outbox.md) request which is [not stored](outbox.md#requests-not-stored). |
 | `McpToolRequest` | The request of a tool call to the application, an at-most-once [outbox](outbox.md) request which is [not stored](outbox.md#requests-not-stored), as the application stores the request and its response. |
 | `McpMessage`     | A request which isn't a tool call: `initialize`, `ping`, `tools/list`, a notification, the health check or the metadata of the resource. |
-| `McpTokenRefusals` | When the MCP server of a protected resource asked an agent, a client and the user it acts for, for a new token, as the authorization server refused its token: `Token refusal recorded` the first time within 10 minutes, and `Token refusal repeated`, not stored, after. It is stored, and found by the agent, the id `Agent claimed` of `McpIds`. |
+| `McpTokenRefusals` | When the MCP server of a protected resource asked an agent, a client and the user it acts for, for a new token, as the authorization server refused its token: `Token refusal recorded` the first time within 10 minutes, and `Token refusal repeated`, not stored, after. It is stored, and found by the agent, the id `Agent claimed` of `McpIds`, a SHA-256 of the client id and the subject. |
 
 All but `McpTokenRefusals` are [entities of the session only](entities.md#events-and-entities-not-stored), and the inbox
 requests of the tool calls and the messages are [not stored](inbox.md#requests-not-stored) either, so nothing else is

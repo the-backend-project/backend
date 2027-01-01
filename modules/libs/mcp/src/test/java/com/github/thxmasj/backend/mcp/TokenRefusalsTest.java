@@ -41,6 +41,16 @@ public class TokenRefusalsTest {
   }
 
   @Test
+  public void theIdOfAnAgentHasTheSameSizeWhateverItsClaims() {
+    var agent = new TokenRefusals.Agent("https://client.example.com/" + "a".repeat(2000), "ada");
+    assertThat(agent.id()).hasSize(64);
+    assertThat(agent.id()).isEqualTo(new TokenRefusals.Agent(agent.clientId(), "ada").id());
+    assertThat(agent.id()).isNotEqualTo(new TokenRefusals.Agent(agent.clientId(), "bob").id());
+    // The client id and the subject are kept apart
+    assertThat(new TokenRefusals.Agent("a", "b c").id()).isNotEqualTo(new TokenRefusals.Agent("a b", "c").id());
+  }
+
+  @Test
   public void afterTheWindowTheClientIsAskedForANewTokenAgain() {
     Instant afterWindow = refusedAt.plus(TokenRefusals.window).plus(Duration.ofSeconds(1));
     assertThat(refusal.newTokenRefused(refusedAt.plusSeconds(30), afterWindow)).isFalse();
