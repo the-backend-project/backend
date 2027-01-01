@@ -17,39 +17,39 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import reactor.core.Disposable;
-import reactor.netty.resources.ConnectionProvider;
 
 /// A request which gets no connection from reactor-netty's pool isn't sent, so the Netty client tells it as a
 /// [ConnectException]. This runs a real pool rather than making its exceptions, so that it fails if reactor-netty
 /// changes how it tells an exhausted pool, e.g. by wrapping its exceptions or replacing the shaded ones
-/// [NettyHttpClient#classified] refers to.
+/// [NettyHttpClient#classified] refers to. The pool is that of a client [NettyHttpClientBuilder] builds with limits of
+/// its own, so that it fails too if the builder stops giving the pool the limits.
 class PoolExhaustedTest {
 
   private ServerSocket server;
-  private ConnectionProvider pool;
+  private reactor.netty.http.client.HttpClient httpClient;
   private final List<Disposable> pending = new ArrayList<>();
 
   /// A server which never accepts, so the connections the operating system completes for it are never answered, and
-  /// a pool of one connection, which a request waits 200 ms for, and only one request at a time
+  /// a client of one connection to a server, which a request waits 200 ms for, and only one request at a time
   @BeforeEach
   void setUp() throws IOException {
     server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
-    pool = ConnectionProvider.builder("exhausted")
+    httpClient = new NettyHttpClientBuilder()
         .maxConnections(1)
-        .pendingAcquireTimeout(Duration.ofMillis(200))
-        .pendingAcquireMaxCount(1)
+        .maxWaitingRequests(1)
+        .maxWaitForConnection(Duration.ofMillis(200))
         .build();
   }
 
   @AfterEach
   void tearDown() throws IOException {
     pending.forEach(Disposable::dispose);
-    pool.disposeLater().block(Duration.ofSeconds(5));
+    httpClient.configuration().connectionProvider().disposeLater().block(Duration.ofSeconds(5));
     server.close();
   }
 
   private NettyHttpClient client() {
-    return new NettyHttpClient(reactor.netty.http.client.HttpClient.create(pool));
+    return new NettyHttpClient(httpClient);
   }
 
   private HttpRequest<byte[]> request() {

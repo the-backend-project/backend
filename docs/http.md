@@ -519,8 +519,16 @@ An outbox sends its requests with the `HttpClient` it is given as its `forwarder
   default pool, which sends the requests in flight at the same time to a server speaking HTTP/2 on one connection, opens
   another only when the server allows no more streams on those it has, and closes a connection idle for a minute. It
   keeps the connections of each server and client apart, as each client has TLS of its own.
-  `http11Only()` makes a client that speaks and offers HTTP/1.1 only, with reactor-netty's default pool, which its
-  clients share, e.g. for a server whose HTTP/2 misbehaves. A client speaking HTTP/2 offers only the TLS protocols and
+  `http11Only()` makes a client that speaks and offers HTTP/1.1 only, e.g. for a server whose HTTP/2 misbehaves. Those
+  clients share another pool, which also closes a connection idle for a minute. Both pools let go of what they keep
+  for a server once it has had no connections for five minutes, so a client of hosts anyone can name, e.g. one that
+  fetches documents from the URLs it is given, doesn't keep something for every host it has been sent to, as
+  reactor-netty's default pool does for as long as the process runs. A request waits for a connection, or a stream of
+  HTTP/2, for at most 45 seconds, with at most twice as many requests waiting for a server as it may have connections,
+  twice the number of processors and at least 16, and fails at once as `ConnectionFailed` beyond that, as in
+  reactor-netty's default pool. `maxConnections(n)`, `maxWaitingRequests(n)` and `maxWaitForConnection(duration)` set
+  other limits, e.g. a wait up to the deadline of a request rather than a refusal when many requests go to one server
+  at once. A client given any of them has a pool of its own, with those limits, so build it once. A client speaking HTTP/2 offers only the TLS protocols and
   ciphers HTTP/2 allows (RFC 9113 section 9.2): TLS 1.2 and 1.3, and the ciphers that aren't on the list of those RFC 9113
   prohibits (appendix A), those without an ephemeral key exchange or AEAD, by default those Netty offers for HTTP/2, so
   that a server can't choose HTTP/2 with one it would then refuse it with. A server that has only others, such as a
