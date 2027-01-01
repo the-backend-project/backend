@@ -527,13 +527,16 @@ An outbox sends its requests with the `HttpClient` it is given as its `forwarder
   processors, and at least 16, connections to a server, and a request waits for a connection, or a stream of HTTP/2,
   for at most 45 seconds, as in reactor-netty's default pool. A client speaking HTTP/1.1 only also has at most twice as many
   requests waiting for a server as it may have connections, and fails a request beyond that at once as
-  `ConnectionFailed`; reactor-netty's pool of HTTP/2 doesn't limit the requests waiting. `maxConnections(n)` and
+  `ConnectionFailed`. reactor-netty's pool of HTTP/2 doesn't limit the requests waiting, and neither does the
+  builder for the requests a client speaking HTTP/2 sends in HTTP/1.1 to a server requiring it, so those wait only as
+  long as a request may wait for a connection. `maxConnections(n)` and
   `maxWaitForConnection(duration)` set other limits, e.g. a wait up to the longest deadline of the requests, and
   `maxWaitingRequests(n)` another limit of the requests waiting of a client speaking HTTP/1.1 only, or no wait at all
-  with `maxWaitingRequests(0)`, which `build()` refuses for a client speaking HTTP/2. The clients given the same limits
-  share a pool with those limits, which the builder keeps for as long as the process runs, so a client may be built
-  for each request, but with a few fixed limits, not ones computed for each request, such as the time left to a
-  deadline. A client speaking HTTP/2 offers only the TLS protocols and
+  with `maxWaitingRequests(0)`, which `build()` refuses for a client speaking HTTP/2. The limits hold for the
+  connections of each client built, as reactor-netty keeps those of each client and server apart, so a client that is
+  to limit the connections to a server is built once. The clients given the same limits share a pool with those
+  limits, which the builder keeps for as long as the process runs, so the limits are fixed, not computed for each
+  request, such as the time left to a deadline. A client speaking HTTP/2 offers only the TLS protocols and
   ciphers HTTP/2 allows (RFC 9113 section 9.2): TLS 1.2 and 1.3, and the ciphers that aren't on the list of those RFC 9113
   prohibits (appendix A), those without an ephemeral key exchange or AEAD, by default those Netty offers for HTTP/2, so
   that a server can't choose HTTP/2 with one it would then refuse it with. A server that has only others, such as a

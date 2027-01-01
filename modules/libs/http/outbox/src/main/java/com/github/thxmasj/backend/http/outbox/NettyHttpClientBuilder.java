@@ -42,7 +42,11 @@ import reactor.netty.tcp.SslProvider.ProtocolSslContextSpec;
 /// A request waits for a connection, or a stream of HTTP/2, to its server for at most 45 seconds, as in
 /// reactor-netty's default pool. A client speaking HTTP/1.1 only has at most twice as many requests waiting for a
 /// server as there may be connections to it, and fails a request beyond that at once, as reactor-netty's default pool
-/// does. reactor-netty's pool of HTTP/2 doesn't limit the requests waiting. Given other limits, see
+/// does. reactor-netty's pool of HTTP/2 doesn't limit the requests waiting, and neither does the builder for the
+/// requests a client speaking HTTP/2 sends in HTTP/1.1 to a server requiring it, so those wait only as long as a
+/// request may wait for a connection. The limits hold for the connections of each client built, as reactor-netty keeps
+/// those of each client and server apart, so a client that is to limit the connections to a server is built once.
+/// Given other limits, see
 /// [#maxConnections(int)], [#maxWaitingRequests(int)] and [#maxWaitForConnection(Duration)], the client shares a pool
 /// with the clients given the same limits, with those limits and otherwise like the pool it would share without them.
 /// The builder keeps a pool for each set of limits it has been given for as long as the process runs, so give it a few
@@ -146,8 +150,9 @@ public class NettyHttpClientBuilder {
   }
 
   /// The most connections the client opens to a server, e.g. to keep the load on a server down, or to carry more
-  /// requests at a time than the default, twice the number of processors and at least 16. Given, the client shares a
-  /// pool with those given the same limits.
+  /// requests at a time than the default, twice the number of processors and at least 16. Other clients built with
+  /// the same limit open as many connections of their own. Given, the client shares a pool with those given the same
+  /// limits.
   ///
   /// @throws IllegalArgumentException if `connections` isn't positive
   public NettyHttpClientBuilder maxConnections(int connections) {
