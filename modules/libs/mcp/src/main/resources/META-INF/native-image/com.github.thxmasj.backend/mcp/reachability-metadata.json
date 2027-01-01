@@ -7,7 +7,7 @@
       "allDeclaredConstructors": true
     },
     {
-      "type": "com.github.thxmasj.backend.mcp.Calls$AgentToken",
+      "type": "com.github.thxmasj.backend.http.inbox.AccessToken",
       "allDeclaredFields": true,
       "allDeclaredMethods": true,
       "allDeclaredConstructors": true
@@ -38,6 +38,24 @@
     },
     {
       "type": "com.github.thxmasj.backend.mcp.Calls$TokenRefusal",
+      "allDeclaredFields": true,
+      "allDeclaredMethods": true,
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.github.thxmasj.backend.mcp.Calls$InvalidGrant",
+      "allDeclaredFields": true,
+      "allDeclaredMethods": true,
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.github.thxmasj.backend.mcp.TokenRefusals$Agent",
+      "allDeclaredFields": true,
+      "allDeclaredMethods": true,
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.github.thxmasj.backend.mcp.TokenRefusals$Refusal",
       "allDeclaredFields": true,
       "allDeclaredMethods": true,
       "allDeclaredConstructors": true

@@ -114,7 +114,7 @@ services:
       BACKOFFICE_CLAIM: ${BACKOFFICE_CLAIM:-}
       BACKOFFICE_CLAIM_VALUES: ${BACKOFFICE_CLAIM_VALUES:-}
 
-  # Stores nothing, so it needs no database
+  # Not a protected resource, as the API needs no access token, so it stores nothing and needs no database
   mcp:
     profiles: [mcp]
     build:

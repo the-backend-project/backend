@@ -2,6 +2,7 @@ package com.github.thxmasj.backend.mcp;
 
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.StateMachine;
+import com.github.thxmasj.backend.http.inbox.AccessToken;
 import com.github.thxmasj.backend.http.inbox.AccessTokenVerifier;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
@@ -29,11 +30,12 @@ import java.util.function.Function;
 /// `McpToolCall`, which sends the request the call makes to the application's API and answers with its response. As a
 /// [ProtectedResource], the server tells the agents where to get their access tokens, verifies them, and exchanges the
 /// token of a tool call for one for the application, which authorizes the request as it authorizes any.
-/// Nothing of the model is stored, so the state machine runs without a database (see
-/// [StateMachine#builder(java.util.List)]). [McpServerApp] runs it:
+/// Nothing of the model is stored but, of a protected resource, when the server last asked each agent for a new token,
+/// as the authorization server refused its token, so that the state machine of a server which isn't one runs without a
+/// database (see [StateMachine#builder(java.util.List)]). [McpServerApp] runs it:
 ///
 /// ```java
-/// McpServerApp.run("Orders", Api.Inbox, System.getenv());
+/// McpServerApp.run("Orders", Api.Inbox, args, System.getenv());
 /// ```
 public final class McpServer {
 
@@ -63,7 +65,7 @@ public final class McpServer {
       Config config,
       Collection<? extends HttpInboxRequest<?>> applicationRequests,
       HttpClient forwarder,
-      Function<String, Optional<AccessTokenVerifier.AccessToken>> verify
+      Function<String, Optional<AccessToken>> verify
   ) {
     Objects.requireNonNull(service, "service");
     Objects.requireNonNull(config, "config");
@@ -90,7 +92,7 @@ public final class McpServer {
 
   /// Verifies the tokens of the agents with the keys of the authorization server, fetched when they are needed, as
   /// tokens of the authorization server for the resource
-  private static Function<String, Optional<AccessTokenVerifier.AccessToken>> verifier(ProtectedResource resource) {
+  private static Function<String, Optional<AccessToken>> verifier(ProtectedResource resource) {
     return AccessTokenVerifier.fetchingKeys(
         resource.jwksUri(),
         resource.authorizationServer(),

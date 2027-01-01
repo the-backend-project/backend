@@ -215,9 +215,9 @@ public interface HttpInbox {
   /// @param subject the subject the request is authorized for, of the token and its claims, or empty to refuse the
   ///                token as invalid, e.g. as it is not of a user
   static <T> BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> bearerToken(
-      Function<String, java.util.Optional<AccessTokenVerifier.AccessToken>> verify,
+      Function<String, java.util.Optional<AccessToken>> verify,
       String realm,
-      BiFunction<String, AccessTokenVerifier.AccessToken, java.util.Optional<String>> subject,
+      BiFunction<String, AccessToken, java.util.Optional<String>> subject,
       String... requiredScopes
   ) {
     return new AccessTokenAuthorizer<>(Set.of(Scheme.Bearer), null, verify, realm, subject, List.of(requiredScopes));
@@ -243,10 +243,10 @@ public interface HttpInbox {
   /// [#dpopToken(AccessTokenVerifier, DPoPProofs, String...)], with the token verified by the function, the subject
   /// chosen by the function, and the realm, if not null, in the challenge
   static <T> Authorizer<HttpRequest<byte[]>, T, Refused> dpopToken(
-      Function<String, java.util.Optional<AccessTokenVerifier.AccessToken>> verify,
+      Function<String, java.util.Optional<AccessToken>> verify,
       DPoPProofs proofs,
       String realm,
-      BiFunction<String, AccessTokenVerifier.AccessToken, java.util.Optional<String>> subject,
+      BiFunction<String, AccessToken, java.util.Optional<String>> subject,
       String... requiredScopes
   ) {
     return new AccessTokenAuthorizer<>(Set.of(Scheme.DPoP), java.util.Objects.requireNonNull(proofs, "proofs"), verify, realm, subject, List.of(requiredScopes));
@@ -264,10 +264,10 @@ public interface HttpInbox {
   /// [#accessToken(AccessTokenVerifier, DPoPProofs, String...)], with the token verified by the function, the subject
   /// chosen by the function, and the realm, if not null, in the challenges
   static <T> Authorizer<HttpRequest<byte[]>, T, Refused> accessToken(
-      Function<String, java.util.Optional<AccessTokenVerifier.AccessToken>> verify,
+      Function<String, java.util.Optional<AccessToken>> verify,
       DPoPProofs proofs,
       String realm,
-      BiFunction<String, AccessTokenVerifier.AccessToken, java.util.Optional<String>> subject,
+      BiFunction<String, AccessToken, java.util.Optional<String>> subject,
       String... requiredScopes
   ) {
     return new AccessTokenAuthorizer<>(Set.of(Scheme.Bearer, Scheme.DPoP), java.util.Objects.requireNonNull(proofs, "proofs"), verify, realm, subject, List.of(requiredScopes));

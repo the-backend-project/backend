@@ -2,6 +2,8 @@ package com.github.thxmasj.backend.mcp;
 
 import static com.github.thxmasj.backend.core.EntityType.Begin;
 import static com.github.thxmasj.backend.core.EntitySelector.entityIdFromSession;
+import static com.github.thxmasj.backend.core.EntitySelector.idEvent;
+import static com.github.thxmasj.backend.core.EntitySelector.newEntity;
 import static com.github.thxmasj.backend.core.EntitySelector.newEntityId;
 import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.onEvent;
 import static com.github.thxmasj.backend.core.Tuples.tuple;
@@ -9,7 +11,7 @@ import static com.github.thxmasj.backend.core.Validated.valid;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.Request;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import com.github.thxmasj.backend.http.inbox.AccessTokenVerifier;
+import com.github.thxmasj.backend.http.inbox.AccessToken;
 import com.github.thxmasj.backend.http.inbox.PresentedToken;
 import com.github.thxmasj.backend.http.inbox.Refused;
 import com.github.thxmasj.backend.transport.inbox.Authorization;
@@ -57,10 +59,11 @@ import tools.jackson.databind.node.ObjectNode;
 /// The application authorizes the request with the token it got as it authorizes any. The other messages, e.g.
 /// `initialize` and `tools/list`, are entities of their own, `McpMessage`, answered at once.
 ///
-/// Nothing is stored: the tool calls, the messages and their requests are entities of the session only, so the MCP
-/// server runs without a database. The application stores the requests of the tool calls and its responses in its own
-/// event log, as it stores any, and the MCP server's listener writes the outcomes of the tool calls for the monitoring,
-/// without their data, so without the access tokens.
+/// The tool calls, the messages and their requests are entities of the session only. A protected resource stores when
+/// it last asked each agent for a new token, in [TokenRefusals], and nothing else, and an MCP server which isn't one
+/// stores nothing, so it runs without a database. The application stores the requests of the tool calls
+/// and its responses in its own event log, as it stores any, and the MCP server's listener writes the outcomes of the
+/// tool calls for the monitoring, without their data, so without the access tokens.
 final class Calls {
 
   /// How long the authorization server may take to exchange a token, after which the tool call is answered as an error.
@@ -93,7 +96,7 @@ final class Calls {
   ///                    the one for the application when its request is sent, or null for none
   /// @param agentToken  the claims of the agent's token, as the MCP server verified it once, when the call was
   ///                    received, so that the authorizer and the call agree on them, or null if it has no valid one
-  record Call(JsonNode id, String tool, JsonNode arguments, String accessToken, AgentToken agentToken) {
+  record Call(JsonNode id, String tool, JsonNode arguments, String accessToken, AccessToken agentToken) {
 
     Call withAccessToken(String accessToken) {
       return new Call(id, tool, arguments, accessToken, agentToken);
@@ -118,27 +121,8 @@ final class Calls {
 
     /// The claims of the token, if it is the agent's token of the call, which the MCP server verified, as the
     /// authorizer of the call verifies it, so that the token is verified once
-    Optional<AccessTokenVerifier.AccessToken> verified(String token) {
-      return agentToken != null && token.equals(accessToken) ? Optional.of(agentToken.claims()) : Optional.empty();
-    }
-
-  }
-
-  /// The claims of the agent's token of a call, as the MCP server verified it, of the data of the call
-  ///
-  /// @param jkt the thumbprint of the key the token is bound to, or null for a bearer token
-  record AgentToken(String subject, String clientId, List<String> scopes, String jkt) {
-
-    AgentToken {
-      scopes = scopes != null ? List.copyOf(scopes) : List.of();
-    }
-
-    static AgentToken of(AccessTokenVerifier.AccessToken claims) {
-      return new AgentToken(claims.subject(), claims.clientId(), claims.scopes(), claims.jkt());
-    }
-
-    AccessTokenVerifier.AccessToken claims() {
-      return new AccessTokenVerifier.AccessToken(subject, clientId, scopes, jkt);
+    Optional<AccessToken> verified(String token) {
+      return agentToken != null && token.equals(accessToken) ? Optional.of(agentToken) : Optional.empty();
     }
 
   }
@@ -215,7 +199,12 @@ final class Calls {
   /// @param challenge the `WWW-Authenticate` of the answer, pointing to the metadata of the resource
   /// @param answer    what the authorization server answered: the status, and the error and its description, or null
   ///                  if the token lacks the scopes of the tool, which the MCP server refuses without an exchange
-  record TokenRefusal(JsonNode id, int status, String challenge, String answer) {}
+  /// @param agent     the agent of the token refused by the authorization server, whose refusal is recorded, or null
+  ///                  if the token lacks the scopes of the tool
+  record TokenRefusal(JsonNode id, int status, String challenge, String answer, TokenRefusals.Agent agent) {}
+
+  /// The authorization server's refusal of the agent's token of a call with `invalid_grant`
+  record InvalidGrant(Call call, TokenResponse response) {}
 
   /// A token exchange the authorization server didn't answer with a token the MCP server can send the application
   ///
@@ -273,6 +262,15 @@ final class Calls {
       UUID.fromString("9b2e5f17-3d6a-4c08-b7e4-1a9c5d3f8e26"),
       DataType.json(TokenRefusal.class)
   );
+  /// The authorization server refused the agent's access token with `invalid_grant`, which it answers of a token which
+  /// is invalid, expired or revoked, but some authorization servers also of one their policy refuses, so that the
+  /// refusals of the agent are looked up, to tell whether a new token was refused too. It is never an event of its own,
+  /// as the transition takes one of its outcomes instead.
+  static final EventType<InvalidGrant, InvalidGrant> InvalidGrantReceived = EventType.of(
+      "Invalid grant received",
+      UUID.fromString("9d4f7a2e-5c8b-4e13-a6f0-1b3e8d5c7a92"),
+      DataType.json(InvalidGrant.class)
+  );
   /// The authorization server refused the agent's access token, which the MCP server verified: it may have been revoked
   /// since it was issued, or the authorization server may not take it as one for the MCP server, as their
   /// configurations don't agree, which the answer tells
@@ -289,8 +287,9 @@ final class Calls {
       DataType.json(ExchangeFailure.class)
   );
   /// The authorization server refused the token exchange for the MCP server rather than the agent's token, e.g. as the
-  /// MCP server isn't allowed to exchange tokens for the application, or its secret is wrong, or issued a token which
-  /// can't be sent as a bearer token, e.g. bound to a key by DPoP, which only the configuration can correct
+  /// MCP server isn't allowed to exchange tokens for the application, or its secret is wrong, or refused a new token of
+  /// the agent with `invalid_grant` too, or issued a token which can't be sent as a bearer token, e.g. bound to a key by
+  /// DPoP, which only the configuration can correct
   static final EventType<ExchangeFailure, ExchangeFailure> TokenExchangeFailed = EventType.of(
       "Token exchange failed",
       UUID.fromString("2d7a9c4e-6f1b-4a83-95e0-8c3b7f2d1a69"),
@@ -365,7 +364,7 @@ final class Calls {
       McpServer.Config config,
       Tools tools,
       HttpClient forwarder,
-      Function<String, Optional<AccessTokenVerifier.AccessToken>> verify
+      Function<String, Optional<AccessToken>> verify
   ) {
     this.service = service;
     this.config = config;
@@ -451,7 +450,7 @@ final class Calls {
   /// @param verify the claims of a token, of the content of the request, or empty if it is invalid or expired
   private static <T> BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> authorizer(
       McpServer.ProtectedResource resource,
-      Function<T, Function<String, Optional<AccessTokenVerifier.AccessToken>>> verify
+      Function<T, Function<String, Optional<AccessToken>>> verify
   ) {
     return (request, content) -> {
       BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> bearerToken =
@@ -505,44 +504,9 @@ final class Calls {
                 // Never with the agent's token, which is for the MCP server
                 .otherwise(toolRequestSent(), d -> d.t1().withAccessToken(null))
         ),
-        States.Exchanging, List.of(
-            onEvent(TokenResponseReceived).to(States.Calling)
-                .assemble(c -> tuple(c.input(), c.log().one(TokenExchangeRequested)))
-                .when(d -> d.t1().hasBearerAccessToken()).then(
-                    // The request is sent with the token for the application, not the agent's
-                    toolRequestSent(),
-                    d -> d.t2().withAccessToken(d.t1().accessToken())
-                )
-                .when(d -> d.t1().isTemporary()).then(
-                    authorizationServerUnavailable(),
-                    d -> exchangeFailure(d.t2(), d.t1())
-                )
-                // An invalid_scope is a failure rather than a challenge: the agent's token has the scopes of the tool, or
-                // it wouldn't have been exchanged, so the authorization server's policy refuses them, which another token
-                // of the agent doesn't change, and the client would ask for one again and again.
-                // The MCP server verified the token, but not whether it has been revoked, from which only a new token
-                // recovers, so the client is asked for one if the authorization server says the token is invalid, with
-                // invalid_token. Not for invalid_grant or invalid_request, which RFC 8693 section 2.2.2 answers an invalid
-                // subject token with, but servers also any request they don't take, e.g. of an actor, a client or an
-                // audience the configuration doesn't allow: another token wouldn't help, and the client would ask for one
-                // again and again.
-                .when(d -> "invalid_token".equals(d.t1().error())).then(
-                    accessTokenRefused(),
-                    d -> tokenRefusal(d.t2(), d.t1())
-                )
-                .otherwise(
-                    tokenExchangeFailed(),
-                    d -> exchangeFailure(d.t2(), d.t1())
-                ),
-            onEvent(TokenExchangeNotSent).to(States.NotSent).severity(Severity.Warning)
-                .assemble(c -> c.log().one(TokenExchangeRequested).id())
-                .trigger(ReplyCreated).with(id -> toolError(id, "The authorization server couldn't be reached, so the request wasn't sent. The tool may be called again.")).on(Request).identifiedBy(entityIdFromSession())
-                .output(),
-            onEvent(TokenResponseMissing).to(States.NotSent).severity(Severity.Warning)
-                .assemble(c -> c.log().one(TokenExchangeRequested).id())
-                .trigger(ReplyCreated).with(id -> toolError(id, "The authorization server didn't respond in time, so the request wasn't sent. The tool may be called again.")).on(Request).identifiedBy(entityIdFromSession())
-                .output()
-        ),
+        // Only a protected resource exchanges tokens, whose refusals are stored, so that an MCP server which isn't one
+        // stores nothing, and runs without a database
+        States.Exchanging, config.protectedResource().isPresent() ? exchangeTransitions() : List.of(),
         States.Calling, List.of(
             onEvent(ToolResponseReceived).to(States.Completed)
                 .assemble(c -> tuple(c.input(), c.log().one(ToolRequestSent)))
@@ -562,6 +526,59 @@ final class Calls {
         States.Refused, List.of(),
         States.NotSent, List.of(),
         States.Unknown, List.of()
+    );
+  }
+
+  /// The transitions of a tool call exchanging the agent's token, on the authorization server's response or its
+  /// absence
+  private List<TransitionModel<?, ?>> exchangeTransitions() {
+    return List.of(
+        onEvent(TokenResponseReceived).to(States.Calling)
+            .assemble(c -> tuple(c.input(), c.log().one(TokenExchangeRequested)))
+            .when(d -> d.t1().hasBearerAccessToken()).then(
+                // The request is sent with the token for the application, not the agent's
+                toolRequestSent(),
+                d -> d.t2().withAccessToken(d.t1().accessToken())
+            )
+            .when(d -> d.t1().isTemporary()).then(
+                authorizationServerUnavailable(),
+                d -> exchangeFailure(d.t2(), d.t1())
+            )
+            // An invalid_scope is a failure rather than a challenge: the agent's token has the scopes of the tool, or
+            // it wouldn't have been exchanged, so the authorization server's policy refuses them, which another token
+            // of the agent doesn't change, and the client would ask for one again and again.
+            // The MCP server verified the token, but not whether it has been revoked, from which only a new token
+            // recovers, so the client is asked for one if the authorization server says the token is invalid, with
+            // invalid_token.
+            // It isn't recorded, as the authorization server says the token is invalid, not its policy, so that the
+            // challenge doesn't wait on the database.
+            .when(d -> "invalid_token".equals(d.t1().error())).then(
+                accessTokenRefused(),
+                d -> tokenRefusal(d.t2(), d.t1())
+            )
+            // Or with invalid_grant, which RFC 6749 section 5.2 answers a grant with which is invalid, expired or
+            // revoked, unless a new token was refused too, as some servers answer it of their policy too, e.g. of an
+            // actor they don't allow.
+            .when(d -> "invalid_grant".equals(d.t1().error())).then(
+                invalidGrantReceived(),
+                d -> new InvalidGrant(d.t2(), d.t1())
+            )
+            // Not for invalid_request, which RFC 8693 section 2.2.2 answers an invalid subject token with, but servers
+            // also any request they don't take, e.g. of a client or an audience the configuration doesn't allow: the
+            // MCP server can't tell them apart, another token wouldn't help, and the client would ask for one again
+            // and again.
+            .otherwise(
+                tokenExchangeFailed(),
+                d -> exchangeFailure(d.t2(), d.t1())
+            ),
+        onEvent(TokenExchangeNotSent).to(States.NotSent).severity(Severity.Warning)
+            .assemble(c -> c.log().one(TokenExchangeRequested).id())
+            .trigger(ReplyCreated).with(id -> toolError(id, "The authorization server couldn't be reached, so the request wasn't sent. The tool may be called again.")).on(Request).identifiedBy(entityIdFromSession())
+            .output(),
+        onEvent(TokenResponseMissing).to(States.NotSent).severity(Severity.Warning)
+            .assemble(c -> c.log().one(TokenExchangeRequested).id())
+            .trigger(ReplyCreated).with(id -> toolError(id, "The authorization server didn't respond in time, so the request wasn't sent. The tool may be called again.")).on(Request).identifiedBy(entityIdFromSession())
+            .output()
     );
   }
 
@@ -593,6 +610,36 @@ final class Calls {
         .assembleInput()
         .trigger(ReplyCreated).with(Calls::refusalReply).on(Request).identifiedBy(entityIdFromSession())
         .output(Tuple2::t1);
+  }
+
+  /// The client asked for a new token as the authorization server answered invalid_grant, which is recorded, so that a
+  /// refusal of the new one too is told apart
+  private TransitionModel<TokenRefusal, TokenRefusal> accessTokenRefusedRecorded() {
+    return onEvent(AccessTokenRefused).to(States.Refused).severity(Severity.Warning)
+        .assembleInput()
+        .trigger(ReplyCreated).with(Calls::refusalReply).on(Request).identifiedBy(entityIdFromSession())
+        .trigger(TokenRefusals.TokenRefused).with(d -> d.t1().agent()).on(TokenRefusals.entityType)
+            .identifiedBy(d -> idEvent(TokenRefusals.AgentClaimed, d.t1().agent().id(), newEntity()))
+        .output(d -> d.t1().t1());
+  }
+
+  /// The client is asked for a new token, unless it was asked for one before, within the window, and the token refused
+  /// was issued since, as a new token was refused too, so that the authorization server's policy refuses the agent's
+  /// tokens, and the client would get a new one again and again
+  private TransitionModel<InvalidGrant, InvalidGrant> invalidGrantReceived() {
+    return onEvent(InvalidGrantReceived).to(States.Refused)
+        .assemble(c -> tuple(c.input(), c.timestamp().toInstant()))
+        .trigger(TokenRefusals.TokenRefusalsLookedUp).on(TokenRefusals.entityType)
+            .identifiedBy(d -> idEvent(TokenRefusals.AgentClaimed, TokenRefusals.Agent.of(d.t1().call().agentToken()).id()))
+        .when(d -> d.t2().isAccepted() && d.t2().accepted().event().getUnmarshalledData()
+            .newTokenRefused(d.t1().t1().call().agentToken().issuedAt(), d.t1().t2())).then(
+            tokenExchangeFailed(),
+            d -> exchangeFailure(d.t1().t1().call(), d.t1().t1().response())
+        )
+        .otherwise(
+            accessTokenRefusedRecorded(),
+            d -> tokenRefusal(d.t1().t1().call(), d.t1().t1().response())
+        );
   }
 
   private TransitionModel<ExchangeFailure, ExchangeFailure> authorizationServerUnavailable() {
@@ -693,14 +740,20 @@ final class Calls {
         "The access token lacks the scopes of the tool",
         String.join(" ", call.agentScopesWith(tools.named(call.tool()).orElseThrow().scopes()))
     );
-    return new TokenRefusal(call.id(), 403, ResourceMetadata.withMetadata(challenge, config.protectedResource().orElseThrow()), null);
+    return new TokenRefusal(call.id(), 403, ResourceMetadata.withMetadata(challenge, config.protectedResource().orElseThrow()), null, null);
   }
 
   /// The refusal of the agent's token of a call as invalid, as the inbox refuses an invalid token, with 401 and the
   /// challenge pointing to the metadata of the resource, so that the client gets another
   private TokenRefusal tokenRefusal(Call call, TokenResponse response) {
     String challenge = HttpInbox.bearerChallenge(null, "invalid_token", "The access token was refused by the authorization server", null);
-    return new TokenRefusal(call.id(), 401, ResourceMetadata.withMetadata(challenge, config.protectedResource().orElseThrow()), exchangeFailure(call, response).answer());
+    return new TokenRefusal(
+        call.id(),
+        401,
+        ResourceMetadata.withMetadata(challenge, config.protectedResource().orElseThrow()),
+        exchangeFailure(call, response).answer(),
+        TokenRefusals.Agent.of(call.agentToken())
+    );
   }
 
   private static Reply refusalReply(TokenRefusal refusal) {
@@ -734,11 +787,11 @@ final class Calls {
     );
   }
 
-  private static Validated<Call> call(HttpRequest<byte[]> request, Function<String, Optional<AccessTokenVerifier.AccessToken>> verify) {
+  private static Validated<Call> call(HttpRequest<byte[]> request, Function<String, Optional<AccessToken>> verify) {
     ObjectNode message = Protocol.message(request).orElseThrow();
     JsonNode params = message.path("params");
     String token = PresentedToken.of(request).filter(t -> t.scheme() == PresentedToken.Scheme.Bearer).map(PresentedToken::token).orElse(null);
-    AgentToken claims = token != null ? verify.apply(token).map(AgentToken::of).orElse(null) : null;
+    AccessToken claims = token != null ? verify.apply(token).orElse(null) : null;
     return valid(new Call(message.get("id"), params.path("name").asString(), params.get("arguments"), token, claims));
   }
 

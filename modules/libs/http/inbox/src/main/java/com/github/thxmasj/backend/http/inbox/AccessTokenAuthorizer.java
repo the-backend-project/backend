@@ -29,9 +29,9 @@ import java.util.function.Function;
 record AccessTokenAuthorizer<T>(
     Set<Scheme> schemes,
     DPoPProofs proofs,
-    Function<String, Optional<AccessTokenVerifier.AccessToken>> verify,
+    Function<String, Optional<AccessToken>> verify,
     String realm,
-    BiFunction<String, AccessTokenVerifier.AccessToken, Optional<String>> subject,
+    BiFunction<String, AccessToken, Optional<String>> subject,
     List<String> requiredScopes
 ) implements Authorizer<HttpRequest<byte[]>, T, Refused> {
 
@@ -70,10 +70,10 @@ record AccessTokenAuthorizer<T>(
     if (claims.isEmpty())
       return refused(401, scheme, "invalid_token", scheme + " token is invalid or expired", null);
     DPoPProofs.Proof proof = null;
-    if (scheme == Scheme.Bearer && claims.get().isBound())
+    if (scheme == Scheme.Bearer && claims.get().jkt() != null)
       return wrongScheme(Scheme.DPoP, "The access token is bound to a key", "must be sent with DPoP");
     if (scheme == Scheme.DPoP) {
-      if (!claims.get().isBound())
+      if (claims.get().jkt() == null)
         return wrongScheme(Scheme.Bearer, "The access token is not bound to a key", "must be sent as a bearer token");
       List<String> proofHeaders = request.headerValues("DPoP");
       if (proofHeaders.size() > 1)

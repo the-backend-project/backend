@@ -53,7 +53,7 @@ public class HelloWorldMcpTest {
         "APPLICATION_URL", "http://localhost:" + application.port()
     ));
     var mcpServer = new McpServer("Hello world", config.server(), Api.Inbox.requests());
-    stateMachine = McpServerApp.stateMachine(mcpServer);
+    stateMachine = McpServerApp.stateMachine(config, mcpServer);
     server = McpServerApp.serve(config, stateMachine, mcpServer);
   }
 
