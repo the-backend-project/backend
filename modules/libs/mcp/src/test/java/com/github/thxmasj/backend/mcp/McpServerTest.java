@@ -77,33 +77,40 @@ public class McpServerTest {
   private static final String ordersScope = "orders";
   /// The tokens the application accepts, which the MCP server gets by exchanging the agents' tokens
   private static final Map<String, AccessToken> accessTokens = Map.of(
-      "token-of-ada", new AccessToken("ada", "mcp-server", List.of(ordersScope), null),
-      "token-of-bob", new AccessToken("bob", "mcp-server", List.of("profile"), null),
+      "token-of-ada", new AccessToken("ada", "mcp-server", List.of(ordersScope), null, null),
+      "token-of-bob", new AccessToken("bob", "mcp-server", List.of("profile"), null, null),
       // Exchanged with fewer scopes than asked for, as an authorization server may
-      "token-of-gil", new AccessToken("gil", "mcp-server", List.of("profile"), null),
+      "token-of-gil", new AccessToken("gil", "mcp-server", List.of("profile"), null, null),
       // Exchanged without the scope shipping of the agent's token, as the authorization server doesn't let it reach the
       // application
-      "token-of-ivy", new AccessToken("ivy", "mcp-server", List.of(ordersScope), null)
+      "token-of-ivy", new AccessToken("ivy", "mcp-server", List.of(ordersScope), null, null)
   );
+  /// When the agents' tokens were issued, before the test
+  private static final java.time.Instant issuedBefore = java.time.Instant.now().minus(Duration.ofHours(1));
   /// The tokens the agents get for the MCP server. The authorization server refuses to exchange Eve's, as if it were
   /// revoked, refuses Hal's as a request it doesn't take, as if the token weren't issued for the MCP server's client,
   /// refuses every scope of Dan's for the application, is unavailable when it gets Cy's, as if it were
   /// restarting behind a proxy, and refuses Fay's with a body of a proxy in front, without an error of OAuth.
-  /// It exchanges Jo's for a token bound to a key by DPoP, and refuses Kim's with invalid_grant by its policy, as if
-  /// the MCP server weren't allowed to act for Kim.
+  /// It exchanges Jo's for a token bound to a key by DPoP, refuses Lee's with invalid_grant, as revoked, and Kim's,
+  /// also a new one, with invalid_grant by its policy, as if the MCP server weren't allowed to act for Kim. A token
+  /// whose name ends with `-renewed` is issued when it is verified, as a new token of the agent, got after the challenge.
   private static final Map<String, AccessToken> agentTokens = Map.ofEntries(
-      Map.entry("agent-token-of-ada", new AccessToken("ada", "agent", List.of(ordersScope), null)),
-      Map.entry("agent-token-of-bob", new AccessToken("bob", "agent", List.of("profile"), null)),
-      Map.entry("agent-token-of-eve", new AccessToken("eve", "agent", List.of(ordersScope), null)),
-      Map.entry("agent-token-of-cy", new AccessToken("cy", "agent", List.of(ordersScope), null)),
-      Map.entry("agent-token-of-dan", new AccessToken("dan", "agent", List.of(ordersScope), null)),
-      Map.entry("agent-token-of-fay", new AccessToken("fay", "agent", List.of(ordersScope), null)),
-      Map.entry("agent-token-of-gil", new AccessToken("gil", "agent", List.of(ordersScope), null)),
-      Map.entry("agent-token-of-hal", new AccessToken("hal", "agent", List.of(ordersScope), null)),
-      Map.entry("agent-token-of-ivy", new AccessToken("ivy", "agent", List.of(ordersScope, "shipping"), null)),
-      Map.entry("agent-token-of-jo", new AccessToken("jo", "agent", List.of(ordersScope), null)),
-      Map.entry("agent-token-of-kim", new AccessToken("kim", "agent", List.of(ordersScope), null))
+      Map.entry("agent-token-of-ada", new AccessToken("ada", "agent", List.of(ordersScope), null, issuedBefore)),
+      Map.entry("agent-token-of-bob", new AccessToken("bob", "agent", List.of("profile"), null, issuedBefore)),
+      Map.entry("agent-token-of-eve", new AccessToken("eve", "agent", List.of(ordersScope), null, issuedBefore)),
+      Map.entry("agent-token-of-cy", new AccessToken("cy", "agent", List.of(ordersScope), null, issuedBefore)),
+      Map.entry("agent-token-of-dan", new AccessToken("dan", "agent", List.of(ordersScope), null, issuedBefore)),
+      Map.entry("agent-token-of-fay", new AccessToken("fay", "agent", List.of(ordersScope), null, issuedBefore)),
+      Map.entry("agent-token-of-gil", new AccessToken("gil", "agent", List.of(ordersScope), null, issuedBefore)),
+      Map.entry("agent-token-of-hal", new AccessToken("hal", "agent", List.of(ordersScope), null, issuedBefore)),
+      Map.entry("agent-token-of-ivy", new AccessToken("ivy", "agent", List.of(ordersScope, "shipping"), null, issuedBefore)),
+      Map.entry("agent-token-of-jo", new AccessToken("jo", "agent", List.of(ordersScope), null, issuedBefore)),
+      Map.entry("agent-token-of-kim", new AccessToken("kim", "agent", List.of(ordersScope), null, issuedBefore)),
+      Map.entry("agent-token-of-kim-renewed", new AccessToken("kim", "agent", List.of(ordersScope), null, issuedBefore)),
+      Map.entry("agent-token-of-lee", new AccessToken("lee", "agent", List.of(ordersScope), null, issuedBefore))
   );
+  /// The tokens the authorization server refuses with invalid_grant
+  private static final List<String> invalidGrants = List.of("agent-token-of-kim", "agent-token-of-kim-renewed", "agent-token-of-lee");
   /// How many times the protected MCP servers verified each agent's token
   private static final Map<String, java.util.concurrent.atomic.AtomicInteger> verifications = new java.util.concurrent.ConcurrentHashMap<>();
   /// The forms of the token exchanges the authorization server received, last first
@@ -229,7 +236,7 @@ public class McpServerTest {
         exchange.close();
         return;
       }
-      String exchanged = subject != null && !List.of("agent-token-of-eve", "agent-token-of-hal", "agent-token-of-kim").contains(subject) && agentTokens.containsKey(subject)
+      String exchanged = subject != null && !List.of("agent-token-of-eve", "agent-token-of-hal").contains(subject) && !invalidGrants.contains(subject) && agentTokens.containsKey(subject)
           ? subject.substring("agent-".length())
           : null;
       List<String> scopes = form.containsKey("scope") ? List.of(form.get("scope").split(" ")) : List.of();
@@ -240,7 +247,7 @@ public class McpServerTest {
         error = "unsupported_grant_type";
       else if ("agent-token-of-hal".equals(subject))
         error = "invalid_request";
-      else if ("agent-token-of-kim".equals(subject))
+      else if (invalidGrants.contains(subject))
         error = "invalid_grant";
       else if (exchanged == null)
         error = "invalid_token";
@@ -252,7 +259,7 @@ public class McpServerTest {
         error = null;
       byte[] response = (error != null
           ? "{\"error\": \"" + error + "\"" + (error.equals("invalid_request") ? ", \"error_description\": \"The subject token was not issued for the client\""
-              : error.equals("invalid_grant") ? ", \"error_description\": \"The actor is not permitted\"" : "") + "}"
+              : error.equals("invalid_grant") ? ", \"error_description\": \"The subject token is invalid\"" : "") + "}"
           : "{\"access_token\": \"" + exchanged + "\", \"issued_token_type\": \"urn:ietf:params:oauth:token-type:access_token\", \"token_type\": \""
               + (subject.equals("agent-token-of-jo") ? "DPoP" : "Bearer") + "\", \"expires_in\": 300}"
       ).getBytes(UTF_8);
@@ -295,17 +302,17 @@ public class McpServerTest {
     URI tokenEndpoint = URI.create("http://localhost:" + authorizationServer.getAddress().getPort() + "/token");
     var protectedConfig = new McpServer.Config(config.applicationUrl(), Set.of(), Duration.ofSeconds(5), Optional.of(resource(tokenEndpoint, "orders-api")));
     var protectedMcpServer = protectedMcpServer(protectedConfig, inbox);
-    protectedStateMachine = mcpStateMachine(protectedMcpServer);
+    protectedStateMachine = protectedMcpStateMachine(protectedMcpServer);
     protectedServer = new NettyHttpServer(protectedStateMachine, protectedMcpServer.inbox(), McpServerApp.responseTimeout(protectedConfig)).listen(0);
     // One configured to exchange the tokens for an audience the authorization server doesn't allow it
     var misconfiguredConfig = new McpServer.Config(config.applicationUrl(), Set.of(), Duration.ofSeconds(5), Optional.of(resource(tokenEndpoint, "payments-api")));
     var misconfiguredServer = protectedMcpServer(misconfiguredConfig, inbox);
-    misconfiguredStateMachine = mcpStateMachine(misconfiguredServer);
+    misconfiguredStateMachine = protectedMcpStateMachine(misconfiguredServer);
     misconfigured = new NettyHttpServer(misconfiguredStateMachine, misconfiguredServer.inbox(), McpServerApp.responseTimeout(misconfiguredConfig)).listen(0);
     // And one of an authorization server which isn't there
     var withoutAuthorizationServerConfig = new McpServer.Config(config.applicationUrl(), Set.of(), Duration.ofSeconds(5), Optional.of(resource(URI.create("http://localhost:" + freePort() + "/token"), "orders-api")));
     var withoutAuthorizationServerMcpServer = protectedMcpServer(withoutAuthorizationServerConfig, inbox);
-    withoutAuthorizationServerStateMachine = mcpStateMachine(withoutAuthorizationServerMcpServer);
+    withoutAuthorizationServerStateMachine = protectedMcpStateMachine(withoutAuthorizationServerMcpServer);
     withoutAuthorizationServer = new NettyHttpServer(withoutAuthorizationServerStateMachine, withoutAuthorizationServerMcpServer.inbox(), McpServerApp.responseTimeout(withoutAuthorizationServerConfig)).listen(0);
   }
 
@@ -313,24 +320,34 @@ public class McpServerTest {
   private static McpServer protectedMcpServer(McpServer.Config config, HttpInbox inbox) {
     return new McpServer("Orders", config, inbox.requests(), new JdkHttpClient(), t -> {
       verifications.computeIfAbsent(t, _ -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
-      return Optional.ofNullable(agentTokens.get(t));
+      return Optional.ofNullable(agentTokens.get(t))
+          .map(token -> t.endsWith("-renewed")
+              ? new AccessToken(token.subject(), token.clientId(), token.scopes(), token.jkt(), java.time.Instant.now())
+              : token);
     });
   }
 
-  /// The state machine of an MCP server, without a database, as when it is deployed, with a listener recording its
-  /// events
+  /// The state machine of an MCP server which isn't a protected resource, without a database, as when it is deployed,
+  /// with a listener recording its events
   private static StateMachine mcpStateMachine(McpServer mcpServer) {
-    return StateMachine.builder(mcpServer.inbox().entityTypes())
-        .listener(new Listener() {
-          @Override
-          public void changeAccepted(String correlationId, List<Change> changes) {
-            for (Change change : changes)
-              if (change.event() != null)
-                mcpEvents.add(change.event().type() + (change.event().stored() ? " (stored)" : ""));
-          }
-        })
-        .build();
+    return StateMachine.builder(mcpServer.inbox().entityTypes()).listener(mcpListener).build();
   }
+
+  /// The state machine of an MCP server which is a protected resource, of a schema of its own in the test database,
+  /// where the refusals of the agents' tokens are stored
+  private static StateMachine protectedMcpStateMachine(McpServer mcpServer) {
+    return Init.stateMachineBuilder(UUID.randomUUID().toString(), mcpServer.inbox().entityTypes()).listener(mcpListener).build();
+  }
+
+  /// Records the events of the MCP servers' state machines
+  private static final Listener mcpListener = new Listener() {
+    @Override
+    public void changeAccepted(String correlationId, List<Change> changes) {
+      for (Change change : changes)
+        if (change.event() != null)
+          mcpEvents.add(change.event().type() + (change.event().stored() ? " (stored)" : ""));
+    }
+  };
 
   @AfterAll
   static void tearDown() throws Exception {
@@ -478,9 +495,11 @@ public class McpServerTest {
 
     // The access tokens are not in the application's event log
     assertThat(allEventData(schema)).noneSatisfy(data -> assertThat(data).contains("token-of-ada"));
-    // The MCP server tells the outcomes of the tool calls to its listener, and stores nothing
+    // The MCP server tells the outcomes of the tool calls to its listener, and stores nothing but the refusals of the
+    // agents' tokens
     assertThat(mcpEvents).contains(Calls.TokenExchangeRequested.name(), Calls.ToolRequestSent.name(), Calls.ToolResponseReceived.name());
-    assertThat(mcpEvents).noneSatisfy(event -> assertThat(event).endsWith("(stored)"));
+    assertThat(mcpEvents).filteredOn(event -> event.endsWith("(stored)"))
+        .allSatisfy(event -> assertThat(event).isIn(TokenRefusals.TokenRefusalRecorded.name() + " (stored)", TokenRefusals.AgentClaimed.name() + " (stored)"));
   }
 
   @Test
@@ -713,6 +732,36 @@ public class McpServerTest {
   }
 
   @Test
+  public void asksForAnotherTokenIfTheAuthorizationServerAnswersInvalidGrant() {
+    // As RFC 6749 says of a grant which is invalid, expired or revoked
+    Response refused = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-lee");
+    assertThat(refused.status()).isEqualTo(401);
+    assertThat(refused.headers().firstValue("WWW-Authenticate").orElseThrow())
+        .startsWith("Bearer resource_metadata=\"" + metadataUrl + "\", ")
+        .contains("error=\"invalid_token\"");
+    assertThat(refused.result().path("isError").asBoolean()).isTrue();
+    assertThat(mcpEvents).contains(Calls.AccessTokenRefused.name(), TokenRefusals.TokenRefusalRecorded.name() + " (stored)");
+  }
+
+  @Test
+  public void answersInvalidGrantOfANewTokenAsAFailedTokenExchange() {
+    Response refused = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-kim");
+    assertThat(refused.status()).isEqualTo(401);
+    // A new token, issued after the challenge, refused too, as the authorization server's policy refuses the agent's
+    // tokens, so that the client isn't asked for another again and again
+    Response refusedAgain = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-kim-renewed");
+    assertThat(refusedAgain.status()).isEqualTo(200);
+    assertThat(refusedAgain.headers().firstValue("WWW-Authenticate")).isEmpty();
+    assertThat(refusedAgain.result().path("isError").asBoolean()).isTrue();
+    // Without the description, which may tell of the MCP server's configuration
+    assertThat(refusedAgain.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_grant.");
+    assertThat(mcpEvents).contains(Calls.TokenExchangeFailed.name());
+    // A token issued before the challenge, which a client may still send, is answered with it again
+    Response refusedOld = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-kim");
+    assertThat(refusedOld.status()).isEqualTo(401);
+  }
+
+  @Test
   public void answersARefusalOfTheScopesOfAToolWhichNamesNoneAsAnErrorOfTheTool() {
     // A token with more scope can't be asked for, as the tool doesn't say which
     Response refused = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-dan");
@@ -760,12 +809,6 @@ public class McpServerTest {
     assertThat(notTaken.status()).isEqualTo(200);
     assertThat(notTaken.headers().firstValue("WWW-Authenticate")).isEmpty();
     assertThat(notTaken.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_request.");
-    // Nor an invalid_grant, which the authorization server answers by its policy too, e.g. of the actor
-    Response notPermitted = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-kim");
-    assertThat(notPermitted.status()).isEqualTo(200);
-    assertThat(notPermitted.headers().firstValue("WWW-Authenticate")).isEmpty();
-    // Without the description, which may tell of the MCP server's configuration
-    assertThat(notPermitted.text()).isEqualTo("The MCP server couldn't get an access token for the application, so the request wasn't sent: the authorization server answered 400 invalid_grant.");
 
     Response notSent = call(withoutAuthorizationServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-ada");
     assertThat(notSent.status()).isEqualTo(200);

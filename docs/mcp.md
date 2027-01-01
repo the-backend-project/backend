@@ -10,13 +10,15 @@ deduplicated, authorized and stored by the application's inbox as any are.
 The MCP server of an application is an application of its own, packaged and deployed apart from the application it
 calls, as the [backoffice](backoffice.md) is. It is a state machine of its own: every request it receives is an inbox
 request, and every tool call an entity, which sends the request the call makes to the application's API by an
-[outbox request](outbox.md) and answers the agent with the application's response. It stores nothing, so it runs
+[outbox request](outbox.md) and answers the agent with the application's response. It stores nothing but, as a
+[protected resource](#authorization), when it last asked each agent for a new token (see
+[Refusals of the agent's token](#refusals-of-the-agents-token)), so an MCP server which isn't one runs
 [without a database](databases.md#a-state-machine-without-a-database).
 
 Kept apart, the MCP server doesn't add to the footprint or the attack surface of the application. It has no access to
 the database: it calls the API, so a bug in it can't do more than a client of the API can. It can be deployed where
 only the agents reach it, while the application serves its other clients, and as many instances as needed, as it keeps
-nothing between requests. The application sees ordinary HTTP requests, which it stores in its event log as it stores
+nothing between requests in memory. The application sees ordinary HTTP requests, which it stores in its event log as it stores
 any, so the application's event log is the record of what the agents did.
 
 The [hello world demo](hello-world.md#mcp-server) has one, `modules/apps/hello-world/mcp`.
@@ -138,16 +140,27 @@ it, and the application as a target it may exchange tokens for:
 {"client_id": "orders-mcp", "resource": "https://mcp.orders.example.com/mcp", "grant_types": ["urn:ietf:params:oauth:grant-type:token-exchange"], "token_exchange_targets": ["https://orders.example.com"]}
 ```
 
+### Refusals of the agent's token
+
 The agent learns of a refusal by the challenge of the response to its request, rather than by an error of the tool,
 so that the MCP client gets a token, or one with more scope, and calls again:
 
-- If the authorization server refuses the agent's token as invalid, with `invalid_token`, the call is answered with
-  401 and the error `invalid_token`. The MCP server verified the token, but not whether it has been revoked since,
-  from which only a new token recovers. An `invalid_grant` or `invalid_request` isn't answered with a challenge, though
-  RFC 8693 answers an invalid subject token with them, as authorization servers answer requests they don't take by
-  their policy with them too, e.g. of an actor, a client or an audience their configuration doesn't allow, for which
-  the client would get a new token again and again. The identity provider answers an invalid subject token with
-  `invalid_request`, so a revoked token of the agent is an error of the tool with it.
+- If the authorization server refuses the agent's token as invalid, the call is answered with 401 and the error
+  `invalid_token`. The MCP server verified the token, but not whether it has been revoked since, from which only a new
+  token recovers. The authorization server says so with `invalid_token`, or with `invalid_grant`, the error of
+  [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749#section-5.2) for a grant which is invalid, expired or revoked,
+  which the identity provider and most authorization servers answer an invalid subject token with. Some answer
+  `invalid_grant` of a token their policy refuses too, e.g. of an actor they don't allow, which a new token doesn't
+  change. So if the agent's token refused with `invalid_grant` was issued (`iat`) after the MCP server last asked the
+  same client and user for a new token, within 10 minutes, a new token didn't help, and the call is answered as a
+  failed token exchange instead, rather than the client getting a new token again and again. A token without `iat`
+  can't be told from a new one. After 10 minutes, the client is asked for a new token again, e.g. for one revoked
+  since. The MCP server stores when it last asked each client and user for a new token, in its database, as the call
+  with the new token may come to another instance.
+- An `invalid_request` isn't answered with a challenge, though RFC 8693 answers an invalid subject token with it, as
+  authorization servers answer requests they don't take by their policy with it too, e.g. of a client or an audience
+  their configuration doesn't allow, which the MCP server can't tell apart, and the client would get a new token again
+  and again.
 - If the agent's token lacks any of the scopes of the tool, as the MCP server verified it, it isn't exchanged, and the
   call is answered with 403 and the error `insufficient_scope`, with the scopes of the tool, e.g.
   `Bearer resource_metadata="…", error="insufficient_scope", error_description="…", scope="orders"`.
@@ -195,9 +208,12 @@ machine. A client which isn't a browser sends no `Origin`.
 | `McpTokenExchange` | The token exchange of a tool call at the authorization server, an at-most-once [outbox](outbox.md) request which is [not stored](outbox.md#requests-not-stored). |
 | `McpToolRequest` | The request of a tool call to the application, an at-most-once [outbox](outbox.md) request which is [not stored](outbox.md#requests-not-stored), as the application stores the request and its response. |
 | `McpMessage`     | A request which isn't a tool call: `initialize`, `ping`, `tools/list`, a notification, the health check or the metadata of the resource. |
+| `McpTokenRefusals` | When the MCP server of a protected resource last asked an agent, a client and the user it acts for, for a new token, as the authorization server refused its token, of the event `Token refusal recorded`. It is stored, and found by the agent, the id `Agent claimed` of `McpIds`. |
 
-All are [entities of the session only](entities.md#events-and-entities-not-stored), and the inbox requests of the tool
-calls and the messages are [not stored](inbox.md#requests-not-stored) either, so nothing is stored.
+All but `McpTokenRefusals` are [entities of the session only](entities.md#events-and-entities-not-stored), and the inbox
+requests of the tool calls and the messages are [not stored](inbox.md#requests-not-stored) either, so nothing else is
+stored. Only a protected resource exchanges tokens, so an MCP server which isn't one has neither `McpTokenRefusals` nor
+the transitions of a tool call exchanging a token, and stores nothing.
 
 <object data="../images/com.github.thxmasj.backend.mcp.McpToolCall.svg" type="image/svg+xml"></object>
 
@@ -210,11 +226,11 @@ and `Tool response missing` when it didn't answer within `MCP_TOOL_TIMEOUT`, so 
 unknown. The agent gets an error of the tool in each case. The token exchange of a protected resource has its own:
 `Access token scope insufficient` when the agent's token lacks the scopes of the tool, which isn't exchanged then and
 is answered with a challenge; as warnings, `Access token refused` when the authorization server refused the agent's token, which is
-answered with a challenge too, `Token exchange not sent` when the authorization server couldn't be reached, `Token
+answered with a challenge too, and `Token refusal recorded` stored, `Token exchange not sent` when the authorization server couldn't be reached, `Token
 response missing` when it didn't answer within 5 seconds, and `Authorization server unavailable` when it answered 5xx
 or 429; and as an [error](monitoring.md#severity) `Token exchange failed` when it refused the exchange otherwise, e.g.
-as the MCP server may not exchange tokens for `MCP_APPLICATION_AUDIENCE`, or issued a token which isn't a bearer access
-token, which only the configuration can correct, and
+as the MCP server may not exchange tokens for `MCP_APPLICATION_AUDIENCE`, or refused a new token of the agent with
+`invalid_grant` too, or issued a token which isn't a bearer access token, which only the configuration can correct, and
 which the authorization server's event log tells more of, as the identity provider's records why it refused a token
 exchange. The tool may be called again after a warning, as the request to the application wasn't sent. The `JsonLinesListener` writes them to stdout, with
 `"stored":false`, as it writes every event (see [The lines](monitoring.md#the-lines)), and without their data, so
@@ -228,23 +244,28 @@ name of the application and its HTTP inbox:
 
 ```java
 public static void main(String[] args) {
-  McpServerApp.run("Orders", Api.Inbox, System.getenv());
+  McpServerApp.run("Orders", Api.Inbox, args, System.getenv());
 }
 ```
 
 The API exports the package of its inbox to the module of the MCP server, e.g.
 `exports com.example.orders.api to com.example.orders.mcp;`. The MCP server is built and deployed like the
-[apps](apps.md): a native executable in an image built from `scratch`, but with no migrate admin process, as it has
-no schema. It names itself
-after the application to the agents, e.g. "Orders MCP server". `McpServer` gives the model of its state machine, which
-`McpServerApp` runs without a database and with no filter in front of its inbox.
+[apps](apps.md): a native executable in an image built from `scratch`, with a migrate admin process, which creates the
+schema of a protected resource. An MCP server which isn't one has no schema, and no migrate admin process. A protected
+resource depends on the module of its database too, e.g. `database-mssql`, which the core finds with the service
+loader (see [Databases](databases.md)), and its module requires it. It names itself after the application to the
+agents, e.g. "Orders MCP server". `McpServer` gives the model of its state machine, which `McpServerApp` runs with no
+filter in front of its inbox, in the database of a protected resource, and without a database otherwise.
 
 ## Running
 
-`<app>-mcp` serves the MCP server on `$PORT` until terminated. It connects to nothing when it starts, the application
-included, which it calls only when a tool is called, but for fetching the keys of the authorization server if it is a
-protected resource, and it exits if it can't. It exits too if it isn't a protected resource but the inbox request of a
-tool has an authorizer. The Compose file of
+- `<app>-mcp` (or `<app>-mcp serve`) serves the MCP server on `$PORT` until terminated. It doesn't connect to the
+  application when it starts, which it calls only when a tool is called. A protected resource fetches the keys of the
+  authorization server, and connects to its database, when it starts, and exits if it can't. It exits too if it isn't a
+  protected resource but the inbox request of a tool has an authorizer.
+- `<app>-mcp migrate` creates the schema of a protected resource, as the migrate admin process of the apps does (see
+  [The migrate admin process](schema-creation.md#the-migrate-admin-process)), and exits.
+ The Compose file of
 the [hello world demo](hello-world.md#mcp-server) runs its MCP server next to it, on port 8082. Its image is built from
 the repository root:
 
@@ -277,3 +298,14 @@ together, or none of them:
 | `MCP_CLIENT_ID` | The client id of the MCP server at the authorization server |
 | `MCP_CLIENT_SECRET` | The secret of the MCP server |
 | `MCP_APPLICATION_AUDIENCE` | The audience of the tokens the application accepts, its resource identifier or client id, e.g. `https://orders.example.com` |
+
+A protected resource stores the [refusals of the agents' tokens](#refusals-of-the-agents-token) in a database of its
+own, or a schema of its own in the application's. An MCP server which isn't a protected resource reads none of these:
+
+| Variable | Default | Description |
+|---|---|---|
+| `DATABASE` | `mssql` | `mssql` or `pgsql` |
+| `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_AUTHENTICATION`, `DATABASE_USER`, `DATABASE_PASSWORD`, `DATABASE_ACCESS_TOKEN`, `DATABASE_TRUST_SERVER_CERTIFICATE`, `DATABASE_POOL_SIZE`, `DATABASE_QUERY_TIMEOUT_SECONDS` | | The database, and how the MCP server logs in to it, as for the [hello world demo](hello-world.md#configuration). Required. |
+| `DATABASE_SCHEMA` | `mcp` | The MCP server's schema |
+| `DATABASE_ROLE` | | The MCP server's role, given access to its schema. Required by `migrate` only. |
+| `MIGRATE_TIMEOUT_SECONDS` | `180` | How long `migrate` may take, waiting for the database included (see [Waiting for the database](schema-creation.md#waiting-for-the-database)) |

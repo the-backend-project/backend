@@ -50,7 +50,13 @@ public class AccessTokenVerifierTest {
   @Test
   public void whenTokenIsValidThenClaimsAreReturned() {
     assertThat(verifier.verify(token(key, c -> c)))
-        .contains(new AccessToken("https://wallet.example.com", "wallet", List.of("payments", "refunds"), null));
+        .contains(new AccessToken("https://wallet.example.com", "wallet", List.of("payments", "refunds"), null, now.minusSeconds(60)));
+  }
+
+  @Test
+  public void whenTokenHasNoIssueTimeThenItHasNone() {
+    assertThat(verifier.verify(token(key, c -> c.issueTime(null))).map(AccessToken::issuedAt)).isEmpty();
+    assertThat(verifier.verify(token(key, c -> c.issueTime(null)))).isPresent();
   }
 
   @Test

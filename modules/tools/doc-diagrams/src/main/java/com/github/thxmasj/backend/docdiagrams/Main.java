@@ -157,11 +157,54 @@ public class Main {
     stateDiagram("com.github.thxmasj.backend.backoffice.BackofficeSession", backoffice.sessionEntityType(), Backoffice.class);
   }
 
+  /// The tool call of an MCP server which is a protected resource, as only one exchanges tokens. The server fetches the
+  /// keys of the authorization server when it is created, which are served here, from localhost, for the time it takes.
+  /// The entity type doesn't depend on the rest of the configuration nor the tools, which are only used when a request
+  /// is handled.
   private static void mcp() throws IOException {
-    // The entity type doesn't depend on the configuration nor the tools, which are only used when a request is handled
-    var config = new McpServer.Config(URI.create("https://orders.example.com"), Set.of(), Duration.ofSeconds(25), Optional.empty());
-    var mcpServer = new McpServer("Example", config, List.of());
-    stateDiagram("com.github.thxmasj.backend.mcp.McpToolCall", mcpServer.toolCallEntityType(), McpServer.class);
+    var jwks = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("localhost", 0), 0);
+    byte[] keys = jwks().getBytes(StandardCharsets.UTF_8);
+    jwks.createContext("/jwks.json", exchange -> {
+      exchange.getResponseHeaders().add("Content-Type", "application/json");
+      exchange.sendResponseHeaders(200, keys.length);
+      exchange.getResponseBody().write(keys);
+      exchange.close();
+    });
+    jwks.start();
+    try {
+      var resource = new McpServer.ProtectedResource(
+          URI.create("https://mcp.orders.example.com/mcp"),
+          URI.create("https://idp.example.com"),
+          URI.create("http://localhost:" + jwks.getAddress().getPort() + "/jwks.json"),
+          new McpServer.TokenExchange(URI.create("https://idp.example.com/token"), "orders-mcp", "secret", "https://orders.example.com")
+      );
+      var config = new McpServer.Config(URI.create("https://orders.example.com"), Set.of(), Duration.ofSeconds(25), Optional.of(resource));
+      var mcpServer = new McpServer("Example", config, List.of());
+      stateDiagram("com.github.thxmasj.backend.mcp.McpToolCall", mcpServer.toolCallEntityType(), McpServer.class);
+    } finally {
+      jwks.stop(0);
+    }
+  }
+
+  /// A JWK set of a public RSA key, generated for the diagram of the MCP server
+  private static String jwks() {
+    try {
+      var generator = java.security.KeyPairGenerator.getInstance("RSA");
+      generator.initialize(2048);
+      var key = (java.security.interfaces.RSAPublicKey) generator.generateKeyPair().getPublic();
+      return "{\"keys\": [{\"kty\": \"RSA\", \"kid\": \"diagram\", \"n\": \"" + base64Url(key.getModulus())
+          + "\", \"e\": \"" + base64Url(key.getPublicExponent()) + "\"}]}";
+    } catch (java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /// The unsigned big-endian bytes of the number, base64url-encoded, as RFC 7518 section 6.3.1 has them
+  private static String base64Url(java.math.BigInteger number) {
+    byte[] bytes = number.toByteArray();
+    if (bytes[0] == 0)
+      bytes = java.util.Arrays.copyOfRange(bytes, 1, bytes.length);
+    return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
   }
 
   /// The graph of the modules of the library, from the modules on the class path

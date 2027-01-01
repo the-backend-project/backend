@@ -14,6 +14,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.text.ParseException;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -40,7 +41,8 @@ public final class AccessTokenVerifier {
   /// @param scopes   the scopes of the `scope` claim
   /// @param jkt      the JWK SHA-256 thumbprint of the key the token is bound to by DPoP, its `cnf.jkt` of RFC 9449
   ///                 section 6.1, or null for a bearer token
-  public record AccessToken(String subject, String clientId, List<String> scopes, String jkt) {
+  /// @param issuedAt when the token was issued, its `iat` claim, or null if it has none, though RFC 9068 requires it
+  public record AccessToken(String subject, String clientId, List<String> scopes, String jkt, Instant issuedAt) {
 
     /// Whether the token is bound to a key, so that it is only accepted with a DPoP proof made with the key
     public boolean isBound() {
@@ -134,7 +136,8 @@ public final class AccessTokenVerifier {
         jkt = thumbprint;
       }
       String scope = claims.getStringClaim("scope");
-      return Optional.of(new AccessToken(claims.getSubject(), claims.getStringClaim("client_id"), scopes(scope), jkt));
+      Instant issuedAt = claims.getIssueTime() != null ? claims.getIssueTime().toInstant() : null;
+      return Optional.of(new AccessToken(claims.getSubject(), claims.getStringClaim("client_id"), scopes(scope), jkt, issuedAt));
     } catch (ParseException | JOSEException e) {
       return Optional.empty();
     }

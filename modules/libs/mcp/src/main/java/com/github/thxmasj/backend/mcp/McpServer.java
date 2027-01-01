@@ -29,11 +29,12 @@ import java.util.function.Function;
 /// `McpToolCall`, which sends the request the call makes to the application's API and answers with its response. As a
 /// [ProtectedResource], the server tells the agents where to get their access tokens, verifies them, and exchanges the
 /// token of a tool call for one for the application, which authorizes the request as it authorizes any.
-/// Nothing of the model is stored, so the state machine runs without a database (see
-/// [StateMachine#builder(java.util.List)]). [McpServerApp] runs it:
+/// Nothing of the model is stored but, of a protected resource, when the server last asked each agent for a new token,
+/// as the authorization server refused its token, so that the state machine of a server which isn't one runs without a
+/// database (see [StateMachine#builder(java.util.List)]). [McpServerApp] runs it:
 ///
 /// ```java
-/// McpServerApp.run("Orders", Api.Inbox, System.getenv());
+/// McpServerApp.run("Orders", Api.Inbox, args, System.getenv());
 /// ```
 public final class McpServer {
 
