@@ -18,8 +18,8 @@ What the agents need in every repository of the organization is in its own repos
   that build on `backend`'s libraries, such as `transport-kafka`: it lets Maven in the sandbox read them from GitHub
   Packages. `backend` itself doesn't need it.
 
-This page describes what `backend` adds to that: its conventions, its kit with the Java toolchain and the test
-databases.
+This page describes what `backend` adds to that: its conventions, the test databases and what the Java kit of `agents`
+opens for them.
 
 ## Conventions
 
@@ -34,14 +34,10 @@ them in `agents`, then copy them here. The skill `/serve-docs` is `backend`'s ow
 
 ## The Java kit
 
-The kit in [.agents/docker-sbx/java](https://github.com/the-backend-project/backend/tree/main/.agents/docker-sbx/java)
-adds the JDK and Maven to the agent's image, Graphviz, and the headless Chromium of
-[Playwright](https://playwright.dev/python/) in `/opt/playwright`, with which `bin/render-diagram.sh` renders the
-diagrams of the docs, Mermaid and Graphviz, to PNG files for the agent to look at. It imports the CA of the sandbox's
-proxy into Java's trust store, and allows the hosts that building and testing `backend` needs: Maven Central, PyPI (for
-the docs), unpkg.com (for Mermaid, which the docs load from there) and the registries of the test databases' images,
-Docker Hub and Microsoft's. While the sandbox is installed, it allows PyPI and Playwright's CDN as well. It goes with the
-base kit of `agents`, which allows GitHub and the package sources that its install hooks use.
+The sandbox gets the JDK, Maven and the rest of what building and testing `backend` and checking its docs need from
+[the Java kit](https://github.com/the-backend-project/agents#the-java-kit) of `agents`, which also installs the
+headless Chromium with which `bin/render-diagram.sh` renders the diagrams of the docs. It goes with the base kit of
+`agents`.
 
 Where the steps differ between the agents, they are in a tab for each. Choosing a tab chooses that agent in every
 tab on the page.
@@ -59,7 +55,7 @@ the sandbox is created, so a sandbox created without it has to be created again.
 ```shell
 repos=~/repos              # the main checkouts and their worktrees
 base='git+https://github.com/the-backend-project/agents.git#ref=main&dir=docker-sbx/base'
-java='git+https://github.com/the-backend-project/backend.git#ref=main&dir=.agents/docker-sbx/java'
+java='git+https://github.com/the-backend-project/agents.git#ref=main&dir=docker-sbx/java'
 mkdir -p "$repos"
 ```
 
