@@ -42,7 +42,7 @@ stay as they were: `modules/libs/http/inbox` is `http-inbox`, for example.
 | [modules/tools/doc-diagrams](modules/tools/doc-diagrams)                    | Generates the diagrams of the documentation, from the templates, the apps and the modules |
 | [docs](docs)                                                                | The documentation site, see [Documentation](#documentation)                      |
 | [bin](bin), [test](test)                                                    | Scripts to start the test databases and serve the docs, and the databases' setup |
-| [.agents](.agents)                                                          | The skills of the coding agents, `/fix` copied from [agents](https://github.com/the-backend-project/agents), and the Java kit for [running them in a sandbox](#running-the-agents-in-a-sandbox) |
+| [.agents](.agents)                                                          | The skills of the coding agents, with `/fix` copied from [agents](https://github.com/the-backend-project/agents) |
 | [.mvn/checksums](.mvn/checksums)                                            | The pinned checksums of all dependencies, see [below](#dependency-checksums)     |
 
 The [Modules](docs/modules.md) page describes what an application depends on. The deployment of the apps to Azure
@@ -261,6 +261,6 @@ the network, such as `perl`, `python` or `curl`, still ask, so agents look up de
 The lists of allowed commands are a convenience, not a boundary: an allowed `mvn` runs whatever the build runs, and Vibe
 matches commands by their beginning only. To limit what an agent can do, run it in a Docker Sandbox, as the
 [README of agents](https://github.com/the-backend-project/agents#sandboxing) describes, with the base kit of `agents`
-and this repository's Java kit in [.agents/docker-sbx/java](.agents/docker-sbx/java), which adds the JDK, Maven and what
+and its [Java kit](https://github.com/the-backend-project/agents#the-java-kit), which adds the JDK, Maven and what
 building and testing this repository needs. [Working with coding agents](docs/coding-agents.md) on the documentation
-site describes the Java kit, the test databases it reaches on the host, and what that lets an agent do.
+site describes how to create the sandbox, the test databases the agent runs in it, and what the kit lets an agent do.
