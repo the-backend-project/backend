@@ -759,6 +759,11 @@ public class McpServerTest {
     // A token issued before the challenge, which a client may still send, is answered with it again
     Response refusedOld = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-kim");
     assertThat(refusedOld.status()).isEqualTo(401);
+    // but not recorded again within the window, so that the new token is still compared with the first challenge
+    assertThat(mcpEvents).contains(TokenRefusals.TokenRefusalRepeated.name());
+    Response refusedNewAgain = call(protectedServer, "ShipOrder", "{\"orderId\": \"" + UUID.randomUUID() + "\"}", "agent-token-of-kim-renewed");
+    assertThat(refusedNewAgain.status()).isEqualTo(200);
+    assertThat(refusedNewAgain.headers().firstValue("WWW-Authenticate")).isEmpty();
   }
 
   @Test

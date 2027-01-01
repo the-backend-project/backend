@@ -151,12 +151,15 @@ so that the MCP client gets a token, or one with more scope, and calls again:
   [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749#section-5.2) for a grant which is invalid, expired or revoked,
   which the identity provider and most authorization servers answer an invalid subject token with. Some answer
   `invalid_grant` of a token their policy refuses too, e.g. of an actor they don't allow, which a new token doesn't
-  change. So if the agent's token refused with `invalid_grant` was issued (`iat`) after the MCP server last asked the
-  same client and user for a new token, within 10 minutes, a new token didn't help, and the call is answered as a
-  failed token exchange instead, rather than the client getting a new token again and again. A token without `iat`
-  can't be told from a new one. After 10 minutes, the client is asked for a new token again, e.g. for one revoked
-  since. The MCP server stores when it last asked each client and user for a new token, in its database, as the call
-  with the new token may come to another instance.
+  change. So if the agent's token refused with `invalid_grant` was issued (`iat`) after the MCP server asked the same
+  client and user for a new token, within 10 minutes, a new token didn't help, and the call is answered as a failed
+  token exchange instead, rather than the client getting a new token again and again. A token issued up to 10 seconds
+  before is taken as a new one too, as its `iat` has whole seconds of the authorization server's clock, which may be
+  behind, and a token without `iat` can't be told from a new one. After 10 minutes, the client is asked for a new token
+  again, e.g. for one revoked since. The MCP server stores when it asked each client and user for a new token, in its
+  database, as the call with the new token may come to another instance: the first time within the 10 minutes only, so
+  that a call still in flight with the old token doesn't move the time the new token is compared with, and an agent
+  whose tokens are refused again and again stores a refusal every 10 minutes at most.
 - An `invalid_request` isn't answered with a challenge, though RFC 8693 answers an invalid subject token with it, as
   authorization servers answer requests they don't take by their policy with it too, e.g. of a client or an audience
   their configuration doesn't allow, which the MCP server can't tell apart, and the client would get a new token again
@@ -208,7 +211,7 @@ machine. A client which isn't a browser sends no `Origin`.
 | `McpTokenExchange` | The token exchange of a tool call at the authorization server, an at-most-once [outbox](outbox.md) request which is [not stored](outbox.md#requests-not-stored). |
 | `McpToolRequest` | The request of a tool call to the application, an at-most-once [outbox](outbox.md) request which is [not stored](outbox.md#requests-not-stored), as the application stores the request and its response. |
 | `McpMessage`     | A request which isn't a tool call: `initialize`, `ping`, `tools/list`, a notification, the health check or the metadata of the resource. |
-| `McpTokenRefusals` | When the MCP server of a protected resource last asked an agent, a client and the user it acts for, for a new token, as the authorization server refused its token, of the event `Token refusal recorded`. It is stored, and found by the agent, the id `Agent claimed` of `McpIds`. |
+| `McpTokenRefusals` | When the MCP server of a protected resource asked an agent, a client and the user it acts for, for a new token, as the authorization server refused its token: `Token refusal recorded` the first time within 10 minutes, and `Token refusal repeated`, not stored, after. It is stored, and found by the agent, the id `Agent claimed` of `McpIds`. |
 
 All but `McpTokenRefusals` are [entities of the session only](entities.md#events-and-entities-not-stored), and the inbox
 requests of the tool calls and the messages are [not stored](inbox.md#requests-not-stored) either, so nothing else is
@@ -226,7 +229,7 @@ and `Tool response missing` when it didn't answer within `MCP_TOOL_TIMEOUT`, so 
 unknown. The agent gets an error of the tool in each case. The token exchange of a protected resource has its own:
 `Access token scope insufficient` when the agent's token lacks the scopes of the tool, which isn't exchanged then and
 is answered with a challenge; as warnings, `Access token refused` when the authorization server refused the agent's token, which is
-answered with a challenge too, and `Token refusal recorded` stored, `Token exchange not sent` when the authorization server couldn't be reached, `Token
+answered with a challenge too, with `Token refusal recorded` stored the first time within 10 minutes, `Token exchange not sent` when the authorization server couldn't be reached, `Token
 response missing` when it didn't answer within 5 seconds, and `Authorization server unavailable` when it answered 5xx
 or 429; and as an [error](monitoring.md#severity) `Token exchange failed` when it refused the exchange otherwise, e.g.
 as the MCP server may not exchange tokens for `MCP_APPLICATION_AUDIENCE`, or refused a new token of the agent with

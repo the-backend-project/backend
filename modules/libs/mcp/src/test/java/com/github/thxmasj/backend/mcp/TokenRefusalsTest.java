@@ -23,6 +23,19 @@ public class TokenRefusalsTest {
   }
 
   @Test
+  public void aTokenIssuedInTheSecondOfTheRefusalIsANewOne() {
+    // The iat has whole seconds, the time of the refusal milliseconds
+    var refusal = new Refusal(refusedAt.plusMillis(600));
+    assertThat(refusal.newTokenRefused(refusedAt, refusedAt.plusSeconds(1))).isTrue();
+  }
+
+  @Test
+  public void aTokenIssuedByAnAuthorizationServerWhoseClockIsBehindIsANewOne() {
+    assertThat(refusal.newTokenRefused(refusedAt.minus(TokenRefusals.skew).plusSeconds(1), refusedAt.plusSeconds(1))).isTrue();
+    assertThat(refusal.newTokenRefused(refusedAt.minus(TokenRefusals.skew), refusedAt.plusSeconds(1))).isFalse();
+  }
+
+  @Test
   public void aTokenWithoutAnIssueTimeCantBeToldFromANewOne() {
     assertThat(refusal.newTokenRefused(null, refusedAt.plusSeconds(40))).isTrue();
   }

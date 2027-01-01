@@ -146,7 +146,8 @@ final class Calls {
       return new AccessTokenVerifier.AccessToken(subject, clientId, scopes, jkt, issuedAt);
     }
 
-    /// The agent of the token, whose refusals are recorded
+    /// The agent of the token, whose refusals are recorded. The client id is never null, as the verifier refuses a token
+    /// without a `client_id`, so that the refusals of the clients of a user are told apart.
     TokenRefusals.Agent agent() {
       return new TokenRefusals.Agent(clientId, subject);
     }
@@ -634,7 +635,7 @@ final class Calls {
     return onEvent(AccessTokenRefused).to(States.Refused).severity(Severity.Warning)
         .assembleInput()
         .trigger(ReplyCreated).with(Calls::refusalReply).on(Request).identifiedBy(entityIdFromSession())
-        .trigger(TokenRefusals.TokenRefusalRecorded).with(d -> d.t1().agent()).on(TokenRefusals.entityType)
+        .trigger(TokenRefusals.TokenRefused).with(d -> d.t1().agent()).on(TokenRefusals.entityType)
             .identifiedBy(d -> idEvent(TokenRefusals.AgentClaimed, d.t1().agent(), newEntity()))
         .output(d -> d.t1().t1());
   }
