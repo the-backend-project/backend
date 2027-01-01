@@ -26,7 +26,7 @@ import com.github.thxmasj.backend.http.Headers;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
 import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.http.Masking;
-import com.github.thxmasj.backend.http.inbox.AccessTokenVerifier.AccessToken;
+import com.github.thxmasj.backend.http.inbox.AccessToken;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest.Rollback;

@@ -2,6 +2,7 @@ package com.github.thxmasj.backend.mcp;
 
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.StateMachine;
+import com.github.thxmasj.backend.http.inbox.AccessToken;
 import com.github.thxmasj.backend.http.inbox.AccessTokenVerifier;
 import com.github.thxmasj.backend.http.inbox.HttpInbox;
 import com.github.thxmasj.backend.http.inbox.HttpInboxRequest;
@@ -64,7 +65,7 @@ public final class McpServer {
       Config config,
       Collection<? extends HttpInboxRequest<?>> applicationRequests,
       HttpClient forwarder,
-      Function<String, Optional<AccessTokenVerifier.AccessToken>> verify
+      Function<String, Optional<AccessToken>> verify
   ) {
     Objects.requireNonNull(service, "service");
     Objects.requireNonNull(config, "config");
@@ -91,7 +92,7 @@ public final class McpServer {
 
   /// Verifies the tokens of the agents with the keys of the authorization server, fetched when they are needed, as
   /// tokens of the authorization server for the resource
-  private static Function<String, Optional<AccessTokenVerifier.AccessToken>> verifier(ProtectedResource resource) {
+  private static Function<String, Optional<AccessToken>> verifier(ProtectedResource resource) {
     return AccessTokenVerifier.fetchingKeys(
         resource.jwksUri(),
         resource.authorizationServer(),

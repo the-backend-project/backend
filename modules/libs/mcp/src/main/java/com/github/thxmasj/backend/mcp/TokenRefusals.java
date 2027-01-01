@@ -12,6 +12,7 @@ import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.IdEntityType;
 import com.github.thxmasj.backend.core.State;
 import com.github.thxmasj.backend.core.TransitionModel;
+import com.github.thxmasj.backend.http.inbox.AccessToken;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -56,6 +57,12 @@ final class TokenRefusals {
   /// @param clientId the `client_id` of the agent's token
   /// @param subject  the `sub` of the agent's token
   record Agent(String clientId, String subject) {
+
+    /// The agent of a token. The client id is never null, as the verifier refuses a token without a `client_id`, so
+    /// that the refusals of the clients of a user are told apart.
+    static Agent of(AccessToken token) {
+      return new Agent(token.clientId(), token.subject());
+    }
 
     /// The id the refusals of the agent are found by: the SHA-256 of the client id and the subject, in hex, of a size
     /// an id event takes, whatever the size of the claims, e.g. of a client id which is the URL of a client ID metadata

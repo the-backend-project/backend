@@ -7,7 +7,7 @@
       "allDeclaredConstructors": true
     },
     {
-      "type": "com.github.thxmasj.backend.mcp.Calls$AgentToken",
+      "type": "com.github.thxmasj.backend.http.inbox.AccessToken",
       "allDeclaredFields": true,
       "allDeclaredMethods": true,
       "allDeclaredConstructors": true

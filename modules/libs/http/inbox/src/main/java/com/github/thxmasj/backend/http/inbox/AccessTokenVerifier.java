@@ -34,22 +34,6 @@ public final class AccessTokenVerifier {
   private final String audience;
   private final Clock clock;
 
-  /// The claims of a verified access token
-  ///
-  /// @param subject  the `sub` claim
-  /// @param clientId the `client_id` claim
-  /// @param scopes   the scopes of the `scope` claim
-  /// @param jkt      the JWK SHA-256 thumbprint of the key the token is bound to by DPoP, its `cnf.jkt` of RFC 9449
-  ///                 section 6.1, or null for a bearer token
-  /// @param issuedAt when the token was issued, its `iat` claim, or null if it has none, though RFC 9068 requires it
-  public record AccessToken(String subject, String clientId, List<String> scopes, String jkt, Instant issuedAt) {
-
-    /// Whether the token is bound to a key, so that it is only accepted with a DPoP proof made with the key
-    public boolean isBound() {
-      return jkt != null;
-    }
-  }
-
   /// @param jwkSet   the JWK set of the issuer, e.g. as served from its `jwks_uri`. Private keys are only used for
   ///                 their public parts.
   /// @param issuer   the `iss` the tokens must have

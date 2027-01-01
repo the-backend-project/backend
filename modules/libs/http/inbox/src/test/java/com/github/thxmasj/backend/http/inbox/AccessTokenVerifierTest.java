@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.github.thxmasj.backend.http.Headers;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpRequest.Method;
-import com.github.thxmasj.backend.http.inbox.AccessTokenVerifier.AccessToken;
+import com.github.thxmasj.backend.http.inbox.AccessToken;
 import com.github.thxmasj.backend.transport.inbox.Authorization;
 import com.github.thxmasj.backend.transport.inbox.Authorization.Authorized;
 import com.nimbusds.jose.JOSEException;

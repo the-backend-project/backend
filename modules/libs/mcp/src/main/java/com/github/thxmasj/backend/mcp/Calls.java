@@ -11,13 +11,12 @@ import static com.github.thxmasj.backend.core.Validated.valid;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.Request;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import com.github.thxmasj.backend.http.inbox.AccessTokenVerifier;
+import com.github.thxmasj.backend.http.inbox.AccessToken;
 import com.github.thxmasj.backend.http.inbox.PresentedToken;
 import com.github.thxmasj.backend.http.inbox.Refused;
 import com.github.thxmasj.backend.transport.inbox.Authorization;
 import java.net.URLEncoder;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Base64;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -97,7 +96,7 @@ final class Calls {
   ///                    the one for the application when its request is sent, or null for none
   /// @param agentToken  the claims of the agent's token, as the MCP server verified it once, when the call was
   ///                    received, so that the authorizer and the call agree on them, or null if it has no valid one
-  record Call(JsonNode id, String tool, JsonNode arguments, String accessToken, AgentToken agentToken) {
+  record Call(JsonNode id, String tool, JsonNode arguments, String accessToken, AccessToken agentToken) {
 
     Call withAccessToken(String accessToken) {
       return new Call(id, tool, arguments, accessToken, agentToken);
@@ -122,34 +121,8 @@ final class Calls {
 
     /// The claims of the token, if it is the agent's token of the call, which the MCP server verified, as the
     /// authorizer of the call verifies it, so that the token is verified once
-    Optional<AccessTokenVerifier.AccessToken> verified(String token) {
-      return agentToken != null && token.equals(accessToken) ? Optional.of(agentToken.claims()) : Optional.empty();
-    }
-
-  }
-
-  /// The claims of the agent's token of a call, as the MCP server verified it, of the data of the call
-  ///
-  /// @param jkt      the thumbprint of the key the token is bound to, or null for a bearer token
-  /// @param issuedAt when the token was issued, or null if it doesn't say
-  record AgentToken(String subject, String clientId, List<String> scopes, String jkt, Instant issuedAt) {
-
-    AgentToken {
-      scopes = scopes != null ? List.copyOf(scopes) : List.of();
-    }
-
-    static AgentToken of(AccessTokenVerifier.AccessToken claims) {
-      return new AgentToken(claims.subject(), claims.clientId(), claims.scopes(), claims.jkt(), claims.issuedAt());
-    }
-
-    AccessTokenVerifier.AccessToken claims() {
-      return new AccessTokenVerifier.AccessToken(subject, clientId, scopes, jkt, issuedAt);
-    }
-
-    /// The agent of the token, whose refusals are recorded. The client id is never null, as the verifier refuses a token
-    /// without a `client_id`, so that the refusals of the clients of a user are told apart.
-    TokenRefusals.Agent agent() {
-      return new TokenRefusals.Agent(clientId, subject);
+    Optional<AccessToken> verified(String token) {
+      return agentToken != null && token.equals(accessToken) ? Optional.of(agentToken) : Optional.empty();
     }
 
   }
@@ -391,7 +364,7 @@ final class Calls {
       McpServer.Config config,
       Tools tools,
       HttpClient forwarder,
-      Function<String, Optional<AccessTokenVerifier.AccessToken>> verify
+      Function<String, Optional<AccessToken>> verify
   ) {
     this.service = service;
     this.config = config;
@@ -477,7 +450,7 @@ final class Calls {
   /// @param verify the claims of a token, of the content of the request, or empty if it is invalid or expired
   private static <T> BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> authorizer(
       McpServer.ProtectedResource resource,
-      Function<T, Function<String, Optional<AccessTokenVerifier.AccessToken>>> verify
+      Function<T, Function<String, Optional<AccessToken>>> verify
   ) {
     return (request, content) -> {
       BiFunction<HttpRequest<byte[]>, T, Authorization<Refused>> bearerToken =
@@ -657,7 +630,7 @@ final class Calls {
     return onEvent(InvalidGrantReceived).to(States.Refused)
         .assemble(c -> tuple(c.input(), c.timestamp().toInstant()))
         .trigger(TokenRefusals.TokenRefusalsLookedUp).on(TokenRefusals.entityType)
-            .identifiedBy(d -> idEvent(TokenRefusals.AgentClaimed, d.t1().call().agentToken().agent().id()))
+            .identifiedBy(d -> idEvent(TokenRefusals.AgentClaimed, TokenRefusals.Agent.of(d.t1().call().agentToken()).id()))
         .when(d -> d.t2().isAccepted() && d.t2().accepted().event().getUnmarshalledData()
             .newTokenRefused(d.t1().t1().call().agentToken().issuedAt(), d.t1().t2())).then(
             tokenExchangeFailed(),
@@ -779,7 +752,7 @@ final class Calls {
         401,
         ResourceMetadata.withMetadata(challenge, config.protectedResource().orElseThrow()),
         exchangeFailure(call, response).answer(),
-        call.agentToken().agent()
+        TokenRefusals.Agent.of(call.agentToken())
     );
   }
 
@@ -814,11 +787,11 @@ final class Calls {
     );
   }
 
-  private static Validated<Call> call(HttpRequest<byte[]> request, Function<String, Optional<AccessTokenVerifier.AccessToken>> verify) {
+  private static Validated<Call> call(HttpRequest<byte[]> request, Function<String, Optional<AccessToken>> verify) {
     ObjectNode message = Protocol.message(request).orElseThrow();
     JsonNode params = message.path("params");
     String token = PresentedToken.of(request).filter(t -> t.scheme() == PresentedToken.Scheme.Bearer).map(PresentedToken::token).orElse(null);
-    AgentToken claims = token != null ? verify.apply(token).map(AgentToken::of).orElse(null) : null;
+    AccessToken claims = token != null ? verify.apply(token).orElse(null) : null;
     return valid(new Call(message.get("id"), params.path("name").asString(), params.get("arguments"), token, claims));
   }
 
