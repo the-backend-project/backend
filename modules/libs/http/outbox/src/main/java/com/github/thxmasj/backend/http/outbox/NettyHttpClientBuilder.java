@@ -42,9 +42,8 @@ import reactor.netty.tcp.SslProvider.ProtocolSslContextSpec;
 /// A request waits for a connection, or a stream of HTTP/2, to its server for at most 45 seconds, as in
 /// reactor-netty's default pool. A client speaking HTTP/1.1 only has at most twice as many requests waiting for a
 /// server as there may be connections to it, and fails a request beyond that at once, as reactor-netty's default pool
-/// does. reactor-netty's pool of HTTP/2 doesn't limit the requests waiting, and neither does the builder for the
-/// requests a client speaking HTTP/2 sends in HTTP/1.1 to a server requiring it, so those wait only as long as a
-/// request may wait for a connection. The limits hold for the connections of each client built, as reactor-netty keeps
+/// does. reactor-netty's pool of HTTP/2 doesn't limit the requests waiting, but the requests a client speaking HTTP/2
+/// sends in HTTP/1.1 to a server requiring it are limited so too, to twice the connections. The limits hold for the connections of each client built, as reactor-netty keeps
 /// those of each client and server apart, so a client that is to limit the connections to a server is built once.
 /// Given other limits, see
 /// [#maxConnections(int)], [#maxWaitingRequests(int)] and [#maxWaitForConnection(Duration)], the client shares a pool
@@ -163,7 +162,8 @@ public class NettyHttpClientBuilder {
   }
 
   /// The most requests which wait for a connection to a server, when all those the client may have are in use, of a
-  /// client speaking HTTP/1.1 only ([#http11Only()]), as reactor-netty's pool of HTTP/2 doesn't limit them. A request
+  /// client speaking HTTP/1.1 only ([#http11Only()]), as reactor-netty's pool of HTTP/2 doesn't limit them. A client
+  /// speaking HTTP/2 limits the requests it sends in HTTP/1.1 to a server requiring it to twice the connections. A request
   /// beyond that fails at once, as one not sent, with a [java.net.ConnectException], and with 0 a request doesn't wait
   /// at all. Not given, twice the most connections to a server. Given, the client shares a pool with those given the
   /// same limits.
@@ -247,7 +247,7 @@ public class NettyHttpClientBuilder {
     var limits = new Limits(
         http2,
         connections,
-        http2 ? -1 : maxWaitingRequests != null ? maxWaitingRequests : (int) Math.min(2L * connections, Integer.MAX_VALUE),
+        maxWaitingRequests != null ? maxWaitingRequests : (int) Math.min(2L * connections, Integer.MAX_VALUE),
         Duration.ofMillis(maxWaitForConnection != null ? maxWaitForConnection.toMillis() : ConnectionProvider.DEFAULT_POOL_ACQUIRE_TIMEOUT)
     );
     return CLIENTS.computeIfAbsent(limits, Limits::client);
@@ -285,7 +285,7 @@ public class NettyHttpClientBuilder {
   private static final Duration MAX_INACTIVE_TIME = Duration.ofMinutes(5);
 
   /// A pool of at most `maxConnections` connections to a server, with at most `maxWaitingRequests` requests waiting
-  /// for one, or any number with `-1`, each for at most `maxWait`, which closes a connection idle for `maxIdleTime` and lets go of what it keeps
+  /// for one, each for at most `maxWait`, which closes a connection idle for `maxIdleTime` and lets go of what it keeps
   /// for a server without connections for `maxInactiveTime`, e.g. of a server no longer sent requests, checking for
   /// both every half of `maxIdleTime`.
   ///
@@ -293,8 +293,7 @@ public class NettyHttpClientBuilder {
   /// which its allocation strategy limits instead of the pool's `maxConnections`. It keeps a pool of its own for each
   /// server and client, as each client has TLS of its own. Its clients speaking HTTP/2 get no limit of the requests
   /// waiting from reactor-netty, but those falling back to HTTP/1.1 (see [NettyHttpClient]) get the connections of the
-  /// pool itself, with its `maxWaitingRequests`, which is therefore `-1` for the clients of the builder, so that they
-  /// don't limit the requests waiting either.
+  /// pool itself, with its `maxWaitingRequests`.
   static ConnectionProvider pool(
       boolean http2,
       int maxConnections,

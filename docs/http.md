@@ -527,9 +527,8 @@ An outbox sends its requests with the `HttpClient` it is given as its `forwarder
   processors, and at least 16, connections to a server, and a request waits for a connection, or a stream of HTTP/2,
   for at most 45 seconds, as in reactor-netty's default pool. A client speaking HTTP/1.1 only also has at most twice as many
   requests waiting for a server as it may have connections, and fails a request beyond that at once as
-  `ConnectionFailed`. reactor-netty's pool of HTTP/2 doesn't limit the requests waiting, and neither does the
-  builder for the requests a client speaking HTTP/2 sends in HTTP/1.1 to a server requiring it, so those wait only as
-  long as a request may wait for a connection. `maxConnections(n)` and
+  `ConnectionFailed`. reactor-netty's pool of HTTP/2 doesn't limit the requests waiting, but the requests a client
+  speaking HTTP/2 sends in HTTP/1.1 to a server requiring it are limited so too, to twice the connections. `maxConnections(n)` and
   `maxWaitForConnection(duration)` set other limits, e.g. a wait up to the longest deadline of the requests, and
   `maxWaitingRequests(n)` another limit of the requests waiting of a client speaking HTTP/1.1 only, or no wait at all
   with `maxWaitingRequests(0)`, which `build()` refuses for a client speaking HTTP/2. The limits hold for the
