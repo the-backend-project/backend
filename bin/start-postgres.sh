@@ -6,7 +6,6 @@ cd "$(dirname "$0")/.."
 
 # Support multiple architectures using the digest for the "manifest list".
 # > docker buildx imagetools inspect postgres:18.4
-# A new digest goes into the list of the Java kit of the-backend-project/agents first (see CONTRIBUTING.md).
 image=postgres:18.4@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
 
 check_unchanged

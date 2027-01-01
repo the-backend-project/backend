@@ -26,8 +26,9 @@ opens for them.
 The agents follow the project's conventions in
 [AGENTS.md](https://github.com/the-backend-project/backend/blob/main/AGENTS.md), as human contributors do. Its sections
 on building, testing, architecture, code and documentation are `backend`'s own. The part between the
-`BEGIN shared conventions` and `END shared conventions` markers, with the Git and GitHub conventions, and the `/fix`
-skill in `.agents/skills` are copies of those in `agents`, which the workflow `check-shared-files` compares with
+`BEGIN shared conventions` and `END shared conventions` markers, with the Git and GitHub conventions, the `/fix`
+skill in `.agents/skills`, and the scripts that start the test databases with the files in `test` that set them up are
+copies of those in `agents`, which the workflow `check-shared-files` compares with
 `agents` in every pull request (see
 [Shared conventions and skills](https://github.com/the-backend-project/agents#shared-conventions-and-skills)). Change
 them in `agents`, then copy them here. The skill `/serve-docs` is `backend`'s own.
@@ -87,8 +88,8 @@ part of an hour for SQL Server's. A hook fills the cache in the background when 
 started in a new sandbox before the hook is done may still pull its image.
 [The cache of the test databases' images](https://github.com/the-backend-project/agents#the-cache-of-the-test-databases-images)
 in `agents` describes the hook and its log, and how to list and remove the volume, which is kept when the sandbox is
-removed. The cache only holds the images that the kit lists, which are those the scripts pin: CI checks that it lists
-them (see [CONTRIBUTING.md](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#building)).
+removed. The hook takes the images from the scripts on `main` of `agents`, of which the scripts here are copies, so a
+new digest reaches the cache at the next start once it is on `main` there.
 
 The images share the sandbox's Docker disk, which is under 10 GB, with the images and build cache of everything else
 the agent runs there. When it runs full, `docker system prune -a` in the sandbox removes every image that no container

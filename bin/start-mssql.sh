@@ -7,7 +7,6 @@ cd "$(dirname "$0")/.."
 # The Azure SQL Database container, in preview, which is built for amd64 and arm64. It is only tagged latest, so the
 # digest of its "manifest list" pins the version.
 # > docker buildx imagetools inspect mcr.microsoft.com/mssql/azure-sql-db-server:latest
-# A new digest goes into the list of the Java kit of the-backend-project/agents first (see CONTRIBUTING.md).
 image=mcr.microsoft.com/mssql/azure-sql-db-server:latest@sha256:a3591ad6a6b0e47e768de141cd211c0bef2bf0b739cec0ff21b777894d6b411a
 
 check_unchanged
