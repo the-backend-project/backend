@@ -41,7 +41,7 @@ stay as they were: `modules/libs/http/inbox` is `http-inbox`, for example.
 | [modules/apps](modules/apps)                                                | The hello world demo, with its domain and a module per process, the API, the backoffice and the MCP server, compiled to native executables |
 | [modules/tools/doc-diagrams](modules/tools/doc-diagrams)                    | Generates the diagrams of the documentation, from the templates, the apps and the modules |
 | [docs](docs)                                                                | The documentation site, see [Documentation](#documentation)                      |
-| [bin](bin), [test](test)                                                    | Scripts to start the test databases and serve the docs, and the databases' setup |
+| [bin](bin), [test](test)                                                    | Scripts to start the test databases, and their setup, copied from [agents](https://github.com/the-backend-project/agents), and to serve the docs |
 | [.agents](.agents)                                                          | The skills of the coding agents, with `/fix` copied from [agents](https://github.com/the-backend-project/agents) |
 | [.mvn/checksums](.mvn/checksums)                                            | The pinned checksums of all dependencies, see [below](#dependency-checksums)     |
 
@@ -77,6 +77,13 @@ need a database are run by the core-database-tests module, on the database `-Dda
 it, so the other modules don't wait for these tests, the longest of the build. Its test classes run at the same time,
 the methods of a class one after the other, so a new test class of core that needs a database must not share tables or
 other state with the others: give its schemas random names, as `Init.stateMachine` does.
+
+The scripts that start the test databases, and the files in `test` that set them up, are copies of the
+[shared files](https://github.com/the-backend-project/agents#shared-conventions-and-skills) of `agents`, which
+`check-shared-files` compares with `agents` in every pull request: change them there. The scripts are the only place
+the images of the databases are pinned, by digest, so a new digest takes a pull request in `agents`, whose sync brings
+it here, and the cache of the images in a coding agent's sandbox follows it (see
+[The cache of the test databases' images](https://github.com/the-backend-project/agents#the-cache-of-the-test-databases-images)).
 
 The modules are built in parallel, one thread per CPU core, as `.mvn/maven.config` sets `-T 1C`. Add `-T 1` to build
 them one after the other, e.g. to read the output of one module at a time.
