@@ -523,14 +523,17 @@ An outbox sends its requests with the `HttpClient` it is given as its `forwarder
   clients share another pool, which also closes a connection idle for a minute. Both pools let go of what they keep
   for a server once it has had no connections for five minutes, so a client of hosts anyone can name, e.g. one that
   fetches documents from the URLs it is given, doesn't keep something for every host it has been sent to, as
-  reactor-netty's default pool does for as long as the process runs. A request waits for a connection, or a stream of
-  HTTP/2, for at most 45 seconds, with at most twice as many requests waiting for a server as it may have connections,
-  twice the number of processors and at least 16, and fails at once as `ConnectionFailed` beyond that, as in
-  reactor-netty's default pool. `maxConnections(n)`, `maxWaitingRequests(n)` and `maxWaitForConnection(duration)` set
-  other limits, e.g. a wait up to the deadline of a request rather than a refusal when many requests go to one server
-  at once, or no wait at all with `maxWaitingRequests(0)`. The clients given the same limits share a pool with those
-  limits, which the builder keeps for as long as the process runs, so a client may be built for each request, but
-  with a few sets of limits, not one for each request. A client speaking HTTP/2 offers only the TLS protocols and
+  reactor-netty's default pool does for as long as the process runs. A client opens at most twice the number of
+  processors, and at least 16, connections to a server, and a request waits for a connection, or a stream of HTTP/2,
+  for at most 45 seconds, as in reactor-netty's default pool. A client speaking HTTP/1.1 only also has at most twice as many
+  requests waiting for a server as it may have connections, and fails a request beyond that at once as
+  `ConnectionFailed`; reactor-netty's pool of HTTP/2 doesn't limit the requests waiting. `maxConnections(n)` and
+  `maxWaitForConnection(duration)` set other limits, e.g. a wait up to the longest deadline of the requests, and
+  `maxWaitingRequests(n)` another limit of the requests waiting of a client speaking HTTP/1.1 only, or no wait at all
+  with `maxWaitingRequests(0)`, which `build()` refuses for a client speaking HTTP/2. The clients given the same limits
+  share a pool with those limits, which the builder keeps for as long as the process runs, so a client may be built
+  for each request, but with a few fixed limits, not ones computed for each request, such as the time left to a
+  deadline. A client speaking HTTP/2 offers only the TLS protocols and
   ciphers HTTP/2 allows (RFC 9113 section 9.2): TLS 1.2 and 1.3, and the ciphers that aren't on the list of those RFC 9113
   prohibits (appendix A), those without an ephemeral key exchange or AEAD, by default those Netty offers for HTTP/2, so
   that a server can't choose HTTP/2 with one it would then refuse it with. A server that has only others, such as a

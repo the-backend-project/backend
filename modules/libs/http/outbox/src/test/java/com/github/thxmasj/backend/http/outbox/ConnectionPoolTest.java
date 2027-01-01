@@ -72,6 +72,21 @@ class ConnectionPoolTest {
     );
   }
 
+  @Test
+  void waitsForAConnectionOfTheSameMillisecondsShareAPool() {
+    assertSame(
+        pool(builder(true).maxWaitForConnection(Duration.ofMillis(1000)).build()),
+        pool(builder(true).maxWaitForConnection(Duration.ofNanos(1_000_000_500)).build())
+    );
+  }
+
+  /// reactor-netty's pool of HTTP/2 doesn't limit the requests waiting
+  @Test
+  void clientSpeakingHttp2GivenTheMostRequestsWaitingIsntBuilt() {
+    assertThrows(IllegalArgumentException.class, () -> builder(false).maxWaitingRequests(1).build());
+    builder(true).maxWaitingRequests(1).build();
+  }
+
   private static NettyHttpClientBuilder builder(boolean http11Only) {
     var builder = new NettyHttpClientBuilder();
     return http11Only ? builder.http11Only() : builder;

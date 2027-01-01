@@ -36,6 +36,7 @@ class PoolExhaustedTest {
   void setUp() throws IOException {
     server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
     httpClient = new NettyHttpClientBuilder()
+        .http11Only()
         .maxConnections(1)
         .maxWaitingRequests(1)
         .maxWaitForConnection(Duration.ofMillis(200))
