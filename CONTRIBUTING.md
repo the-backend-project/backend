@@ -78,6 +78,13 @@ it, so the other modules don't wait for these tests, the longest of the build. I
 the methods of a class one after the other, so a new test class of core that needs a database must not share tables or
 other state with the others: give its schemas random names, as `Init.stateMachine` does.
 
+The scripts pin the images of the databases by digest. To move one to a new digest, add the new image, by tag and
+digest, to the list in [the Java kit](https://github.com/the-backend-project/agents#the-cache-of-the-test-databases-images)
+of `agents` first, in `docker-sbx/java/java.yaml`, whose cache keeps the images of a coding agent's sandbox. The kit can
+list the old and the new digest side by side until every repository has moved. The workflow
+[Check the images of the test databases](.github/workflows/check-test-images.yml) fails a pull request whose scripts pin
+an image that the kit on `agents`' `main` doesn't list.
+
 The modules are built in parallel, one thread per CPU core, as `.mvn/maven.config` sets `-T 1C`. Add `-T 1` to build
 them one after the other, e.g. to read the output of one module at a time.
 

@@ -79,9 +79,20 @@ access to its model and its git user. `sbx rm` also removes the Maven repository
 
 The agent starts the test databases itself, in the sandbox's own Docker, with `bin/start-mssql.sh` and
 `bin/start-postgres.sh`, as on a developer's machine. They publish ports 11433 and 15432 on the sandbox's `localhost`,
-where the tests connect to them, and nothing runs on the host for them. The images share the sandbox's Docker disk,
-which is under 10 GB, with the images and build cache of everything else the agent runs there. When it runs full,
-`docker system prune` in the sandbox removes those that nothing uses.
+where the tests connect to them, and nothing runs on the host for them.
+
+The Java kit keeps the images of the databases in a cache, a volume that outlives the sandbox, so that a recreated
+sandbox loads them from there in seconds, rather than pulling them through the sandbox's proxy, which takes the better
+part of an hour for SQL Server's. A hook fills the cache in the background when the sandbox starts, so a database
+started in a new sandbox before the hook is done may still pull its image.
+[The cache of the test databases' images](https://github.com/the-backend-project/agents#the-cache-of-the-test-databases-images)
+in `agents` describes the hook and its log, and how to list and remove the volume, which is kept when the sandbox is
+removed. The cache only holds the images that the kit lists, which are those the scripts pin: CI checks that it lists
+them (see [CONTRIBUTING.md](https://github.com/the-backend-project/backend/blob/main/CONTRIBUTING.md#building)).
+
+The images share the sandbox's Docker disk, which is under 10 GB, with the images and build cache of everything else
+the agent runs there. When it runs full, `docker system prune -a` in the sandbox removes every image that no container
+uses, the databases' too once their containers are gone, which the next start of the sandbox loads from the cache again.
 
 ## What the Java kit opens
 
