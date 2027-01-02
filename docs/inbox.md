@@ -364,6 +364,9 @@ HttpInboxRequest<Void> HealthCheck = HttpInboxRequest
     .build("HealthCheck", UUID.fromString("..."));
 ```
 
+An HTTP inbox answers a health check which only tells that the process serves HTTP with
+[`healthCheck`](http.md#answering-health-checks), without a request of its own.
+
 A request not stored is found by the transactions of its [session](sessions.md#sessions) only, so:
 
 - it can't be deduplicated, as a retry is recognised by the first request stored, so `deduplicateOn` is refused, and

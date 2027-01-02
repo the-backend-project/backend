@@ -155,6 +155,22 @@ public interface HttpInbox {
   ///                                  description
   HttpInbox openApi(String path, String title);
 
+  /// Returns the inbox with one more inbox request, `HealthCheckRequest`, answering `GET` requests of the path, e.g.
+  /// `/health`, with `200 OK`, as long as the process serves HTTP. Whether the database answers isn't checked.
+  ///
+  /// `HealthCheckRequest` is matched before the requests of this inbox, so it takes the requests of the path, and it is
+  /// not stored: it triggers `Health checked` on an entity of the session only, which responds with `Health reported`,
+  /// so the health check needs no database and stores nothing. It has no description, so it is neither in the OpenAPI
+  /// description nor a tool of the MCP server. The returned inbox takes the correlation id from the same header as this
+  /// one.
+  ///
+  /// @throws IllegalArgumentException if the path is not a valid path template (see
+  ///                                  [HttpInboxRequest#matching(com.github.thxmasj.backend.http.HttpRequest.Method, String)]),
+  ///                                  the path takes the `GET` requests of an inbox request or rollback matched by a
+  ///                                  path template, which would then never be routed to, or this inbox already
+  ///                                  answers health checks
+  HttpInbox healthCheck(String path);
+
   /// Returns the inbox with one more inbox request, `WakeupPageRequest`, answering a browser with a page of the
   /// application while the database wakes up (see [DatabaseWakeup]), instead of leaving it to wait for the database.
   /// It takes a `GET` request accepting `text/html`, as a navigation of a browser does, while the database hasn't
