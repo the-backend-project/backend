@@ -176,6 +176,22 @@ the API, so it is neither in the description nor a tool of the MCP server. An in
     endpoints. Serve it only from an inbox whose requests may be told so, e.g. one behind a gateway which authorizes
     the requests of the path, or leave `openApi` out.
 
+### Answering health checks
+
+`healthCheck` adds an inbox request, `HealthCheckRequest`, which answers `GET` requests of a path with `200 OK` and
+`OK` as `text/plain`, as long as the process serves HTTP, e.g. for the liveness probe of a container platform:
+
+```java
+HttpInbox inbox = HttpInbox.of(List.of(PlaceOrder)).healthCheck("/health");
+```
+
+Like `OpenApiRequest`, it is matched before the requests of the inbox, and isn't stored: it triggers `Health checked`
+on a `HealthCheck` entity, also not stored, which responds with `Health reported`, so a health check needs no database
+and stores nothing, also while the database [wakes up](#answering-while-the-database-wakes-up). It has no
+description, so it is neither in the OpenAPI description nor a tool of the MCP server. Whether the database answers
+isn't checked. `healthCheck` fails if the path takes the `GET` requests of an inbox request, or the inbox already
+answers health checks.
+
 ### Answering while the database wakes up
 
 A database which pauses after a period without connections, such as a serverless Azure SQL database, takes about a
@@ -231,15 +247,18 @@ being answered have finished or been cut off, e.g. in the main thread of an appl
 server.
 
 The server answers 504 Gateway Timeout if the response isn't given within its response timeout, counted from when the
-request is received, the reading of its body and the filters included, 30 seconds unless another is given to the
+request is received, the reading of its body included, 30 seconds unless another is given to the
 constructor, as in `new NettyHttpServer(stateMachine, inbox, Duration.ofSeconds(5))`. An event triggered by the
 processing of the request, or of the outcome of an action the request triggers, which is rejected but may be accepted
 shortly, is tried again only until a second before the response timeout passes, so that the transition handles the
 rejection, and the client gets its response rather than the timeout (see
 [processing an event](entities.md#processing-an-event)).
 
-Filters on the server, added with `filter(...)`, can authenticate, log or rewrite requests before they reach the
-inbox, or respond by themselves.
+Every request the server receives goes to the inbox: there are no filters in front of it, whose work would be left
+out of the event log. What an application answers by itself, e.g. a [health check](#answering-health-checks), a
+static file or a page, is an inbox request too, one which is [not stored](inbox.md#requests-not-stored) if it needs no
+database, and authenticating a
+request is the [authorizer](#access-tokens)'s.
 
 The request is stored as the server received it, a header received several times as several, in the order received,
 and the server sends every value of a header of the response, e.g. two `Set-Cookie` headers. A request with an

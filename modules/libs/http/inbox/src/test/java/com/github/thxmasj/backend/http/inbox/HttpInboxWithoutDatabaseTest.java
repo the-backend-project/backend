@@ -6,6 +6,7 @@ import static com.github.thxmasj.backend.core.TransitionModelBuilder.WithEvent.o
 import static com.github.thxmasj.backend.core.Tuples.tuple;
 import static com.github.thxmasj.backend.core.Validated.valid;
 import static com.github.thxmasj.backend.http.HttpRequest.Method.GET;
+import static com.github.thxmasj.backend.http.HttpRequest.Method.PUT;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.Request;
 import static com.github.thxmasj.backend.http.inbox.HttpInbox.RequestCompleted;
 import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.newEntity;
@@ -13,6 +14,7 @@ import static com.github.thxmasj.backend.http.inbox.HttpInboxRequest.parseMessag
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.github.thxmasj.backend.core.DataType;
 import com.github.thxmasj.backend.core.EntityType;
 import com.github.thxmasj.backend.core.EventType;
 import com.github.thxmasj.backend.core.State;
@@ -51,6 +53,34 @@ public class HttpInboxWithoutDatabaseTest {
       States.Served, List.of()
   ));
 
+  static final EventType<String, String> TagsReceived = EventType.of("Tags received", UUID.fromString("0e4a7c2d-9b1f-4d36-8a5e-c3f7b9d1e205"), DataType.string());
+
+  static final ResponseEventType<String> TagsTold = new ResponseEventType<>("Tags told", UUID.fromString("0e4a7c2d-9b1f-4d36-8a5e-c3f7b9d1e206"), DataType.string());
+
+  /// The values of the header `X-Tag` of a request, of the session only, which answers it with them
+  static final EntityType.NotStored Tags = EntityType.notStored("Tags", UUID.fromString("0e4a7c2d-9b1f-4d36-8a5e-c3f7b9d1e207"), () -> Map.<State, List<TransitionModel<?, ?>>>of(
+      Begin, List.of(
+          onEvent(TagsReceived).to(States.Served)
+              .assemble(c -> c.input())
+              .trigger(TagsTold).with(tags -> tags).on(Request).identifiedBy(entityIdFromSession())
+              .output(d -> d.t1())
+      ),
+      States.Served, List.of()
+  ));
+
+  /// Answers with the values of `X-Tag`, one per line, and two cookies
+  static final HttpInboxRequest<Void> TagsRequest = HttpInboxRequest.matching(m -> m.requestLine().matches("PUT .*/tags"))
+      .noContent()
+      .notStored()
+      .process(TagsReceived, Tags, r -> String.join("\n", r.message().headerValues("X-Tag")), newEntity())
+      .response(TagsTold, c -> new HttpResponse<>(
+          200,
+          "OK",
+          Headers.builder().add("Set-Cookie", "a=1").add("Set-Cookie", "b=2").build(),
+          c.input().getBytes(StandardCharsets.UTF_8)
+      ))
+      .build("TagsRequest", UUID.fromString("0e4a7c2d-9b1f-4d36-8a5e-c3f7b9d1e208"));
+
   private static HttpInboxRequest.Builder<byte[]> matching(String requestLinePattern) {
     return HttpInboxRequest.matching(m -> m.requestLine().matches(requestLinePattern)).contentParser(m -> valid(m.body()));
   }
@@ -71,6 +101,31 @@ public class HttpInboxWithoutDatabaseTest {
             .block(Duration.ofSeconds(5));
         assertThat(response.statusCode()).isEqualTo(201);
         assertThat(new String(response.body(), StandardCharsets.UTF_8)).contains("Hello from the article");
+      } finally {
+        listener.close();
+      }
+    }
+  }
+
+  /// A header received several times is kept as several, in order, rather than joined, and every value of a header of
+  /// the response is sent, e.g. two cookies set, which can't be joined in one header
+  @Test
+  public void whenHeaderRepeatedOverHttpThenValuesKeptApart() throws Exception {
+    var inbox = HttpInbox.of(List.of(TagsRequest));
+    try (var stateMachine = StateMachine.builder(inbox.entityTypes()).build()) {
+      Listening listener = new NettyHttpServer(stateMachine, inbox).listen(0);
+      try {
+        HttpResponse<byte[]> response = new NettyHttpClient(new NettyHttpClientBuilder().build())
+            .exchange(new HttpRequest<>(
+                PUT,
+                URI.create("http://localhost:" + listener.port() + "/tags"),
+                Headers.builder().add("X-Tag", "a, b").add("X-Other", "c").add("x-tag", "d").build(),
+                null
+            ), Duration.ofSeconds(5))
+            .block(Duration.ofSeconds(5));
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(new String(response.body(), StandardCharsets.UTF_8)).isEqualTo("a, b\nd");
+        assertThat(response.headerValues("Set-Cookie")).containsExactly("a=1", "b=2");
       } finally {
         listener.close();
       }

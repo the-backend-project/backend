@@ -40,8 +40,8 @@ public final class NettyHttpServer implements HttpServer {
   }
 
   /// @param responseTimeout how long a request may take before it is answered with 504 Gateway Timeout, counted from
-  ///                        when it is received, the reading of its body and the filters included. One longer than a
-  ///                        hundred years is taken as a hundred years.
+  ///                        when it is received, the reading of its body included. One longer than a hundred years
+  ///                        is taken as a hundred years.
   /// @throws NullPointerException if the response timeout is null
   /// @throws IllegalArgumentException if the response timeout is negative, or the state machine doesn't run the
   ///                                  request routing of the inbox
@@ -52,11 +52,6 @@ public final class NettyHttpServer implements HttpServer {
   private NettyHttpServer(InboxExchange exchange, UnaryOperator<reactor.netty.http.server.HttpServer> options) {
     this.exchange = exchange;
     this.options = options;
-  }
-
-  @Override
-  public NettyHttpServer filter(Filter filter) {
-    return new NettyHttpServer(exchange.filter(filter), options);
   }
 
   /// Returns a server which also configures the reactor-netty server with the given options, e.g. host, TLS and

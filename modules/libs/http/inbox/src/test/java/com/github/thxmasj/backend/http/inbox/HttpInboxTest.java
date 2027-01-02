@@ -150,6 +150,12 @@ public class HttpInboxTest {
                 .assemble(TransitionContext::eventReference)
                 .trigger(Process3Outbox.requestDispatched()).with(reference -> requestMessage("/held/" + reference.entityId())).on(Process3Outbox).identifiedBy(newEntityId())
                 .output(),
+            // Waits, in the session of the request, for an outbox request which is held until the test releases it, so
+            // that the request is answered only then
+            onEvent(HeldProcessingRequested).to(Processing)
+                .assemble(TransitionContext::eventReference)
+                .trigger(Process0Outbox.requestDispatched()).with(reference -> requestMessage("/held/" + reference.entityId())).on(Process0Outbox).identifiedBy(newEntityId())
+                .output(),
             onEvent(SubsystemUnavailableProcessingRequested).to(Unreachable)
                 .assemble(TransitionContext::eventReference)
                 .trigger(FailedRequestCompleted).with(d -> tuple("Subsystem unavailable", d)).on(Request).identifiedBy(entityIdFromSession())
@@ -265,6 +271,10 @@ public class HttpInboxTest {
       HeldExternalProcessingRequested = EventType.of(
           "Held external processing requested",
           UUID.fromString("fabe0320-94ab-4925-9fb1-e8d7be3a1ec5")
+      ),
+      HeldProcessingRequested = EventType.of(
+          "Held processing requested",
+          UUID.fromString("3d8b6f14-2a7c-4e95-b0d3-6c1e9a4f7b28")
       );
   static EventType<Void, Void>
       LampSwitchedOn = EventType.of("Lamp switched on", UUID.fromString("5e9a8a9d-6a21-41cf-82dc-857fe1e4c4e0")),
@@ -408,6 +418,9 @@ public class HttpInboxTest {
       withBody("PUT .*/held-external/.*")
           .process(HeldExternalProcessingRequested, Lamp, _ -> null, newEntity())
           .build("HeldExternalRequest", UUID.fromString("f6a9ff50-4a6f-44bc-9f8b-f6a7f7bf9070")),
+      withBody("(GET|PUT) .*/held/.*")
+          .process(HeldProcessingRequested, Lamp, _ -> null, newEntity())
+          .build("HeldRequest", UUID.fromString("8f2a5c71-9d4e-4b36-a1c8-5e7b3d9f2a64")),
       withBody("PUT .*/rejected/.*")
           .deduplicateOn(parseMessageId("PUT .*/rejected/(.*)", 1))
           .process(AlwaysRejectedEventSubmitted, Lamp, newEntity())
@@ -802,60 +815,34 @@ public class HttpInboxTest {
     }
   }
 
-  /// A filter giving no response, neither by itself nor from the inbox, fails the request with 500 Internal Server
-  /// Error, rather than leaving the server to answer with a default
-  @Test
-  public void whenFilterGivesNoResponseOverHttpThenInternalServerError() {
-    Listening listener = new NettyHttpServer(stateMachine, inbox).filter((_, _) -> Mono.empty()).listen(0);
-    try {
-      HttpResponse<byte[]> response = new NettyHttpClient(new NettyHttpClientBuilder().build())
-          .exchange(new HttpRequest<>(
-              PUT,
-              URI.create("http://localhost:" + listener.port() + "/internal/" + UUID.randomUUID()),
-              Headers.of(),
-              "{}".getBytes()
-          ), Duration.ofSeconds(5))
-          .block(Duration.ofSeconds(5));
-      assertEquals(500, response.statusCode());
-    } finally {
-      listener.close();
-    }
-  }
-
-  @Test
-  public void nullFilterIsRejected() {
-    assertThatThrownBy(() -> new NettyHttpServer(stateMachine, inbox).filter(null))
-        .isInstanceOf(NullPointerException.class);
-  }
-
   /// Closing the server lets a request being answered finish, within the time given, so that a client isn't cut off
   /// when e.g. the application is stopped, and the server is awaited closed only once it has
   @Test
   public void whenClosedWhileRequestIsAnsweredThenRequestIsAnswered() throws Exception {
-    var received = new CompletableFuture<Long>();
-    Listening listener = new NettyHttpServer(stateMachine, inbox)
-        .filter((_, _) -> {
-          received.complete(System.nanoTime());
-          return Mono.delay(Duration.ofMillis(500)).thenReturn(new HttpResponse<>(200, "OK"));
-        })
-        .listen(0);
+    Held heldRequest = new Held(new CompletableFuture<>(), new CompletableFuture<>());
+    held.set(heldRequest);
+    Listening listener = new NettyHttpServer(stateMachine, inbox).listen(0);
     try (var socket = new Socket("localhost", listener.port())) {
       socket.setSoTimeout(5000);
       var awaited = CompletableFuture.supplyAsync(() -> {
         listener.awaitClosed();
         return System.nanoTime();
       });
-      socket.getOutputStream().write("GET /internal/1 HTTP/1.1\r\nHost: localhost\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
-      long answering = received.get(5, TimeUnit.SECONDS);
+      socket.getOutputStream().write(("GET /held/" + UUID.randomUUID() + " HTTP/1.1\r\nHost: localhost\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+      // The request is being answered, waiting for the held outbox request, which is released half a second later
+      heldRequest.lampId().get(10, TimeUnit.SECONDS);
+      long answering = System.nanoTime();
+      CompletableFuture.delayedExecutor(500, TimeUnit.MILLISECONDS).execute(() -> heldRequest.released().complete(null));
       listener.close(Duration.ofSeconds(5));
       long closed = System.nanoTime();
       String statusLine = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.ISO_8859_1)).readLine();
-      assertThat(statusLine).startsWith("HTTP/1.1 200");
+      assertThat(statusLine).startsWith("HTTP/1.1 201");
       // Close and awaitClosed returned only once the request was answered, half a second after it was received, and
       // close didn't wait for the time given to pass
       assertThat(Duration.ofNanos(closed - answering)).isBetween(Duration.ofMillis(500), Duration.ofSeconds(4));
       assertThat(Duration.ofNanos(awaited.get(5, TimeUnit.SECONDS) - answering)).isGreaterThanOrEqualTo(Duration.ofMillis(500));
     } finally {
+      heldRequest.released().complete(null);
       listener.close();
     }
   }
@@ -865,17 +852,14 @@ public class HttpInboxTest {
   /// closed rather than kept open
   @Test
   public void whenClosedWhileRequestIsNotAnsweredInTimeThenCloseReturnsAndConnectionIsClosed() throws Exception {
-    var received = new CompletableFuture<Void>();
-    Listening listener = new NettyHttpServer(stateMachine, inbox)
-        .filter((_, _) -> {
-          received.complete(null);
-          return Mono.never();
-        })
-        .listen(0);
+    Held heldRequest = new Held(new CompletableFuture<>(), new CompletableFuture<>());
+    held.set(heldRequest);
+    Listening listener = new NettyHttpServer(stateMachine, inbox).listen(0);
     try (var socket = new Socket("localhost", listener.port())) {
       socket.setSoTimeout(5000);
-      socket.getOutputStream().write("GET /internal/1 HTTP/1.1\r\nHost: localhost\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
-      received.get(5, TimeUnit.SECONDS);
+      socket.getOutputStream().write(("GET /held/" + UUID.randomUUID() + " HTTP/1.1\r\nHost: localhost\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+      // The request is being answered, waiting for the held outbox request, which isn't released
+      heldRequest.lampId().get(10, TimeUnit.SECONDS);
       long start = System.nanoTime();
       listener.close(Duration.ofMillis(500));
       Duration took = Duration.ofNanos(System.nanoTime() - start);
@@ -883,6 +867,7 @@ public class HttpInboxTest {
       assertThat(took).isGreaterThanOrEqualTo(Duration.ofMillis(500));
       assertEquals(-1, socket.getInputStream().read());
     } finally {
+      heldRequest.released().complete(null);
       listener.close();
     }
   }
@@ -896,39 +881,6 @@ public class HttpInboxTest {
       assertThatThrownBy(() -> Mono.fromRunnable(listener::close).subscribeOn(Schedulers.parallel()).block())
           .isInstanceOf(IllegalStateException.class);
       new Socket("localhost", listener.port()).close();
-    } finally {
-      listener.close();
-    }
-  }
-
-  /// A header received several times is kept as several, in order, rather than joined, and every value of a header of
-  /// the response is sent, e.g. two cookies set, which can't be joined in one header
-  @Test
-  public void whenHeaderRepeatedOverHttpThenValuesKeptApart() throws IOException {
-    var received = new AtomicReference<HttpRequest<byte[]>>();
-    Listening listener = new NettyHttpServer(stateMachine, inbox)
-        .filter((request, next) -> {
-          received.set(request);
-          return next.apply(request).map(response -> new HttpResponse<>(
-              response.statusCode(),
-              response.reasonPhrase(),
-              response.headers().plus("Set-Cookie", "a=1").plus("Set-Cookie", "b=2"),
-              response.body()
-          ));
-        })
-        .listen(0);
-    try {
-      HttpResponse<byte[]> response = new NettyHttpClient(new NettyHttpClientBuilder().build())
-          .exchange(new HttpRequest<>(
-              PUT,
-              URI.create("http://localhost:" + listener.port() + "/internal/" + UUID.randomUUID()),
-              Headers.builder().add("X-Tag", "a, b").add("X-Other", "c").add("x-tag", "d").build(),
-              new ObjectMapper().writeValueAsBytes(new InternalProcess("Hello", 1))
-          ), Duration.ofSeconds(5))
-          .block(Duration.ofSeconds(5));
-      assertEquals(201, response.statusCode());
-      assertEquals(List.of("a, b", "d"), received.get().headerValues("X-Tag"));
-      assertEquals(List.of("a=1", "b=2"), response.headerValues("Set-Cookie"));
     } finally {
       listener.close();
     }
@@ -973,43 +925,15 @@ public class HttpInboxTest {
     }
   }
 
-  @Test
-  public void whenFilterRewritesRequestOverHttpThenRewrittenRequestIsRouted() throws IOException {
-    Listening listener = new NettyHttpServer(stateMachine, inbox)
-        .filter((request, next) -> next.apply(new HttpRequest<>(
-            PUT,
-            URI.create(request.uri().getPath().replace("/rewritten/", "/internal/")),
-            request.headers(),
-            request.body()
-        )))
-        .listen(0);
-    try {
-      HttpResponse<byte[]> response = new NettyHttpClient(new NettyHttpClientBuilder().build())
-          .exchange(new HttpRequest<>(
-              PUT,
-              URI.create("http://localhost:" + listener.port() + "/rewritten/" + UUID.randomUUID()),
-              Headers.of(),
-              new ObjectMapper().writeValueAsBytes(new InternalProcess("Hello", 1))
-          ), Duration.ofSeconds(5))
-          .block(Duration.ofSeconds(5));
-      assertEquals(201, response.statusCode());
-    } finally {
-      listener.close();
-    }
-  }
-
   /// A request whose event the state of its lamp rejects while the outbox request the lamp sent is pending is tried
-  /// again only until a second before the response timeout, counted from when the request was received, filters
-  /// included, so that the client gets the rejection, not 504 Gateway Timeout (#430). The outbox request is held
+  /// again only until a second before the response timeout, counted from when the request was received, the reading of
+  /// its body included, so that the client gets the rejection, not 504 Gateway Timeout (#430). The outbox request is held
   /// until the end of the test, so that the lamp stays in its state.
   @Test
   public void whenEventIsRejectedWhileAnActionIsPendingOverHttpThenTheRejectionIsAnsweredWithinTheResponseTimeout() throws Exception {
     Held heldRequest = new Held(new CompletableFuture<>(), new CompletableFuture<>());
     held.set(heldRequest);
-    Listening listener = new NettyHttpServer(stateMachine, inbox, Duration.ofMillis(2500))
-        // Takes a second of the response timeout before the request reaches the inbox
-        .filter((request, next) -> Mono.delay(Duration.ofSeconds(1)).then(next.apply(request)))
-        .listen(0);
+    Listening listener = new NettyHttpServer(stateMachine, inbox, Duration.ofMillis(2500)).listen(0);
     try {
       // The lamp is processing, waiting for the response to its outbox request
       assertNotNull(stateMachine.onEvent(
@@ -1020,19 +944,19 @@ public class HttpInboxTest {
       UUID lampId = heldRequest.lampId().get(10, TimeUnit.SECONDS);
 
       long start = System.nanoTime();
-      HttpResponse<byte[]> response = new NettyHttpClient(new NettyHttpClientBuilder().build())
-          .exchange(new HttpRequest<>(
-              PUT,
-              URI.create("http://localhost:" + listener.port() + "/zero/" + lampId),
-              Headers.of(),
-              null
-          ), Duration.ofSeconds(5))
-          .block(Duration.ofSeconds(10));
+      String response;
+      try (var socket = new Socket("localhost", listener.port())) {
+        socket.setSoTimeout(10000);
+        // Takes a second of the response timeout before the request reaches the inbox, by sending its body a second
+        // after its headers
+        socket.getOutputStream().write(("PUT /zero/" + lampId + " HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+        Thread.sleep(1000);
+        socket.getOutputStream().write("x".getBytes(StandardCharsets.ISO_8859_1));
+        response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+      }
       Duration took = Duration.ofNanos(System.nanoTime() - start);
 
-      assertNotNull(response);
-      assertEquals(422, response.statusCode(), new String(response.body() == null ? new byte[0] : response.body()));
-      assertThat(ProblemDetail.parse(response.body()).detail()).contains("rejected for state [Processing]");
+      assertThat(response).startsWith("HTTP/1.1 422").contains("rejected for state [Processing]");
       assertTrue(took.compareTo(Duration.ofMillis(2500)) < 0, "Took " + took);
 
       // Once the outbox request is answered, the lamp is switched on, and accepts the request
@@ -1045,24 +969,25 @@ public class HttpInboxTest {
     }
   }
 
-  /// A request not answered within the response timeout, here as a filter holds it, is answered with 504 Gateway
-  /// Timeout
+  /// A request not answered within the response timeout, here as it waits for an outbox request which is held, is
+  /// answered with 504 Gateway Timeout
   @Test
-  public void whenResponseTimeoutPassesOverHttpThenGatewayTimeout() throws IOException {
-    Listening listener = new NettyHttpServer(stateMachine, inbox, Duration.ofMillis(500))
-        .filter((request, next) -> Mono.delay(Duration.ofSeconds(5)).then(next.apply(request)))
-        .listen(0);
+  public void whenResponseTimeoutPassesOverHttpThenGatewayTimeout() {
+    Held heldRequest = new Held(new CompletableFuture<>(), new CompletableFuture<>());
+    held.set(heldRequest);
+    Listening listener = new NettyHttpServer(stateMachine, inbox, Duration.ofMillis(500)).listen(0);
     try {
       HttpResponse<byte[]> response = new NettyHttpClient(new NettyHttpClientBuilder().build())
           .exchange(new HttpRequest<>(
               PUT,
-              URI.create("http://localhost:" + listener.port() + "/internal/" + UUID.randomUUID()),
+              URI.create("http://localhost:" + listener.port() + "/held/" + UUID.randomUUID()),
               Headers.of(),
-              new ObjectMapper().writeValueAsBytes(new InternalProcess("Hello", 1))
+              null
           ), Duration.ofSeconds(5))
           .block(Duration.ofSeconds(5));
       assertEquals(504, response.statusCode());
     } finally {
+      heldRequest.released().complete(null);
       listener.close();
     }
   }
@@ -1093,39 +1018,6 @@ public class HttpInboxTest {
   public void negativeResponseTimeoutIsRejected() {
     assertThatThrownBy(() -> new NettyHttpServer(stateMachine, inbox, Duration.ofSeconds(-1)))
         .isInstanceOf(IllegalArgumentException.class);
-  }
-
-  @Test
-  public void whenFilterRespondsOverHttpThenLaterFiltersAndInboxAreSkipped() {
-    List<String> applied = new ArrayList<>();
-    Listening listener = new NettyHttpServer(stateMachine, inbox)
-        .filter((request, next) -> {
-          applied.add("first");
-          return next.apply(request);
-        })
-        .filter((_, _) -> {
-          applied.add("second");
-          return Mono.just(new HttpResponse<>(401, "Unauthorized"));
-        })
-        .filter((request, next) -> {
-          applied.add("third");
-          return next.apply(request);
-        })
-        .listen(0);
-    try {
-      HttpResponse<byte[]> response = new NettyHttpClient(new NettyHttpClientBuilder().build())
-          .exchange(new HttpRequest<>(
-              PUT,
-              URI.create("http://localhost:" + listener.port() + "/internal/" + UUID.randomUUID()),
-              Headers.of(),
-              "{}".getBytes()
-          ), Duration.ofSeconds(5))
-          .block(Duration.ofSeconds(5));
-      assertEquals(401, response.statusCode());
-      assertEquals(List.of("first", "second"), applied);
-    } finally {
-      listener.close();
-    }
   }
 
   @Test

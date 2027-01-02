@@ -40,7 +40,7 @@ The entity types, with those of the HTTP inbox, and how they relate through trig
 |---|---|
 | `GET /` | Creates a greeting and responds with a page saying hello. |
 | `GET /openapi.json` | Responds with the [OpenAPI description](http.md#serving-an-openapi-description) of the endpoints that create greetings. It is not stored, so it does not involve the database. |
-| `GET /health` | Responds `200 OK` as long as the process is able to serve HTTP. It does not involve the database. |
+| `GET /health` | Responds `200 OK` as long as the process is able to serve HTTP. It is the inbox's [health check](http.md#answering-health-checks), which is not stored, so it does not involve the database. |
 
 ## Running
 
@@ -235,7 +235,7 @@ work around.
 - **Unroutable requests are bad requests.** The HTTP inbox responds with `400 Bad Request` to requests not matching
   any inbox request, where `404 Not Found` or `405 Method Not Allowed` would be expected for a web page.
 - **No readiness check.** Whether the state machine can reach its database is not exposed, so the demo's health check
-  only tells whether the process serves HTTP. The demo implements it with a filter of its HTTP server, so it does not
-  write to the database.
+  only tells whether the process serves HTTP. It is the inbox's [health check](http.md#answering-health-checks), which
+  is not stored, so it does not write to the database.
 - **Every request is written to the database.** The HTTP inbox records every request as entities and events, even
   read-only requests like `GET /`, and there is no retention of these records.

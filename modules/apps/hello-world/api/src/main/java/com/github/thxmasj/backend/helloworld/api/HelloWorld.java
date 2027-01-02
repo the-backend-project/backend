@@ -5,16 +5,11 @@ import com.github.thxmasj.backend.core.Migration;
 import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.database.DataSourceBuilder;
 import com.github.thxmasj.backend.core.database.Database;
-import com.github.thxmasj.backend.http.Headers;
-import com.github.thxmasj.backend.http.HttpRequest.Method;
-import com.github.thxmasj.backend.http.HttpResponse;
 import com.github.thxmasj.backend.database.mssql.MssqlDatabase;
 import com.github.thxmasj.backend.http.inbox.HttpServer;
 import com.github.thxmasj.backend.http.inbox.NettyHttpServer;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
-import reactor.core.publisher.Mono;
 
 /// A hello world web application built with the HTTP inbox and the state machine, following the principles of
 /// [the twelve-factor app](https://12factor.net/).
@@ -80,15 +75,7 @@ public final class HelloWorld {
   }
 
   public static HttpServer.Listening serve(StateMachine stateMachine, int port) {
-    return new NettyHttpServer(stateMachine, Api.Inbox)
-        .filter((request, next) -> isHealthCheck(request.method(), request.uri().getPath())
-            ? Mono.just(new HttpResponse<>(200, "OK", Headers.of("Content-Type", "text/plain"), "OK".getBytes(StandardCharsets.UTF_8)))
-            : next.apply(request))
-        .listen(port);
-  }
-
-  private static boolean isHealthCheck(Method method, String path) {
-    return method == Method.GET && path.equals("/health");
+    return new NettyHttpServer(stateMachine, Api.Inbox).listen(port);
   }
 
 }

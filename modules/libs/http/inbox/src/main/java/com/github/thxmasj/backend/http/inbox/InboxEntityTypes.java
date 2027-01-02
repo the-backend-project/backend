@@ -90,11 +90,24 @@ final class InboxEntityTypes implements HttpInbox {
     var description = new Memoized<>(() -> OpenApi.description(requests, path, title), "OpenAPI description");
     // Checks the path, which the check of the requests it takes needs to be valid
     var openApiRequest = OpenApi.request(path, description);
-    OpenApi.checkNotTaken(requests, path);
+    OpenApi.checkNotTaken(requests, path, "The OpenAPI description");
     var withOpenApi = new ArrayList<HttpInboxRequest<?>>();
     withOpenApi.add(openApiRequest);
     withOpenApi.addAll(requests);
     return new InboxEntityTypes(withOpenApi, correlationIdHeader);
+  }
+
+  @Override
+  public HttpInbox healthCheck(String path) {
+    if (requests.stream().anyMatch(r -> r.id().equals(HealthCheck.requestId)))
+      throw new IllegalArgumentException("The inbox already answers health checks");
+    // Checks the path, which the check of the requests it takes needs to be valid
+    var healthCheckRequest = HealthCheck.request(path);
+    OpenApi.checkNotTaken(requests, path, "The health check");
+    var withHealthCheck = new ArrayList<HttpInboxRequest<?>>();
+    withHealthCheck.add(healthCheckRequest);
+    withHealthCheck.addAll(requests);
+    return new InboxEntityTypes(withHealthCheck, correlationIdHeader);
   }
 
   @Override

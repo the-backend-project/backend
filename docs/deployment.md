@@ -112,7 +112,8 @@ deploy-azure's README describes in [Kafka on Event Hubs](https://github.com/the-
   `sasl.mechanism` `PLAIN`, are set as plain values.
 - **The Kafka triggers.** An application scales to zero, and a consumer polling Kafka stops with it, so the Functions
   host consumes the records instead, with the Kafka triggers of functions which the deployment generates, and sends them
-  to the application. The application gives the names of those functions to `KafkaTriggerFilter` (see
+  to the application. The application gives the names of those functions to `KafkaTriggerFilter`, which
+  [transport-kafka#30](https://github.com/the-backend-project/transport-kafka/issues/30) replaces (see
   [Records delivered by the Functions host](kafka.md#records-delivered-by-the-functions-host)).
 
 ## Other settings

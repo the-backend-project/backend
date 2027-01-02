@@ -206,21 +206,22 @@ final class OpenApi {
     }
   }
 
-  /// Checks that the path of the description takes the requests of no inbox request or rollback which is matched by a
-  /// path template, i.e. that none of them is a `GET` all of whose requests the path matches, as `OpenApiRequest` is
-  /// matched first: it would never be routed to, but the MCP server would still make a tool of it. One matched by a
-  /// predicate isn't checked, as what a predicate matches can't be told.
+  /// Checks that the path of an inbox request matched before the others, e.g. `OpenApiRequest` or `HealthCheckRequest`,
+  /// takes the requests of no inbox request or rollback which is matched by a path template, i.e. that none of them is
+  /// a `GET` all of whose requests the path matches: it would never be routed to, but the MCP server would still make a
+  /// tool of it. One matched by a predicate isn't checked, as what a predicate matches can't be told.
   ///
-  /// @param path the path the description is served at, a valid path template
+  /// @param path   the path of the `GET` requests the inbox request served first takes, a valid path template
+  /// @param what   what it serves, for the message, e.g. `The OpenAPI description`
   /// @throws IllegalArgumentException if the path takes the requests of an inbox request or rollback
-  static void checkNotTaken(List<HttpInboxRequest<?>> requests, String path) {
+  static void checkNotTaken(List<HttpInboxRequest<?>> requests, String path, String what) {
     List<String> served = Paths.segments(path);
     for (HttpInboxRequest<?> request : requests) {
       for (var endpoint : List.of(request.endpoint(), request.rollbackEndpoint())) {
         if (endpoint.isPresent() && endpoint.get().method() == Method.GET
             && Paths.covers(served, Paths.segments(endpoint.get().pathTemplate())))
           throw new IllegalArgumentException(
-              "The OpenAPI description at " + path + " takes the requests of " + request.name() + " ("
+              what + " at " + path + " takes the requests of " + request.name() + " ("
                   + endpoint.get().method() + " " + endpoint.get().pathTemplate() + ")");
       }
     }
