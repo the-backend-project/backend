@@ -231,15 +231,17 @@ being answered have finished or been cut off, e.g. in the main thread of an appl
 server.
 
 The server answers 504 Gateway Timeout if the response isn't given within its response timeout, counted from when the
-request is received, the reading of its body and the filters included, 30 seconds unless another is given to the
+request is received, the reading of its body included, 30 seconds unless another is given to the
 constructor, as in `new NettyHttpServer(stateMachine, inbox, Duration.ofSeconds(5))`. An event triggered by the
 processing of the request, or of the outcome of an action the request triggers, which is rejected but may be accepted
 shortly, is tried again only until a second before the response timeout passes, so that the transition handles the
 rejection, and the client gets its response rather than the timeout (see
 [processing an event](entities.md#processing-an-event)).
 
-Filters on the server, added with `filter(...)`, can authenticate, log or rewrite requests before they reach the
-inbox, or respond by themselves.
+Every request the server receives goes to the inbox: there are no filters in front of it, whose work would be left
+out of the event log. What an application answers by itself, e.g. a health check, a static file or a page, is an inbox
+request too, one which is [not stored](inbox.md#requests-not-stored) if it needs no database, and authenticating a
+request is the [authorizer](#access-tokens)'s.
 
 The request is stored as the server received it, a header received several times as several, in the order received,
 and the server sends every value of a header of the response, e.g. two `Set-Cookie` headers. A request with an

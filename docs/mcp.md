@@ -262,8 +262,8 @@ The API exports the package of its inbox to the module of the MCP server, e.g.
 schema of a protected resource. An MCP server which isn't one has no schema, and no migrate admin process. A protected
 resource depends on the module of its database too, e.g. `database-mssql`, which the core finds with the service
 loader (see [Databases](databases.md)), and its module requires it. It names itself after the application to the
-agents, e.g. "Orders MCP server". `McpServer` gives the model of its state machine, which `McpServerApp` runs with no
-filter in front of its inbox, in the database of a protected resource, and without a database otherwise.
+agents, e.g. "Orders MCP server". `McpServer` gives the model of its state machine, which `McpServerApp` runs with its
+inbox, in the database of a protected resource, and without a database otherwise.
 
 ## Running
 

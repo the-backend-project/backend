@@ -13,7 +13,7 @@ built on the released libraries, so the core and the applications that don't use
 | kafka-common | `KafkaRecord`, `KafkaDataType`                                                 |
 | kafka-inbox  | `KafkaInbox`, `KafkaInboxRequest`, `KafkaInboxConsumer`                        |
 | kafka-outbox | `KafkaOutbox`, `KafkaAtLeastOnceBuilder`, `KafkaOutboxProducer`, `KafkaReply`, `KafkaEventTypes` |
-| kafka-functions | `KafkaTriggerFilter`, which takes the records the Azure Functions host delivers |
+| kafka-functions | `KafkaTriggerFilter`, which takes the records the Azure Functions host delivers, until [transport-kafka#30](https://github.com/the-backend-project/transport-kafka/issues/30) replaces it |
 
 The modules use `kafka-clients`, Kafka's own client library, and work in a native image.
 
@@ -75,18 +75,15 @@ it has none, or one longer than the 36 characters the event log stores, which wo
 
 On [Azure Functions](deployment.md), an app scales to zero, and a consumer polling Kafka stops with it. There the
 Functions host consumes the records, with the Kafka trigger of a function, and sends each invocation of the function to
-the application, a custom handler, as a `POST` to the function's name. `KafkaTriggerFilter`, of `kafka-functions`, is a
-filter of the application's `HttpServer` which answers it before the request reaches the HTTP inbox, and gives the
-records to the Kafka inbox, with the same inbox requests as the consumer:
-
-```java
-new NettyHttpServer(stateMachine, httpInbox)
-    .filter(KafkaTriggerFilter.of(stateMachine, kafkaInbox).function("orders"))
-    .listen(port);
-```
+the application, a custom handler, as a `POST` to the function's name. `KafkaTriggerFilter`, of `kafka-functions`, gives
+the records to the Kafka inbox, with the same inbox requests as the consumer. It is a filter of the application's
+`HttpServer`, which the HTTP server no longer has, as every request goes to the HTTP inbox (see
+[The HTTP server](http.md#the-http-server)), so it works only with the releases before they were removed, until
+[transport-kafka#30](https://github.com/the-backend-project/transport-kafka/issues/30) takes the invocations another
+way.
 
 A record delivered by the host is parsed, routed and deduplicated as a record polled is, since the host too delivers
-at least once. The filter answers an invocation with `200 OK` once every record of it has an outcome, completed or
+at least once. An invocation is answered with `200 OK` once every record of it has an outcome, completed or
 stored as rejected, and with `500 Internal Server Error` if a record's transaction fails or has no outcome within the
 processing timeout, so that the host delivers it again. Its records that had outcomes are then repeats. A batch, with
 `"cardinality": "MANY"`, is processed as a poll is: the records of a partition in order, until one fails, and the

@@ -6,18 +6,16 @@ import com.github.thxmasj.backend.core.StateMachine;
 import com.github.thxmasj.backend.core.TransitionModel;
 import com.github.thxmasj.backend.http.HttpRequest;
 import com.github.thxmasj.backend.http.HttpResponse;
-import com.github.thxmasj.backend.http.inbox.HttpServer.Filter;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Function;
 import reactor.core.publisher.Mono;
 import reactor.util.context.ContextView;
 
-/// What every [HttpServer] does with a request it has received, whatever it receives requests with: passes it through
-/// the filters to the inbox of the state machine, and answers it within the response timeout
+/// What every [HttpServer] does with a request it has received, whatever it receives requests with: passes it to the
+/// inbox of the state machine, and answers it within the response timeout
 final class InboxExchange {
 
   /// The key in the Reactor context of the [System#nanoTime()] at which the response timeout of a request passes
@@ -26,17 +24,14 @@ final class InboxExchange {
   /// told in nanoseconds, as timers and [System#nanoTime()] need
   private static final Duration MAX_RESPONSE_TIMEOUT = Duration.ofDays(365L * 100);
   /// The time the outcome of an action of an entity type which isn't stored must come before the response timeout,
-  /// since the response timeout also covers what comes before the action's timeout starts, e.g. reading the request,
-  /// the filters and the transaction taking the action, and what comes after its outcome, e.g. the transaction of the
+  /// since the response timeout also covers what comes before the action's timeout starts, e.g. reading the request
+  /// and the transaction taking the action, and what comes after its outcome, e.g. the transaction of the
   /// outcome and writing the response
   private static final Duration RESPONSE_MARGIN = Duration.ofSeconds(1);
 
   private final StateMachine stateMachine;
   private final HttpInbox inbox;
   private final Duration responseTimeout;
-  private final List<Filter> filters;
-  /// The filters in front of the inbox, built once, as the filters don't change
-  private final Function<HttpRequest<byte[]>, Mono<HttpResponse<byte[]>>> chain;
 
   /// @throws NullPointerException if the response timeout is null
   /// @throws IllegalArgumentException if the response timeout is negative, the state machine doesn't run the request
@@ -44,10 +39,6 @@ final class InboxExchange {
   ///                                  requests reach, has an action whose timeout isn't at least
   ///                                  [#RESPONSE_MARGIN] shorter than the response timeout
   InboxExchange(StateMachine stateMachine, HttpInbox inbox, Duration responseTimeout) {
-    this(stateMachine, inbox, responseTimeout, List.of());
-  }
-
-  private InboxExchange(StateMachine stateMachine, HttpInbox inbox, Duration responseTimeout, List<Filter> filters) {
     if (!stateMachine.runs(inbox.requestRouting()))
       throw new IllegalArgumentException(
           "The state machine doesn't run the request routing of the inbox. Create it with the entity types of the same " +
@@ -60,13 +51,6 @@ final class InboxExchange {
     this.inbox = inbox;
     this.responseTimeout = responseTimeout.compareTo(MAX_RESPONSE_TIMEOUT) < 0 ? responseTimeout : MAX_RESPONSE_TIMEOUT;
     requireActionsWithinResponseTimeout(inbox, this.responseTimeout);
-    this.filters = List.copyOf(filters);
-    Function<HttpRequest<byte[]>, Mono<HttpResponse<byte[]>>> chain = this::exchange;
-    for (Filter filter : this.filters.reversed()) {
-      Function<HttpRequest<byte[]>, Mono<HttpResponse<byte[]>>> next = chain;
-      chain = r -> filter.filter(r, next);
-    }
-    this.chain = chain;
   }
 
   /// Refuses an action of an entity type which isn't stored, e.g. an outbox request which isn't stored, that the
@@ -100,24 +84,15 @@ final class InboxExchange {
     return actions;
   }
 
-  /// @throws NullPointerException if the filter is null
-  InboxExchange filter(Filter filter) {
-    Objects.requireNonNull(filter, "filter");
-    List<Filter> filters = new ArrayList<>(this.filters);
-    filters.add(filter);
-    return new InboxExchange(stateMachine, inbox, responseTimeout, filters);
-  }
-
   /// The response to a request, of 504 Gateway Timeout if the response timeout passes first, counted from the
-  /// subscription, and of 500 Internal Server Error if the request fails or a filter gives no response
+  /// subscription, and of 500 Internal Server Error if the request fails
   ///
   /// @param request the request as it is received, which the response timeout covers, e.g. the reading of its body
   Mono<HttpResponse<byte[]>> respond(Mono<HttpRequest<byte[]>> request) {
-    return request.flatMap(chain)
-        .switchIfEmpty(Mono.error(() -> new IllegalStateException("No response from the filters")))
+    return request.flatMap(this::exchange)
         .timeout(responseTimeout)
         // When the timeout passes, taken as the timeout starts, so that the state machine is given the time left after
-        // the body is read and the filters have run
+        // the body is read
         .contextWrite(ctx -> ctx.put(RESPONSE_DEADLINE, System.nanoTime() + responseTimeout.toNanos()))
         .onErrorResume(TimeoutException.class, _ -> Mono.just(new HttpResponse<>(504, "Gateway Timeout")))
         .onErrorResume(_ -> Mono.just(new HttpResponse<>(500, "Internal Server Error")));

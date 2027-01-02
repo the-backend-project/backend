@@ -55,8 +55,8 @@ The API exports the package of its inbox to the module of the backoffice, e.g.
 [apps](apps.md): a native executable in an image built from `scratch`, with a migrate admin process. It is named after
 the application, e.g. "Orders backoffice", in the header and the title of its pages.
 
-`Backoffice` gives the model of the backoffice's state machine, which `BackofficeApp` runs with no filter in front of
-its inbox. The inbox requests read the cookies, and the transitions decide everything: whether a session is valid,
+`Backoffice` gives the model of the backoffice's state machine, which `BackofficeApp` runs with its
+inbox. The inbox requests read the cookies, and the transitions decide everything: whether a session is valid,
 whether the provider signed the user in and the claims permit the user, and what the response is, the pages included,
 which they render from the application's schema. Calling the provider is the only work outside the transitions: they
 find its endpoints and check ID tokens against its keys through a helper, and an outbox sends the token request. The
